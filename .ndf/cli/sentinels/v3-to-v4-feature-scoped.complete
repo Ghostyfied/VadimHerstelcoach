@@ -1,0 +1,3 @@
+seeded_at: 2026-12-03T10:16:07Z
+seeded_by: ndf init (CLI v2.10.0)
+reason: fresh install at framework v5.7.0 — no pre-existing state to migrate

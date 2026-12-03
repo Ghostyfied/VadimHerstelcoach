@@ -1,0 +1,38 @@
+{
+  "version": "5.7.0",
+  "pinned_version": null,
+  "installed_checksums": {
+    ".claude/agents/acceptance-verifier.md": "49b8a6204413e6aa471cdbfa8b1886ccab72184f6f45960ac4983d3d85a6ab9f",
+    ".claude/agents/cold-reader.md": "5e2b927943d08152fe06acf4c22cafad0eb4f8a81062c8b78d28fa703a3fe47a",
+    ".claude/agents/plan-guardian.md": "e0877546b5091e6c8bb3910dd5effafe3fb1e0e2a99872c129b39d49a7840ab4",
+    ".claude/agents/planning-quality.md": "393321bf7eec06e51184f286aecd5a33fd7e89f17b9af458e57631cda6f4e67f",
+    ".claude/agents/security-reviewer.md": "4b5818666867f74b466c6f9542896b02f4d4feb22fec8fbdde3c0a85d352507c",
+    ".claude/agents/simplicity-challenger.md": "429954d5f69d4bade5166c32a0b8e5c65161c46c9d8a8c3de3c14e6c469d60c8",
+    ".claude/agents/stack-canon-reviewer.md": "b0cafb7f1fb4dc183532ef32e207667dc0744f294d38f143235058ec4e317326",
+    ".claude/agents/task-implementer.md": "879729009b62233ef123c07b943e80a61f9b90291b0708fbc10461393d114d57",
+    ".claude/agents/test-quality-gate.md": "2dc0731d3e4be81a9e000b31e082e32a298a1b28c15218e71b48022b17da88db",
+    ".claude/commands/fast-lane.md": "bf96c2beab073aa2c8901e7a2223a3626b71e419800b36502d927e3955d6aaac",
+    ".claude/commands/field-note.md": "2564f1025eaa7aedd1b159cbfb5d209eee52908bdedfc2f30643ef8cf1c1e473",
+    ".claude/commands/implement.md": "b9e8260de4440b5dc81098e12f810b71f11a0ab9a0a57f7f3c4c752dec5828f5",
+    ".claude/commands/ndf-migrate.md": "ef1f17600aa83ffff7ce186a5fe539602d2a2b3c9dfae1b3ac3e8317e28de590",
+    ".claude/commands/planning.md": "800e4db2eec4254b67749661f5056195b0b1a841c9ed6977cacf0023863b4db0",
+    ".claude/hooks/commit-gate.sh": "2c0f0c0c7f720997a4b841f9ab2b7fc1448020f2b376b84dc649cc48645bb5ce",
+    ".claude/hooks/hooks.config.sh": "72d8b4e6fef5077419fd0083dfa8b4655c92e931063498fd00a41efdb1698433",
+    ".claude/hooks/plan-check.sh": "8b5cd4fa54dd49f82c96def2756c2307ccd3cd5a94c94dfdb556bfcb6a635ea5",
+    ".claude/hooks/pre-commit-tests.sh": "a4b1a49ee8763d17a13788a10872d79cd241b74a4a3165856784f139f966df18",
+    ".claude/hooks/push-guard.sh": "3a0024482878e8cac02534d9a4ed60cffb98f8c9bf127f714797b7d5d58af678",
+    ".claude/ndf/architecture-check.sh": "b0b0d70a9a33d4ef672c344155d601b60561d2ea4daf2afefd30dc4d40f9484e",
+    ".claude/ndf/ask-formats.md": "e6be810d364fcc5e82869c591d1122d2e35892b678f41d921f7e22464efdf622",
+    ".claude/ndf/investigating.md": "c79239f77ef1a2ea200c3da3aeef0fb40d04144999e154471ba96c9bbf401624",
+    ".claude/settings.json": "ce7024880278ad1b90b281cee25c948b1dfad92e166b3c50ddbb9fa8c99773c8",
+    ".gitattributes": "6a3aa674d6a65bcb9e3637dacc5e9cfab0f44894fa6d0f2587397bb78c11627b",
+    "CLAUDE.md": "7b3dc8ac8dfd6ea65600a194ad582f1b8047cea8952a2e4be5896389623ab229",
+    "METHODOLOGY.md": "90e3b57d93da32a37c4ee99e9f3e557c307e2fa993dbb564f8e53513f0fdbe33"
+  },
+  "fieldnotes_repo": "nandu-org/Example-FieldNotes",
+  "user_customizable": [
+    ".claude/hooks/hooks.config.sh",
+    ".claude/hooks/pre-commit-tests.sh",
+    ".claude/settings.json"
+  ]
+}

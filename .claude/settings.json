@@ -1,0 +1,84 @@
+{
+  "promptCacheTtl": "1h",
+  "permissions": {
+    "deny": [
+      "Read(./.env)",
+      "Read(./.env.*)",
+      "Read(./secrets/**)"
+    ],
+    "allow": [
+      "Bash(curl*api.github.com*)",
+      "Bash(jq:*)",
+      "Bash(yq:*)",
+      "Bash(ndf is-project:*)",
+      "Bash(ndf marker-path:*)",
+      "Bash(ndf config get:*)",
+      "Bash(ndf version:*)",
+      "Bash(git status:*)",
+      "Bash(git mv:*)",
+      "Bash(git rm:*)",
+      "Bash(mv:*)",
+      "Bash(git log:*)",
+      "Bash(git show:*)",
+      "Bash(git rev-parse:*)",
+      "Bash(git branch:*)",
+      "Bash(git checkout:*)",
+      "Bash(git tag:*)",
+      "Bash(mkdir:*)",
+      "Bash(find:*)",
+      "Bash(rmdir:*)",
+      "Bash(rm:*)",
+      "Bash(mktemp:*)",
+      "Bash(shasum:*)",
+      "Bash(sha256sum:*)",
+      "Bash(date:*)",
+      "Bash(grep:*)",
+      "Bash(awk:*)",
+      "Bash(sed:*)",
+      "Bash(diff:*)",
+      "Bash(wc:*)",
+      "Bash(sort:*)",
+      "Bash(printf:*)",
+      "Bash(echo:*)",
+      "Bash(test:*)",
+      "Bash(head:*)",
+      "Bash(tail:*)",
+      "Bash(tr:*)",
+      "Bash(basename:*)",
+      "Bash(cd:*)",
+      "Bash(cat:*)",
+      "Bash(ls:*)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"$CLAUDE_PROJECT_DIR/.claude/hooks/commit-gate.sh\""
+          }
+        ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"$CLAUDE_PROJECT_DIR/.claude/hooks/push-guard.sh\""
+          }
+        ]
+      },
+      {
+        "matcher": "Write|Edit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"$CLAUDE_PROJECT_DIR/.claude/hooks/plan-check.sh\""
+          }
+        ]
+      }
+    ]
+  }
+}

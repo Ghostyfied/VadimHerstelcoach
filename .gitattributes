@@ -1,0 +1,13 @@
+# The hook scripts are executed by a POSIX shell. A CR in them is not cosmetic:
+# `exit 2\r` is not a number, so the shell errors instead of exiting 2 — and
+# Claude Code treats any code other than 0 or 2 as a hook *error* and lets the
+# operation proceed. A gate that fails that way fails OPEN, silently.
+#
+# Before v4.16.0 the hook logic lived inside JSON strings, where git's end-of-line
+# conversion could not reach it. It now lives in .sh files, where it can. This
+# line is what keeps that trade from costing anything: `eol=lf` pins the checkout
+# regardless of the developer's core.autocrlf, regardless of which git binary
+# performs it, and regardless of where the repo lives — which matters for a mixed
+# environment (a WSL session working on a repo checked out by Windows git) where
+# no single setting is authoritative.
+*.sh text eol=lf
