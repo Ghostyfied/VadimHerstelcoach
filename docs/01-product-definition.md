@@ -137,3 +137,13 @@ Questions asked before planning, with the answers and what they mean for scope.
 1. Write the implementation plan: platform choice, architecture, data model, milestones.
 2. Define the pilot with internal clients and the feedback rounds.
 3. Define the intake questionnaire content (can run in parallel with the build).
+
+## 7. Scope refinement (planning questions, from 2026-12-05)
+
+Answers given during planning, one question at a time. Where an answer changes
+an earlier section, this table governs; sections 1–5 are brought in line once
+the round is complete.
+
+| # | Question | Answer | Implication | Changes |
+|---|----------|--------|-------------|---------|
+| S1 | Is the app used for performance coaching only, or also for recovery? | Both: athletes following a training schedule, and clients who want to recover from something | Recovery clients are a V1 audience, as in the concept (client type sport or recovery). Whether recovery work in the app is physiotherapy treatment (a care relationship) is asked as S1b | Decision 8 ("rehab-specific wording is secondary") and the out-of-scope line "Rehab-specific goal wording and templates" are reopened |
