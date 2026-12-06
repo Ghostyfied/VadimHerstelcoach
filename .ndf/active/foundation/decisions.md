@@ -1,5 +1,23 @@
 <!-- Append new entries at top. Newest first. -->
 
+## [2026-12-06][d] — Design: how sign-in, isolation and sessions are built
+
+**Author:** /planning (ghosty session)
+**Decision.** (1) Sign-in is our own code on `@node-rs/argon2`, `otplib` and Node.js `crypto`, not the `better-auth` library. (2) Row-level security is enabled but not forced; the owner database role, which the policies do not bind, is used only by migrations, the host commands, the backup script and test factories, and the running server never has its credentials. (3) Identity lookups are four narrow database functions. (4) Failed sign-in attempts are counted per keyed hash of the email address in a table with no organisation; Key rule 1 in `CLAUDE.project.md` now names that table and the owner role's uses. (5) A session is an opaque token stored as a hash, accepted from a cookie or from an `Authorization: Bearer` header. (6) Sign-in is two screens for a practitioner: the first answers a wrong address and a wrong password alike; the second asks for the code. Requirement 12 was reworded to say so. (7) An account becomes active when its password is set; a practitioner without a confirmed second step can only reach its setup.
+**Rationale.** (1) Research found the library stores session tokens in plain text and cannot hash recovery codes, against requirement 17, and cannot apply requirement 13's limit. (2) and (3) Research showed that with `FORCE` the identity functions return nothing, and that the backup and the test factories need a role that sees all rows. (4) The counter must exist for addresses that have no account, so it cannot belong to an organisation. (5) Research found a cookie alone will not carry a session from the later app-store app. (6) A screen that asks for a code only after a correct password necessarily shows that the password was right; asking every user for a code, including clients who have none, would be worse. (7) It makes "left setup half-way" and "second step reset by the owner" one mechanism instead of two.
+**Alternatives considered.** Given in `design.md`, Approach options considered.
+**Impact.** `design.md`; requirements 6, 9, 12 to 14, 16 and 18 in `spec.md` were made exact in the same change; Key rule 1 in `CLAUDE.project.md`.
+**Open questions created.** none
+
+## [2026-12-06][c] — The owner keeps the session lengths and the password minimum
+
+**Author:** ghosty
+**Decision.** A client stays signed in for 90 days, a practitioner for 30 days with the second step at each sign-in, and a password has at least 12 characters.
+**Rationale.** Research found security guidance that asks for more: re-signing-in after 30 days for password-only accounts and more often for accounts with a second step, and 15 characters for passwords without a second step. The owner was shown the three numbers beside that guidance and kept all three, for the sake of frictionless logging; a client account opens only that client's own data.
+**Alternatives considered.** 30 days for clients; 15 characters; a shorter practitioner session. The planner's lean was to keep all three and, if one were tightened, the password length.
+**Impact.** Requirements 14 and 17 in `spec.md` stand as written. This supersedes nothing; it confirms the session lengths in the Clarify entry below. That entry's phrase "slow sign-in down" is made exact by entry [b]: a fixed 15-minute block after 5 failures.
+**Open questions created.** none
+
 ## [2026-12-06][b] — Specify: how accounts, invitations and failed sign-ins behave
 
 **Author:** /planning (ghosty session)
@@ -28,5 +46,5 @@
 **Decision.** A client stays signed in on a device for 90 days and a practitioner for 30 days, with the second step asked at each new sign-in. A practitioner who loses their authenticator signs in with a recovery code shown at setup and has the owner reset their second step; the owner's own second step is reset by a command on the host. One email address is one account with one role in one organisation. While the app runs locally its emails are delivered to a mail viewer in the containers. Repeated wrong passwords slow sign-in down for that account.
 **Rationale.** These were put to the owner as choices that stand unless objected to, and the owner answered the open decision without objecting to any of them. The long client session serves the first product goal, frictionless logging; the shorter practitioner session and the second step reflect that a practitioner account opens several people's data.
 **Alternatives considered.** S6 in `docs/01-product-definition.md` words the second step as "asked on a new device". Asking it at each new sign-in is the stricter reading and is deliberate: with a 30-day session a practitioner meets it about once a month per device either way, and it avoids remembering devices. A password-less sign-in link for clients: rejected for now because the app sends no other email and a client would depend on email delivery to train.
-**Impact.** Requirements 12 to 18 in `spec.md`.
+**Impact.** Requirements 2, 6, 7, 12 to 18 and 35 in `spec.md`.
 **Open questions created.** none

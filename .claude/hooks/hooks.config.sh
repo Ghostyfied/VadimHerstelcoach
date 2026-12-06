@@ -24,4 +24,4 @@
 #   NDF_SOURCE_ROOTS='src|tests|packages|services|apps'
 #
 # Delete the line (or the file) to fall back to the framework default.
-NDF_SOURCE_ROOTS='src|tests|test|__tests__|spec|specs|lib|app|pkg|cmd|internal|crates'
+NDF_SOURCE_ROOTS='apps|packages|e2e|deploy'
