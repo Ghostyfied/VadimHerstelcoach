@@ -1,0 +1,190 @@
+# Testing: Herstelcoach
+
+Greenfield: no test exists yet. This document sets how the project tests; the
+first feature creates the scripts and helpers it names. Commands are the ones
+in `CLAUDE.project.md` (Verification commands).
+
+## Test taxonomy
+
+| Family | Tool | Location | Target |
+|---|---|---|---|
+| Unit — pure rule functions (no database, no network), shared Zod schemas, helpers | Vitest | beside the source, `*.test.ts` | 90% of lines in rule functions and `packages/shared`; every branch of a rule that decides access, a signal, a proposal or a payment state |
+| Integration — routes, services and data access against a real PostgreSQL, through the HTTP API | Vitest, Hono's in-process request, PostgreSQL 16 | beside the source, `*.int.test.ts` | 80% of lines in `apps/api` services and data access; every route: one success case, its validation failures, and the callers the access matrix below lists for its kind; every data-access module: the organisation-isolation test Key rule 1 requires |
+| Component — React components with behaviour (forms, the training flow, lists with filters) | Vitest with Testing Library in a simulated browser environment | beside the source in `apps/web`, `*.test.tsx` | 60% of lines in `apps/web`; every form: valid submit, invalid input, failed save keeps the entered values |
+| Browser — whole paths through the running app | Playwright (Chromium, phone and desktop sizes) | `e2e/` | critical paths only, listed under Suite execution; no coverage percentage |
+
+**Access matrix.** Every route that needs a signed-in user is one of four
+kinds, and each kind is tested with the callers listed for it. A test asserts
+both the response and, when access is refused, that nothing was changed.
+
+*Kind A — a route about one client's data, open to the client and to the
+treatment team* (for example reading trainings, or the chat):
+
+1. a practitioner on the client's treatment team — allowed;
+2. a practitioner of the same organisation who is not on the team — answered "not found";
+3. a user of another organisation — answered "not found";
+4. the client themself — allowed for their own data, and the response contains no internal note or internal report;
+5. another client — answered "not found";
+6. nobody signed in — answered "not signed in";
+7. the owner, on a client whose team they are not on — answered "not found", exactly like caller 2.
+
+*Kind B — a practitioner-only route about one client* (for example changing a
+schema, writing a note or a report, confirming a sub-goal): callers 1, 2, 3, 6
+and 7 as in kind A, and in place of callers 4 and 5:
+
+8. the client themself, and any other client — "not allowed" for their own record, "not found" for another's.
+
+*Kind C — a practitioner route that is not about one client* (the client list,
+the intake submissions list, the exercise library, the agenda, availability,
+a practitioner's own settings):
+
+9. a practitioner — allowed, and the response holds only their own organisation's rows; the client list holds only clients whose team they are on;
+10. a client — "not allowed"; nobody signed in — "not signed in";
+11. a user of another organisation — never receives or changes this organisation's rows, and an identifier from this organisation is answered "not found".
+
+*Kind D — an owner-only route, whether or not it touches client data* (adding
+or removing a practitioner, organisation settings, the organisation export,
+the deletion-log entry):
+
+12. a practitioner without the owner mark, and any client — "not allowed"; nobody signed in — "not signed in";
+13. the owner of another organisation, using an identifier from this organisation — answered "not found";
+14. the owner — allowed. On the two routes that reach client data without team membership (organisation export, deletion-log entry) the test also asserts that the log entry was written and nothing else changed.
+
+*Public routes* have no signed-in caller and are outside the matrix: the intake
+submission, sign-in and its second step, password reset, accepting an
+invitation, and the payment provider's notifications. They are covered by
+their own tests: the identity-lookup test below, the sign-in and token tests
+named in the security carve-out, and the notification signature test.
+
+**Coverage** is measured with Vitest's coverage report over the full tier and
+reported at each task's close; the first feature defines the command. Rule
+functions live in files of their own (`*.rules.ts`), so the 90% target is read
+per file; the other files of services and data access are held to the 80%
+target. The targets are what the test-quality review
+weighs; falling short is a review finding, not an automatic failure of the run.
+
+**Other required tests, one per Key rule that the matrix does not reach:**
+
+- Identity lookups (Key rule 1): each lookup that runs before an organisation is known returns one row for its exact key and nothing for any other input, and a public intake submission is written only into the organisation of the intake page it came from.
+- Sensitive data (Key rule 5): integration tests capture the application log and fail if message text, note text, an intake answer, a pain value, or anything shaped like a card number or a bank account number appears in it; a test over the database schema fails on a column meant for card or bank details; the email fake fails a test whose email carries anything beyond the template, the recipient's name and email address.
+- Honest record (Key rule 3): a test scans the data-access layer and fails if any statement deletes from a client-record table, the two allowed removals being the only listed exceptions; an update to a note, a report or video feedback sets edited-at; editing a schema leaves the prescription stored with an already-logged training unchanged.
+- A practitioner decides (Key rule 4): no scheduled job can confirm a sub-goal, start a phase or change a schema; a test asserts that the job code has no path to those services. The refusal for a client caller is caller 8 of the matrix.
+- Two languages (Key rule 6): the Dutch and English translation files have identical sets of keys; component and browser tests run with a translation function that fails on a missing key. Hard-coded text in a component is caught by a lint rule where the linter offers one, and otherwise in review.
+
+## Test infrastructure setup
+
+- Tests need a PostgreSQL 16 server on the machine. Nothing else has to run: the server under test is started in-process by the tests.
+- In a cloud session the database server is installed but stopped; `pg_ctlcluster 16 main start` starts it. Probed on 2026-12-06 in this environment: the server started, reported PostgreSQL 16.15, and a row-level security policy keyed on a session setting returned only the matching organisation's row to a role without superuser rights.
+- The tests connect as the application's database role, which is not a superuser and does not own the tables, so row-level security applies to it exactly as in production. Migrations run as a separate owner role. A test that connects as a superuser proves nothing about isolation and is not allowed.
+- The first feature provides one command that creates the two roles and a migrated template database, and from it one database per test worker and one for the browser tests, and documents it in the README.
+- Browser tests start the web app and the server themselves against their own database. Chromium is pre-installed in cloud sessions; the first feature confirms that its build matches the Playwright version it installs.
+- No test needs Docker. The containers are checked separately (see Known testing gaps).
+
+## Test data conventions
+
+- Test data is built by small factory functions in code (`makeOrganisation`, `makeClient`, …), one per table, kept in one test-support module per app. Each takes only the fields the test cares about and fills the rest with valid values. No fixture files and no shared seed database.
+- Every integration test creates what it needs, including at least a second organisation whenever it tests data access, and never relies on data another test left behind.
+- Two connections per test: the factories insert through the owner role, which the policies do not restrict, and commit; the code under test runs on its own connection as the application role. That is what lets a test create a second organisation's rows and then prove the application role cannot reach them.
+- Isolation between tests: the owner connection empties the tables before each test. Test files run in parallel, each worker against its own database; tests within a file run one after the other.
+- Names, email addresses and health details in tests are invented. No real person's data is ever used in a test or a fixture.
+- Time is injected: code that depends on "now" (inactivity, 90 days, 6 months, week x of y) takes a clock, and tests set it. No test sleeps or depends on the real date.
+
+## Mocking conventions
+
+- The database is never mocked. Data access and routes are tested against the real PostgreSQL.
+- Our own modules are not mocked, and data access is never faked. The one exception is in component tests of the web app: its calls to our own API are answered by a fake at the HTTP boundary, and every faked response must parse with the shared Zod schema for that route — or, for a faked error, with the shared schema of the one error shape — so a fake cannot drift from the real API. A rule worth testing on its own is written as a pure function that takes its data as arguments and is unit tested; a service that reads or writes data is tested in an integration test.
+- External services are reached through one adapter module each (payment provider, email sending, file storage). Tests replace the adapter with an in-memory fake that records what was asked of it. The email fake lets a test assert the template name and that the body contains no user-written text.
+- A fake or mock of an external API's response names its contract source in the test: the provider's documentation URL, or the values recorded from a real call in the provider's test mode. A mock with no source is marked "no source — implementation-derived".
+- The payment provider's incoming notifications are tested with recorded example payloads from its documentation, including a payload with a wrong signature, which must be rejected.
+
+## Framework-trust
+
+Not tested, because the library's own tests cover it:
+
+- React's rendering, hooks lifecycle and reconciliation; Vite's bundling.
+- Hono's routing and middleware dispatch as such.
+- Drizzle's SQL generation for ordinary queries, and drizzle-kit's generation of migration files.
+- Zod's parsing behaviour for its built-in types.
+- PostgreSQL's own behaviour: constraints, transactions, the row-level security engine.
+- Playwright's and Vitest's own machinery.
+- The translation library's lookup and fallback behaviour.
+
+**Security carve-out — always in test scope, whatever library is involved:**
+our configuration and use of anything where a silent failure would be a
+security incident. That includes: the row-level security policies we write and
+that the application role is subject to them; the shared authorisation function
+and every route's call to it; sign-in, the second sign-in step, sessions,
+password reset and invitation tokens, including expiry and reuse; the Zod
+schemas at every API boundary; the allow-list that keeps internal notes and
+internal reports out of client responses; verification of the payment
+provider's notification signatures; upload limits and file-type checks; the
+owner's export and deletion-log entries; and that logs and emails contain no
+sensitive content. It also includes how passwords are hashed, how secrets
+(session tokens, the authenticator secret of the second step, provider keys)
+are stored and compared, and sign-in attempt limiting if it is built. A library
+is trusted only for its internals, such as the hashing algorithm itself; that
+we call it, with which settings, and what we do with its answer is tested.
+
+## Quality evaluation criteria
+
+Beyond "the tests pass", a task's result is good when:
+
+- Each acceptance criterion has a test that fails if the behaviour is removed; a test that passes with the implementation deleted is a defect.
+- Access rules are tested by trying to break them (the access matrix), not only by using them correctly.
+- A rule about time is tested on both sides of its boundary: the day before and the day of.
+- "Not reported" is tested as empty: a bare "done" leaves effort and pain null, and no chart or signal treats null as a value.
+- Interface work is checked in both languages and at a phone and a desktop width, and no text falls back to a translation key.
+- A client reaches today's training in at most two taps; a browser test counts them.
+- A screen is usable within two seconds on a phone with a normal mobile connection. This is measured at the pilot, not asserted in the suite (see Known testing gaps).
+
+## Verification recipes
+
+How an acceptance criterion is verified against a ground truth a unit test
+cannot capture. Each recipe is linear: one method, one run. The methods below
+are illustrations for the first feature to make real; none has been run yet,
+and every recipe is `unproven` until a task runs it and records that here.
+
+<!-- rendered-output check (heavy, linear) — unproven
+     method: start the web app and server against the browser-test database, open the page in Chromium through Playwright at the stated width, and read the element's computed style or measured box — or capture the page — then compare with the RE-OPENED reference.
+     ground-truth reference: for look and feel, `Herstelcoach-concept-v0.2.html`, opened in the same browser at the same width; the feature's design.md element checklist says which elements are binding and which divergences are intended (the concept predates several scope decisions, and its brand colours are placeholders). An unrecorded divergence is a finding.
+     sister surfaces: the practitioner and client views of the same thing (a schema, a training, a chat thread) are checked against each other where a task touches one of them.
+     preconditions: PostgreSQL running; Chromium; the page reachable without real credentials (a test account created by the factories).
+     cost/secrets: one render; reuse a running dev server if one is up; no project secrets needed. -->
+
+<!-- real-system exercise (heavy, linear) — unproven
+     method: drive the running server once through its HTTP API and read the response and the resulting database state. Behaviour that can only be observed in the browser uses the rendered-output check instead. A step on the payment provider's own test page is done by the owner by hand; the recipe then reads the resulting state.
+     ground-truth reference: the observable behaviour the feature's design.md names (status code, response fields, rows written, log entry present).
+     preconditions: PostgreSQL running; for the payment provider, its test mode and a test key; for email, the in-memory fake or a local mail catcher.
+     cost/secrets: a single run. A real provider key or any `.env` content requires the owner: the recipe states so and stops rather than guessing. -->
+
+<!-- container check (heavy, linear) — unproven, cannot run in a session without a Docker daemon
+     method: build the images and start the Compose stack once, wait for the health checks, and request the app's health endpoint and its sign-in page.
+     ground-truth reference: every container reports healthy and both requests succeed.
+     preconditions: a running Docker daemon. Cloud sessions have the Docker client but no daemon (checked 2026-12-06), so this recipe runs on the owner's machine or the host, and a task that needs it says so.
+     cost/secrets: one build and one start; the example environment file only. -->
+
+## Suite execution
+
+- **Fast tier — every commit.** Unit and component tests only: no database, no browser; the command excludes the `*.int.test.ts` files. The first feature sets `FAST_TESTS` in `.claude/hooks/pre-commit-tests.sh` to this command (`pnpm test:fast`). That script already refuses a commit once code exists and no command is set.
+- **Full tier — once per task, on the task's final code.** `pnpm test` (unit, component and integration, with PostgreSQL), then `pnpm lint` and `pnpm typecheck`.
+- **Running chosen tests.** `pnpm vitest run <files>` runs chosen test files; `pnpm vitest related <source files> --run` runs the tests that import the given source files. Both forms are from Vitest's documented command line and are confirmed against the installed version when the first feature sets the suite up.
+- **Browser tests — once per task that changes a screen or a critical path, never per fix round.** `pnpm e2e`. A task that changes no screen and no route on a critical path does not run them.
+- **Never run the browser tests at the same time as the Vitest integration tests against the same database.** They use separate databases; where a session has only one, they run one after the other.
+- **Critical paths the browser tests cover**, each added by the feature that builds it:
+  1. sign-in, including the second step for a practitioner, and sign-out;
+  2. a client opens the app, reaches today's training in at most two taps, taps "done", and the practitioner sees the training as an open item;
+  3. a practitioner changes a schema and the client's next training shows the change;
+  4. a chat message from client to team and back, and "handled" clearing the open items for a second practitioner;
+  5. a practitioner who is not on the team cannot reach the client;
+  6. an intake submission from the public page reaching the submissions list, and its conversion into a client;
+  7. a payment request paid and shown as paid. In the suite the payment provider adapter is replaced by its fake, including a fake hosted payment page, so no key and no network are needed. Paying through the provider's real test page is the real-system exercise recipe, run with the owner's test key. The details of this path are settled when the provider is chosen.
+
+## Known testing gaps
+
+- **Containers.** Cloud sessions cannot build or start the Docker containers. Compensation: the container check recipe is run by the owner, or on the host, before the first pilot version is used; until a task records such a run, the deployment files are untested.
+- **Speed.** The two-second criterion is not asserted automatically. Compensation: measured by hand on a real phone during the pilot's first feedback round.
+- **Real payment provider.** The suite uses a fake of the provider and recorded payloads; the provider's own test mode is exercised only through the real-system recipe with the owner's test key, and real money never moves in a test. Compensation: that recipe is run once the provider is chosen, and the owner makes one supervised real payment of a small amount before payments are offered to clients.
+- **Real email delivery.** Tests assert what would be sent, not that it arrives. Compensation: the owner receives a real invitation email during setup of the host.
+- **Real devices.** Browser tests run in Chromium at phone and desktop sizes, not on physical iPhones or in Safari. Compensation: the pilot's practitioners and clients use their own phones; device-specific problems are collected in the feedback rounds.
+- **Accessibility.** No automated accessibility checks are planned for version one.
+- **Usability.** "No odd user paths" and "logged a training without being helped" are judged in the pilot, not by tests.
