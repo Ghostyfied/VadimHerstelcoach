@@ -58,9 +58,10 @@ nobody signed in — "not signed in". Signing out is accepted from a session of
 any kind.
 
 *Session kinds.* A practitioner who has entered only a password holds a
-second-step or setup session, not a full one. Every registered route is called
-with each of those two kinds of session and must refuse, except the routes the
-feature's design lists for that kind.
+second-step or setup session, not a full one. Every registered route that is not
+public is called with each of those two kinds of session and must refuse,
+except the routes the feature's design lists for that kind. Public routes take
+no notice of a session.
 
 *Public routes* have no signed-in caller and are outside the matrix: the intake
 submission, sign-in, password reset, accepting an invitation, and the payment
@@ -78,7 +79,7 @@ weighs; falling short is a review finding, not an automatic failure of the run.
 **Other required tests, one per Key rule that the matrix does not reach:**
 
 - Schema checks (Key rules 1 and 3): one test reads the database's catalogue and fails unless every table, bar the exceptions named on the list beside the test, has row-level security enabled with a policy that has both a `USING` and a `WITH CHECK` part, every foreign key between organisation tables includes the organisation, and the application role's grants and the `SECURITY DEFINER` functions are exactly those on a list kept beside the test. A feature that adds a table, a grant or an identity lookup extends that list in the same change.
-- Owner role (Key rule 1): a test over the server's imports fails if anything but the host commands and the migration runner uses the owner database role, and a test over the Compose configuration fails if the server's container is given that role's secret.
+- Owner role (Key rule 1): a test over the server's imports fails if anything but the host commands and the migration runner uses the owner database role, and a test over the Compose configuration fails if the server's container is given that role's secret or the database superuser's.
 - Identity lookups (Key rule 1): each lookup that runs before an organisation is known returns one row for its exact key and nothing for any other input, and a public intake submission is written only into the organisation of the intake page it came from.
 - Sensitive data (Key rule 5): integration tests capture the application log and fail if message text, note text, an intake answer, a pain value, or anything shaped like a card number or a bank account number appears in it; a test over the database schema fails on a column meant for card or bank details; the email fake fails a test whose email carries anything beyond the template, the recipient's name and email address.
 - Honest record (Key rule 3): a test scans the data-access layer and fails if any statement deletes from a client-record table, the two allowed removals being the only listed exceptions; an update to a note, a report or video feedback sets edited-at; editing a schema leaves the prescription stored with an already-logged training unchanged.
