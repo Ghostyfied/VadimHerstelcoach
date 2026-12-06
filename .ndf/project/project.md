@@ -30,9 +30,12 @@ as WhatsApp with one structured place for chat, reports and notes.
    exactly one organisation, and nothing is ever read or changed across
    organisations.
 2. **Access follows the treatment team.** A practitioner reaches a client's data
-   only while on that client's treatment team. The one exception: the owner can
-   export the organisation's data and carry out a deletion request for any
-   client, and each use is recorded in the app's log: the app writes the export
+   only while on that client's treatment team. Two exceptions, both for the
+   owner alone. The owner can export the organisation's data and carry out a
+   deletion request for any client. And the owner has a team overview — every
+   client's name and treatment team, nothing else — from which the owner can
+   change any client's team. Each export, each deletion and each team change the
+   owner makes there is recorded in the app's log: the app writes the export entry and the team-change
    entry, the owner enters the deletion entry. A client reaches only their own
    data, and never sees internal notes or internal reports in their screens.
 3. **The record stays honest.** Nothing in a client's record is deleted or
@@ -57,10 +60,13 @@ as WhatsApp with one structured place for chat, reports and notes.
 - One organisation with practitioners (each with a role label) and clients.
 - One practitioner role, plus an owner mark on one practitioner. Owner-only:
   adding and removing practitioners, organisation settings (payment provider,
-  intake questions), handling deletion requests and organisation-wide export.
-  The last two reach every client and are the one exception to team-scoped access
-  (principle 2); the owner cannot open or browse clients outside their own
-  teams in the normal screens.
+  intake questions), handling deletion requests, organisation-wide export, and
+  the team overview: every client's name and treatment team, from which the
+  owner can add or remove team members for any client. The last three reach
+  every client and are the exceptions to team-scoped access (principle 2).
+  Beyond the name and team in that overview, the owner cannot open or browse
+  clients outside their own teams; to read a client's record the owner must be
+  on the team, and adding themself is recorded like any other team change.
 - Sign-in with email and password, with a second step (authenticator app code)
   for practitioners. Accounts are created by invitation only.
 - A treatment team per client, which decides which practitioners reach that
@@ -91,8 +97,9 @@ as WhatsApp with one structured place for chat, reports and notes.
 - A deletion on a person's request has no screen in the app. Until retention
   rules exist, the owner carries it out by hand, outside the normal screens,
   and enters it in the app's log.
-- A log in the app of every owner export, written by the app, and every
-  deletion on request, entered by the owner: who, what and when.
+- A log in the app of every owner export and every team change the owner
+  makes from the team overview, both written by the app, and every deletion on
+  request, entered by the owner: who, what and when.
 - Author, time and edit marks on notes, reports and video feedback.
 
 **Practitioner side**

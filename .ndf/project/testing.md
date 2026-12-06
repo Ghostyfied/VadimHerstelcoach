@@ -44,11 +44,11 @@ a practitioner's own settings):
 
 *Kind D — an owner-only route, whether or not it touches client data* (adding
 or removing a practitioner, organisation settings, the organisation export,
-the deletion-log entry):
+the deletion-log entry, the team overview and its team changes):
 
 12. a practitioner without the owner mark, and any client — "not allowed"; nobody signed in — "not signed in";
 13. the owner of another organisation, using an identifier from this organisation — answered "not found";
-14. the owner — allowed. On the two routes that reach client data without team membership (organisation export, deletion-log entry) the test also asserts that the log entry was written and nothing else changed.
+14. the owner — allowed. On the three paths that reach client data without team membership (organisation export, deletion-log entry, team overview) the test also asserts that the log entry was written — for the team overview, on each team change — and nothing else changed, and that the team overview's response holds only each client's name and treatment team.
 
 *Public routes* have no signed-in caller and are outside the matrix: the intake
 submission, sign-in and its second step, password reset, accepting an
@@ -118,7 +118,9 @@ password reset and invitation tokens, including expiry and reuse; the Zod
 schemas at every API boundary; the allow-list that keeps internal notes and
 internal reports out of client responses; verification of the payment
 provider's notification signatures; upload limits and file-type checks; the
-owner's export and deletion-log entries; and that logs and emails contain no
+owner's export, deletion-log and team-overview paths, including that the
+team overview returns only names and teams and that each team change writes
+its log entry; and that logs and emails contain no
 sensitive content. It also includes how passwords are hashed, how secrets
 (session tokens, the authenticator secret of the second step, provider keys)
 are stored and compared, and sign-in attempt limiting if it is built. A library
