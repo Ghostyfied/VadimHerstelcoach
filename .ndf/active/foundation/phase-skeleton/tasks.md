@@ -221,10 +221,10 @@ run browser tests.
 - The checks pass on the migrated database with the expected description of this phase: one table, no exception, no function.
 - Each rule under "What the schema checks read" in `design.md` (Data model) is shown failing, by name, on something the test makes through the owner connection inside a transaction it rolls back: a table without row-level security; a policy with only a reading condition; a policy whose condition is `true`; a policy on another column; a second policy; a policy for another role; an `organisation_id` that may be null; a foreign key without the organisation; a grant not on the list; a grant to everyone; a view; a function not on the list; a further schema.
 - The expected policy expression is read back from the catalogue for a policy made with `isolationPolicy`, not written by hand, so PostgreSQL's own spelling of it cannot make the check brittle.
-- The role-attribute rules are those Task 6 already asserts on the real role; here the checker is shown to report a role given one right too many, on a throwaway role made and dropped inside the rolled-back transaction.
+- The role-attribute rules are those Task 6 asserts on the real role. Here the checker is shown to report a role with one right too many — once for each right — from a description of a role that the test writes out by hand: the function that judges the role takes what was read from the catalogue as its input, so no role has to be created, which the owner role may not do.
 
 **Test plan:**
-- Integration only. After the test, the catalogue is unchanged — asserted by running the passing check once more at the end.
+- Integration for everything read from the database; the role-attribute failure cases are unit cases on hand-written descriptions. After the test, the catalogue is unchanged — asserted by running the passing check once more at the end.
 - Parked finding to settle when this task opens: the failure cases for an extra schema and for the role attributes were missing from the spec's list (`open-questions.md`, parked list).
 
 ---
