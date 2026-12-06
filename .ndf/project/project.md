@@ -30,13 +30,18 @@ as WhatsApp with one structured place for chat, reports and notes.
    exactly one organisation, and nothing is ever read or changed across
    organisations.
 2. **Access follows the treatment team.** A practitioner reaches a client's data
-   only while on that client's treatment team. A client reaches only their own
+   only while on that client's treatment team. The one exception: the owner can
+   export the organisation's data and carry out a deletion request for any
+   client, and each use is recorded in the app's log: the app writes the export
+   entry, the owner enters the deletion entry. A client reaches only their own
    data, and never sees internal notes or internal reports in their screens.
 3. **The record stays honest.** Nothing in a client's record is deleted or
    silently changed from inside the app. Every note, report and piece of
    feedback shows who wrote it and when, and an edit is marked. The only
-   deletions are the approved ones: execution video files after 6 months, and
-   intake submissions that did not lead to a client.
+   deletions are the approved ones: execution video files after 6 months,
+   intake submissions that did not lead to a client, and a deletion the owner
+   carries out by hand on a person's request and then enters in the app's log
+   (principle 2).
 4. **The app stores only what a person entered, and a practitioner decides.** A
    value nobody reported stays empty. The app may propose a reached sub-goal or
    the next phase, but never confirms one, and never changes a schema by itself.
@@ -52,7 +57,10 @@ as WhatsApp with one structured place for chat, reports and notes.
 - One organisation with practitioners (each with a role label) and clients.
 - One practitioner role, plus an owner mark on one practitioner. Owner-only:
   adding and removing practitioners, organisation settings (payment provider,
-  intake questions), deletion requests and organisation-wide export.
+  intake questions), handling deletion requests and organisation-wide export.
+  The last two reach every client and are the one exception to team-scoped access
+  (principle 2); the owner cannot open or browse clients outside their own
+  teams in the normal screens.
 - Sign-in with email and password, with a second step (authenticator app code)
   for practitioners. Accounts are created by invitation only.
 - A treatment team per client, which decides which practitioners reach that
@@ -80,6 +88,11 @@ as WhatsApp with one structured place for chat, reports and notes.
 **Client record**
 - Ended clients are archived, not removed.
 - A full-record export per client, internal notes included.
+- A deletion on a person's request has no screen in the app. Until retention
+  rules exist, the owner carries it out by hand, outside the normal screens,
+  and enters it in the app's log.
+- A log in the app of every owner export, written by the app, and every
+  deletion on request, entered by the owner: who, what and when.
 - Author, time and edit marks on notes, reports and video feedback.
 
 **Practitioner side**
@@ -154,7 +167,9 @@ Out of scope for version one:
 - A complete retention and deletion policy. Only three rules exist: nothing in
   a client's record is deleted from inside the app; execution video files are
   deleted 6 months after upload; intake submissions that did not lead to a
-  client are deleted on decline or after 90 days.
+  client are deleted on decline or after 90 days. A deletion on a person's
+  request falls under the first rule: it is not done from inside the app, but
+  by the owner by hand, who then enters it in the app's log.
 
 ## Definition of done for version one
 
@@ -193,7 +208,8 @@ Approved so far: nothing in a client's record is deleted from inside the app;
 execution video files are deleted 6 months after upload; unconverted intake
 submissions are deleted on decline or after 90 days. How long an archived
 client's record is kept, and how a deletion request is carried out, are
-undefined. Until defined, the owner handles a deletion request by hand.
+undefined. Until defined, the owner handles a deletion request by hand,
+outside the normal screens, and enters it in the app's log.
 
 ## [OPEN] Which payment provider collects the payments?
 
