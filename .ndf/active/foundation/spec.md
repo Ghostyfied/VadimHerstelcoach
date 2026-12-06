@@ -134,6 +134,59 @@ Decisions from Clarify:
 - *Discretionary:* session lengths, recovery codes, the owner's reset, one email address per account, the local mail viewer and the limit on failed sign-ins stood without objection when put to the owner; the remaining details in requirements 7 to 18 are the planner's. All are recorded in `.ndf/active/foundation/decisions.md`.
 - *Deferred:* the email service for the real host, and who runs the container check — both in `open-questions.md`.
 
+## Research findings (when Research ran)
+
+Taken on 2026-12-06 against Node.js 24.23.0, PostgreSQL 16.15 and the package
+versions named in each line. "Probe" means run this session in a throwaway
+directory or database outside the repository, removed or dropped afterwards.
+
+**Environment**
+
+- Node.js 24.23.0 downloads from nodejs.org and runs in the build environment, whose default is Node.js 22.23.5; `nvm` is present. (Probe: downloaded the linux-x64 archive and ran `node -v`.)
+- PostgreSQL 16.15 is installed and starts with `pg_ctlcluster 16 main start`. The Docker client is installed and no daemon runs. (Probe.)
+- `docker compose config -q` (Compose 5.7.1) validates a Compose file without a daemon: it caught an unknown key, an undefined service and a missing required variable. (Probe by the structure research.)
+
+**Isolation in the database**
+
+- With drizzle-orm 0.45.4 and pg 8.23.1, a policy `organisation_id = nullif(current_setting('app.organisation_id', true), '')::uuid` with the same `WITH CHECK`, and `select set_config('app.organisation_id', $1, true)` as the first statement inside `db.transaction`, kept two organisations apart across 200 interleaved transactions on a 2-connection pool: 0 leaks, and the setting read `''` on every pooled connection afterwards. Outside a transaction the application role read 0 rows and its insert was refused. Inserting a row for the other organisation and moving an own row to it were refused; updating and deleting the other organisation's rows affected 0 rows. (Probe.)
+- `FORCE ROW LEVEL SECURITY` binds the table owner too: the owner's insert without the setting was refused. Without `FORCE` the owner role reads and writes all rows. (Probe.)
+- A plain `SET` of the setting leaked into the next transaction on the same connection; the transaction-local form did not. (Probe by the pitfalls research.)
+- drizzle-kit 0.31.11 `generate` emits `ENABLE ROW LEVEL SECURITY` and `CREATE POLICY … TO <role>` from `pgPolicy`, `pgRole(...).existing()` and `.enableRLS()`. It emits no grants, no `FORCE` and no role creation. Grants written in a custom migration and applied by drizzle's migrator as owner left the application role unable to delete, and unable to update an audit-log row. (Probe by the structure research.)
+- A `SECURITY DEFINER` SQL function owned by the owner role, with `SET search_path = pg_catalog, pg_temp`, `LIMIT 1` and execute revoked from PUBLIC, returned one row for the exact email address of either organisation to the application role with no organisation set, and nothing for `%`, an unknown address or null; a shadowing temporary table changed nothing. With `FORCE` on the table the function returned nothing. (Probe by the structure research.)
+- A duplicate email address raises the same unique-violation error (23505) whether the existing row is in the caller's organisation or another, and the error shows no key value to the application role. (Probes by both researches.)
+- Unique and foreign-key checks, and `TRUNCATE`, are not subject to policies. (PostgreSQL 16 documentation, "Row Security Policies".)
+
+**Sign-in building blocks**
+
+- better-auth 1.7.29 stores session tokens in plain text with no option to hash them (`createSession` and `findSession` in its `db/internal-adapter`; probe: the client's token equals the stored one), and its recovery codes can be stored plain or encrypted but not hashed (`plugins/two-factor/backup-codes`). Both conflict with requirement 17.
+- In the same version: a correct password answers differently from a wrong one before the second step (probe; conflicts with requirement 12); session lifetime is one global setting; the rate limiter counts per IP address and path, and the two-factor lockout per account, so unknown addresses are not counted (conflicts with requirement 13); its Drizzle adapter takes one fixed database handle with no per-request context, so its tables cannot sit behind the per-transaction setting. Its organisation invitations need a signed-in user. (Source read by the sign-in research.)
+- `@node-rs/argon2` 2.2.2 hashes and verifies on Node.js 24; Node.js 24 also has a built-in `crypto.argon2` (added in 24.7.0) that returns raw bytes. `otplib` 13.6.0 produces codes another implementation accepts. (Probe and Node.js 24 documentation, by the sign-in research.)
+
+**Project structure**
+
+- TypeScript 7.0.2's `tsc` is a native binary. A root `tsconfig.json` with `files: []` and `references`, each package `noEmit` without `composite`, type-checks the whole workspace with `tsc -b` and writes only a build-info file. (Probe.)
+- The shared package can be consumed as source — `exports` pointing at `./src/index.ts`, `.ts` import extensions, `erasableSyntaxOnly` — by `tsc`, Vitest 5.1.2, `vite build` (Vite 8.4.1) and plain `node` running the server's TypeScript entry file. Node.js refuses to strip types from files under `node_modules`, so the server's container image must keep the workspace layout. (Probe.)
+- Vitest 5.1.2 `test.projects` separates a unit project (node), a web project (jsdom) and an integration project with its own `globalSetup`; running only the first two started no database setup. `VITEST_POOL_ID` runs from 1 to the worker count and is reused across files. Cloning a migrated template database three times took 57 ms. (Probe.)
+- Hono 4.13.23 catches a handler's error inside its compose step and sets `c.error`, so a middleware's `await next()` resolves: a middleware that wraps the request in a transaction committed a throwing handler's insert, and rolled it back only when it threw after `next()` on seeing `c.error`. A streamed response body ran after the commit, and a database handle kept from an ended transaction read another organisation's row during that organisation's transaction. `app.request()` runs the app without a server. (Probe and Hono source `compose`.)
+- An owner-role `pg_dump` restored into an empty database reproduced rows, policies, grants and functions; a dump as the application role failed. The roles must exist before a restore (not probed). Scripts that read only the standard connection variables work against a plain PostgreSQL. (Probe.)
+- i18next 27.2.11 `createInstance()` with `initAsync: false` rendered both languages synchronously in Node.js from shared JSON files; `saveMissing` with a throwing `missingKeyHandler` threw on a missing key in Node.js and in a React render. (Probe.)
+
+**What the documentation says, as read by the pitfalls research**
+
+- Sessions: OWASP's Session Management cheat sheet asks for a `__Host-` prefixed, `Secure`, `HttpOnly`, `SameSite` cookie, a new token at sign-in and again after the second step, and only a hash of the token stored. Hono's CSRF middleware does not check JSON requests. NIST SP 800-63B-4 asks for re-authentication after 30 days for password-only sessions and more often for sessions with a second step; the page was read only in part, and the owner was told that 90 days for clients is beyond that guideline.
+- Passwords: OWASP and NIST call passwords under 15 characters weak when there is no second step, which is the client's case; the owner was told.
+- Second step: OWASP's Multifactor cheat sheet and RFC 6238 ask for the secret to be encrypted with a key kept outside the database, a code to be refused once it has been accepted, one time step of drift either way, and failures to count toward the limit.
+- Links: OWASP's Forgot Password cheat sheet asks for random tokens stored as hashes with an expiry, links built from a configured address and never from the request's host, the same message and timing for unknown addresses, and that a reset keeps working while sign-in is blocked.
+- Later app-store app: Capacitor 9 serves the app from `capacitor://localhost` or `https://localhost`, and iOS blocks third-party cookies by default, so a cookie alone will not carry a session from that app to the API.
+- Installing: Chrome needs HTTPS and a manifest with a name, 192 and 512 pixel icons, a start address and a display mode, and no service worker (MDN, web.dev). iOS has no requirements; an installed app there keeps its own storage, and links in emails open the browser, so an invitation is completed in the browser and the person signs in again in the installed app (firt.dev, a third-party page).
+- Containers: the official `postgres:16` image keeps its data at `/var/lib/postgresql/data` and reads a password from a file; Compose can pass secrets as files and order start-up on health and on a one-shot service finishing; Caddy obtains certificates for a domain name and none for a local address. PostgreSQL logs a failing statement without its values by default.
+
+**Not verified**
+
+- Whether the Caddy configuration is valid: running a downloaded Caddy was not possible in the build environment.
+- That the transaction-local setting is safe behind a connection pooler in transaction mode; none is planned.
+- How a Capacitor web view treats `SameSite` cookies beyond the documented iOS block.
+
 ## Impact analysis (brownfield only)
 
 No application code exists. The feature changes these existing files:
