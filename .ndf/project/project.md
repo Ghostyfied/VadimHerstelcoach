@@ -1,0 +1,219 @@
+# Herstelcoach
+
+## Project description
+
+Herstelcoach is a coaching application for a small team of practitioners — a
+physio, a strength trainer and a technique analyst — and their athlete clients,
+including athletes with a small injury. A client buys a guidance trajectory. The
+team builds a training plan, the client trains and logs, and the team follows
+up, adjusts and communicates, all inside one application that works on phone and
+on PC. It exists to keep athletes training between sessions, to give the team
+one triage overview of who needs attention, and to replace loose channels such
+as WhatsApp with one structured place for chat, reports and notes.
+
+- **Owner:** the practitioners' own team. It is their product; the team decides
+  scope and priorities.
+- **Version one users:** one organisation, at most 3 practitioners, about 10
+  clients, piloted with internal clients.
+- **The app is the record** of what the team noted and reported about a client.
+- **Tie-breaker for scope choices:** quality and stability rank above feature
+  count.
+- **Detail and history:** the agreed version-one scope, with every answer behind
+  it, is in `docs/01-product-definition.md` (section 4 for the scope, section 7
+  for the answers). The original clickable concept is
+  `Herstelcoach-concept-v0.2.html`; it predates several scope decisions and is
+  not a specification.
+
+## Principles
+
+1. **One organisation never sees another's data.** Everything stored belongs to
+   exactly one organisation, and nothing is ever read or changed across
+   organisations.
+2. **Access follows the treatment team.** A practitioner reaches a client's data
+   only while on that client's treatment team. A client reaches only their own
+   data, and never sees internal notes or internal reports in their screens.
+3. **The record stays honest.** Nothing in a client's record is deleted or
+   silently changed from inside the app. Every note, report and piece of
+   feedback shows who wrote it and when, and an edit is marked. The only
+   deletions are the approved ones: execution video files after 6 months, and
+   intake submissions that did not lead to a client.
+4. **The app stores only what a person entered, and a practitioner decides.** A
+   value nobody reported stays empty. The app may propose a reached sub-goal or
+   the next phase, but never confirms one, and never changes a schema by itself.
+5. **Sensitive data stays where it belongs.** Client data is stored inside the
+   EU. The app never stores bank or card details; paying happens on the payment
+   provider's own page. Emails carry no message text and no health detail.
+
+## Scope
+
+### Version one
+
+**Organisation, accounts and access**
+- One organisation with practitioners (each with a role label) and clients.
+- One practitioner role, plus an owner mark on one practitioner. Owner-only:
+  adding and removing practitioners, organisation settings (payment provider,
+  intake questions), deletion requests and organisation-wide export.
+- Sign-in with email and password, with a second step (authenticator app code)
+  for practitioners. Accounts are created by invitation only.
+- A treatment team per client, which decides which practitioners reach that
+  client, including prices and payments.
+- Interface in Dutch and English, chosen per user. Content the team writes is
+  stored once, in the language it was written in.
+
+**Intake**
+- A public intake questionnaire in Dutch and English. Submitting guarantees
+  nothing; it can lead to an intake conversation.
+- A submissions list for all practitioners: review, then contact the person or
+  decline. After the conversation a practitioner creates the client and the
+  trajectory, and the answers join the client's record.
+- Declining deletes the answers; a submission nobody acted on is deleted after
+  90 days.
+
+**Trajectories and payments**
+- A trajectory per client with a custom duration and a package or custom price.
+- A record of what is owed and paid, including payments marked as received by
+  hand.
+- Online collection through a payment provider: payment requests the client
+  pays in the app, and automatic charges on a schedule after the client gives
+  permission once. The practitioner chooses the mode per trajectory.
+
+**Client record**
+- Ended clients are archived, not removed.
+- A full-record export per client, internal notes included.
+- Author, time and edit marks on notes, reports and video feedback.
+
+**Practitioner side**
+- Client list with filters (all, open items, needs attention) and a shared
+  "handled" state per client.
+- Signals: nothing logged for a set number of days; more pain reported.
+- Client overview with activity feed and session reports, written for the
+  client or as internal.
+- Schema editor: several named workouts per client assigned to weekdays, with
+  blocks, exercises, sets, repetitions or seconds, and weight.
+- Goals: main goal, phases and sub-goals; the app proposes, a practitioner
+  confirms; goal structures can be saved as templates.
+- Progress per exercise with effort and pain, as chart or table.
+- Review of client execution videos with written feedback.
+- One chat per client shared with the whole treatment team, with quick replies
+  and an inactivity reminder message.
+- Internal notes and internal reports.
+- An organisation-wide exercise library with a "mine" filter, favourites, copy
+  and adapt, and optional video. It starts empty.
+- Agenda with weekly availability, free slots, and appointments a practitioner
+  books, changes or cancels.
+- Settings for the inactivity threshold and for online hours, which clients see
+  as information only.
+
+**Client side**
+- A today screen that reaches today's workout in at most two taps and lists what
+  changed since the last visit.
+- A training flow with instructions and optional video. Tapping "done" is the
+  client's statement that they trained as prescribed: it stores the prescribed
+  sets, marked "as prescribed". The client can edit the sets; effort, pain, a
+  note and a video upload are optional, and effort and pain stay empty unless
+  the client reports them. Every set is stored.
+- A read-only agenda with training days and appointments.
+- Chat with the treatment team, also after the trajectory ends.
+- Progress per exercise and toward the current phase, trajectory status, and the
+  client's own price and open amount.
+- Readable session reports.
+- Read-only access to their own history after the trajectory ends.
+- The same screens on a PC, laid out wider.
+
+### Later, beyond version one
+
+Not built in version one, but the direction the product is expected to take, so
+version-one choices should not close it off:
+
+- Selling to other practices: several organisations on one installation, with
+  administration across them.
+- An app-store app for phones, next to the web version.
+- Push notifications and reminders.
+- Role-specific permissions for practitioners.
+- English content and translation of team-written content.
+- A complete retention and deletion policy.
+
+## Out of scope
+
+Out of scope for version one:
+
+- Full rehabilitation tracks for heavily injured patients.
+- Clients planning extra trainings, swapping exercises, changing weights,
+  booking appointments or ticking sub-goals.
+- Push notifications, notification emails, and training-day or appointment
+  reminders.
+- Auto-reply outside online hours.
+- Offline use.
+- Integration with a practice system.
+- Translation fields for content, and goal or exercise content shipped with the
+  app.
+- Private library exercises.
+- Role-specific permissions beyond the owner mark.
+- Administration of multiple organisations, and selling to other practices.
+- An app-store app.
+- A complete retention and deletion policy. Only three rules exist: nothing in
+  a client's record is deleted from inside the app; execution video files are
+  deleted 6 months after upload; intake submissions that did not lead to a
+  client are deleted on decline or after 90 days.
+
+## Definition of done for version one
+
+1. At least two feedback rounds with internal clients, each after at least two
+   weeks of real use, with all three practitioners taking part.
+2. No major bug open: no entered data lost or shown wrongly, nobody sees data
+   they should not see, and logging a training, changing a schema, sending a
+   chat message and paying can all be completed.
+3. A client reaches today's training in at most two taps, and every pilot
+   client has logged a training without being helped.
+4. A screen is usable within two seconds on a phone with a normal mobile
+   connection.
+5. For the first pilot version, hosting, storage and email together cost under
+   50 euros a month, not counting payment provider fees. The ceiling applies to
+   the pilot only; spend may grow with use afterwards.
+
+## Open questions (cross-feature)
+
+<!-- Append new entries at top. Newest first. -->
+
+## [OPEN] Does the physio's work with small injuries carry a legal treatment-file duty?
+
+**Author:** /planning (ghosty session)
+The app is the only record of what the team noted about a client, and one
+practitioner is a physio working with athletes who have a small injury. If that
+work counts as treatment, a fixed retention period and a client's right to see
+the whole file may apply. The team's physio is to confirm with their
+professional association. Principle 3 and the full-record export are compatible
+with either outcome; the answer decides the retention policy and may change what
+"internal" means for a physio's notes.
+
+## [OPEN] What are the retention and deletion rules beyond the three that exist?
+
+**Author:** /planning (ghosty session)
+Approved so far: nothing in a client's record is deleted from inside the app;
+execution video files are deleted 6 months after upload; unconverted intake
+submissions are deleted on decline or after 90 days. How long an archived
+client's record is kept, and how a deletion request is carried out, are
+undefined. Until defined, the owner handles a deletion request by hand.
+
+## [OPEN] Which payment provider collects the payments?
+
+**Author:** /planning (ghosty session)
+Version one collects money through payment requests and automatic charges. The
+provider must offer a hosted payment page (principle 5), recurring charges with
+the client's one-time permission, and the payment methods Dutch clients use. To
+be proposed with the technology choice and settled before the payments feature
+is designed.
+
+## [OPEN] What are the intake questions?
+
+**Author:** /planning (ghosty session)
+The owner defines the questions, mostly about injuries and risks, in Dutch and
+English. The build needs only that questions are editable by the owner; the
+content can be written in parallel.
+
+## [OPEN] Which internal clients take part in the pilot, and how do the feedback rounds run?
+
+**Author:** /planning (ghosty session)
+The definition of done requires two feedback rounds with internal clients and
+all three practitioners. Who takes part and how feedback is collected is for the
+owner to define before the first pilot version is ready.
