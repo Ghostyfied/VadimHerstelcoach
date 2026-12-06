@@ -1,21 +1,42 @@
-# <project-name>
+# Herstelcoach
+
+No code exists yet. The versions below are the ones current when the stack was
+chosen (2026-12-06). The first feature scaffolds the project, pins them in
+`package.json` and the lockfile, which then govern, and updates this paragraph
+and the note under Verification commands.
 
 ## Stack
-- Language: <e.g. Python 3.12, Node.js 20, Rust 1.75>
-- Framework: <e.g. FastAPI, Express, Actix>
-- Database: <e.g. BigQuery, Postgres, SQLite>
-- Dependency cache path: <e.g. `node_modules/`, `.venv/lib/python3.12/site-packages/`, `~/.cargo/registry/src/`> — used by the inspect-over-execute rule for `Read`/`Grep` on installed library source.
-- <Other critical dependencies>
+- Language: TypeScript 7 on Node.js 24 LTS, one language for web app and server. Package manager: pnpm 10 (workspace).
+- Web app: React 19 built with Vite 8, installable to a phone's home screen. Installable only: no offline caching and no push notifications. It holds no rules of its own and talks to the server only through the HTTP API.
+- Server: Hono 4 on Node.js — an HTTP API that holds every business and access rule.
+- Database: PostgreSQL 16, accessed through Drizzle ORM with drizzle-kit migrations; row-level security on organisation data.
+- Validation: Zod 4 schemas shared between web app and server.
+- Tests: Vitest 5 (unit and integration, against a real PostgreSQL), Playwright (browser tests). Lint and format: Biome 2.
+- Deployment: Docker containers started with Docker Compose. Everything runs locally from those containers until the owner sets up a host.
+- Dependency cache path: `node_modules/` (pnpm keeps package sources under `node_modules/.pnpm/`) — used by the inspect-over-execute rule for `Read`/`Grep` on installed library source.
 
 ## Key rules
-- <non-negotiable constraint — e.g. "all data access must be tenant-scoped">
+Derived from the five principles and the version-one scope in `.ndf/project/project.md`, each stated so a violation can be detected in a diff or by a test.
+
+1. **Organisation isolation.** Every table that stores an organisation's data has a non-null `organisation_id`. Code reaches those tables only through a database context bound to one organisation: taken from the signed-in user for a request, from the intake page's organisation for a public intake submission, and set per organisation by a scheduled job. A row-level security policy on each such table rejects rows of any other organisation. The only lookups that run before an organisation is known are the ones that establish identity: an account by email address at sign-in, a session, password-reset or invitation by its token, and an intake page by its public address. Each returns one row by that exact key and nothing else. Every data-access module has a test proving that a second organisation's rows can be neither read nor changed.
+2. **Team-scoped access, decided on the server.** Every API route that reads or writes a client's data calls the one shared authorisation function for (user, client) before touching data; no route writes its own team check, and the web app never decides access. Owner-only routes call the one shared owner check. A client reaches only their own data, through the same shared function. Exactly two user-invoked code paths reach a client's data without team membership, both owner-only: the organisation export, which writes its log entry in the same transaction as the export, and the deletion-log entry, which writes only that entry. Scheduled jobs act for no user: they do only what rule 3, the signals and the payment schedule name. A response to a client is built from an allow-list of fields and never contains internal notes or internal reports.
+3. **Honest record.** No code deletes rows from a table that is part of a client's record: trainings and sets, effort and pain, notes, reports, video feedback, chat messages, goals, appointments, payments, and the intake answers of someone who became a client. Clients, practitioners and library exercises are archived or deactivated, and an appointment is cancelled by status, never deleted. A schema edit does not alter trainings already logged: a logged training keeps what was prescribed when it was done. Notes, reports and video feedback store author, created-at and edited-at, and every update to one sets edited-at. The only deletions of client or prospect data in the code base are two: a scheduled removal of execution video files 6 months after upload, and the removal of the answers of an intake submission that did not lead to a client — by the decline action, or by a scheduled job 90 days after it was submitted.
+4. **Only what a person entered; a practitioner decides.** Effort and pain are nullable with no default, and no code fills them in. The one value stored without being typed is the prescribed sets when a client taps "done", marked "as prescribed". Confirming a sub-goal, starting a phase and changing a schema each require an authenticated practitioner as the actor; no scheduled job and no client action may do them.
+5. **Sensitive data stays put.** No column, file or log line holds bank or card details; payments go only through the payment provider's hosted page, and the app stores the provider's references. Emails are built from fixed templates; the only personal data in one is the recipient's name and email address, never message text, note text or a health detail. Application logs never contain message text, note text, intake answers or pain values. Deployment files keep the database, file storage and backups on the host, which is inside the EU, or on storage inside the EU.
+6. **Two interface languages.** Every text the interface or an email shows comes from the Dutch and English translation files; no user-visible text is hard-coded. Content written by users is stored once, with no translation field; the intake questions are the only content with a Dutch and an English text.
 
 ## Verification commands
+The first feature creates these scripts; until then there is nothing to run.
+
 ```bash
-<test command>   # unit tests
-<lint command>   # lint
-<type command>   # type check
+pnpm test        # whole Vitest suite: unit and integration tests, against a local PostgreSQL
+pnpm lint        # Biome: lint and format check
+pnpm typecheck   # TypeScript, all workspace packages
+pnpm e2e         # Playwright browser tests; when they run is set in .ndf/project/testing.md
 ```
 
 ## Required tooling
-<MCPs your project depends on; e.g. context7 for stack documentation>
+- PostgreSQL 16 on the machine that runs the tests.
+- Docker with Docker Compose, to run or deploy the containers. A session without a running Docker daemon can still run every verification command, but cannot build or start the containers.
+- Chromium for Playwright.
+- No documentation MCP server is configured. Look up stack documentation in the installed package source under `node_modules/` first, then in the official documentation on the web. Context7 is recommended if it becomes available.
