@@ -11,7 +11,7 @@ and the note under Verification commands.
 - Server: Hono 4 on Node.js — an HTTP API that holds every business and access rule.
 - Database: PostgreSQL 16, accessed through Drizzle ORM with drizzle-kit migrations; row-level security on organisation data.
 - Validation: Zod 4 schemas shared between web app and server.
-- Tests: Vitest 5 (unit and integration, against a real PostgreSQL), Playwright (browser tests). Lint and format: Biome 2.
+- Tests: Vitest 5 (unit, React components with Testing Library, and integration against a real PostgreSQL), Playwright (browser tests). Lint and format: Biome 2.
 - Deployment: Docker containers started with Docker Compose. Everything runs locally from those containers until the owner sets up a host.
 - Dependency cache path: `node_modules/` (pnpm keeps package sources under `node_modules/.pnpm/`) — used by the inspect-over-execute rule for `Read`/`Grep` on installed library source.
 
@@ -29,7 +29,8 @@ Derived from the five principles and the version-one scope in `.ndf/project/proj
 The first feature creates these scripts; until then there is nothing to run.
 
 ```bash
-pnpm test        # whole Vitest suite: unit and integration tests, against a local PostgreSQL
+pnpm test        # whole Vitest suite: unit, component and integration tests, against a local PostgreSQL
+pnpm test:fast   # unit and component tests only, no database; run on every commit
 pnpm lint        # Biome: lint and format check
 pnpm typecheck   # TypeScript, all workspace packages
 pnpm e2e         # Playwright browser tests; when they run is set in .ndf/project/testing.md

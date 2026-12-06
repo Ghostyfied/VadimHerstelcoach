@@ -33,13 +33,14 @@ records the confirmed top-level directories there before any code is written.
 - No non-null assertions on values that come from outside the function.
 
 ### Server structure
+- A rule that decides something on its own (access, a signal, a proposal, a payment state) is a pure function in a `*.rules.ts` file beside the service that uses it: it takes its data as arguments and touches no database.
 - Three layers in `apps/api/`, called downwards only: routes (HTTP, validation, calling the shared authorisation function) → services (business rules) → data access (the only layer that touches Drizzle).
 - Every data-access function takes the organisation-bound database context as its first argument; the identity lookups that Key rule 1 lists are the only exceptions.
 - A scheduled job calls services, as a route does, after setting the organisation it runs for.
 - Migrations are generated with drizzle-kit, forward-only, and never edited after they have been merged.
 
 ### Error handling
-- Services throw typed errors from one small set (not found, not allowed, invalid input, conflict). One place in the server maps them to HTTP status codes and to one response shape: `{ "error": { "code": string, "message": string } }`.
+- Services throw typed errors from one small set (not signed in, not found, not allowed, invalid input, conflict). One place in the server maps them to HTTP status codes and to one response shape, defined as a shared Zod schema: `{ "error": { "code": string, "message": string } }`.
 - The web app shows a translated text chosen by `code`. `message` is for logs and developers and is never shown to a user.
 - A request for another organisation's or another client's data is answered as "not found", so the API does not reveal that something exists. "Not allowed" is used only inside the user's own reach, such as a practitioner calling an owner-only route.
 - No error is swallowed. An unexpected error is logged without sensitive content (Key rule 5) and returned as a generic error.
