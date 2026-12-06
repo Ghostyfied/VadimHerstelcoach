@@ -74,8 +74,8 @@ as WhatsApp with one structured place for chat, reports and notes.
 - A submissions list for all practitioners: review, then contact the person or
   decline. After the conversation a practitioner creates the client and the
   trajectory, and the answers join the client's record.
-- Declining deletes the answers; a submission nobody acted on is deleted after
-  90 days.
+- Declining deletes the answers; a submission that has not led to a client 90
+  days after it was submitted is deleted.
 
 **Trajectories and payments**
 - A trajectory per client with a custom duration and a package or custom price.
