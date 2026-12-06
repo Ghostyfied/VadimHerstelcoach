@@ -12,9 +12,9 @@
 - The owner has agreed the build order in `.ndf/project/roadmap.md`, with this feature first.
 
 **Exit criteria:**
-- Every success criterion in `spec.md` is met.
+- Every success criterion in `cross-phase.md` (Spec) is met.
 - The verification commands in `CLAUDE.project.md` exist and pass from a fresh checkout by following the README.
-- The container check in `.ndf/project/testing.md` (Verification recipes), extended with the first-start path as the Verification line in `spec.md` describes, has been run once on a machine with a Docker daemon and is marked `proven` there.
+- The container check in `.ndf/project/testing.md` (Verification recipes), extended with the first-start path as the Verification line in `cross-phase.md` (Spec) describes, has been run once on a machine with a Docker daemon and is marked `proven` there.
 - `.ndf/project/architecture.md` exists and passes `sh .claude/ndf/architecture-check.sh`.
 
 **Out of scope:**

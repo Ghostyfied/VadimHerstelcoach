@@ -1,3 +1,31 @@
 status: in-progress
 created: 2026-12-06
 owner: ghosty
+phased: true
+phase_count: 4
+
+phases:
+  - slug: skeleton
+    title: "Project skeleton: workspace, tooling, database isolation, server and web shell"
+    owner: null
+    branch: null
+    status: planned
+    depends_on: []
+  - slug: sign-in
+    title: "Accounts and sign-in: setup command, invitations, second step, sessions, password reset"
+    owner: null
+    branch: null
+    status: planned
+    depends_on: []
+  - slug: people-and-teams
+    title: "People and teams: practitioners, clients, treatment teams, the owner's team overview"
+    owner: null
+    branch: null
+    status: planned
+    depends_on: []
+  - slug: hosting
+    title: "Hosting: containers, proxy, backup and restore, hosting guide, the container check"
+    owner: null
+    branch: null
+    status: planned
+    depends_on: []
