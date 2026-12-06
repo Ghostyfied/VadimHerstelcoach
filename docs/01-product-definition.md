@@ -5,14 +5,15 @@ answers Vadim gave to the product questions. This document records **what** the
 product is and **what is in and out of V1**. Technical and design decisions come
 later, in separate documents.
 
-Last updated: 2026-11-20 (open questions A–H resolved)
+Last updated: 2026-12-06 (scope refined in section 7; section 4 rewritten to match)
 
 ---
 
 ## 1. What we are building
 
 A coaching application for a small team of practitioners (physio, strength
-trainer, technique analyst) and their athlete clients. Clients buy a guidance
+trainer, technique analyst) and their athlete clients, including athletes with
+a small injury. Clients buy a guidance
 trajectory with a custom duration. The team builds the training plan, the client
 trains and logs, the team follows up, adjusts and communicates, all inside one
 application that works on phone and on PC.
@@ -22,7 +23,9 @@ application that works on phone and on PC.
 - **Long term**: sell the product to other practices. V1 is therefore built
   around an *organisation* as the unit of isolation from day one, even though
   only one organisation exists at launch.
-- **Languages**: Dutch and English, both required in V1.
+- **Languages**: the interface is in Dutch and English. Content the team writes
+  is stored once, in the language it was written in; only the public intake page
+  is bilingual (S17).
 - The name "Fysiofabriek" from the concept is dropped. Brand colours are placeholders.
 
 ## 2. Product goals
@@ -33,11 +36,13 @@ application that works on phone and on PC.
 4. Make progress visible to both sides: per exercise and toward a phased main goal.
 5. One safe, structured channel for chat, session reports and internal team notes (no WhatsApp).
 6. Work as a team: shared exercise library inside the organisation, several practitioners per client.
-7. Handle the business side: intake questionnaire before sign-up, trajectories with packages or custom pricing.
+7. Handle the business side: a public intake questionnaire, trajectories with packages or custom pricing, and payment collection.
 
 ## 3. Decision log
 
 Questions asked before planning, with the answers and what they mean for scope.
+This is the record of the first round. Rows 7, 8, 12, 14, 15, 16, 22, 26, 27, 28,
+29 and 30 were later refined or changed in section 7, which governs.
 
 | # | Topic | Answer | Implication |
 |---|-------|--------|-------------|
@@ -76,50 +81,94 @@ Questions asked before planning, with the answers and what they mean for scope.
 
 ## 4. V1 scope
 
+Agreed scope after the planning round of 2026-12-05/06. Each line that section 7
+added or changed carries its S-number.
+
 ### In scope
 
-**Organisation and accounts**
-- Organisation with practitioners (role label: physio, strength trainer, technique analyst) and clients.
-- Intake questionnaire that a prospective client fills in before an account is created.
-- Trajectories per client with a custom duration and a package or custom price.
-- Billing configuration: pre-arranged packages and custom pricing; record what is owed and paid; optional online payment per trajectory.
-- Permission model with roles, with a single "practitioner" role in V1.
+**Organisation, accounts and access**
+- One organisation with practitioners (role label: physio, strength trainer, technique analyst) and clients. The organisation is the unit of isolation.
+- One practitioner role, plus an owner mark on one practitioner. Owner-only: adding and removing practitioners, organisation settings (payment provider, intake questions), deletion requests and organisation-wide export (S5).
+- Sign-in with email and password; a second step (authenticator app code) for practitioners. No self-registration: accounts are created by invitation, with a password set through an email link (S6).
+- Treatment team per client. A practitioner sees a client, including prices and payments, only when on that client's team (S5).
+- Interface in Dutch and English, chosen per user (S17).
+
+**Intake**
+- Public intake questionnaire that anyone can open, in Dutch and English. Submitting guarantees nothing: it can lead to an intake conversation (S4, S17).
+- Submissions list for all practitioners; review, then contact the person or decline. After the conversation a practitioner creates the client account and trajectory, and the answers become part of the client's record (S4).
+- Declining deletes the answers; a submission nobody acted on is deleted after 90 days (S4b).
+- One questionnaire, with questions the owner can edit. The question content is defined separately.
+
+**Trajectories and payments**
+- Trajectory per client with a custom duration and a package price or a custom price.
+- Record of what is owed and paid; payments made outside the app can be marked as received by hand.
+- Online collection through a payment provider: payment requests the client pays in the app, and automatic charges on a schedule after the client gives permission once (S3, S3b).
+- The practitioner chooses the payment mode per trajectory. The client sees their own price and open amount, read-only.
+
+**Client record**
+- The app is the record of what the team noted and reported about a client (S1b).
+- Nothing in a client's record is deleted from inside the app; ended clients are archived (S2). Exception: execution video files are deleted 6 months after upload, with the feedback kept (S14).
+- Full-record export per client, internal notes included (S2).
+- Notes, reports and video feedback show author and time; a later edit is marked (S2).
 
 **Practitioner side**
-- Client list with filters: all, open items, needs attention; badges that stay until marked handled.
-- Client overview: signals (inactive, more pain), activity feed, session reports (to client or internal).
-- Schema editor: training days, blocks, exercises, sets, reps or seconds, weight. Changes are visible to the client at once.
-- Goals: main goal, phases, sub-goals; templates plus manual input; the app proposes, the practitioner confirms.
-- Progress per exercise with effort and pain; chart and table view.
+- Client list with filters: all, open items, needs attention. "Handled" clears the open items for the whole team and shows who marked it (S8).
+- Signals: nothing logged for a set number of days (clears when the client logs again); more pain reported (cleared by "handled").
+- Client overview: signals, activity feed, session reports written for the client or as internal.
+- Schema editor: several named workouts per client, each assigned to weekdays; blocks that can be added, renamed, reordered and removed; exercises with sets, repetitions or seconds, and weight. A change applies from the next training; logged trainings keep what was prescribed at the time (S10).
+- Goals: main goal, phases and sub-goals, free text or tied to an exercise with a target. The app proposes a reached sub-goal or the next phase; a practitioner confirms. A goal structure can be saved as a template shared within the organisation (S11).
+- Progress per exercise with effort and pain, as chart or table.
 - Review of client execution videos with written feedback.
-- Chat per client with quick replies and an inactivity reminder message.
-- Treatment team per client; internal notes and internal reports hidden from the client.
-- Exercise library: organisation-wide, with "mine", favourites, copy-and-adapt, optional video, both languages.
-- Appointments: created by the practitioner, shown to the client (read only).
-- Settings: inactivity threshold; online hours shown to clients as information only (no auto-reply).
+- One chat per client, shared with the whole treatment team, showing author and role per message; quick replies; an inactivity reminder message that marks the client as "reminded" (S7, S8).
+- Internal notes and internal reports, hidden in the client's screens.
+- Exercise library visible to the whole organisation: "mine" filter, favourites, copy and adapt, optional video (upload or link). Only the creator and the owner edit an exercise; an exercise in use is archived, not deleted. The library starts empty (S12).
+- Agenda: weekly availability per practitioner, free slots, booking a client into a slot or at another time, change and cancel, double-booking flag (S13).
+- Settings: inactivity threshold; online hours per practitioner, shown to clients as information only.
 
 **Client side**
-- Today screen: today's training in at most two taps.
-- Training flow: instructions and optional video; "done" with defaults, optional sets, effort, pain, note and video upload.
-- Agenda view of planned training days and appointments set by the practitioner (read only).
-- Chat with the treatment team.
-- Progress per exercise and toward the current phase; trajectory status (week x of y).
+- Today screen: today's workout in at most two taps, and a list of what changed since the last visit (S16).
+- Training flow: instructions and optional video. "Done" stores the prescribed values as performed; sets can be edited; effort, pain, a note and a video upload are optional, and unreported effort and pain stay empty. Every set is stored (S9).
+- Execution video upload: at most 60 seconds, reduced in size on upload, visible to the client and their team (S14).
+- Read-only agenda with training days and appointments, including changes and cancellations.
+- Chat with the treatment team, also after the trajectory ends; the team's online hours as information.
+- Progress per exercise and toward the current phase; trajectory status (week x of y); own price and open amount.
 - Readable session reports; language choice.
-- After the trajectory ends: read-only access to own history; chat stays available.
+- After the trajectory ends: read-only access to own history.
+- The same screens on a PC, laid out wider (S18).
 
 ### Out of scope for V1
+- Full rehabilitation tracks for heavily injured patients (S1b).
 - Client self-planning of extra trainings, swapping exercises, changing weights.
 - Client self-booking of appointments.
+- Client ticking of sub-goals (S11).
 - Practice-system integration.
-- Push notifications and training-day reminders.
+- Push notifications, notification emails, training-day and appointment reminders (S13, S16).
 - Auto-reply outside online hours.
-- English exercise content and goal templates (interface is bilingual, content Dutch first).
-- Role-specific permissions (model prepared, one role used).
+- Offline use (S15).
+- Translation fields for content; goal or exercise content shipped with the app (S11, S17).
+- Private library exercises (S12).
+- Role-specific permissions beyond the owner mark (S5).
 - Multi-organisation administration and selling to other practices.
-- Data retention and deletion policies (to be defined later).
-- Rehab-specific goal wording and templates.
+- A complete retention and deletion policy; only the rules in S2, S4b and S14 exist.
+
+### Definition of done (S18)
+1. At least two feedback rounds with internal clients, each after at least two weeks of real use, with all three practitioners taking part.
+2. No major bug open: no entered data lost or shown wrongly, nobody sees data they should not see, and logging a training, changing a schema, sending a chat message and paying can all be completed.
+3. A client reaches today's training in at most two taps, and every pilot client has logged a training without being helped.
+4. A screen is usable within two seconds on a phone with a normal mobile connection.
+5. Hosting, storage and email together cost under 50 euros a month, not counting payment provider fees.
+
+### Open points
+- Whether the physio's work with small injuries carries a legal treatment-file duty with a fixed retention period — for the team's physio to confirm with their professional association (S1b).
+- The intake questions themselves.
+- Retention and deletion rules beyond S2, S4b and S14.
+- Choice of payment provider (technical plan).
+- Which internal clients take part in the pilot.
 
 ## 5. Decisions on the follow-up questions
+
+Record of the second round. Decisions A, D and G were later extended in section 7
+(S3 and S3b, S13, S5), which governs.
 
 | # | Question | Decision |
 |---|----------|----------|
@@ -141,8 +190,8 @@ Questions asked before planning, with the answers and what they mean for scope.
 ## 7. Scope refinement (planning questions, from 2026-12-05)
 
 Answers given during planning, one question at a time. Where an answer changes
-an earlier section, this table governs; sections 1–5 are brought in line once
-the round is complete.
+an earlier section, this table governs. Sections 1, 2 and 4 have been brought in
+line with it; sections 3 and 5 are kept as the record of the earlier rounds.
 
 | # | Question | Answer | Implication | Changes |
 |---|----------|--------|-------------|---------|
@@ -166,3 +215,4 @@ the round is complete.
 | S15 | Must a client be able to log a training without a connection? | No: the app needs a connection throughout | No offline mode in V1. Assumed until contradicted: when saving fails for lack of connection, the values the client entered stay on the screen with a clear message and a retry button, so nothing has to be typed again | New: neither the concept nor the product definition covered this. Adds to out of scope: offline use |
 | S16 | Should the app email a client when something new is waiting? | No: clients find out inside the app | No notification emails in V1; the only emails the app sends are invitations and password resets. Urgent changes, such as a cancelled appointment, are communicated by the team outside the app. Assumed until contradicted: the client sees a mark on each tab that has something new, and the today screen lists what changed since their last visit (a changed schema, new feedback, a new session report, a confirmed sub-goal, a new or changed appointment); practitioners get no emails either — their client list is their inbox | Confirms decision 19; adds to out of scope: notification emails |
 | S17 | Language rule: interface bilingual, content stored once? | Yes: stored once, and the intake page in both languages | Buttons, menus, system texts and emails follow the language each user picked (Dutch or English); exercises, instructions, goals, templates, session reports and chat have one text each, with no translation field; the public intake page is the exception — the owner enters each intake question in both Dutch and English | Resolves the contradiction between decision 26 / the library line "both languages" and decision F: decision F governs, with the intake page as the one bilingual piece of content |
+| S18 | What is the measurable definition of "V1 is done"? | Five criteria accepted; cost ceiling under 50 euros a month | (1) Pilot: at least two feedback rounds with internal clients, each after at least two weeks of real use, with all three practitioners taking part. (2) No major bug open at the end — a major bug is entered data lost or shown wrongly, someone seeing data they should not see, or a core action that cannot be completed (logging a training, changing a schema, sending a chat message, paying). (3) From opening the app a client reaches today's training in at most two taps, and every pilot client has logged a training without being helped. (4) A screen is usable within two seconds on a phone with a normal mobile connection. (5) Hosting, storage and email together cost under 50 euros a month, not counting payment provider fees. Assumed until contradicted: a client on a PC gets the same screens as on the phone, laid out wider — no separate desktop design for clients | Replaces the wording of decision 30 with checkable criteria |
