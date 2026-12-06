@@ -149,6 +149,7 @@ added or changed carries its S-number.
 - Private library exercises (S12).
 - Role-specific permissions beyond the owner mark (S5).
 - Multi-organisation administration and selling to other practices.
+- An app-store app; wanted later, next to the web version (owner, 2026-12-06).
 - A complete retention and deletion policy; only the rules in S2, S4b and S14 exist.
 
 ### Definition of done (S18)
