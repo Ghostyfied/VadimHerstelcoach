@@ -23,10 +23,11 @@ isolation.
 
 ## How the parts connect
 - The web app calls the server over HTTP under `/api` on the same origin; every response is parsed with a schema from the shared contracts.
-- A signed-in request runs in one database transaction bound to the user's organisation. PostgreSQL's row-level security rejects every other organisation's rows for the server's database role.
-- Before an organisation is known, the server may only look up one account, session, invitation or password reset by its exact key, through four database functions.
+- A route for a signed-in user opens one database transaction bound to that user's organisation. PostgreSQL's row-level security rejects every other organisation's rows for the server's database role.
+- Before an organisation is known, the server may only look up one account, session, invitation or password reset by its exact key, through four database functions, and count failed sign-ins per hashed email address in a table that holds no organisation's data.
 - The server sends email only after the transaction that caused it has committed.
-- The host commands and the migration runner use the owner database role; the running server never does.
+- A session cookie from a browser is the only way to be signed in. A practitioner who has entered only a password holds a limited session that every route but the second-step screens refuses.
+- The host commands and the migration run in a short-lived container of their own on the owner database role; the running server never has that role's secret.
 
 ## Where state lives
 - **PostgreSQL** — everything: organisations, accounts, sessions, invitations, treatment teams, the audit log. Owned by the server.

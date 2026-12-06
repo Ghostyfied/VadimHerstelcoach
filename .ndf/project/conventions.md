@@ -25,7 +25,7 @@ records the confirmed top-level directories there before any code is written.
 - React components and types: PascalCase. Functions and variables: camelCase. Constants: UPPER_SNAKE_CASE only for true constants.
 - Database tables and columns: snake_case, tables plural (`session_reports`). JSON in the API: camelCase.
 - API paths: kebab-case plural nouns (`/clients/:clientId/session-reports`).
-- Domain words follow the product definition's English terms: organisation, practitioner, owner, client, treatment team, trajectory, schema, workout, block, exercise, training, set, effort, pain, goal, phase, sub-goal, session report, internal note, video feedback, chat message, signal, intake submission, appointment, availability, payment, account, invitation, session, second step, recovery code, team membership, team overview, audit log. "Audit log" is the code name for what the product documents call the app's log; it is a database table and has nothing to do with the application's own log output. One word per concept, in code, tests and documents; the list grows as features add concepts, and a new concept is added here with its one word. The translation files carry the Dutch and English interface terms.
+- Domain words follow the product definition's English terms: organisation, practitioner, owner, client, treatment team, trajectory, schema, workout, block, exercise, training, set, effort, pain, goal, phase, sub-goal, session report, internal note, video feedback, chat message, signal, intake submission, appointment, availability, payment, account, invitation, session, second step, recovery code, password reset, sign-in attempt, identity lookup, team membership, team overview, audit log. "Audit log" is the code name for what the product documents call the app's log; it is a database table and has nothing to do with the application's own log output. One word per concept, in code, tests and documents; the list grows as features add concepts, and a new concept is added here with its one word. The translation files carry the Dutch and English interface terms.
 
 ### TypeScript
 - Strict mode. No `any`; data from outside (HTTP bodies, query strings, environment, database JSON) is `unknown` until parsed with a Zod schema.
@@ -35,15 +35,17 @@ records the confirmed top-level directories there before any code is written.
 ### Server structure
 - A rule that decides something on its own (access, a signal, a proposal, a payment state) is a pure function in a `*.rules.ts` file beside the service that uses it: it takes its data as arguments and touches no database.
 - Three layers in `apps/api/`, called downwards only: routes (HTTP, validation, calling the shared authorisation function) → services (business rules) → data access (the only layer that touches Drizzle).
-- Every data-access function takes the organisation-bound database context as its first argument; the identity lookups that Key rule 1 lists are the only exceptions.
+- Every data-access function takes the organisation-bound database context as its first argument. The only exceptions are the two that Key rule 1 names: the identity lookups and the store of failed sign-in attempts.
+- A route handler opens the organisation's transaction itself, once, through the one helper for it, and sends email only after that helper has returned. No middleware wraps a request in a transaction.
+- A rule about time takes the current time from an injected clock; no SQL calls `now()` to decide a rule.
 - A scheduled job calls services, as a route does, after setting the organisation it runs for.
 - Migrations are generated with drizzle-kit, forward-only, and never edited after they have been merged.
 
 ### Error handling
-- Services throw typed errors from one small set (not signed in, not found, not allowed, invalid input, conflict). One place in the server maps them to HTTP status codes and to one response shape, defined as a shared Zod schema: `{ "error": { "code": string, "message": string } }`.
+- Services throw typed errors from one small set (not signed in, not found, not allowed, invalid input, conflict). A feature adds a code only for a case the user must be told apart from these, and lists it in its design. Errors are thrown, never returned as a response by a handler. One place in the server maps them to HTTP status codes and to one response shape, defined as a shared Zod schema: `{ "error": { "code": string, "message": string } }`.
 - The web app shows a translated text chosen by `code`. `message` is for logs and developers and is never shown to a user.
 - A request for another organisation's or another client's data is answered as "not found", so the API does not reveal that something exists. "Not allowed" is used only inside the user's own reach, such as a practitioner calling an owner-only route.
-- No error is swallowed. An unexpected error is logged without sensitive content (Key rule 5) and returned as a generic error.
+- No error is swallowed. An unexpected error is logged without sensitive content (Key rule 5) and returned as a generic error. A request is logged as method, route pattern, status, duration and request id; a database error's message is never logged, because it carries the statement's values.
 - The web app shows errors through one shared mechanism; a failed save keeps what the user entered on the screen and offers a retry.
 
 ### Data conventions

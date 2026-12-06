@@ -13,8 +13,9 @@ in `CLAUDE.project.md` (Verification commands).
 | Component — React components with behaviour (forms, the training flow, lists with filters) | Vitest with Testing Library in a simulated browser environment | beside the source in `apps/web`, `*.test.tsx` | 60% of lines in `apps/web`; every form: valid submit, invalid input, failed save keeps the entered values |
 | Browser — whole paths through the running app | Playwright (Chromium, phone and desktop sizes) | `e2e/` | critical paths only, listed under Suite execution; no coverage percentage |
 
-**Access matrix.** Every route that needs a signed-in user is one of four
-kinds, and each kind is tested with the callers listed for it. A test asserts
+**Access matrix.** Every route that needs a fully signed-in user is one of the
+four kinds A to D or an account route, and each is tested with the callers
+listed for it. A test asserts
 both the response and, when access is refused, that nothing was changed.
 
 *Kind A — a route about one client's data, open to the client and to the
@@ -50,11 +51,20 @@ the deletion-log entry, the team overview and its team changes):
 13. the owner of another organisation, using an identifier from this organisation — answered "not found";
 14. the owner — allowed. On the three paths that reach client data without team membership (organisation export, deletion-log entry, team overview) the test also asserts that the log entry was written — for the team overview, on each team change — and nothing else changed, and that the team overview's response holds only each client's name and treatment team.
 
+*Account routes — for any signed-in user, about themself* (the current user,
+signing out, changing language or password): allowed for every caller with a
+full session; nobody signed in — "not signed in".
+
+*Session kinds.* A practitioner who has entered only a password holds a
+second-step or setup session, not a full one. Every registered route is called
+with each of those two kinds of session and must refuse, except the routes the
+feature's design lists for that kind.
+
 *Public routes* have no signed-in caller and are outside the matrix: the intake
-submission, sign-in and its second step, password reset, accepting an
-invitation, and the payment provider's notifications. They are covered by
-their own tests: the identity-lookup test below, the sign-in and token tests
-named in the security carve-out, and the notification signature test.
+submission, sign-in, password reset, accepting an invitation, and the payment
+provider's notifications. They are covered by their own tests: the
+identity-lookup test below, the sign-in and token tests named in the security
+carve-out, and the notification signature test.
 
 **Coverage** is measured with Vitest's coverage report over the full tier and
 reported at each task's close; the first feature defines the command. Rule
@@ -65,6 +75,8 @@ weighs; falling short is a review finding, not an automatic failure of the run.
 
 **Other required tests, one per Key rule that the matrix does not reach:**
 
+- Schema checks (Key rules 1 and 3): one test reads the database's catalogue and fails unless every table has row-level security enabled with a policy that has both a `USING` and a `WITH CHECK` part, every foreign key between organisation tables includes the organisation, and the application role's grants and the `SECURITY DEFINER` functions are exactly those on a list kept beside the test. A feature that adds a table, a grant or an identity lookup extends that list in the same change.
+- Owner role (Key rule 1): a test over the server's imports fails if anything but the host commands and the migration runner uses the owner database role, and a test over the Compose configuration fails if the server's container is given that role's secret.
 - Identity lookups (Key rule 1): each lookup that runs before an organisation is known returns one row for its exact key and nothing for any other input, and a public intake submission is written only into the organisation of the intake page it came from.
 - Sensitive data (Key rule 5): integration tests capture the application log and fail if message text, note text, an intake answer, a pain value, or anything shaped like a card number or a bank account number appears in it; a test over the database schema fails on a column meant for card or bank details; the email fake fails a test whose email carries anything beyond the template, the recipient's name and email address.
 - Honest record (Key rule 3): a test scans the data-access layer and fails if any statement deletes from a client-record table, the two allowed removals being the only listed exceptions; an update to a note, a report or video feedback sets edited-at; editing a schema leaves the prescription stored with an already-logged training unchanged.
@@ -76,7 +88,7 @@ weighs; falling short is a review finding, not an automatic failure of the run.
 - Tests need a PostgreSQL 16 server on the machine. Nothing else has to run: the server under test is started in-process by the tests.
 - In a cloud session the database server is installed but stopped; `pg_ctlcluster 16 main start` starts it. Probed on 2026-12-06 in this environment: the server started, reported PostgreSQL 16.15, and a row-level security policy keyed on a session setting returned only the matching organisation's row to a role without superuser rights.
 - The tests connect as the application's database role, which is not a superuser and does not own the tables, so row-level security applies to it exactly as in production. Migrations run as a separate owner role. A test that connects as a superuser proves nothing about isolation and is not allowed.
-- The first feature provides one command that creates the two roles and a migrated template database, and from it one database per test worker and one for the browser tests, and documents it in the README.
+- The first feature provides one command that creates the two roles and a migrated template database, and from it one database per test worker and one for the browser tests, and documents it in the README. Worker databases are named from Vitest's pool id, which the feature's research found reliable in the installed version but undocumented; the setup fails with a clear message if it is absent.
 - Browser tests start the web app and the server themselves against their own database. Chromium is pre-installed in cloud sessions; the first feature confirms that its build matches the Playwright version it installs.
 - No test needs Docker. The containers are checked separately (see Known testing gaps).
 
@@ -183,6 +195,7 @@ and every recipe is `unproven` until a task runs it and records that here.
 
 ## Known testing gaps
 
+- **HTTPS on a real domain.** The proxy's certificate handling can only be seen on a host with a domain name. Compensation: the hosting guide's last step is to open the site over HTTPS, and the owner reports the result when the host is set up.
 - **Containers.** Cloud sessions cannot build or start the Docker containers. Compensation: the container check recipe is run by the owner, or on the host, before the first pilot version is used; until a task records such a run, the deployment files are untested.
 - **Speed.** The two-second criterion is not asserted automatically. Compensation: measured by hand on a real phone during the pilot's first feedback round.
 - **Real payment provider.** The suite uses a fake of the provider and recorded payloads; the provider's own test mode is exercised only through the real-system recipe with the owner's test key, and real money never moves in a test. Compensation: that recipe is run once the provider is chosen, and the owner makes one supervised real payment of a small amount before payments are offered to clients.

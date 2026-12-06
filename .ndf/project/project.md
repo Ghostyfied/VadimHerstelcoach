@@ -197,6 +197,12 @@ Out of scope for version one:
 
 <!-- Append new entries at top. Newest first. -->
 
+## [OPEN] Is one email address across all organisations still right once there are several?
+
+**Author:** /planning (ghosty session)
+**Lifted from:** feature-foundation
+An email address is one account across all organisations, because sign-in finds an account by its address alone. A practitioner who invites an address therefore learns when it already has an account somewhere, and one person cannot work for two organisations under one address. With a single organisation neither matters. To be decided with the work that makes the product usable by several practices.
+
 ## [OPEN] Does the physio's work with small injuries carry a legal treatment-file duty?
 
 **Author:** /planning (ghosty session)
