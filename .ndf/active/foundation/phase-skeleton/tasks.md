@@ -58,8 +58,10 @@ run browser tests.
 - `.claude/hooks/pre-commit-tests.sh` (modified)
 
 **Acceptance criteria:**
-- `pnpm install --frozen-lockfile` succeeds on Node.js 24; every dependency in every `package.json` is an exact version, not a range; `.nvmrc` names Node.js 24.
-- `pnpm test`, `pnpm test:fast`, `pnpm lint` and `pnpm typecheck` exist and pass. `vitest.config.ts` defines the projects `unit` and `web` and a worker limit of four at the root; `pnpm test:coverage` writes a report.
+- `pnpm install --frozen-lockfile` succeeds on Node.js 24; every dependency in every `package.json` is an exact version, not a range.
+- `.nvmrc` and `useNodeVersion` in `pnpm-workspace.yaml` name the same exact Node.js 24 version, and `packageManager` in the root `package.json` names one exact pnpm 10 version, so pnpm runs the project's commands on that Node.js whatever the machine's own `node` is.
+  - Verification: state assertion — `pnpm exec node -v` prints the version `.nvmrc` names.
+- `pnpm test`, `pnpm test:fast`, `pnpm lint` and `pnpm typecheck` exist and pass. `pnpm test:fast` runs the `unit` and `web` projects only and passes on a machine where no PostgreSQL runs. `vitest.config.ts` defines the projects `unit` and `web` and a worker limit of four at the root; `pnpm test:coverage` writes a report.
 - `errorEnvelopeSchema` accepts each of the eleven codes in `errorCodes` — the ten of `cross-phase.md` (Design, Error envelope) and `unexpected` — and rejects an unknown code and a missing message.
 - `FAST_TESTS` in `.claude/hooks/pre-commit-tests.sh` is `pnpm test:fast`, set in this task's commit: the script refuses any commit once `package.json` exists without it.
   - Verification: state assertion — the exit status of `.claude/hooks/pre-commit-tests.sh`, run once with a deliberately failing unit test in the working tree (failure expected) and once without (success expected); the failing test is removed again.

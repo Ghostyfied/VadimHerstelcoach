@@ -1,5 +1,24 @@
 <!-- Append new entries at top. Newest first. -->
 
+## [2026-12-06][j] — K1 correction: phase-skeleton/tasks.md — Task 1 says that `pnpm test:fast` needs no database [affects: phase-skeleton]
+
+**Author:** /implement (ghosty session)
+**Decision.** Task 1's criterion on the commands now says that `pnpm test:fast` runs the `unit` and `web` projects only and passes on a machine where no PostgreSQL runs. The parked finding that named this gap no longer lists it or Task 1; its other two items stay parked for Tasks 16 and 17.
+**Rationale.** S2 and the spec's success criteria already require it (`phase-skeleton/spec.md`, S2; Success criteria, "With the database server stopped, `pnpm test:fast` still passes"), and the design's script table gives `pnpm test:fast` as `vitest run --project unit --project web`. The task entry only omitted it; nobody's intent changes.
+**Alternatives considered.** none — the task entry now repeats what the spec requires.
+**Impact.** `phase-skeleton/tasks.md` (Task 1, acceptance criteria); `open-questions.md` (Parked findings, one line shortened).
+**Open questions created.** none
+
+## [2026-12-06][i] — K2 correction: phase-skeleton/design.md, phase-skeleton/spec.md, phase-skeleton/tasks.md, .ndf/project/conventions.md — the workspace pins the Node.js and the pnpm its commands run on [affects: phase-skeleton, phase-hosting]
+
+**Author:** ghosty
+**Decision.** The root `package.json` names one exact pnpm 10 version as `packageManager`, and `pnpm-workspace.yaml` sets `useNodeVersion` to the exact Node.js 24 version, the same one `.nvmrc` names. pnpm runs the project's scripts and `pnpm exec` on that Node.js, whatever `node` the machine's `PATH` resolves first. Task 1 writes both settings into files it already creates.
+**Rationale.** The plan assumed the machine's own `node` is Node.js 24. On the owner's machine every Claude session, and with it the pre-commit script, starts with Node.js 20.20.2 first on `PATH` (read from the session's process environment on 2026-12-06), and Vitest 5 declares Node.js `^22.12.0 || ^24.0.0 || >=26.0.0` (read from the package registry the same day). No commit that contains code could pass the pre-commit script. Probed the same day in a throwaway directory: with those two settings, pnpm 10.33.0 started by Corepack under Node.js 20.20.2 ran a script and `pnpm exec` with `node -v` printing `v24.23.0`.
+**Alternatives considered.** Making Node.js 24 the machine's default (`nvm alias default 24`) and restarting the session: no plan change, but it changes the default for the owner's other projects and leaves the project dependent on each machine's default. The owner chose the pin.
+**Impact.** `phase-skeleton/design.md` (Components and interfaces, new paragraph "Node.js and pnpm versions (root)"; Failure modes, one line); `phase-skeleton/spec.md` (S1); `phase-skeleton/tasks.md` (Task 1: the first acceptance criterion split in two, the new one on the pin with its `Verification:` line); `.ndf/project/conventions.md` (Toolchain). A Node.js upgrade changes `.nvmrc` and `useNodeVersion` together. The `hosting` phase decides how its containers treat the pin: a script started through pnpm in an image whose Node.js is another 24 release would run on the pinned one, not on the image's.
+**Delta review.** simplicity-challenger, plan-guardian and planning-quality read this correction before Task 1 was built; none returned a finding above LOW, and the pass changed nothing but this entry's Impact wording. planning-quality's LOW findings are in the parked list of `open-questions.md`. LOW from the other two, listed and not acted on: the Node.js version is written in two places, `.nvmrc` and `useNodeVersion`, and only Task 1's assertion compares them (both reviewers); pnpm's `devEngines.runtime` in `package.json` might hold the pin in one file, not confirmed on the pinned pnpm (simplicity-challenger); `pnpm exec node -v` proves the pin only on a machine whose own `node` differs (simplicity-challenger); a command not started through pnpm still runs on the machine's `node`, so the README should say to run everything through pnpm (simplicity-challenger); the first run downloads Node.js (simplicity-challenger); Task 17 and S5 do not yet say which tools the README tells a developer to install now that pnpm fetches Node.js (plan-guardian); `cross-phase.md` (Design, Deployment files) names the `node:24-slim` image without the pin (plan-guardian); the parked finding on S1's pinned versions is largely answered by Task 1's criteria and was not trimmed (plan-guardian); the assumption in `cross-phase.md` (Spec) that the build environment's default is Node.js 22 does not mention the owner's machine (plan-guardian).
+**Open questions created.** none
+
 ## [2026-12-06][h] — Skeleton design: a generic error code, the health answer, missing texts, and what names an organisation
 
 **Author:** /planning (ghosty session)

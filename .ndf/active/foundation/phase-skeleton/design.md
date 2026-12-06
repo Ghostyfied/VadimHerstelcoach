@@ -81,6 +81,8 @@ The pages are written at the feature's close, as `cross-phase.md` (Design, Descr
 
 The `unit` project runs `*.test.ts` in `apps/api` and `packages/shared` in Node.js, excluding `*.int.test.ts`; `web` runs `apps/web` tests in jsdom, with `test-setup.ts` adding the DOM assertions and removing each rendered component after its test; `integration` runs `*.int.test.ts` with `integration-setup.ts` as its global setup, and `integration-each.ts` as its per-file setup. The worker limit of four is set once, at the root, for all three projects: Research found that a limit set on one project alone is refused unless every project is also given an order of its own. The package names are `@herstelcoach/shared`, `@herstelcoach/api`, `@herstelcoach/web` and `@herstelcoach/e2e`.
 
+**Node.js and pnpm versions (root).** The root `package.json` names one exact pnpm 10 version as `packageManager`, and `pnpm-workspace.yaml` sets `useNodeVersion` to the exact Node.js 24 version that `.nvmrc` names too. pnpm then runs every script and every `pnpm exec` on that Node.js, whichever `node` comes first on the machine's `PATH`; the pre-commit script's `pnpm test:fast` is one of them (`decisions.md`, entry [i]). Every command of this phase is a pnpm script or runs under one. Probed on 2026-12-06 in a throwaway directory, with pnpm 10.33.0 started by Corepack under Node.js 20.20.2: a script and `pnpm exec` both ran `node -v` as `v24.23.0`.
+
 **Linter (`biome.json`).** One root configuration. For `apps/web` it turns on `style/noJsxLiterals`, so text written between tags fails `pnpm lint`; `security/noDangerouslySetInnerHtml` is on there by default.
 
 **Shared contracts (`packages/shared`).**
@@ -176,6 +178,7 @@ In this phase the expected description is: one table, no exception, no function.
 - **A table is added without a policy, with a policy that lets every row through, or with a grant too many.** The schema checks fail and name it.
 - **The server is started with the owner role's address, or the host's application role has rights it should not.** The check on each new connection stops the process.
 - **A route is registered outside the helper.** The registry test fails.
+- **The machine's own `node` is older than the project's.** pnpm runs the project's commands on the Node.js the workspace pins, so the tests and the pre-commit script do not depend on the machine's default.
 - **A setting is wrong.** The server refuses to start and names the variable, not its value.
 - **The setup is pointed at a database on another machine.** It refuses before connecting.
 - **The setup cannot do its work.** It stops with the message for that case and the README step that fixes it.

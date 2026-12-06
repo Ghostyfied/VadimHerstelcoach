@@ -83,7 +83,7 @@ records the confirmed top-level directories there before any code is written.
 - Security updates are applied when they appear; other updates are made between features, not inside one.
 
 ### Toolchain
-- Node.js, pnpm and PostgreSQL in the versions the Stack in `CLAUDE.project.md` names (`.nvmrc` mirrors the Node.js version), Docker with Docker Compose, and Chromium for Playwright.
+- Node.js, pnpm and PostgreSQL in the versions the Stack in `CLAUDE.project.md` names (`.nvmrc` mirrors the Node.js version; `useNodeVersion` in `pnpm-workspace.yaml` pins the Node.js that pnpm runs the project's commands on, and `packageManager` in the root `package.json` pins pnpm), Docker with Docker Compose, and Chromium for Playwright.
 - The first feature writes the fresh-checkout steps into the repository's README: install, start the database, run the tests, start the app locally.
 
 ### Deployment
