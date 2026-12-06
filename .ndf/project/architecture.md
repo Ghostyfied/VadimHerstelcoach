@@ -12,7 +12,7 @@ isolation.
 ## Parts
 - **Web app** — the screens, in Dutch and English; shows what the API returns and decides nothing. `apps/web/`
 - **Server** — the HTTP API that holds every business and access rule. `apps/api/`
-  - Requests enter through the middleware in `apps/api/src/http/`: session, organisation transaction, cross-site request check, error mapping.
+  - Requests enter through the middleware in `apps/api/src/http/`: cross-site request check, session and its kind, error mapping. A route handler then opens its organisation's transaction through the helper in `apps/api/src/db/`.
   - Access is decided only in `apps/api/src/access/`; data functions about a client require the scope it hands out.
   - Accounts, sign-in and sessions live in `apps/api/src/accounts/`; practitioners, clients, treatment teams and the owner's team overview in `apps/api/src/people/`.
   - The audit log (the app's log) is appended to through `apps/api/src/audit/`; email goes out through `apps/api/src/mail/`.
@@ -26,7 +26,7 @@ isolation.
 - A route for a signed-in user opens one database transaction bound to that user's organisation. PostgreSQL's row-level security rejects every other organisation's rows for the server's database role.
 - Before an organisation is known, the server may only look up one account, session, invitation or password reset by its exact key, through four database functions, and count failed sign-ins per hashed email address in a table that holds no organisation's data.
 - The server sends email only after the transaction that caused it has committed.
-- A session cookie from a browser is the only way to be signed in. A practitioner who has entered only a password holds a limited session that every route but the second-step screens refuses.
+- A session cookie from a browser is the only way to be signed in. A practitioner who has entered only a password holds a limited session that every route refuses except the second-step and setup routes and signing out.
 - The host commands and the migration run in a short-lived container of their own on the owner database role; the running server never has that role's secret.
 
 ## Where state lives
