@@ -1,6 +1,14 @@
 import { escapeIdentifier, type Pool } from 'pg';
 import { createOwnerPool } from '../src/db/owner-pool.ts';
-import { E2E_DATABASE, localDatabaseUrl, OWNER_ROLE, WORKER_DATABASES } from './local-settings.ts';
+import { createAppPool } from '../src/db/pool.ts';
+import { writeLog } from '../src/log.ts';
+import {
+  APPLICATION_ROLE,
+  E2E_DATABASE,
+  localDatabaseUrl,
+  OWNER_ROLE,
+  WORKER_DATABASES,
+} from './local-settings.ts';
 
 /** The database of the test worker Vitest numbers `poolId` (its `VITEST_POOL_ID`). */
 export function workerDatabaseName(poolId: string | undefined): string {
@@ -20,11 +28,22 @@ export function workerDatabaseName(poolId: string | undefined): string {
   return database;
 }
 
-function workerOwnerUrl(): string {
+/** The owner role's address on this worker's database. */
+export function workerOwnerUrl(): string {
   return localDatabaseUrl(OWNER_ROLE, workerDatabaseName(process.env.VITEST_POOL_ID), process.env);
 }
 
+/** The application role's address on this worker's database. */
+export function workerAppUrl(): string {
+  return localDatabaseUrl(
+    APPLICATION_ROLE,
+    workerDatabaseName(process.env.VITEST_POOL_ID),
+    process.env,
+  );
+}
+
 let ownerPool: Pool | undefined;
+let appPool: Pool | undefined;
 
 /** The owner role's pool on this worker's database, which row-level security does not bind. */
 export function workerOwnerPool(): Pool {
@@ -32,10 +51,19 @@ export function workerOwnerPool(): Pool {
   return ownerPool;
 }
 
+/** The application pool on this worker's database: the connection the tests of server code use. */
+export function workerAppPool(): Pool {
+  appPool ??= createAppPool(workerAppUrl(), writeLog, () => {
+    throw new Error("The test database's application connection is not the application role.");
+  });
+  return appPool;
+}
+
 export async function closeWorkerConnections(): Promise<void> {
-  const pool = ownerPool;
+  const pools = [ownerPool, appPool];
   ownerPool = undefined;
-  await pool?.end();
+  appPool = undefined;
+  await Promise.all(pools.map((pool) => pool?.end()));
 }
 
 const emptiableDatabases = new Set([...WORKER_DATABASES, E2E_DATABASE]);
