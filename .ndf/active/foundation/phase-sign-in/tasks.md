@@ -1,0 +1,505 @@
+# Tasks: foundation — phase sign-in
+
+Twenty-two tasks, in the order they are built. Requirements A1 to A24 are in
+this folder's `spec.md`; contracts are in `design.md` and are not restated here
+beyond what a criterion needs. This phase starts when the `skeleton` phase has
+shipped (`design.md`, **Depends on:**); every task assumes the skeleton's
+commands, test databases and browser tests work as its plan says.
+
+Pre-Tasks checkpoint, 2026-12-07: the skeleton's branch held only its
+phase-start commit, so there was no built code to check this list against. The
+first task opens with the pre-dispatch checks of `/implement`, which read the
+skeleton as it shipped.
+
+## Backward-traceability tables (M+ only)
+
+**Coverage map: spec P1 requirements → tasks**
+
+| Requirement | Task(s) |
+|---|---|
+| A1 tables, policies, grants | 6 |
+| A2 schema checks extended | 6, 7 |
+| A3 identity lookups | 7 |
+| A4 two-organisation tests per data module | 6, 10, 12, 13, 14, 16 |
+| A5 injected clock, no `now()` | 2 |
+| A6 setup command | 18 |
+| A7 owner-recovery command | 18 |
+| A8 one address one account | 12 |
+| A9 new invitation, corrected address | 12 |
+| A10 inspect and accept an invitation | 12, 15, 20 |
+| A11 second-step setup | 14, 20 |
+| A12 session kinds | 11, 13 |
+| A13 the second screen | 14, 19 |
+| A14 second-step reset service | 14 |
+| A15 sign-in answers | 3, 13 |
+| A16 the failed-attempt limit | 8, 13, 14 |
+| A17 sessions, sign-out, deactivation service | 10, 11 |
+| A18 route kinds, re-confirmation | 11, 17 |
+| A19 password reset | 16, 21 |
+| A20 own account: language, password | 17, 19, 21 |
+| A21 password rules and storage | 3, 4 |
+| A22 emails | 5, 12, 13, 16 |
+| A23 screens | 19, 20, 21 |
+| A24 second-step setup links | 13, 20 |
+
+**Design-stage verification map: V-fixtures → tasks**
+
+| V-fixture | Task |
+|---|---|
+| The look of the sign-in screen (rendered-output check) | 19 |
+
+---
+
+## Task 1: Shared contracts and the three new error codes
+
+**Status:** NOT STARTED
+**Class:** C3
+**Reviewers (declared):** tqg, pg, sc
+**Files affected:**
+- `packages/shared/src/errors.ts`, `packages/shared/src/index.ts` (modified)
+- `packages/shared/src/auth.ts`, `packages/shared/src/account.ts`, `packages/shared/src/passwords.ts` and their tests (new)
+- `packages/shared/src/translations/nl.json`, `en.json` (modified)
+- `apps/api/src/errors.ts`, `apps/api/src/errors.test.ts` (modified)
+
+**Acceptance criteria:**
+- `errorCodes` holds the skeleton's ten codes, `code_not_accepted`, `current_password_wrong` and `password_too_common`, besides `unexpected`; `statusOf` gives 400 for each of the three; the eight classes of `design.md` (Errors) exist and carry their codes.
+- Every code has an `errors.<code>` text in both translation files (the skeleton's test of that passes with the new codes).
+- `auth.ts` and `account.ts` hold the request and response schemas of the routes table in `design.md`; a schema rejects a body with an extra field or a wrong type. `passwords.ts` holds the length rule (12 to 128 characters) used by both sides.
+
+**Test plan:**
+- Unit: each schema accepts its documented shape and rejects the cases above; the length rule at 11, 12, 128 and 129 characters.
+
+---
+
+## Task 2: The clock and the settings
+
+**Status:** NOT STARTED
+**Class:** C3 +security
+**Reviewers (declared):** tqg, pg, sc, sr
+**Files affected:**
+- `apps/api/src/clock.ts`, `apps/api/src/clock.test.ts` (new)
+- `apps/api/src/config.ts`, `apps/api/src/config.test.ts` (modified)
+- `apps/api/test-support/local-settings.ts`, `apps/api/test-support/source-rules.ts`, `apps/api/src/source-rules.test.ts`, `apps/api/src/env-example.test.ts` (modified); `apps/api/test-support/clock.ts` (new: the test clock)
+- `.env.example`, `e2e/start-api.ts`, `e2e/playwright.config.ts` (modified)
+
+**Acceptance criteria:**
+- `Clock` and `systemClock` exist; `testClock(start)` with `advance(ms)` exists for tests.
+- `loadConfig` requires `APP_ENV` (`development`, `test` or `production`) in place of `NODE_ENV`, and reads the keys and mail settings of `design.md` (Settings), each key from a value or a `_FILE` path; it refuses a key that is not 32 bytes, that is all zeros, or two equal keys, naming the setting and never its value.
+- With `APP_ENV=production` it refuses the database password and keys of `.env.example`, the file mail transport, an SMTP setup without `SMTP_SECURE` where TLS cannot be required, and a `PUBLIC_BASE_URL` without `https`. `loadHostConfig` reads the commands' settings (no `SECOND_STEP_KEY`) with the same refusals, through one shared helper.
+- `.env.example`, `local-settings.ts` and the browser tests' server carry the new local settings; the skeleton's agreement test covers them.
+- The source rules list `clock.ts` and `background.ts` among the files that belong to no module, and fail a file under `apps/api/src/db` or `apps/api/src/accounts` whose SQL text calls `now()`.
+
+**Test plan:**
+- Unit: one case per bullet; a malformed key holding a marker value does not appear in the error message; the skeleton's `NODE_ENV` cases rewritten for `APP_ENV`.
+
+---
+
+## Task 3: Passwords — rules, list, hashing
+
+**Status:** NOT STARTED
+**Class:** C3 +security
+**Reviewers (declared):** tqg, pg, sc, sr
+**Files affected:**
+- `apps/api/src/accounts/passwords.rules.ts`, `passwords.ts`, `common-passwords.txt` and the tests of the first two (new)
+- `THIRD-PARTY-NOTICES.md` (new); `apps/api/package.json`, `pnpm-lock.yaml` (modified: `@node-rs/argon2`)
+
+**Acceptance criteria:**
+- `checkNewPassword(text, commonSet)` gives `too_short` at 11 characters, `too_long` at 129, `too_common` for a listed password in any capitals, and `ok` for a 12-character uncommon one.
+- `common-passwords.txt` holds the 46,146 lower-cased entries of `design.md` (The common-password list), one per line; `THIRD-PARTY-NOTICES.md` carries SecLists' MIT notice, the file's origin and commit.
+- `hash` produces `$argon2id$v=19$m=19456,t=2,p=1$…`; `verify` returns `true`, `false`, and `false` for a malformed stored string without throwing; the dummy-hash path and a real wrong-password path take times within a margin the test states.
+- No more than four checks run at once; a fifth waits, and is refused after 2 seconds when no slot frees.
+
+**Test plan:**
+- Unit: the rule cases; hashing and the slots (the wait shortened through an option in the test).
+
+---
+
+## Task 4: Tokens, codes, the address hash and the second-step secret
+
+**Status:** NOT STARTED
+**Class:** C3 +security
+**Reviewers (declared):** tqg, pg, sc, sr
+**Files affected:**
+- `apps/api/src/accounts/hashing.ts`, `second-step-secret.ts`, `authenticator.ts`, `codes.rules.ts` and their tests (new)
+- `apps/api/package.json`, `pnpm-lock.yaml` (modified: `otplib`)
+
+**Acceptance criteria:**
+- Tokens are 32 random bytes in base64url and hash to 32 bytes; recovery codes are 16 base32 characters, compared without spaces, hyphens or case; `addressHash` gives the same hash for an address in any capitals or with surrounding spaces.
+- The second-step secret's base32 text round-trips through encryption with the account id; decrypting under another account id or a changed ciphertext throws.
+- `authenticator.ts` reproduces the RFC 6238 Appendix B values (6-digit truncation), accepts a code one step either side and refuses two steps away, refuses a code whose step is not after the last accepted one, returns the accepted step, and turns otplib's rejections into a refusal.
+  - Verification: golden-output diff — RFC 6238, Appendix B (SHA-1 rows), as listed in `spec.md` (Research findings).
+- `codes.rules.kindOf` tells a 6-digit code from a 16-character recovery code and anything else as malformed; `endsSession(5)` is true and `endsSession(4)` false.
+
+**Test plan:**
+- Unit: every case above; the test clock drives the code times.
+
+---
+
+## Task 5: The mailer and the three emails
+
+**Status:** NOT STARTED
+**Class:** C3 +security
+**Reviewers (declared):** tqg, pg, sc, sr
+**Files affected:**
+- `apps/api/src/mail/mailer.ts`, `templates.ts` and their tests (new)
+- `packages/shared/src/translations/nl.json`, `en.json` (modified: email texts)
+- `apps/api/test-support/outbox.ts` (new: `readOutbox`); `apps/api/package.json`, `pnpm-lock.yaml` (modified: `nodemailer`, `smtp-server` as a development dependency)
+
+**Acceptance criteria:**
+- Each of the three templates is produced in Dutch and English and contains only its fixed text, the recipient's name and the link, as plain text.
+- `fileMailer` appends one JSON object per email to `outbox.jsonl`; `readOutbox` reads them back.
+- `smtpMailer` sends a single-part plain-text message to an in-process SMTP server; with nothing listening it returns `false` and logs the error's class only; its timeouts are 10 seconds and, in production settings, it requires TLS unless `SMTP_SECURE` is set.
+  - Verification: none — the contract source is nodemailer's SMTP documentation and the observed values in `spec.md` (Research findings, Email); the in-process server stands in for a real one.
+
+**Test plan:**
+- Unit: templates and the file mailer; the SMTP cases against `smtp-server` started in the test.
+
+---
+
+## Task 6: The sign-in tables, their policies and grants
+
+**Status:** NOT STARTED
+**Class:** C3 +security
+**Reviewers (declared):** tqg, pg, sc, sr
+**Files affected:**
+- `apps/api/src/db/schema.ts` (modified)
+- `apps/api/src/db/migrations/` — one generated migration and one hand-written grants migration, with drizzle-kit's `meta` files (new)
+- `apps/api/src/db/schema-checks.expected.ts`, `apps/api/src/db/migrations.test.ts` (modified)
+- `apps/api/test-support/factories.ts` (modified: `makeAccount`, `makeInvitation`, `makePasswordReset`, `makeSecondStepLink`, `makeSession`)
+- `apps/api/src/db/sign-in-tables.int.test.ts` (new)
+
+**Acceptance criteria:**
+- The seven tables of `cross-phase.md` (Design, Data model), `second_step_links` included, exist with their columns, checks, unique indexes and composite foreign keys including `organisation_id`; each but `sign_in_attempts` carries the isolation policy written with the skeleton's helper on `organisation_id`.
+- The application role's grants on them are exactly those of `cross-phase.md` (Grants to the application role); the schema checks pass with the extended description, `sign_in_attempts` as the one exception.
+- With two organisations made by the factories, the application role outside `inOrganisation` reads no row of the six organisation tables, and inside it for one organisation neither reads nor changes the other's rows; an account cannot reference another organisation's row.
+- Running `drizzle-kit generate` after the migrations leaves the migrations folder unchanged.
+  - Verification: state assertion — `git status --porcelain apps/api/src/db/migrations/` prints nothing after the command.
+
+**Test plan:**
+- Integration: the isolation cases per table; the schema checks; the factories make each row kind for a given organisation.
+
+---
+
+## Task 7: The identity lookups
+
+**Status:** NOT STARTED
+**Class:** C3 +security
+**Reviewers (declared):** tqg, pg, sc, sr
+**Files affected:**
+- `apps/api/src/db/migrations/` — a hand-written migration for the five functions (new)
+- `apps/api/src/db/identity.ts`, `apps/api/src/db/identity.int.test.ts` (new)
+- `apps/api/src/db/schema-checks.expected.ts`, `apps/api/test-support/source-rules.ts` (modified: `identity.ts` allowed to make an `OrganisationRef`)
+
+**Acceptance criteria:**
+- The five `SECURITY DEFINER` functions of `design.md` (Data model) exist, owned by the owner role, with the fixed search path, executable only by the application role; the schema checks list exactly these five.
+- `createIdentity(pool)` returns the five lookups; each returns, for its exact key, one object with an `organisation` holding an `OrganisationRef` and only the columns `design.md` (Database) names; for another key, `%`, an empty value or null it returns `null` — tested as the application role with no organisation set, from either of two organisations.
+- No lookup returns the second-step secret.
+
+**Test plan:**
+- Integration: the cases above for each function; a call under another role is refused.
+
+---
+
+## Task 8: The failed-attempt store
+
+**Status:** NOT STARTED
+**Class:** C3 +security
+**Reviewers (declared):** tqg, pg, sc, sr
+**Files affected:**
+- `apps/api/src/db/attempts.ts`, `apps/api/src/db/attempts.int.test.ts` (new)
+
+**Acceptance criteria:**
+- `createAttemptStore(pool)` gives `recordFirst`, `forget` and `clear` as `design.md` (Database) sets: the lock as a statement of its own, on one client in one transaction, with the key passed as a decimal string.
+- Five attempts within 15 minutes are allowed and the sixth refused without being recorded; attempts made while refused do not lengthen the block; at 15 minutes after the oldest, an attempt is allowed again — all with the clock moved, no sleeping.
+- Twenty calls for one address at the same moment, run five times, record exactly five each time.
+- The table holds only the address hash and a time.
+
+**Test plan:**
+- Integration: the cases above.
+
+---
+
+## Task 9: Handler dependencies, the background queue and `no-store`
+
+**Status:** NOT STARTED
+**Class:** C3 +security
+**Reviewers (declared):** tqg, pg, sc, sr
+**Files affected:**
+- `apps/api/src/background.ts`, `apps/api/src/background.test.ts` (new)
+- `apps/api/src/http/routes.ts`, `create-app.ts`, `apps/api/src/app.ts`, `apps/api/src/server.ts` and their tests (modified)
+- `apps/api/src/http/health.routes.ts` (modified: the new handler signature)
+
+**Acceptance criteria:**
+- Handlers receive `deps` — `{ db, identity, attempts, clock, mailer, background, config, log }` — made in `app.ts` from the pool and settings; `createApp` and `buildApp` take it; the skeleton's tests and the health route pass with it.
+- `createBackground` runs at most two jobs at once, holds at most fifty more, drops and logs beyond that, and `drain()` waits for queued and running work.
+- `server.ts` on a stop signal stops accepting, waits for the server to close, drains the queue, then closes the pool.
+- Every `/api` response — a 200, a 204, an error answer and a not-found answer — carries `Cache-Control: no-store`.
+
+**Test plan:**
+- Unit: the queue's limits and drain. Integration: the header on each kind of answer; the shutdown order through a child process.
+
+---
+
+## Task 10: Sessions — data and services
+
+**Status:** NOT STARTED
+**Class:** C3 +security
+**Reviewers (declared):** tqg, pg, sc, sr
+**Files affected:**
+- `apps/api/src/accounts/sessions.data.ts`, `accounts.data.ts`, `sessions.service.ts` and their integration tests (new)
+- `apps/api/src/access/session.rules.ts` and its test (new)
+
+**Acceptance criteria:**
+- `createSession` stores only the token's hash and sets the expiry from `lifetimeOf(kind, role)`: 90 days for a client, 30 for a practitioner, 10 minutes for a second-step session, 30 for a setup session; `second_step_at` only when given.
+- `isUsable` is false for an ended session, one past its expiry, and one whose account is not active — tested on both sides of each boundary with the clock.
+- `endSession`, `endAllSessions` (with and without `except`) and `deactivateAccount` (state and sessions in one transaction) work; a second organisation's sessions and accounts are neither read nor changed.
+
+**Test plan:**
+- Unit: `session.rules`. Integration: the services, with two organisations.
+
+---
+
+## Task 11: Session resolution, the gate and the signed-in person
+
+**Status:** NOT STARTED
+**Class:** C3 +security
+**Reviewers (declared):** tqg, pg, sc, sr
+**Files affected:**
+- `apps/api/src/http/session.ts`, `apps/api/src/access/actor.ts`, `apps/api/src/access/authorise.ts` and their tests (new)
+- `apps/api/src/http/routes.ts`, `create-app.ts` (modified: the kind methods, the middleware after the cross-site check)
+- `apps/api/src/accounts/auth.routes.ts` (new: `GET /auth/session`, `POST /auth/sign-out`)
+- `apps/api/test-support/sign-in.ts` (new: `signInAs`), `source-rules.ts` (modified: directions `http`→`access`/`mail`, `actorFromSession` only in `http/session.ts`)
+- `apps/api/src/http/session-kinds.int.test.ts` (new)
+
+**Acceptance criteria:**
+- The cookie is written as `__Host-session` with `HttpOnly`, `Secure`, `SameSite=Lax`, `Path=/` and a `Max-Age` equal to the session's remaining life; sign-out ends the session and sends the cleared cookie under the same name.
+- A route registered with `full`, `secondStep`, `setup` or `anySession` receives what `design.md` (Session resolution and the gate) says, and is answered `not_signed_in` before its handler runs for any other session or none.
+- A test lists every registered route that is not public, calls each with a second-step and a setup session, and expects a refusal except for the routes registered for that kind.
+- `GET /auth/session` gives the kind for each session; `authorise.owner` gives an `OwnerScope` for the owner and `not_allowed` for anyone else; an `Actor` cannot be made outside `http/session.ts`.
+
+**Test plan:**
+- Integration: sessions made by the factory, through the in-process app.
+
+---
+
+## Task 12: The host context and invitations
+
+**Status:** NOT STARTED
+**Class:** C3 +security
+**Reviewers (declared):** tqg, pg, sc, sr
+**Files affected:**
+- `apps/api/src/db/host-context.ts` and its test (new)
+- `apps/api/src/accounts/invitations.data.ts`, `invitations.service.ts` and their integration tests (new)
+- `apps/api/test-support/source-rules.ts` (modified: `openHostContext` only in `cli`, no cast to `HostContext`)
+
+**Acceptance criteria:**
+- `createInvitedAccount` makes an `invited` account and a 7-day link, returning the token; an address that already has an account, in this organisation or another, is refused `email_unavailable` with the same response, and the database log shows nothing of the other organisation.
+- `issueNewInvitation` ends the account's open links — also an expired one — and makes a new one; with a corrected address it changes the address; both are refused once the account is `active`.
+- `acceptInvitation` checks the token before hashing the password; one conditional update consumes the link, sets the password and activates the account in one transaction; a used, expired, ended or unknown link, or an account no longer `invited`, gives `link_invalid`; two accepts at once succeed once. `inspectInvitation` returns name and language without using the link.
+- A practitioner's accept gives a setup session; a client's gives a full session and clears the address's failed attempts.
+- The services work under `inOrganisation` and under a host context; a second organisation's rows are neither read nor changed through the organisation context.
+
+**Test plan:**
+- Integration: every case, with two organisations and the test clock.
+
+---
+
+## Task 13: Sign-in and second-step setup links
+
+**Status:** NOT STARTED
+**Class:** C3 +security
+**Reviewers (declared):** tqg, pg, sc, sr
+**Files affected:**
+- `apps/api/src/accounts/sign-in.service.ts`, `second-step-links.data.ts` and their tests (new)
+- `apps/api/src/accounts/auth.routes.ts` (modified: `POST /auth/sign-in`), `links.routes.ts` (new: `POST /links/setup/open`)
+- `apps/api/src/accounts/second-step.service.ts` (new: `sendSetupLink`, `openSetupLink`)
+
+**Acceptance criteria:**
+- A wrong address, a wrong password, and an account that is invited, withdrawn or deactivated all get `sign_in_failed`, and the dummy hash is checked for them.
+- A correct password: removes its own attempt row; ends the session the request's cookie names; for a client makes a full session and clears the address; for a practitioner with a confirmed second step makes a second-step session; for one without, makes no session, queues a setup link email and answers `setup-link-sent`.
+- The sixth attempt within 15 minutes is `too_many_attempts` for a known and an unknown address; a correct password alone does not clear a practitioner's earlier failures.
+- A setup link lasts one hour; a second sign-in within 5 minutes sends none; opening it consumes it once, gives a setup session, ends the account's other setup links, and gives `link_invalid` for a confirmed second step or an inactive account. The sign-in that sent it leaves earlier failures unchanged.
+- The routes take tokens and addresses only in the body; the captured log holds no address, password or token.
+
+**Test plan:**
+- Integration through the in-process app; the queue drained in the test; emails read from the file mailer.
+
+---
+
+## Task 14: The second step — setup, codes, recovery codes and reset
+
+**Status:** NOT STARTED
+**Class:** C3 +security
+**Reviewers (declared):** tqg, pg, sc, sr
+**Files affected:**
+- `apps/api/src/accounts/second-step.service.ts` (modified), `recovery-codes.data.ts` (new), and their tests
+- `apps/api/src/accounts/auth.routes.ts` (modified: `POST /auth/second-step`, `POST /auth/setup/start`, `POST /auth/setup/confirm`)
+
+**Acceptance criteria:**
+- `startSetup` is refused for a confirmed second step; it stores the secret encrypted, replacing an unconfirmed one, and returns the `otpauth://` address and the key text.
+- `confirmSetup` with a correct code confirms by one conditional update, stores ten new recovery codes as hashes (the earlier ones stop working), ends the account's other setup sessions and this one, and makes a full session that records the code's time; the ten codes are in the answer once and never again.
+- On the second screen: an authenticator code within one step is accepted once — also when two requests send it at once — and gives a full session with the code's time; a recovery code works once and gives a full session with no time; a wrong code is `code_not_accepted` and counts toward the address's five; the pending session is ended by a conditional update before the full one is made; success clears the address.
+- `resetSecondStep` leaves no secret, no working recovery code and no session; the next correct password sends a setup link.
+
+**Test plan:**
+- Integration, with `codeFor(secret, time)` and the test clock; two organisations for the data files.
+
+---
+
+## Task 15: The invitation routes
+
+**Status:** NOT STARTED
+**Class:** C2 +security
+**Reviewers (declared):** tqg, pg, sr
+**Files affected:**
+- `apps/api/src/accounts/links.routes.ts` (modified: `POST /links/invitation/inspect`, `POST /links/invitation/accept`) and its integration test
+
+**Acceptance criteria:**
+- Inspect answers name and language for a valid token and `link_invalid` otherwise, using nothing up.
+- Accept checks the new password's rules (`invalid_input`, `password_too_common`), sets the cookie of the session the service made, and answers `next: home` for a client and `next: setup` for a practitioner.
+- Both are public, pass the cross-site check, and take the token only in the body.
+
+**Test plan:**
+- Integration through the in-process app.
+
+---
+
+## Task 16: Password reset
+
+**Status:** NOT STARTED
+**Class:** C3 +security
+**Reviewers (declared):** tqg, pg, sc, sr
+**Files affected:**
+- `apps/api/src/accounts/password-resets.data.ts`, `password-reset.service.ts` and their tests (new)
+- `apps/api/src/accounts/links.routes.ts` (modified: `POST /password-resets` and `POST /links/password-reset/complete`)
+
+**Acceptance criteria:**
+- The request answers 202 with no body for a known and an unknown address, at the same speed; its work runs on the queue: for an active account with no link in the last 5 minutes it makes a 1-hour link and sends the email; two requests at once send one.
+- Completing checks the token before hashing; consumes the link once; sets the password; ends the account's other links and all its sessions; clears the address's failed attempts — also while the address is blocked; does nothing for an invited, withdrawn or deactivated account. A new request leaves an earlier link working.
+- A second organisation's links are neither read nor changed.
+
+**Test plan:**
+- Integration through the in-process app, with the queue drained and the test clock.
+
+---
+
+## Task 17: The account routes and re-confirmation
+
+**Status:** NOT STARTED
+**Class:** C3 +security
+**Reviewers (declared):** tqg, pg, sc, sr
+**Files affected:**
+- `apps/api/src/accounts/account.service.ts`, `account.routes.ts` and their tests (new)
+- `apps/api/src/accounts/second-step.service.ts` (modified: `reconfirm`)
+
+**Acceptance criteria:**
+- `GET /me` gives name, role, owner mark and language for a full session and `not_signed_in` without one; `PUT /me/language` changes the language of the next answer and the next email.
+- `POST /me/password` with the right current password sets a valid new one, ends the other sessions and the open reset links, and leaves the wrong-answer count as it is; a wrong current password is `current_password_wrong`.
+- `POST /me/reconfirm` for the owner: a correct code sets `second_step_at`, is refused when sent again, and sets the count to zero; a recovery code or a wrong code counts; a caller who is not the owner is `not_allowed`.
+- Wrong answers from both routes share one count on the session; the fifth ends the session and is answered `not_signed_in`; ten wrong answers sent at once check at most five before the session ends.
+
+**Test plan:**
+- Integration through the in-process app, with `signInAs` for each kind of caller.
+
+---
+
+## Task 18: The two host commands
+
+**Status:** NOT STARTED
+**Class:** C3 +security
+**Reviewers (declared):** tqg, pg, sc, sr
+**Files affected:**
+- `apps/api/src/accounts/host.service.ts`, `apps/api/src/cli/setup.ts`, `apps/api/src/cli/owner-recovery.ts` and their tests (new)
+- `package.json` (modified: the `cli` script), `apps/api/test-support/source-rules.ts` (modified: `cli`→`mail`)
+
+**Acceptance criteria:**
+- `pnpm cli setup …` creates the organisation and its owner (practitioner, owner mark, role label from the three, language) and sends the owner an invitation; run again, it changes nothing and exits with a failure status and a message; two runs at once create one organisation.
+- `pnpm cli owner-recovery`: an invited owner gets a new invitation — to a corrected address when given — and the earlier link ends; an active owner's second step is reset, their sessions end and their address is cleared; a corrected address for an active owner is refused; it refuses unless exactly one organisation exists and its owner is invited or active.
+- A failed send leaves the invitation stored, prints "email not sent" and exits with a failure status; no command prints a link or token or writes to the audit log; only `cli` can open a host context.
+
+**Test plan:**
+- Integration: the commands run as child processes against the worker database with the file mailer.
+
+---
+
+## Task 19: Session, guards, the signed-in page, and the sign-in screens
+
+**Status:** NOT STARTED
+**Class:** C3
+**Reviewers (declared):** tqg, pg, sc
+**Files affected:**
+- `apps/web/src/session/session-provider.tsx`, `session/guards.tsx`, `layouts/signed-in-layout.tsx`, `screens/home/home-page.tsx`, `screens/sign-in/`, `screens/second-step/` and their tests (new); `screens/start/` (deleted)
+- `apps/web/src/api/api-client.ts`, `language/language-provider.tsx`, `router.tsx` and their tests (modified)
+- `packages/shared/src/translations/nl.json`, `en.json` (modified)
+- `e2e/fixtures.ts` (modified: the outbox reader; the one expected `401` console line of `GET /api/auth/session` ignored), `e2e/sign-in.spec.ts` (new), `e2e/start-page.spec.ts` (deleted), `e2e/look.spec.ts`, `e2e/language.spec.ts` (modified: the sign-in screen)
+- `.ndf/project/testing.md` (modified: the rendered-output recipe's date)
+
+**Acceptance criteria:**
+- `apiRequest` accepts `null` as the schema for a 202 or 204.
+- The session provider asks for the session's kind on load and after each sign-in step and sign-out, and for `/me` when the kind is full.
+- Guards send a signed-out person to `/sign-in`, a full session away from `/sign-in` to `/`, a setup session to `/setup` and a second-step session to `/sign-in/code`.
+- While signed in, every text follows the account's language whatever the browser prefers, and the browser's stored choice is left as it was; the language switch shows only on public screens.
+- The signed-in page greets the person by name and offers settings and sign-out, in `SignedInLayout`.
+- The sign-in screen replaces the start page: email and password, the language switch, a link to "forgot password", and the message for `setup-link-sent`; each error code shows its text; a failed submit keeps what was typed. The second screen takes one code field for both kinds of code.
+- Browser tests at phone and desktop width: a practitioner with a confirmed second step signs in, gives a code generated from their known secret, reaches the signed-in page and signs out; a client signs in; a wrong password shows the shared text; after sign-in a browser that prefers English shows a Dutch account's screens in Dutch; each screen in both languages with no text equal to a key.
+- The sign-in screen matches the concept on the binding elements listed in `design.md` (Verification ground truth).
+  - Verification: rendered-output check — the recipe of that name in `.ndf/project/testing.md`, against `Herstelcoach-concept-v0.2.html` re-opened in Chromium at 1280 pixels wide.
+
+**Test plan:**
+- Component tests with the API answered by schema-checked fakes; browser tests with accounts made by the test-support factories. The start page, its browser test and the guards change together, because the guards take the start address over.
+
+---
+
+## Task 20: Invitation, setup and setup-link screens
+
+**Status:** NOT STARTED
+**Class:** C3
+**Reviewers (declared):** tqg, pg, sc
+**Files affected:**
+- `apps/web/src/screens/invitation/`, `screens/setup/`, `screens/setup-link/` and their tests (new)
+- `apps/web/src/router.tsx`, the two translation files (modified); `apps/web/package.json`, `pnpm-lock.yaml` (modified: `qrcode`, `@types/qrcode`)
+- `e2e/invitation.spec.ts`, `e2e/setup-link.spec.ts` (new)
+
+**Acceptance criteria:**
+- A token page copies the fragment into memory first, removes it from the address bar, and never stores it; the invitation page shows the name and sets the password.
+- The setup screen draws the code with `qrcode`'s `toCanvas`, shows the key in groups of four, confirms a code, then shows the ten recovery codes with a "saved them" button; component tests replace `qrcode` with a stub.
+- Browser tests: the owner made by the setup service follows the invitation link from the outbox, sets a password, sets up the second step with a code from the shown key, sees ten recovery codes once and lands on the signed-in page; a practitioner without a second step signs in, opens the setup link from the outbox and sets up the second step; a used link shows the `link_invalid` text.
+
+**Test plan:**
+- Component and browser tests.
+
+---
+
+## Task 21: Forgotten password and settings screens
+
+**Status:** NOT STARTED
+**Class:** C3
+**Reviewers (declared):** tqg, pg, sc
+**Files affected:**
+- `apps/web/src/screens/password-reset/`, `screens/settings/` and their tests (new)
+- `apps/web/src/router.tsx`, the two translation files (modified)
+- `e2e/password-reset.spec.ts`, `e2e/settings.spec.ts` (new)
+
+**Acceptance criteria:**
+- The forgot-password screen sends the request and shows the same message whatever the address; the reset page takes the token from the fragment as in Task 20 and sets a new password.
+- Settings change the language — the next page follows it — and the password, showing `current_password_wrong` and `password_too_common` texts.
+- Browser tests: a forgotten password reset from the outbox, then sign-in with the new one; settings changing language and password; a signed-out person sent to sign-in from every protected address; every form keeping what was typed when saving fails.
+
+**Test plan:**
+- Component and browser tests.
+
+---
+
+## Task 22: The README and the project's records
+
+**Status:** NOT STARTED
+**Class:** C1
+**Reviewers (declared):** none — documents only
+**Files affected:**
+- `README.md` (modified)
+
+**Acceptance criteria:**
+- The README says where development emails land (`MAIL_OUTBOX`), how to run `pnpm cli setup` and `pnpm cli owner-recovery` with their options, and what the new settings and `APP_ENV` are for; every command in it is run once in this session as written.
+
+**Test plan:**
+- No code. The planning-quality gate reads the README's pointers.

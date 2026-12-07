@@ -16,7 +16,7 @@ phases:
     owner: null
     branch: null
     status: planned
-    depends_on: []
+    depends_on: [skeleton]
   - slug: people-and-teams
     title: "People and teams: practitioners, clients, treatment teams, the owner's team overview"
     owner: null
