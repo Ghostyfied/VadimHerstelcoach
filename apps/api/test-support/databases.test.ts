@@ -1,5 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import { workerDatabaseName } from './databases.ts';
+import { emptyTables, workerDatabaseName } from './databases.ts';
+
+describe('emptyTables', () => {
+  // No database runs for this test: a refusal that came after a connection attempt would
+  // fail with a connection error, not with this message.
+  it.each(['herstelcoach_dev', 'herstelcoach', 'herstelcoach_test_5', 'postgres', ''])(
+    'refuses the database "%s" before it connects',
+    async (database) => {
+      await expect(emptyTables(database)).rejects.toThrow(
+        `emptyTables refuses to empty the database "${database}": it is not a local test database.`,
+      );
+    },
+  );
+});
 
 describe('workerDatabaseName', () => {
   it.each([

@@ -1,4 +1,4 @@
-import { DatabaseError } from 'pg';
+import { type Client, DatabaseError } from 'pg';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   adminConnection,
@@ -185,6 +185,9 @@ describe('existingRoleStop', () => {
     rolreplication: false,
     rolbypassrls: false,
     member_of_a_role: false,
+    has_members: false,
+    granted_a_membership: false,
+    owns_objects: false,
   };
 
   it('lets a role made as the setup makes it pass', () => {
@@ -199,6 +202,9 @@ describe('existingRoleStop', () => {
     ['rolreplication', true, 'may replicate'],
     ['rolbypassrls', true, 'bypasses row-level security'],
     ['member_of_a_role', true, 'is a member of another role'],
+    ['has_members', true, 'has other roles as members'],
+    ['granted_a_membership', true, 'has granted a role membership'],
+    ['owns_objects', true, 'owns database objects'],
   ] as const)('stops, naming the role, when %s is %s', (attribute, value, description) => {
     const stop = existingRoleStop('herstelcoach_app', { ...asMade, [attribute]: value });
 
@@ -258,5 +264,45 @@ describe('runDatabaseSetup, before it connects', () => {
     expect(status).toBe(1);
     expect(connect).not.toHaveBeenCalled();
     expect(errors.join('')).toMatch(/test or dev/);
+  });
+});
+
+describe('runDatabaseSetup, when something it does not expect goes wrong', () => {
+  const env = { DATABASE_ADMIN_URL: `postgres://postgres:${secret}@127.0.0.1:5432/postgres` };
+
+  function expectOnlyACode(printed: string, code: string): void {
+    expect(printed).toBe(`Database setup failed with error code ${code}.\n`);
+    expect(printed).not.toContain(secret);
+    expect(printed).not.toContain('127.0.0.1');
+  }
+
+  it('prints only "unknown" for an error that carries no code, whatever its message says', async () => {
+    const errors = captureStandardError();
+
+    const status = await runDatabaseSetup('test', env, async () => {
+      throw new Error(`could not reach postgres://postgres:${secret}@127.0.0.1:5432/postgres`);
+    });
+
+    expect(status).toBe(1);
+    expectOnlyACode(errors.join(''), 'unknown');
+  });
+
+  it("prints only the database's code when a statement fails", async () => {
+    const errors = captureStandardError();
+    const failure = new DatabaseError(`permission denied for ${secret} at 127.0.0.1`, 0, 'error');
+    failure.code = '42501';
+    const ended = vi.fn(async () => {});
+    const client = {
+      query: async () => {
+        throw failure;
+      },
+      end: ended,
+    } as unknown as Client;
+
+    const status = await runDatabaseSetup('test', env, async () => client);
+
+    expect(status).toBe(1);
+    expectOnlyACode(errors.join(''), '42501');
+    expect(ended).toHaveBeenCalledOnce();
   });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createOwnerPool } from './owner-pool.ts';
+import { createOwnerPool } from '../db/owner-pool.ts';
 
 describe('createOwnerPool', () => {
   it('handles an error on an idle connection, so the process does not end on it', async () => {

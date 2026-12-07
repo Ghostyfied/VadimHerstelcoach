@@ -130,6 +130,9 @@ export type RoleAttributes = {
   rolreplication: boolean;
   rolbypassrls: boolean;
   member_of_a_role: boolean;
+  has_members: boolean;
+  granted_a_membership: boolean;
+  owns_objects: boolean;
 };
 
 const roleAsMade: RoleAttributes = {
@@ -140,6 +143,9 @@ const roleAsMade: RoleAttributes = {
   rolreplication: false,
   rolbypassrls: false,
   member_of_a_role: false,
+  has_members: false,
+  granted_a_membership: false,
+  owns_objects: false,
 };
 
 const roleOptions = 'login nosuperuser nocreaterole nocreatedb noreplication nobypassrls';
@@ -152,6 +158,9 @@ const differences: Record<keyof RoleAttributes, string> = {
   rolreplication: 'may replicate',
   rolbypassrls: 'bypasses row-level security',
   member_of_a_role: 'is a member of another role',
+  has_members: 'has other roles as members',
+  granted_a_membership: 'has granted a role membership',
+  owns_objects: 'owns database objects',
 };
 
 export function existingRoleStop(role: string, attributes: RoleAttributes): SetupStop | undefined {
@@ -170,11 +179,18 @@ export function existingRoleStop(role: string, attributes: RoleAttributes): Setu
 async function prepareRole(client: Client, role: string): Promise<void> {
   const { rows } = await client.query<RoleAttributes>(
     `select rolsuper, rolcreaterole, rolcreatedb, rolcanlogin, rolreplication, rolbypassrls,
-            exists (select 1 from pg_auth_members m where m.member = r.oid) as member_of_a_role
+            exists (select 1 from pg_auth_members m where m.member = r.oid) as member_of_a_role,
+            exists (select 1 from pg_auth_members m where m.roleid = r.oid) as has_members,
+            exists (select 1 from pg_auth_members m where m.grantor = r.oid) as granted_a_membership,
+            exists (select 1 from pg_shdepend d
+                     where d.refclassid = 'pg_authid'::regclass and d.refobjid = r.oid
+                       and d.deptype = 'o') as owns_objects
        from pg_roles r where r.rolname = $1`,
     [role],
   );
-  const existing = rows[0];
+  // The owner role owns the databases and their tables once the setup has run.
+  const existing =
+    rows[0] !== undefined && role === OWNER_ROLE ? { ...rows[0], owns_objects: false } : rows[0];
   const password = escapeLiteral(LOCAL_PASSWORD);
   if (existing === undefined) {
     await client.query(`create role ${escapeIdentifier(role)} ${roleOptions} password ${password}`);

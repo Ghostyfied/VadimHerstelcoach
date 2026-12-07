@@ -41,19 +41,21 @@ export async function closeWorkerConnections(): Promise<void> {
 
 const emptiableDatabases = new Set([...WORKER_DATABASES, E2E_DATABASE]);
 
-/** Empties every table of the `public` schema, on a local test database only. */
-export async function emptyTables(pool: Pool = workerOwnerPool()): Promise<void> {
+function refuseUnlessEmptiable(database: string): void {
+  if (!emptiableDatabases.has(database)) {
+    throw new Error(
+      `emptyTables refuses to empty the database "${database}": it is not a local test database.`,
+    );
+  }
+}
+
+async function truncatePublicTables(pool: Pool): Promise<void> {
   const client = await pool.connect();
   try {
     const { rows } = await client.query<{ database: string }>(
       'select current_database() as database',
     );
-    const database = rows[0]?.database ?? '';
-    if (!emptiableDatabases.has(database)) {
-      throw new Error(
-        `emptyTables refuses to empty the database "${database}": it is not a local test database.`,
-      );
-    }
+    refuseUnlessEmptiable(rows[0]?.database ?? '');
     const tables = await client.query<{ name: string }>(
       "select tablename as name from pg_tables where schemaname = 'public'",
     );
@@ -63,6 +65,25 @@ export async function emptyTables(pool: Pool = workerOwnerPool()): Promise<void>
     }
   } finally {
     client.release();
+  }
+}
+
+/**
+ * Empties every table of the `public` schema of a local test database: this worker's, or the
+ * one named. The connection is always made from the local settings, never handed in, and a
+ * name that is not a local test database is refused before anything connects.
+ */
+export async function emptyTables(database?: string): Promise<void> {
+  if (database === undefined) {
+    await truncatePublicTables(workerOwnerPool());
+    return;
+  }
+  refuseUnlessEmptiable(database);
+  const pool = createOwnerPool(localDatabaseUrl(OWNER_ROLE, database, process.env));
+  try {
+    await truncatePublicTables(pool);
+  } finally {
+    await pool.end();
   }
 }
 

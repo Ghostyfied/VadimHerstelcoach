@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { createOwnerPool } from '../src/db/owner-pool.ts';
 import { emptyTables, meetParallelFile, workerDatabaseName, workerOwnerPool } from './databases.ts';
 import { makeOrganisation } from './factories.ts';
-import { localDatabaseUrl, OWNER_ROLE } from './local-settings.ts';
+import { E2E_DATABASE, OWNER_ROLE } from './local-settings.ts';
 
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -68,14 +67,21 @@ describe('emptyTables', () => {
     expect(await organisationIds()).toEqual([]);
   });
 
-  it('refuses a database that is not a local test database', async () => {
-    const pool = createOwnerPool(localDatabaseUrl(OWNER_ROLE, 'postgres', process.env));
-    try {
-      await expect(emptyTables(pool)).rejects.toThrow(
-        /refuses to empty the database "postgres": it is not a local test database/,
-      );
-    } finally {
-      await pool.end();
-    }
+  it('empties the browser-test database when it is named, and leaves this worker alone', async () => {
+    const kept = await makeOrganisation();
+
+    await expect(emptyTables(E2E_DATABASE)).resolves.toBeUndefined();
+
+    expect(await organisationIds()).toEqual([kept.id]);
+  });
+});
+
+describe('the connections the test support makes', () => {
+  it('are the owner role, which is not a superuser', async () => {
+    const { rows } = await workerOwnerPool().query<{ role: string; superuser: boolean }>(
+      'select current_user as role, rolsuper as superuser from pg_roles where rolname = current_user',
+    );
+
+    expect(rows).toEqual([{ role: OWNER_ROLE, superuser: false }]);
   });
 });
