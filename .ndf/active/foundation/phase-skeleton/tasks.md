@@ -145,9 +145,10 @@ run browser tests.
 
 ## Task 5: Local databases, the integration test project and the first test support
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
 **Class:** C3 +security
 **Reviewers (declared):** tqg, pg, sc, sr
+**Cost:** class=C3+security · reviewers=tqg,pg,sc,sr · promotions=0 · waivers=0 · dispatches=9 · runtime=n/a
 **Files affected:**
 - `apps/api/test-support/local-settings.ts`, `local-databases.ts`, `integration-setup.ts`, `integration-each.ts`, `databases.ts`, `factories.ts` (new)
 - `apps/api/test-support/databases.test.ts`, `apps/api/test-support/local-databases.int.test.ts`, `apps/api/src/db/migrate.int.test.ts` (new)
