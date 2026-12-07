@@ -98,9 +98,10 @@ run browser tests.
 
 ## Task 3: The server's errors, settings and log
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
 **Class:** C3 +security
 **Reviewers (declared):** tqg, pg, sc, sr
+**Cost:** class=C3+security · reviewers=tqg,pg,sc,sr · promotions=0 · waivers=0 · dispatches=7 · runtime=n/a
 **Files affected:**
 - `apps/api/package.json`, `apps/api/tsconfig.json` (new); `tsconfig.json`, `pnpm-lock.yaml` (modified)
 - `apps/api/src/errors.ts`, `apps/api/src/config.ts`, `apps/api/src/log.ts` (new)

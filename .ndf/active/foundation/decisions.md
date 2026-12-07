@@ -1,5 +1,23 @@
 <!-- Append new entries at top. Newest first. -->
 
+## [2026-12-07][b] — Task 3: the server's settings, and how one package's types reach another [affects: phase-skeleton]
+
+**Author:** task-implementer (ghosty session)
+**Decision.** Choices made while building `[foundation/skeleton][task-3]`. (1) The local development password is the exported constant `LOCAL_DEVELOPMENT_PASSWORD` in `apps/api/src/config.ts`; Task 5's `local-settings.ts` takes it from there. (2) `PORT` must be a whole number from 1 to 65535 and `HOST` must not be empty; the design gave only their defaults. (3) `apps/api/tsconfig.json` has no project reference to `packages/shared`. The root `tsconfig.json` references each package, and `apps/api` reaches `@herstelcoach/shared` through the workspace link.
+**Rationale.** (1) Task 3's criterion asks for one exported constant and the plan named no value. (2) A port outside that range, or an empty host, cannot be served on. (3) The implementer reported that TypeScript refused the reference with error TS6310, because `tsconfig.base.json` sets `noEmit` and a referenced project may not disable emit. `pnpm typecheck` passed without the reference in Task 3's full verification.
+**Alternatives considered.** For (3): dropping `noEmit` from the base so that packages can reference each other — it would make `tsc -b` write output files for code that runs as source.
+**Impact.** A later package (`apps/web`, `e2e`) is added to the root `tsconfig.json` and does not reference another package from its own. simplicity-challenger noted that `AppError` does not set `name`, so code that logs an error "by its class" reads the constructor's name.
+**Open questions created.** none
+
+## [2026-12-07][a] — The production check on the local development password guards against an accident, not against a crafted address [affects: phase-skeleton, phase-hosting]
+
+**Author:** ghosty
+**Decision.** In production, `loadConfig` refuses a `DATABASE_URL` that carries the local development password, also when the password is written with percent-escapes or given as a query parameter, and it reads `NODE_ENV` without regard to capitals or surrounding spaces. One gap is accepted and left open: an address that holds a malformed percent-escape somewhere is searched as written, so a password written with escapes in such an address is not seen.
+**Rationale.** security-reviewer raised the gap on its re-check of `[foundation/skeleton][task-3]` and rated it low: it takes an address built by hand for the purpose, and the password guards only local test data. The check exists to catch a local password left in a production setting by accident. The owner was asked and chose to accept the gap and not change the code again.
+**Alternatives considered.** Undoing each percent-escape on its own, so that one malformed escape does not hide the others — the reviewer's suggestion; a third change to the same check for a case no accident produces.
+**Impact.** `apps/api/src/config.ts` stays as `[foundation/skeleton][task-3]` left it. The `hosting` phase sets `NODE_ENV` to `production` in the server's container, or this check does not run there. Whether a database client accepts an address with a malformed escape was not checked: none was installed when this was decided.
+**Open questions created.** none
+
 ## [2026-12-07] — Task 1: what the root tooling files settle that the design left open [affects: phase-skeleton]
 
 **Author:** task-implementer (ghosty session)
