@@ -1,0 +1,16 @@
+{
+  "errors": {
+    "not_signed_in": "You are not signed in.",
+    "not_found": "This could not be found.",
+    "not_allowed": "You do not have access to this.",
+    "invalid_input": "Please check what you entered.",
+    "conflict": "This was changed in the meantime. Reload the page and try again.",
+    "sign_in_failed": "The email address or the password is incorrect.",
+    "too_many_attempts": "Too many attempts. Please try again later.",
+    "link_invalid": "This link is invalid or has expired.",
+    "email_unavailable": "This email address cannot be used.",
+    "second_step_required": "First confirm with the code from your authenticator app.",
+    "unexpected": "Something went wrong. Please try again.",
+    "unreachable": "The server cannot be reached. Check your connection and try again."
+  }
+}

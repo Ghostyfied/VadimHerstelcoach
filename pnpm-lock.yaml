@@ -23,6 +23,9 @@ importers:
 
   packages/shared:
     dependencies:
+      i18next:
+        specifier: 27.2.11
+        version: 27.2.11(typescript@7.0.2)
       zod:
         specifier: 4.6.7
         version: 4.6.7
@@ -434,6 +437,15 @@ packages:
     resolution: {integrity: sha512-5xoDfX+fL7faATnagmWPpbFtwh/R77WmMMqqHGS65C3vvB0YHrgF+B1YmZ3441tMj5n63k0212XNoJwzlhffQw==}
     engines: {node: ^8.16.0 || ^10.6.0 || >=11.0.0}
     os: [darwin]
+
+  i18next@27.2.11:
+    resolution: {integrity: sha512-eVp93JFGHkDvTGnshSzDC+R3Vj1xx4F1Zj8q18CDbt9jeh/chIpKMTQ9Ho8oQTs0gJfJRkQtySk/eUVD2PsooQ==}
+    engines: {node: '>=22'}
+    peerDependencies:
+      typescript: ^5 || ^6 || ^7
+    peerDependenciesMeta:
+      typescript:
+        optional: true
 
   js-tokens@10.0.2:
     resolution: {integrity: sha512-DXL98F5NsFBwDz7kcb4UUlrg9ePDgBCPjK4inUYi5gahxsTrKNW8Oh6F3WAuh7hntbP41EL/DkUYccRsDfLQLQ==}
@@ -916,6 +928,10 @@ snapshots:
 
   fsevents@2.3.3:
     optional: true
+
+  i18next@27.2.11(typescript@7.0.2):
+    optionalDependencies:
+      typescript: 7.0.2
 
   js-tokens@10.0.2: {}
 
