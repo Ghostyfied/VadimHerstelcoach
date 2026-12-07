@@ -1,12 +1,13 @@
 import { createServer } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { workerDatabaseName } from './databases.ts';
+import { workerDatabaseName, workerOwnerPool } from './databases.ts';
 import { readmeSteps, runDatabaseSetup } from './local-databases.ts';
 import {
   APPLICATION_ROLE,
   LOCAL_PASSWORD,
   localDatabasePort,
   localDatabaseUrl,
+  OWNER_ROLE,
 } from './local-settings.ts';
 
 const wrongPassword = 'marker-wrong-password';
@@ -36,6 +37,65 @@ async function portNothingListensOn(): Promise<number> {
 
 afterEach(() => {
   vi.restoreAllMocks();
+});
+
+describe('the roles the setup made', () => {
+  it.each([OWNER_ROLE, APPLICATION_ROLE])(
+    '%s may log in and nothing more, and stands apart from every other role',
+    async (role) => {
+      const { rows } = await workerOwnerPool().query(
+        `select rolcanlogin, rolsuper, rolcreaterole, rolcreatedb, rolreplication, rolbypassrls,
+              (select count(*)::int from pg_auth_members m
+                where r.oid in (m.member, m.roleid, m.grantor)) as memberships
+         from pg_roles r where r.rolname = $1`,
+        [role],
+      );
+
+      expect(rows).toEqual([
+        {
+          rolcanlogin: true,
+          rolsuper: false,
+          rolcreaterole: false,
+          rolcreatedb: false,
+          rolreplication: false,
+          rolbypassrls: false,
+          memberships: 0,
+        },
+      ]);
+    },
+  );
+
+  it('left the application role owning nothing, in any database', async () => {
+    const { rows } = await workerOwnerPool().query(
+      `select count(*)::int as owned from pg_shdepend d join pg_roles r on r.oid = d.refobjid
+        where d.refclassid = 'pg_authid'::regclass and d.deptype = 'o' and r.rolname = $1`,
+      [APPLICATION_ROLE],
+    );
+
+    expect(rows).toEqual([{ owned: 0 }]);
+  });
+});
+
+describe('runDatabaseSetup, run again on a machine it has prepared', () => {
+  // The superuser's address is only in the environment of whoever runs the setup, so this
+  // case runs where DATABASE_ADMIN_URL is exported and is skipped elsewhere.
+  it.skipIf(!process.env.DATABASE_ADMIN_URL)(
+    'succeeds a second and a third time (needs DATABASE_ADMIN_URL)',
+    async () => {
+      const output = captureOutput();
+
+      const statuses = [
+        await runDatabaseSetup('test', process.env),
+        await runDatabaseSetup('test', process.env),
+      ];
+
+      const ready =
+        'Databases ready: herstelcoach_test_1, herstelcoach_test_2, herstelcoach_test_3, ' +
+        'herstelcoach_test_4, herstelcoach_e2e.\n';
+      expect(statuses).toEqual([0, 0]);
+      expect(output.join('')).toBe(ready + ready);
+    },
+  );
 });
 
 describe('runDatabaseSetup, when it cannot do its work', () => {
