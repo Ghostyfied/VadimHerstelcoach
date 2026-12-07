@@ -1,5 +1,15 @@
 <!-- Append new entries at top. Newest first. -->
 
+## [2026-12-07][a] — Sign-in design: three error codes, the host context, one code field, the password list
+
+**Author:** /planning (ghosty session)
+[affects: phase-sign-in] [affects: phase-people-and-teams] [affects: phase-hosting]
+**Decision.** (1) The shared error set gains `code_not_accepted` (400) for a wrong authenticator or recovery code, at the second step and at re-confirmation; `current_password_wrong` (400) for a wrong current password; and `password_too_common` (400) for a new password on the list. The fifth wrong answer on a session ends it and is answered `not_signed_in`. (2) The host commands reach the database through a `HostContext` that `db` opens on the owner pool and only `cli` may open; the account services the commands use take it. (3) The second screen has one field that takes either an authenticator code or a recovery code, told apart by their shape. (4) The common-password list is SecLists' `xato-net-10-million-passwords-1000000.txt`, filtered to its entries of 12 or more characters; the app ships its MIT notice. (5) The server and the host commands refuse, in production mode, the development keys of `.env.example` and the file mailer. (6) After sign-in the web app follows the account's language.
+**Rationale.** (1) A 401 on a signed-in screen reads as "signed out", and the web app shows one translated text per code. (2) The commands need the owner role, and the rules they apply exist once, in `accounts`. (3) Both kinds count toward the same limit; a second screen would add a route and nothing else. (4) Research found it has the most entries of 12 or more characters among the lists whose licence allows shipping them. (5) A host started from the example file would otherwise run with keys anyone can read. (6) Requirement 31.
+**Alternatives considered.** For (1): `sign_in_failed` for all three, with screen-specific texts outside the shared mechanism. For (3): a separate recovery-code screen. For (4): the NCSC list — about 1,200 usable entries and a licence for this use that could not be established.
+**Impact.** `cross-phase.md` (Design), Error envelope, Sign-in, Module decomposition, Dependencies; `phase-sign-in/design.md`; `packages/shared` error codes and translations at implementation. The `people-and-teams` phase's re-confirmation screen shows `code_not_accepted`; the `hosting` phase's environment file must carry real keys.
+**Open questions created.** none
+
 ## [2026-12-07] — Sign-in phase: what acts on someone else's account waits for people and teams
 
 **Author:** /planning (ghosty session)
