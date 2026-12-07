@@ -6,7 +6,15 @@
     "useIgnoreFile": true
   },
   "files": {
-    "includes": ["**", "!**/*.md", "!.claude", "!.ndf", "!docs", "!Herstelcoach-concept-v0.2.html"]
+    "includes": [
+      "**",
+      "!**/*.md",
+      "!.claude",
+      "!.ndf",
+      "!docs",
+      "!Herstelcoach-concept-v0.2.html",
+      "!apps/api/src/db/migrations/meta"
+    ]
   },
   "formatter": {
     "indentStyle": "space",

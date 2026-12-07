@@ -8,7 +8,8 @@
     "test:fast": "vitest run --project unit --project web",
     "test:coverage": "vitest run --coverage",
     "lint": "biome check .",
-    "typecheck": "tsc -b"
+    "typecheck": "tsc -b",
+    "db:migrate": "node apps/api/src/cli/migrate.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.10",
