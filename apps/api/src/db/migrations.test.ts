@@ -35,15 +35,15 @@ function statementsOf(text: string): string[] {
     .filter((statement) => statement !== '');
 }
 
+// The first two migrations; later ones are added after them and never change these.
 function migrations(): { generated: string; grants: string } {
-  const entries = journalEntries();
-  expect(entries.map((entry) => entry.idx)).toEqual([0, 1]);
-  const [generated, grants] = entries.map((entry) => migrationText(entry.tag));
-  return { generated: generated ?? '', grants: grants ?? '' };
+  const [first, second] = journalEntries();
+  expect([first?.idx, second?.idx]).toEqual([0, 1]);
+  return { generated: migrationText(first?.tag ?? ''), grants: migrationText(second?.tag ?? '') };
 }
 
 describe('the migration files', () => {
-  it('are exactly the two the journal lists', () => {
+  it('are the ones the journal lists, one file for each entry', () => {
     const tags = journalEntries().map((entry) => `${entry.tag}.sql`);
     const files = readdirSync(migrationsFolder).filter((name) => name.endsWith('.sql'));
 
@@ -57,6 +57,16 @@ describe('the migration files', () => {
       expect.stringMatching(/^CREATE TABLE "organisations" \(/),
     ]);
     expect(statements).toContain('ALTER TABLE "organisations" ENABLE ROW LEVEL SECURITY;');
+  });
+
+  it('hold nothing in the generated migration but the table, its row-level security and its policy', () => {
+    const statements = statementsOf(migrations().generated);
+
+    expect(statements.map((statement) => statement.split(' ').slice(0, 2).join(' '))).toEqual([
+      'CREATE TABLE',
+      'ALTER TABLE',
+      'CREATE POLICY',
+    ]);
   });
 
   it('create one policy, for the application role, with the same reading and writing condition on id', () => {

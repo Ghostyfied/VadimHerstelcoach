@@ -1,11 +1,24 @@
+import { spawnSync } from 'node:child_process';
+import { join } from 'node:path';
 import { DrizzleQueryError } from 'drizzle-orm';
+import { DatabaseError } from 'pg';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { failureCode, runMigrationCommand } from './migrate.ts';
 
 const ownerUrl = 'postgres://herstelcoach_owner:marker-password@127.0.0.1:5432/herstelcoach_dev';
 
-function databaseError(code: string): Error {
-  return Object.assign(new Error('permission denied for table marker_table'), { code });
+// node-postgres rejects a failed statement with its DatabaseError, whose `code` is PostgreSQL's
+// SQLSTATE (https://www.postgresql.org/docs/16/errcodes-appendix.html).
+function databaseError(code: string): DatabaseError {
+  const error = new DatabaseError('permission denied for table marker_table', 0, 'error');
+  error.code = code;
+  return error;
+}
+
+// A refused connection is Node.js's own system error, with its code on the error
+// (https://nodejs.org/api/errors.html#common-system-errors).
+function connectionError(): Error {
+  return Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:5432'), { code: 'ECONNREFUSED' });
 }
 
 function captureStandardError(): string[] {
@@ -42,7 +55,7 @@ describe('failureCode', () => {
   });
 
   it('reads the code of a connection error', () => {
-    expect(failureCode(databaseError('ECONNREFUSED'))).toBe('ECONNREFUSED');
+    expect(failureCode(connectionError())).toBe('ECONNREFUSED');
   });
 
   it('answers "unknown" for an error without a code', () => {
@@ -93,5 +106,20 @@ describe('runMigrationCommand', () => {
     for (const marker of ['marker_table', 'marker-value', 'marker-password', 'permission denied']) {
       expect(printed).not.toContain(marker);
     }
+  });
+});
+
+describe('the migration command, started as a process', () => {
+  it('exits with a failure status and names the variable when MIGRATION_DATABASE_URL is not set', () => {
+    const { MIGRATION_DATABASE_URL: _unset, ...env } = process.env;
+
+    const result = spawnSync(process.execPath, [join(import.meta.dirname, 'migrate.ts')], {
+      env,
+      encoding: 'utf8',
+    });
+
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('MIGRATION_DATABASE_URL');
+    expect(result.stdout).toBe('');
   });
 });
