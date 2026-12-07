@@ -22,6 +22,21 @@ function isBareOrigin(value: string): boolean {
   );
 }
 
+function isProduction(nodeEnv: string | undefined): boolean {
+  return nodeEnv?.trim().toLowerCase() === 'production';
+}
+
+function carriesLocalPassword(databaseUrl: string): boolean {
+  // A database client decodes percent-escapes, so the password is looked for in the decoded address.
+  let decoded = databaseUrl;
+  try {
+    decoded = decodeURIComponent(databaseUrl);
+  } catch {
+    // A malformed escape: only the address as written can be searched.
+  }
+  return decoded.includes(LOCAL_DEVELOPMENT_PASSWORD);
+}
+
 const settingsSchema = z
   .object({
     DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
@@ -35,10 +50,7 @@ const settingsSchema = z
     NODE_ENV: z.string().optional(),
   })
   .superRefine((settings, context) => {
-    if (
-      settings.NODE_ENV === 'production' &&
-      settings.DATABASE_URL.includes(LOCAL_DEVELOPMENT_PASSWORD)
-    ) {
+    if (isProduction(settings.NODE_ENV) && carriesLocalPassword(settings.DATABASE_URL)) {
       context.addIssue({ code: 'custom', path: ['DATABASE_URL'], message: 'local password' });
     }
   });

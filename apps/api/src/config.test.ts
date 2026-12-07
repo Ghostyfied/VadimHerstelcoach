@@ -133,8 +133,43 @@ describe('loadConfig in production', () => {
   it('throws when the local development password is given as a query parameter', () => {
     const databaseUrl = `postgres://herstelcoach_app@db.internal/herstelcoach?password=${LOCAL_DEVELOPMENT_PASSWORD}`;
 
-    expect(messageOf(() => loadConfig({ ...production, DATABASE_URL: databaseUrl }))).toContain(
-      'DATABASE_URL',
-    );
+    const message = messageOf(() => loadConfig({ ...production, DATABASE_URL: databaseUrl }));
+
+    expect(message).toContain('DATABASE_URL');
+    expect(message).not.toContain(LOCAL_DEVELOPMENT_PASSWORD);
   });
+
+  it('throws when the local development password is written with a percent-escape', () => {
+    const escaped = LOCAL_DEVELOPMENT_PASSWORD.replace('-', '%2D');
+    const databaseUrl = `postgres://herstelcoach_app:${escaped}@db.internal/herstelcoach`;
+
+    const message = messageOf(() => loadConfig({ ...production, DATABASE_URL: databaseUrl }));
+
+    expect(message).toContain('DATABASE_URL');
+    expect(message).not.toContain(escaped);
+  });
+
+  it.each(['Production', 'PRODUCTION', ' production '])(
+    'treats NODE_ENV "%s" as production',
+    (nodeEnv) => {
+      const databaseUrl = `postgres://herstelcoach_app:${LOCAL_DEVELOPMENT_PASSWORD}@db.internal/herstelcoach`;
+
+      const message = messageOf(() =>
+        loadConfig({ ...validEnv, NODE_ENV: nodeEnv, DATABASE_URL: databaseUrl }),
+      );
+
+      expect(message).toContain('DATABASE_URL');
+    },
+  );
+
+  it.each(['development', 'test', ''])(
+    'accepts the local development password with NODE_ENV "%s"',
+    (nodeEnv) => {
+      const databaseUrl = `postgres://herstelcoach_app:${LOCAL_DEVELOPMENT_PASSWORD}@localhost:5432/herstelcoach_dev`;
+
+      const config = loadConfig({ ...validEnv, NODE_ENV: nodeEnv, DATABASE_URL: databaseUrl });
+
+      expect(config.databaseUrl).toBe(databaseUrl);
+    },
+  );
 });
