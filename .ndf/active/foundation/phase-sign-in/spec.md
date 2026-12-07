@@ -104,7 +104,7 @@ None of this phase's own. The feature's question "Which email service sends the 
 
 ## Assumptions (M+ only)
 
-Load-bearing for this phase; Research checks the second and third.
+Load-bearing for this phase. Research checked the second, third and fourth; see Research findings.
 
 - **The skeleton ships as planned** — `inOrganisation` with an `OrganisationRef` source, the route helper and registry, the error set, the source rules, test support and the web shell. This plan is written against the skeleton's plan, which was being built; before the task list is finished it is checked against what has been built (the pre-Tasks checkpoint).
 - **The authenticator library behaves as the feature's research read it** — accepting one time step either side and refusing a step not later than the last accepted one.
@@ -116,6 +116,53 @@ Decisions from Clarify, all discretionary (the planner's), recorded in `decision
 - Routes and screens that act on someone else's account move to `people-and-teams`; the services the host commands need stay here. Told to the owner before planning, without objection.
 - After sign-in everyone lands on one plain signed-in page until `people-and-teams` builds each role's start page.
 - In development without a mail server, emails go to the file-backed fake, and the README says where to find them.
+
+## Research findings (when Research ran)
+
+Taken on 2026-12-07 with Node.js 24.23.0 and PostgreSQL 16.15, in throwaway
+directories and databases outside the repository, dropped afterwards. The
+feature's findings in `cross-phase.md` (Spec, Research findings) were taken the
+day before against the same Node.js, PostgreSQL and package versions; those
+this phase relies on are on sign-in building blocks, sessions, passwords, the
+second step and links. Where a finding below covers the same ground, it was
+taken again today and agrees, except where marked.
+
+**Installed together without a problem:** otplib 13.6.0, @node-rs/argon2 2.2.2, hono 4.13.23, pg 8.23.1, typescript 7.0.2, @hono/node-server 2.1.11, nodemailer 10.6.4 (which ships its own type declarations), qrcode 1.5.4 with @types/qrcode 1.5.6.
+
+**Authenticator codes — otplib 13.6.0** (type declarations of `otplib` and `@otplib/totp`, and a run).
+- `generateSecret({ length: 20 })` returns a 32-character base32 secret of 20 bytes; `generateURI({ issuer, label, secret })` returns the `otpauth://totp/…` address the authenticator app scans; `generate({ secret, epoch })` and `verify({ secret, token, epoch, epochTolerance: 30, afterTimeStep })` take the time as `epoch`, in seconds, and did not call `Date.now` when it was given.
+- The five SHA-1 test values of RFC 6238, Appendix B, came out as published (8 digits); with 6 digits they are their last six.
+- With `epochTolerance: 30`, codes one step either side were accepted and codes two steps away refused. An accepted code returns its `timeStep`. With `afterTimeStep` set to that step, the same code was refused and the next step's code accepted.
+- A code of the wrong length or with a non-digit throws (`TokenLengthError`, `TokenFormatError`) instead of returning a refusal; an `afterTimeStep` beyond the current step plus the window throws `AfterTimeStepRangeExceededError`.
+
+**Password hashing — @node-rs/argon2 2.2.2** (type declarations, and a run on 4 processors).
+- Its defaults are Argon2id, 19456 KiB, 2 passes, parallelism 1; the stored string starts `$argon2id$v=19$m=19456,t=2,p=1$`.
+- A hash took 9.1 ms and a verification 8.4 ms (medians of 10).
+- The asynchronous calls run off the main thread: during 4 simultaneous hashes a 1 ms timer never waited more than 1.9 ms.
+- `verify` rejects a malformed stored string with code `InvalidArg` and returns `false` for a wrong password.
+- Under TypeScript 7 with `isolatedModules`, the library's `Algorithm.Argon2id` does not compile (TS2748, an ambient `const enum`); leaving the algorithm out uses Argon2id by default.
+
+**The failed-attempt limit** (PostgreSQL 16, `pg` pool of 10, a role without superuser rights owning the table; 20 simultaneous calls for one address, 5 runs each).
+- With `select pg_advisory_xact_lock($1)` as its own statement, then the clean-up, the count and the insert, every run allowed and recorded exactly 5.
+- With the lock and the count in one statement — a CTE, or one `select` — runs recorded 12 to 14. A lock taken inside a statement does not hold back that statement's own reading of the table. This settles the feature's parked note on the lock.
+- The lock key was the first 8 bytes of the address hash read as a signed 64-bit number; `pg` accepted it as a `BigInt` parameter. Rows older than 15 minutes, compared with a time passed as a parameter, were removed as intended.
+
+**The session cookie — hono 4.13.23** (`hono/cookie`, and a run).
+- `setCookie(c, 'session', value, { prefix: 'host', httpOnly: true, sameSite: 'Lax', maxAge })` wrote `__Host-session=…; Max-Age=…; Path=/; HttpOnly; Secure; SameSite=Lax`; the prefix forces `Path=/` and `Secure` and removes any domain, whatever else is passed.
+- `getCookie(c, 'session', 'host')` reads it back; without `'host'` it does not. `deleteCookie` reaches it only when given the same prefix.
+
+**The code to scan — qrcode 1.5.4** (installed source, and a run). `toCanvas` draws straight onto the canvas it is given — no `data:` address and no image element; the browser build needs nothing from Node.js. The package is CommonJS with a `browser` field and no `exports`.
+
+**Email — nodemailer 10.6.4** (against an in-process SMTP server). `sendMail({ from, to, subject, text })` sent a single-part `text/plain` message with no HTML. With nothing listening it failed in a few milliseconds (`ESOCKET`); against a server that never answered, `connectionTimeout: 2000` failed it after 2007 ms (`ETIMEDOUT`).
+
+**Encryption — Node.js 24 `crypto`.** AES-256-GCM with a 12-byte nonce, a 16-byte tag and the account id as associated data round-tripped a 20-byte secret, stored as 48 bytes; decrypting with another account id, or a changed ciphertext, threw "Unsupported state or unable to authenticate data". HMAC-SHA256 of an address under a 32-byte key gives 32 bytes.
+
+**The common-password list** (downloads pinned to SecLists commit `ceb2223e60b15733ce9c91f05338f934cc73ded2`, counted after lower-casing and removing duplicates).
+- `Passwords/Common-Credentials/xato-net-10-million-passwords-1000000.txt` in SecLists: 999,999 entries, of which 46,146 distinct ones have 12 or more characters — 674,833 bytes as one per line. The file the feature's research named, `10-million-password-list-top-1000000.txt`, no longer exists under that name.
+- The other candidates gave fewer: `Pwdb_top-1000000.txt` 29,954 and the NCSC's "100k most used passwords" 1,197, whose licence for this use could not be established.
+- SecLists' `LICENSE` is the MIT License, "Copyright (c) 2018 Daniel Miessler"; it allows copying and distributing on condition that "the above copyright notice and this permission notice shall be included in all copies or substantial portions". Not verified: whether that licence covers every data file in the repository, and the original publisher's public-domain statement, which was found only quoted second-hand.
+
+**Not verified.** A real authenticator app scanning a code drawn by the app; how long a password check takes on the host.
 
 ## Impact analysis (brownfield only)
 
