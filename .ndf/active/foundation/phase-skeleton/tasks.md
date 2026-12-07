@@ -160,10 +160,10 @@ run browser tests.
 - `workerDatabaseName` returns the database for pool ids 1 to 4 and throws a message that says what to do for no id and for 5.
 - Before a test run, `integration-setup.ts` applies the migrations to the four worker databases; `applyMigrations` run twice changes nothing the second time; when the databases cannot be reached the run stops with "run `pnpm db:test:setup`".
 - In an integration test, `makeOrganisation()` returns the inserted row; a row one test made is gone when the next test starts, without either test asking; `emptyTables()` refuses a database whose name is not one of the local test databases or the browser-test database.
-- Two integration test files run at the same time against different databases.
+- Integration test files that run at the same time run on different databases: the test run has exactly as many workers as there are worker databases and runs files in parallel, and each of two integration test files finds itself on its own worker's database. No test file waits for another.
 
 **Test plan:**
-- Unit: `workerDatabaseName`; the non-local refusal and the unset address (no database needed); the port from `LOCAL_DATABASE_PORT`, 5432 from an environment without it, and the throw for a value that is not a port number; the stop when `DATABASE_ADMIN_URL` names another port, with an address without a port counted as 5432 (no database needed).
+- Unit: `workerDatabaseName`; the non-local refusal and the unset address (no database needed); the port from `LOCAL_DATABASE_PORT`, 5432 from an environment without it, and the throw for a value that is not a port number; the stop when `DATABASE_ADMIN_URL` names another port, with an address without a port counted as 5432 (no database needed); the test run's worker limit equal to the number of worker databases, with files run in parallel.
 - Integration: the setup's "nothing listens", "login refused" (a wrong password) and "may not create roles" (the application role's own login used as the admin address) cases; the migrate-twice case; the emptying between tests; two files recording their database names.
 - The first acceptance criterion is exercised by running the two commands once against this session's PostgreSQL before the integration tests can pass at all; no separate check.
 - Parked finding to settle when this task opens: the setup has seven ways to stop, not four (`open-questions.md`, parked list).

@@ -1,5 +1,14 @@
 <!-- Append new entries at top. Newest first. -->
 
+## [2026-12-07][f] — K2 correction: phase-skeleton/spec.md, phase-skeleton/tasks.md — that test files run on separate databases is shown by the worker count, not by two files waiting for each other [affects: phase-skeleton]
+
+**Author:** ghosty
+**Decision.** The integration tests show that files which run at the same time use different databases in two plain ways: one unit test reads the test run's settings and finds exactly as many workers as there are worker databases, with files run in parallel; and each of two integration test files finds itself on its own worker's database. No test file waits for another. That two files really overlap in time is taken from the test runner and is not observed.
+**Rationale.** A TENSION on `[foundation/skeleton][task-5]`. As built, two test files each held a database session and waited up to 30 seconds for the other. plan-guardian held that only such a meeting proves a real overlap, which the criterion's words "at the same time" ask for, and wanted the choice recorded either way. simplicity-challenger and test-quality-gate held that it should go or be set apart: either file run alone failed after 30 seconds, and with more integration files than workers the two might no longer start together. The owner chose the plain check. After the change the whole suite passed and `migrate.int.test.ts` passed when run alone, in this session.
+**Alternatives considered.** Keeping the meeting and recording that the two files are always run together — a test that fails alone trips every later task that runs one file.
+**Impact.** `phase-skeleton/spec.md` (Success criteria, S12); `phase-skeleton/tasks.md` (Task 5, the last criterion and the test plan). `meetParallelFile` is removed from `apps/api/test-support/databases.ts`. What keeps two workers off one database is the worker limit in `vitest.config.ts` together with `workerDatabaseName`, which gives a fifth worker no database.
+**Open questions created.** none
+
 ## [2026-12-07][e] — K1 correction: phase-skeleton/design.md — source rule 2 says which files it is about [affects: phase-skeleton]
 
 **Author:** /implement (ghosty session)
