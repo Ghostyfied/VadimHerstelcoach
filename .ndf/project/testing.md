@@ -58,13 +58,15 @@ nobody signed in — "not signed in". Signing out is accepted from a session of
 any kind.
 
 *Session kinds.* A practitioner who has entered only a password holds a
-second-step or setup session, not a full one. Every registered route that is not
+second-step session, not a full one; a setup session comes only from an
+invitation or a second-step setup link. Every registered route that is not
 public is called with each of those two kinds of session and must refuse,
 except the routes the feature's design lists for that kind. Public routes take
 no notice of a session.
 
 *Public routes* have no signed-in caller and are outside the matrix: the intake
-submission, sign-in, password reset, accepting an invitation, and the payment
+submission, sign-in, password reset, accepting an invitation, opening a
+second-step setup link, and the payment
 provider's notifications. They are covered by their own tests: the
 identity-lookup test below, the sign-in and token tests named in the security
 carve-out, and the notification signature test.
