@@ -49,9 +49,10 @@ run browser tests.
 
 ## Task 1: Workspace, tooling, the shared error shape and the fast-test gate
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
 **Class:** C3
 **Reviewers (declared):** tqg, pg, sc
+**Cost:** class=C3 · reviewers=tqg,pg,sc · promotions=0 · waivers=0 · dispatches=7 · runtime=n/a
 **Files affected:**
 - `package.json`, `pnpm-workspace.yaml`, `pnpm-lock.yaml`, `.nvmrc`, `.gitignore`, `tsconfig.base.json`, `tsconfig.json`, `biome.json`, `vitest.config.ts` (new)
 - `packages/shared/package.json`, `packages/shared/tsconfig.json`, `packages/shared/src/index.ts`, `packages/shared/src/errors.ts`, `packages/shared/src/errors.test.ts` (new)

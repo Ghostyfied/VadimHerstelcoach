@@ -1,5 +1,14 @@
 <!-- Append new entries at top. Newest first. -->
 
+## [2026-12-07] — Task 1: what the root tooling files settle that the design left open [affects: phase-skeleton]
+
+**Author:** task-implementer (ghosty session)
+**Decision.** Three choices made while building `[foundation/skeleton][task-1]`, each of which later tasks inherit. (1) `tsconfig.base.json` is strict, with `module` `nodenext`, `verbatimModuleSyntax`, `erasableSyntaxOnly` and `allowImportingTsExtensions`, so imports name the `.ts` file; it sets `types` to an empty list and `lib` to `es2024`, and `composite` with `noEmit`. The root `tsconfig.json` holds only references, one per package. (2) `biome.json` leaves out Markdown files, `.claude`, `.ndf`, `docs` and the concept HTML, and reads `.gitignore`. (3) `pnpm-workspace.yaml` lists `packages/*` and `apps/*`; Task 16 adds `e2e`.
+**Rationale.** (1) The code runs as source under Node.js, which needs the file extension in an import and syntax that can be erased. `pnpm typecheck` passed on this configuration in Task 1's full verification. (2) The implementer reported that `pnpm lint` failed on `CLAUDE.md`, `CLAUDE.project.md` and `METHODOLOGY.md` without the Markdown exclusion; the other paths hold records and the concept, not source. (3) Tasks 3 and 13 create `apps/api` and `apps/web` without listing `pnpm-workspace.yaml`; simplicity-challenger and plan-guardian both asked for the glob now.
+**Alternatives considered.** For (3): adding `pnpm-workspace.yaml` to the file lists of Tasks 3 and 13 — a plan correction for a one-line setting.
+**Impact.** A class in a later task cannot use a constructor parameter property, an enum or a namespace (`phase-skeleton/spec.md`, Research findings, already notes the first). `apps/api` adds the Node.js types and `apps/web` overrides `lib` and the JSX setting in its own `tsconfig.json`. `pnpm typecheck` checks the referenced packages only: the root `vitest.config.ts` is linted and not type-checked. The README of Task 17 is not format-checked by `pnpm lint`.
+**Open questions created.** none
+
 ## [2026-12-06][j] — K1 correction: phase-skeleton/tasks.md — Task 1 says that `pnpm test:fast` needs no database [affects: phase-skeleton]
 
 **Author:** /implement (ghosty session)
