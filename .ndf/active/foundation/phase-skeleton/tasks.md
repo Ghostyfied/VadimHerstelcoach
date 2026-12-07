@@ -75,9 +75,10 @@ run browser tests.
 
 ## Task 2: Translation files and the translator
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
 **Class:** C3
 **Reviewers (declared):** tqg, pg, sc
+**Cost:** class=C3 · reviewers=tqg,pg,sc · promotions=0 · waivers=0 · dispatches=5 · runtime=n/a
 **Files affected:**
 - `packages/shared/src/languages.ts`, `packages/shared/src/translator.ts`, `packages/shared/src/translations/nl.json`, `packages/shared/src/translations/en.json` (new)
 - `packages/shared/src/translator.test.ts`, `packages/shared/src/translations.test.ts` (new)
