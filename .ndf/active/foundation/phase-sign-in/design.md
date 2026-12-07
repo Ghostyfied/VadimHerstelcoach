@@ -1,175 +1,204 @@
 # Design: foundation — phase sign-in
 
-**Depends on:** skeleton
+**Depends on:** phase-skeleton
 
-How the `sign-in` phase builds requirements A1 to A23 of its `spec.md`. It
-consumes these contracts of the `skeleton` phase (`phase-skeleton/design.md`,
-Components and interfaces): `inOrganisation` and `OrganisationRef` with the
-list of files allowed to make one; the route helper `defineRoutes` and
-`createApp` with its registry; `errors.ts` and `statusOf`; `config.ts`;
-`log.ts`; the request id, request log, body limit and cross-site request
-check; the test support (`databases.ts`, `factories.ts`, `log-capture.ts`,
-`schema-catalogue.ts`, `source-rules.ts`, `local-settings.ts`); and the web
-shell (tokens, `ui/` components, `LanguageProvider`, `apiRequest`,
-`ErrorNotice`, `router.tsx`, `PublicLayout`, `e2e/start-api.ts` and
-`fixtures.ts`). It builds against the feature's contract in `cross-phase.md`
-(Design): Database access, Session resolution and the session-kind gate, The
-cross-site request check, `authorise` (the owner check only), Owner actions,
-Checks made on a signed-in session, Sign-in, Links, Emails, Mailer, Error
-envelope, Host commands, Data model and External-system contracts. Where this
-file and `cross-phase.md` differ, `cross-phase.md` governs.
+How the `sign-in` phase builds requirements A1 to A24 of its `spec.md`. It
+builds against the feature's contract in `cross-phase.md` (Design): Database
+access, Session resolution and the session-kind gate, The cross-site request
+check, `authorise` (the owner check only), Owner actions, Checks made on a
+signed-in session, Sign-in, Links, Emails, Mailer, Error envelope, Host
+commands, Data model and External-system contracts. Where this file and
+`cross-phase.md` differ, `cross-phase.md` governs.
+
+It consumes these contracts of the `skeleton` phase (`phase-skeleton/design.md`,
+Components and interfaces) and changes the ones marked *changed*; the task that
+makes each change says so:
+- `inOrganisation`, `createDatabase`, `OrganisationRef` and its list of files allowed to make one — the list gains `apps/api/src/db/identity.ts`.
+- `defineRoutes` and `createApp` — *changed*: four more route kinds; handlers receive a dependencies object instead of `{ db }`; `createApp` and `buildApp` take it; the session middleware runs after the cross-site request check. The skeleton's own tests pass a dependencies object with the fields they use.
+- `errors.ts`, `statusOf`, the shared `errorCodes` — *changed*: thirteen codes besides `unexpected` instead of ten.
+- `config.ts` — *changed*: `APP_ENV` replaces `NODE_ENV` as the production signal, and the settings below join.
+- `source-rules.ts` — *changed*: `clock.ts` joins the files that belong to no module; `http` may import `mail` and `access`; `cli` may import `mail`; `openHostContext` and `actorFromSession` join the names allowed only in listed files.
+- `local-settings.ts` and `.env.example` — *changed*: the new local settings, still one source with the agreement test.
+- `log.ts`, `log-capture.ts`, `databases.ts`, `factories.ts`, `schema-catalogue.ts`.
+- Web: tokens, `ui/` components, `PublicLayout`, `LanguageProvider`, `ErrorNotice`, `router.tsx` — and `apiRequest`, *changed*: a call may name no schema for a success without a body.
+- Browser tests: `start-api.ts` (*changed*: new settings), `fixtures.ts` (*changed*: reads the email outbox, and ignores the browser's console line for the one expected `401` of `GET /api/auth/session`); `start-page.spec.ts` is removed and `look.spec.ts` and `language.spec.ts` move to the sign-in screen.
 
 ## Approach options considered (M+ only)
 
 **Telling the user that a code or the current password was wrong.**
-*Chosen: three error codes of their own* — `code_not_accepted` (400) for a wrong authenticator or recovery code on the second screen and at re-confirmation, `current_password_wrong` (400) for a wrong current password, and `password_too_common` (400) for a new password on the list. The web app shows one translated text per code, and conventions let a feature add a code the user must be told apart.
-*Rejected: reusing `sign_in_failed` (401).* A 401 on a signed-in screen reads as "signed out", and the screens would need text of their own outside the shared mechanism.
+*Chosen: three error codes of their own* — `code_not_accepted` (400), `current_password_wrong` (400), `password_too_common` (400) (`decisions.md`, entry [2026-12-07][a]).
+*Rejected: reusing `sign_in_failed` (401).* A 401 on a signed-in screen reads as "signed out".
 
 **Where the host commands get their database rights.**
-*Chosen: a `HostContext` the `db` module opens on the owner pool, whose opener only `cli` may call.* The services the commands use take it as their first argument, so no route can reach them.
-*Rejected: the commands writing SQL of their own.* The rules — one owner, an invitation that ends the earlier one, the second-step reset — would then exist twice.
+*Chosen: a `HostContext` that `db` opens on the owner pool and only `cli` may open*, taken by the account services the commands use.
+*Rejected: the commands writing SQL of their own.* The invitation and second-step rules would exist twice.
 
-**Distinguishing an authenticator code from a recovery code on the second screen.**
-*Chosen: by its shape* — six digits is an authenticator code, sixteen letters and digits (spaces and hyphens ignored) a recovery code — one input for both.
-*Rejected: a separate "use a recovery code" screen.* One more screen and route for no safety gain: both kinds count toward the same limit.
+**Distinguishing an authenticator code from a recovery code.**
+*Chosen: by its shape, in one field.* *Rejected: a separate recovery-code screen* — one more route for no safety gain.
 
-**The language after sign-in.** *Chosen: the account's language, applied by the language provider as soon as the signed-in person is known.* *Rejected: keeping the browser's stored choice.* Requirement 31 says it follows the account.
+**Reaching setup without a confirmed second step** (`decisions.md`, entry [2026-12-07][b]).
+*Chosen: a separate table of setup links* with the reset link's shape and rules, found by a fifth identity function.
+*Rejected: a `purpose` column on `password_resets`.* A setup link and a reset link do different things and end on different events; sharing a table would make every rule about one carry a condition about the other.
 
 ## Approach
 
-The `accounts` module holds every rule of this phase as services over small data-access files, in the server layers `.ndf/project/conventions.md` sets. The `db` module gains the six tables, the four identity functions as hand-written migrations, the identity lookups and the failed-attempt store. The `http` module gains session resolution and the session-kind gate, so every later route says which kind of session it accepts. The `access` module starts with the signed-in person and the owner check. `mail` sends the two emails, built from the shared translation files. `cli` gains the two host commands. The web app gains the sign-in, invitation, setup, reset and settings screens and a session provider, and the sign-in screen takes the start page's place.
+The `accounts` module holds every rule of this phase as services over small data-access files, in the layers `.ndf/project/conventions.md` sets. The `db` module gains seven tables, five identity functions written as migrations by hand, the identity lookups, the failed-attempt store and the host context. The `http` module gains session resolution and the gate, so every later route says which session it accepts. `access` starts with the signed-in person and the owner check. `mail` sends three emails from the shared translations. `cli` gains the two commands. The web app gains the screens of A23 and a session provider; the sign-in screen takes the start page's place.
 
 ## Module decomposition (M+ required; S collapses to one sentence)
 
 - **Modules:**
-  - `apps/api/src/clock.ts` (new) — `Clock` (`now(): Date`) and `systemClock`. It belongs to no module, imports none, and any module may import it, like `errors.ts`, `config.ts` and `log.ts`.
-  - `apps/api/src/errors.ts` (modified) — classes for the eight codes this feature adds: the five of `cross-phase.md` and the three above.
-  - `apps/api/src/config.ts` (modified) — the server's new settings (below), and `loadHostConfig` for the commands.
-  - `apps/api/src/db/` (modified) — `schema.ts` (six tables), `migrations/` (generated tables and policies; hand-written grants and identity functions), `identity.ts` (new: the four lookups; on the list of files that may make an `OrganisationRef`), `attempts.ts` (new: the failed-attempt store), `host-context.ts` (new: `openHostContext`, called only from `cli`).
-  - `apps/api/src/access/` (new) — `actor.ts` (`Actor`, made only by `http/session.ts` through `actorFromSession`), `authorise.ts` (`authorise.owner` → `OwnerScope`).
-  - `apps/api/src/http/` (modified) — `session.ts` (new: cookie, resolution, the gate), `routes.ts` (the kind methods), `create-app.ts` (the session middleware; dependencies passed to handlers).
-  - `apps/api/src/accounts/` (new) — data access: `accounts.data.ts`, `invitations.data.ts`, `password-resets.data.ts`, `sessions.data.ts`, `recovery-codes.data.ts`; pure rules: `passwords.rules.ts`, `codes.rules.ts`; helpers: `passwords.ts` (hashing, the cap, the dummy hash), `tokens.ts`, `second-step-secret.ts` (encryption), `authenticator.ts` (otplib), `address-hash.ts`; services: `invitations.service.ts`, `sign-in.service.ts`, `second-step.service.ts`, `sessions.service.ts`, `password-reset.service.ts`, `account.service.ts`, `host.service.ts`; routes: `auth.routes.ts`, `invitation.routes.ts`, `password-reset.routes.ts`, `account.routes.ts`; data: `common-passwords.txt`.
-  - `apps/api/src/mail/` (new) — `mailer.ts` (`Mailer`, the SMTP and file implementations), `templates.ts` (the two emails from the shared translations).
-  - `apps/api/src/cli/` (modified) — `setup.ts`, `owner-recovery.ts` (new).
-  - `apps/api/src/app.ts`, `server.ts` (modified) — the account routes mounted; the clock, mailer and attempt store made and passed.
-  - `apps/api/test-support/` (modified) — factories for the new tables, sign-in helpers, the test clock, the email fake reader, the extended schema-check list and source rules.
-  - `packages/shared/src/` (modified) — `errors.ts` (three codes), `auth.ts` and `account.ts` (new: request and response schemas), `passwords.ts` (new: the length rule shared by both sides), the two translation files.
-  - `apps/web/src/` (modified) — `session/session-provider.tsx` and `session/guards.tsx` (new); `screens/sign-in/`, `screens/second-step/`, `screens/setup/`, `screens/invitation/`, `screens/password-reset/`, `screens/settings/`, `screens/home/` (new); `screens/start/` (deleted); `router.tsx`, `language/language-provider.tsx` (modified).
-  - `e2e/` (modified) — `start-api.ts` (new settings), `fixtures.ts` (outbox reader), `sign-in.spec.ts`, `invitation.spec.ts`, `password-reset.spec.ts`, `settings.spec.ts` (new); `start-page.spec.ts` (deleted); `look.spec.ts`, `language.spec.ts` (modified to the sign-in screen).
-  - Root: `.env.example`, `README.md`, `THIRD-PARTY-NOTICES.md` (new: the SecLists MIT notice).
-- **Abstraction layers:** in `accounts`, routes → services (rules in `*.rules.ts`) → data access, as conventions require. `db/identity.ts` and `db/attempts.ts` are the two exceptions Key rule 1 names. `http/session.ts` is infrastructure that calls the identity lookup and builds the `Actor`.
+  - `apps/api/src/clock.ts` (new) — `Clock` (`now(): Date`) and `systemClock`; belongs to no module, like `errors.ts`, `config.ts`, `log.ts`.
+  - `apps/api/src/errors.ts`, `config.ts` (modified) — the eight error classes; the settings below; `loadHostConfig`; one helper for the production refusals both use.
+  - `apps/api/src/db/` — `schema.ts`, `migrations/` (modified); `identity.ts`, `attempts.ts`, `host-context.ts` (new).
+  - `apps/api/src/access/` (new) — `actor.ts`, `session.rules.ts`, `authorise.ts`.
+  - `apps/api/src/http/` — `session.ts` (new); `routes.ts`, `create-app.ts` (modified).
+  - `apps/api/src/accounts/` (new) — data access: `accounts.data.ts`, `invitations.data.ts`, `password-resets.data.ts`, `second-step-links.data.ts`, `sessions.data.ts`, `recovery-codes.data.ts`; rules: `passwords.rules.ts`, `codes.rules.ts`; helpers: `passwords.ts`, `hashing.ts`, `second-step-secret.ts`, `authenticator.ts`; services: `invitations.service.ts`, `sign-in.service.ts`, `second-step.service.ts`, `sessions.service.ts`, `password-reset.service.ts`, `account.service.ts`, `host.service.ts`; routes: `auth.routes.ts`, `links.routes.ts`, `account.routes.ts`; data: `common-passwords.txt`.
+  - `apps/api/src/mail/` (new) — `mailer.ts`, `templates.ts`.
+  - `apps/api/src/background.ts` (new) — a small queue for work after a response; belongs to no module.
+  - `apps/api/src/cli/` — `setup.ts`, `owner-recovery.ts` (new).
+  - `apps/api/src/app.ts`, `server.ts` (modified) — the dependencies object made and passed; the account routes mounted; the queue drained on stop.
+  - `apps/api/test-support/` (modified) — factories, sign-in helpers, the test clock, the outbox reader, `local-settings.ts`, the schema-check list, the source rules.
+  - `packages/shared/src/` (modified) — `errors.ts` (three codes), `auth.ts` and `account.ts` (new), `passwords.ts` (new: the length rule), the translation files.
+  - `apps/web/src/` — `session/session-provider.tsx`, `session/guards.tsx`, `layouts/signed-in-layout.tsx` (new); `screens/sign-in/`, `screens/second-step/`, `screens/setup/`, `screens/invitation/`, `screens/password-reset/`, `screens/setup-link/`, `screens/settings/`, `screens/home/` (new); `screens/start/` (deleted); `router.tsx`, `language/language-provider.tsx`, `api/api-client.ts` (modified).
+  - `e2e/` — `sign-in.spec.ts`, `invitation.spec.ts`, `password-reset.spec.ts`, `setup-link.spec.ts`, `settings.spec.ts` (new); `start-page.spec.ts` (deleted); `look.spec.ts`, `language.spec.ts`, `fixtures.ts`, `start-api.ts`, `playwright.config.ts` (modified).
+  - Root: `package.json` (`cli` script, dependencies), `pnpm-lock.yaml`, `.env.example`, `README.md` (modified); `THIRD-PARTY-NOTICES.md` (new).
+- **Abstraction layers:** routes → services (rules in `*.rules.ts`) → data access, as conventions require. `db/identity.ts`, `db/attempts.ts` and the host context are the three exceptions `conventions.md` (Server structure) names. `http/session.ts` is infrastructure that calls the identity lookup and the rules in `access/session.rules.ts`, and builds the `Actor`.
 - **Module contracts:** under *Components and interfaces*.
 - **Data flows:**
-  - Sign-in: body → `sign-in.service` → a password-check slot → `attempts.recordFirst` → `identity.accountByEmail` → `passwords.verify` (real or dummy hash) → `inOrganisation(lookup)` creates the session → the route sets the cookie.
-  - A signed-in request: cookie → `session.ts` → `identity.sessionByTokenHash` → rules on expiry and state → `Actor` or pending session → the gate → handler.
-  - Accepting an invitation: token → `identity.invitationByTokenHash` → `inOrganisation(lookup)`: consume link, set password, activate, create session → cookie.
-  - Reset request: answered 202 at once; then in the background `identity.accountByEmail` → `inOrganisation` creates the link → commit → `mailer.send`.
-  - Setup command: `openHostContext` → `host.service.createOrganisationWithOwner` → commit → `mailer.send` → printed result.
+  - Sign-in: body → `signIn` → a password slot → `attempts.recordFirst` → `identity.accountByEmail` → verify (real or dummy hash) → by role and second step: a full or second-step session in `inOrganisation(lookup)`, or a setup link → the route sets the cookie or the queue sends the link.
+  - A request with a cookie: `session.ts` → `identity.sessionByTokenHash` → `session.rules` on expiry, end and state → `Actor` or `PendingSession` → the gate → handler.
+  - A link: token → its identity lookup → `inOrganisation(lookup)`: consume, change, make a session → cookie.
+  - Reset request: answered 202; the queue runs lookup → `inOrganisation` (link) → commit → send.
+  - Setup command: `openHostContext` → `host.service` → commit → send → printed result.
 
 ## Proportionality (every design)
 
-- **Surface area shipped:** about 110 files: some 45 in `apps/api` (6 tables, 4 identity functions, 12 routes, 2 commands) with about 25 test files, 25 in `apps/web` (8 screens) with their tests, 5 in `packages/shared`, 6 browser-test files, plus the password list and its notice.
-- **Failure mode prevented:** someone getting into an account that is not theirs — by guessing a password or a code, replaying a code or link, using a link after it should have stopped working, keeping a session the account's owner thinks is gone, or learning which addresses have an account — or a later route answering a person who only typed a password.
-- **Cost-vs-value justification:** the phase is large because each rule of requirements 5 to 18 is a separate attack it must close, and each comes with the test that shows it closed. It is kept as small as the rules allow: one input for both kinds of code, no screen or route for actions on someone else's account (`decisions.md`, entry [2026-12-07]), no owner-change check until a route needs one, no per-address limit beyond the one the spec sets. The three new error codes cost three translated texts and spare the screens text of their own.
+- **Surface area shipped:** about 120 files: some 50 in `apps/api` (7 tables, 5 identity functions, 15 routes, 2 commands) with about 28 test files, 30 in `apps/web` (9 screens) with their tests, 5 in `packages/shared`, 7 browser-test files, the password list and its notice.
+- **Failure mode prevented:** someone getting into an account that is not theirs — by guessing a password or a code, replaying a code or link, using a link or session after it should have stopped, connecting their own phone with a stolen password, or learning which addresses have an account — or a later route answering a person who only typed a password.
+- **Cost-vs-value justification:** each rule of requirements 5 to 18 closes a separate attack and comes with the test that shows it closed. The phase stays as small as the rules allow: one field for both kinds of code, no route or screen for actions on someone else's account (entry [2026-12-07]), no owner-change check until a route needs one. The setup links are the one addition beyond the approved plan, chosen by the owner (entry [2026-12-07][b]); they reuse the reset link's shape and rules.
 
 ## Description (every design)
 
-- `architecture/accounts.md` (new, as `cross-phase.md` declares) — account states, the session kinds and their lifetimes, the second step, the token and link rules, the host commands' services.
-- `architecture/data-isolation.md` (new, declared by the skeleton) — the identity lookups and the failed-attempt store join it.
-- `architecture/access.md` (new, as `cross-phase.md` declares) — as far as this phase builds it: the `Actor`, the session-kind gate, `authorise.owner`. `people-and-teams` adds the scopes.
-- `architecture.md` (the map) — `apps/api/src/clock.ts` joins the files that belong to no module; "How the parts connect" already states the session rules.
+- `architecture/accounts.md` (new, declared in `cross-phase.md`) — account states, session kinds and lifetimes, the second step, the four kinds of link and token, the host commands' services.
+- `architecture/data-isolation.md` (new, declared by the skeleton) — the five identity lookups, the failed-attempt store and the host context join it.
+- `architecture/access.md` (new, declared in `cross-phase.md`) — the `Actor`, the session-kind gate, `authorise.owner`; `people-and-teams` adds the scopes.
+- `architecture.md` (the map) — `clock.ts` and `background.ts` join the files that belong to no module.
 
 The close writes them from the shipped code.
 
 ## Components and interfaces
 <!-- The interface contract here is also carried under "## Module decomposition → Module contracts" above; a signature/contract change must update BOTH sections. -->
 
-**Settings.** `loadConfig` gains: `SECOND_STEP_KEY` (32 bytes, base64) and `SECOND_STEP_KEY_ID`; `ADDRESS_HASH_KEY` (32 bytes, base64); `MAIL_TRANSPORT` (`smtp` or `file`), with `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD` and `MAIL_FROM` for SMTP and `MAIL_OUTBOX` (a directory) for the file. `.env.example` carries local values for all of them, `MAIL_TRANSPORT=file`; in production mode the server refuses the local keys from `.env.example` and the file transport, as it refuses the local database password. `loadHostConfig` reads the same settings plus `MIGRATION_DATABASE_URL` and `PUBLIC_BASE_URL`, with the same refusals; the commands use it.
+**Settings (`config.ts`).**
+- `APP_ENV` — `development`, `test` or `production`, required, no default.
+- `SECOND_STEP_KEY` or `SECOND_STEP_KEY_FILE`, with `SECOND_STEP_KEY_ID`; `ADDRESS_HASH_KEY` or `ADDRESS_HASH_KEY_FILE` — each 32 bytes in base64; the two must differ and neither may be all zeros.
+- `MAIL_TRANSPORT` — `smtp` or `file`; for SMTP `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `MAIL_FROM` and, optionally, `SMTP_USER` and `SMTP_PASSWORD`; for the file `MAIL_OUTBOX` (a directory).
+- In production the server refuses: the keys and database password of `.env.example`, the file transport, an SMTP connection that is neither `secure` nor required to upgrade, and a `PUBLIC_BASE_URL` without `https`. The message names the setting, never its value.
+- `loadHostConfig` — for the commands: `APP_ENV`, `MIGRATION_DATABASE_URL`, `PUBLIC_BASE_URL`, `ADDRESS_HASH_KEY` and the mail settings, with the same refusals; not `SECOND_STEP_KEY`, which no command uses.
 
-**Errors.** `apps/api/src/errors.ts` gains `SignInFailedError`, `TooManyAttemptsError`, `LinkInvalidError`, `EmailUnavailableError`, `SecondStepRequiredError`, `CodeNotAcceptedError`, `CurrentPasswordWrongError`, `PasswordTooCommonError`; `packages/shared` gains the last three codes, and both translation files a text for each (the skeleton's test that every code has a text checks it).
+**Errors.** `errors.ts` gains `SignInFailedError`, `TooManyAttemptsError`, `LinkInvalidError`, `EmailUnavailableError`, `SecondStepRequiredError`, `CodeNotAcceptedError`, `CurrentPasswordWrongError`, `PasswordTooCommonError`; the shared set gains the last three codes and both translation files a text for each. A new password that is too short or too long is `invalid_input`; the web app checks the length first with the shared rule.
+
+**Clock and queue.** `Clock.now()`; tests use `testClock(start)` with `advance(ms)`. `createBackground({ concurrency: 2, maxQueued: 50, log })` → `{ run(fn), drain() }`: work past the queue's size is dropped and logged by kind; `drain()` waits for queued and running work and is called by `server.ts` before the pool closes, and by tests.
 
 **Database.**
-- `identity.ts`: `accountByEmail(pool, email)`, `sessionByTokenHash(pool, hash)`, `invitationByTokenHash(pool, hash)`, `passwordResetByTokenHash(pool, hash)`. Each calls one SQL function, returns `null` or one object with an `organisation` property holding an `OrganisationRef` (made with `mintOrganisationRef`), and nothing else beyond its caller's columns: the account lookup returns id, role, state, password hash, whether the second step is confirmed, name and language; the session lookup returns the session's id, kind, expiry, end, `second_step_at`, `failed_checks`, and the account's id, role, owner mark, state, name, language and email address; the link lookups return the link's id, expiry, use, end and creation time, and the account's id, state, role, name, language and email address.
-- `attempts.ts`: `recordFirst(pool, addressHash, now)` → `{ allowed: false }` or `{ allowed: true, attemptId }` — one transaction at the default isolation level (read committed): `select pg_advisory_xact_lock($key)` as a statement of its own, before the others (key: the first 8 bytes of the hash as a signed 64-bit number), then removal of rows older than 15 minutes, the count for the hash, and the insert when the count is below 5; `forget(pool, attemptId)` removes one row; `clear(pool, addressHash)` removes the hash's rows. Each runs in its own short transaction on the pool, never inside an organisation's.
-- `host-context.ts`: `openHostContext(ownerPool, fn)` runs `fn` in a transaction on the owner pool and passes a `HostContext`; a source rule allows the name `openHostContext` only in `apps/api/src/cli/`.
+- `createIdentity(pool)` → `{ accountByEmail, sessionByTokenHash, invitationByTokenHash, passwordResetByTokenHash, secondStepLinkByTokenHash }`. Each calls one SQL function, returns `null` or one object holding an `organisation` property with an `OrganisationRef` made by `mintOrganisationRef`, and only its caller's columns: the account lookup returns id, role, state, password hash, whether the second step is confirmed, name, language and email address; the session lookup returns the session's id, kind, expiry, end, `second_step_at`, and the account's id, role, owner mark, state, name, language and email address; each link lookup returns the link's id, expiry, use and end, and the account's id, state, role, whether its second step is confirmed, name, language and email address, and the reset and setup lookups also the link's `created_at`.
+- `createAttemptStore(pool)` → `{ recordFirst(addressHash, now), forget(attemptId), clear(addressHash) }`. `recordFirst` runs on one client taken from the pool, in one transaction at read committed: `select pg_advisory_xact_lock($1::bigint)` as a statement of its own, with the key as the decimal string of the hash's first 8 bytes read as a signed 64-bit number; then removal of rows older than 15 minutes, the count, and the insert when the count is below 5; it returns `{ allowed: false }` or `{ allowed: true, attemptId }`. Each call is its own short transaction, never inside an organisation's.
+- `openHostContext(ownerPool, fn)` runs `fn` in one transaction on the owner pool and passes a `HostContext` — a class with a private constructor, exposing `tx`; the first statement takes an advisory lock for host commands, so two commands cannot run at once. Source rules allow `openHostContext` only in `cli`, and fail on a cast to `HostContext`.
+- Every time column that a rule reads — `expires_at`, `created_at` of links, `failed_at`, `second_step_at`, `ended_at` — is written from the injected clock, never from a database default.
 
-**Session resolution and the gate (`http/session.ts`).** The cookie is set with `setCookie(c, 'session', token, { prefix: 'host', httpOnly: true, sameSite: 'Lax', maxAge })` and read and removed with the same prefix. The middleware hashes the token, calls `sessionByTokenHash`, and treats as no session one that is ended, expired by the clock, or of an account that is not active. A full session becomes an `Actor`; a second-step or setup session becomes a `PendingSession`. `defineRoutes()` gains `full(method, path, handler)`, `secondStep(…)`, `setup(…)` and `anySession(…)` beside `public(…)`: a `full` handler receives the `Actor`, the others the pending session or either; a route with the wrong kind, or none, is answered `not_signed_in` before its handler runs. Handlers receive `{ db, clock, mailer, attempts, config }`, which `createApp` is given.
+**Session resolution and the gate.**
+- The cookie: `setCookie(c, 'session', token, { prefix: 'host', httpOnly: true, sameSite: 'Lax', maxAge })`, read and removed with the same prefix.
+- Middleware order: request id → request log → body limit → cross-site check → session resolution → route.
+- `session.rules.ts`: `isUsable(session, account, now)` — not ended, not expired, account active; `lifetimeOf(kind, role)` — 90 days (client), 30 days (practitioner), 10 minutes (second step), 30 minutes (setup).
+- A usable full session becomes an `Actor` — account id, organisation, role, owner mark, name, language, session id, `secondStepAt` — made only by `actorFromSession` in `http/session.ts`. A usable pending session becomes a `PendingSession` — session id, kind, account id, organisation, email address, expiry.
+- `defineRoutes()` methods: `public(method, path, handler)` with `handler(c, deps)`; `full(…)` with `handler(c, deps, actor)`; `secondStep(…)` and `setup(…)` with `handler(c, deps, pending)`; `anySession(…)` with `handler(c, deps, actorOrPending)`. A route whose kind does not match the request's session is answered `not_signed_in` before its handler runs.
+- `deps` is `{ db, identity, attempts, clock, mailer, background, config, log }`, made in `app.ts` and passed to `createApp`.
 
-**Access.** `Actor` holds the account's id, organisation, role, owner mark, name, language, and the session's id and `secondStepAt`; its private constructor is reached only through `actorFromSession`, which a source rule allows only in `http/session.ts`. `authorise.owner(actor)` returns an `OwnerScope` for the owner and throws `NotAllowedError` for anyone else.
+**Access.** `authorise.owner(actor)` returns an `OwnerScope` holding the actor's account and organisation, or throws `NotAllowedError`.
 
-**Routes** (all paths under `/api`; every POST passes the cross-site check):
+**Routes** (under `/api`; every POST passes the cross-site check; the server sends `Cache-Control: no-store` on every `/api` response):
 
-| Route | Kind | Service |
+| Route | Kind | Answer |
 |---|---|---|
-| `POST /auth/sign-in` `{ email, password }` → `{ next: 'home' \| 'second-step' \| 'setup' }` | public | `signIn` |
-| `POST /auth/second-step` `{ code }` → `{ next: 'home' }` | second-step | `completeSecondStep` |
-| `POST /auth/setup/start` → `{ uri, key }` | setup | `startSetup` |
-| `POST /auth/setup/confirm` `{ code }` → `{ recoveryCodes }` | setup | `confirmSetup` |
-| `POST /auth/sign-out` | any session | `signOut` |
-| `POST /invitations/inspect` `{ token }` → `{ name, language }` | public | `inspectInvitation` |
-| `POST /invitations/accept` `{ token, password }` → `{ next: 'home' \| 'setup' }` | public | `acceptInvitation` |
-| `POST /password-resets` `{ email }` → 202, empty | public | `requestReset` (in the background) |
-| `POST /password-resets/complete` `{ token, password }` → 204 | public | `completeReset` |
-| `GET /me` → `{ name, role, isOwner, language }` | full (account route) | `currentAccount` |
-| `PUT /me/language` `{ language }` → 204 | full (account route) | `changeLanguage` |
-| `POST /me/password` `{ current, next }` → 204 | full (account route) | `changePassword` |
-| `POST /me/reconfirm` `{ code }` → 204 | full, `authorise.owner` (kind D) | `reconfirm` |
+| `POST /auth/sign-in` `{ email, password }` | public | `{ next: 'home' \| 'second-step' \| 'setup-link-sent' }` |
+| `POST /auth/second-step` `{ code }` | second step | `{ next: 'home' }` |
+| `POST /auth/setup/start` | setup | `{ uri, key }` |
+| `POST /auth/setup/confirm` `{ code }` | setup | `{ recoveryCodes }` |
+| `GET /auth/session` | any session | `{ kind: 'full' \| 'second-step' \| 'setup' }` |
+| `POST /auth/sign-out` | any session | 204 |
+| `POST /links/invitation/inspect` `{ token }` | public | `{ name, language }` |
+| `POST /links/invitation/accept` `{ token, password }` | public | `{ next: 'home' \| 'setup' }` |
+| `POST /links/setup/open` `{ token }` | public | `{ next: 'setup' }` |
+| `POST /password-resets` `{ email }` | public | 202 |
+| `POST /links/password-reset/complete` `{ token, password }` | public | 204 |
+| `GET /me` | full (account route) | `{ name, role, isOwner, language }` |
+| `PUT /me/language` `{ language }` | full (account route) | 204 |
+| `POST /me/password` `{ current, next }` | full (account route) | 204 |
+| `POST /me/reconfirm` `{ code }` | full, `authorise.owner` (kind D) | 204 |
 
-Tokens travel in request bodies, never in a path or query, so no log line can hold one. Every response body is a shared schema.
+Tokens travel only in request bodies. Every body is a shared schema; a 202 or 204 has none.
 
-**Services (`accounts`).** Each takes the context or the host context first, then its input, the clock where time decides, and returns data or an outcome; a route opens one `inOrganisation` and sends any email after it returns.
-- `invitations.service`: `createInvitedAccount(hostCtx | ctx, …)` — inserts the account and its first link; a unique-violation on the address becomes `EmailUnavailableError`. `issueNewInvitation(…, { correctedEmail? })` — ends the account's open links, optionally changes the address (only while `invited`), makes a new one. `inspectInvitation`, `acceptInvitation` — the link is consumed by one conditional update (`used_at is null and ended_at is null and expires_at > $now`, account `invited`), in the same transaction as the password, the state change and the session.
-- `sign-in.service`: `signIn` — as `cross-phase.md` (Design, Sign-in) sets, with two exact points: the password-check slot is taken first, waiting at most 2 seconds and refusing `too_many_attempts` without recording when none frees up; and a correct password removes the request's own attempt row before the session is made. `completeSecondStep` — records first for the account's address, decides the kind of code by its shape (`codes.rules`), and accepts an authenticator code with `afterTimeStep` set to the last accepted step and a conditional update `second_step_last_counter is null or < $step`, or a recovery code by `used_at is null`; on success it ends the pending session, creates the full session (with `second_step_at` only for an authenticator code), forgets its own row and clears the address. otplib's throws on a malformed code or a step beyond the window are caught as a wrong code.
-- `second-step.service`: `startSetup` — refuses a confirmed second step, makes a secret with `generateSecret({ length: 20 })`, stores its base32 text encrypted (AES-256-GCM, 12-byte nonce, 16-byte tag, the account id as associated data, the key id beside it), and returns the `otpauth://` address from `generateURI` and the key text; a new start replaces a secret not yet confirmed. `confirmSetup` — checks a code against that secret, records the step, removes the account's recovery codes and stores ten new ones as hashes, ends the setup session, creates a full session with `second_step_at`. `resetSecondStep` — clears the secret, the confirmation and the step, removes the recovery codes, ends all sessions. `reconfirm` — for the owner; the same code check; a correct code sets the session's `second_step_at` and `failed_checks` to zero; a wrong one, a recovery code included, adds one to `failed_checks` and ends the session at five; it returns the outcome and the route throws `code_not_accepted` or, at the fifth, `not_signed_in`.
-- `sessions.service`: `createSession(ctx, account, kind, { secondStepAt? }, clock)` with the lifetimes of `cross-phase.md`; `endSession`; `endAllSessions(ctx, accountId, { except? })` — used by deactivation, reset, password change and the commands.
-- `password-reset.service`: `requestReset` — the route answers 202 first and starts this as a promise nothing awaits, whose failure is caught and logged by its class; when the account is active and no link was made for it in the last 5 minutes, makes a 1-hour link; `completeReset` — consumes the link (`used_at`, `ended_at`, expiry, account `active`), sets the password, ends the account's other links and all sessions; the route clears the address's attempts after the transaction.
-- `account.service`: `currentAccount`, `changeLanguage`, `changePassword` — checks the current password under a slot; wrong adds to `failed_checks` as above and the route throws `current_password_wrong`; right checks the new one, sets it, ends the other sessions and the open reset links, and sets `failed_checks` to zero.
-- `host.service`: `createOrganisationWithOwner(hostCtx, …)` — refuses when any organisation exists; `recoverOwner(hostCtx, { correctedEmail? })` — refuses unless exactly one organisation exists; invited owner → `issueNewInvitation`; active owner → refuses a corrected address, otherwise `resetSecondStep`, and the command clears the owner's address after the transaction.
-- Rules: `passwords.rules.checkNewPassword(text)` → `ok | too_short | too_long | too_common` against the list, lower-cased; `codes.rules.kindOf(input)` → `authenticator | recovery | malformed`.
+**Services (`accounts`).** Each takes the organisation context — or, where named, the host context — first, then its input and the clock. A route opens one `inOrganisation` and hands an email to the mailer after it returns.
+- `invitations.service`: `createInvitedAccount(ctx | hostCtx, input)` — inserts the account and its first link and returns the link's token; a unique violation on the address becomes `EmailUnavailableError`. `issueNewInvitation(ctx | hostCtx, accountId, { correctedEmail? })` — only for an `invited` account; ends its open links, optionally changes the address, makes a new link; reopening a withdrawn account is added by `people-and-teams`. `inspectInvitation`, `acceptInvitation` — the token is checked before the password is hashed; the link is consumed by one conditional update (`used_at is null and ended_at is null and expires_at > $now`, account `invited`) in the same transaction as the password, the state and the session.
+- `sign-in.service`: `signIn` — takes a password slot (waiting at most 2 seconds; otherwise `too_many_attempts`, nothing recorded); `recordFirst`; the lookup; the password check, real or dummy; a wrong one keeps the row and throws `sign_in_failed`; a correct one forgets the row, ends the session the request's cookie names, and then: a client gets a full session and the address is cleared; a practitioner with a confirmed second step gets a second-step session; one without gets a setup link (A24). `completeSecondStep` — records first for the account's address; `codes.rules.kindOf` decides the kind; an authenticator code is checked with `await verify(…)` reading `.valid`, `afterTimeStep` set to the last step, and accepted by `update … set second_step_last_counter = $step where … (second_step_last_counter is null or second_step_last_counter < $step) returning`; a recovery code by `used_at is null returning`; otplib's rejections on a malformed code or a step beyond the window count as a wrong code; on success the pending session is ended by `ended_at is null returning` before the full session is made (`second_step_at` only for an authenticator code), the row is forgotten and the address cleared.
+- `second-step.service`: `startSetup` — refuses a confirmed second step; `generateSecret({ length: 20 })`, its base32 text stored encrypted (AES-256-GCM, 12-byte nonce, 16-byte tag, the account id as associated data, the key id beside it), replacing any unconfirmed one; returns `generateURI`'s address and the key text. `confirmSetup` — checks a code against that secret and confirms by one conditional update (`second_step_confirmed_at is null` and the secret unchanged), records the step, replaces the recovery codes with ten new ones, ends the account's other setup sessions and this one, makes a full session with `second_step_at`, clears the address. `resetSecondStep(ctx | hostCtx, accountId)` — clears secret, confirmation and step, removes the recovery codes, ends all sessions. `reconfirm(ctx, ownerScope, session, code)` — locks the session row (`for update`), checks the code; correct: consumed as at sign-in, `second_step_at` set, `failed_checks` to zero; wrong, a recovery code included: `failed_checks = failed_checks + 1 returning`, the session ended at five; returns the outcome, and the route throws `code_not_accepted` or, at the fifth, `not_signed_in`.
+- `second-step-links` within `second-step.service`: `sendSetupLink(ctx, account)` — under a lock on the account row, unless a link was made in the last 5 minutes, makes a 1-hour link and returns its token; `openSetupLink` — consumes it (as above, plus account `active`, practitioner, second step not confirmed), ends the account's other setup links, makes a setup session.
+- `sessions.service`: `createSession(ctx, account, kind, { secondStepAt? }, clock)`; `endSession`; `endAllSessions(ctx | hostCtx, accountId, { except? })`; `deactivateAccount(ctx, accountId)` — sets `deactivated` and ends all sessions in the same transaction; its route comes with `people-and-teams`.
+- `password-reset.service`: `requestReset` — run by the queue: under a lock on the account row, when the account is active and no link was made in the last 5 minutes, makes a 1-hour link; `completeReset` — checks the token before hashing, consumes the link (and account `active`), sets the password, ends the account's other links and all sessions; the route clears the address after the transaction.
+- `account.service`: `currentAccount`, `changeLanguage`, `changePassword` — locks the session row, checks the current password under a slot; wrong: the atomic `failed_checks` update as above, the route throws `current_password_wrong` or `not_signed_in`; right: checks the new password, sets it, ends the other sessions and the open reset links, and leaves `failed_checks` as it is.
+- `host.service`: `createOrganisationWithOwner(hostCtx, input)` — refuses when any organisation exists; `recoverOwner(hostCtx, { correctedEmail? })` — refuses unless exactly one organisation exists and its owner is `invited` or `active`; invited: `issueNewInvitation`; active: refuses a corrected address, otherwise `resetSecondStep`; the command clears the owner's address after the transaction.
+- Rules: `passwords.rules.checkNewPassword(text, commonSet)` → `ok | too_short | too_long | too_common`; `codes.rules.kindOf(input)` → `authenticator | recovery | malformed`; `codes.rules.endsSession(failedChecks)`.
 
-**Passwords (`passwords.ts`).** `hash` and `verify` with @node-rs/argon2's defaults — Argon2id, 19456 KiB, 2 passes, parallelism 1 — passing no algorithm, since the library's `Algorithm` enum does not compile under the project's settings. `verify` never throws to its caller: a malformed stored string is a wrong password. A fixed dummy hash, made once at start with the same settings, is verified for an unknown or inactive account; a test compares the time of the two paths. A counting semaphore of four slots guards every check.
+**Passwords (`passwords.ts`).** `hash` and `verify` with @node-rs/argon2's defaults (Argon2id, 19456 KiB, 2 passes, parallelism 1), passing no algorithm. `verify` never throws to its caller: a malformed stored string is a wrong password. A dummy hash made once at start with the same settings is verified for an unknown or inactive account; a test compares the two paths' time. A semaphore of four slots guards every check; libuv's default thread pool also has four threads, which other asynchronous work then waits behind — accepted at about 9 ms per check.
 
-**Tokens and codes (`tokens.ts`).** Link and session tokens: 32 random bytes, base64url; stored as SHA-256. Recovery codes: 16 characters from the base32 alphabet, shown in groups of four, compared after removing spaces and hyphens and upper-casing; stored as SHA-256.
+**Tokens and codes (`hashing.ts`).** Link and session tokens: 32 random bytes, base64url, stored as SHA-256. Recovery codes: 16 characters of the base32 alphabet, shown in groups of four, compared after removing spaces and hyphens and upper-casing, stored as SHA-256. `addressHash(email, key)`: HMAC-SHA256 of the trimmed, lower-cased address.
 
-**Mail.** `Mailer.send({ to, toName, template: 'invitation' | 'password-reset', language, link })`. `templates.ts` builds subject and body from the keys `emails.<template>.subject` and `.body` with the name and link put in, as plain text. `smtpMailer(config)` uses nodemailer with `connectionTimeout` 5000, and with `secure` when `SMTP_SECURE` is set (port 465) — otherwise nodemailer upgrades the connection when the server offers it; the real service and its settings are chosen with the host (`open-questions.md`, the email service); `fileMailer(dir)` appends one JSON object per email to `<dir>/outbox.jsonl`, which the tests and the README's development steps read. A failed send is logged by its class and returned as `false`; the commands print "invitation not sent" and exit with a failure status, leaving the invitation stored.
+**Mail.** `Mailer.send({ to, toName, template: 'invitation' | 'password-reset' | 'second-step-setup', language, link })` → `true` or `false`. `templates.ts` builds subject and body from `emails.<template>.subject` and `.body`, plain text. `smtpMailer(config, log)` uses nodemailer with `connectionTimeout`, `greetingTimeout` and `socketTimeout` of 10 seconds, `secure` when `SMTP_SECURE` is set and `requireTLS` otherwise in production. `fileMailer(dir)` appends one JSON object per email to `<dir>/outbox.jsonl`. A failed send is logged by its class; the commands print "email not sent" and exit with a failure status.
 
-**Host commands.** `pnpm cli setup --org <name> --name <name> --email <address> --role <label> --language <nl|en>` and `pnpm cli owner-recovery [--email <corrected address>]` run `apps/api/src/cli/setup.ts` and `owner-recovery.ts` with `loadHostConfig`; each prints what it did in one or two lines and never prints a token or link.
+**Host commands.** `pnpm cli setup --org <name> --name <name> --email <address> --role <physio|strength_trainer|technique_analyst> --language <nl|en>` and `pnpm cli owner-recovery [--email <address>]`, with `loadHostConfig`; each prints one or two lines, never a link or token, and writes nothing to the app's audit log.
 
-**The common-password list.** `apps/api/src/accounts/common-passwords.txt`: the 46,146 distinct lower-cased entries of 12 or more characters from SecLists' `Passwords/Common-Credentials/xato-net-10-million-passwords-1000000.txt` at commit `ceb2223e60b15733ce9c91f05338f934cc73ded2`, one per line, loaded once into a set at start. `THIRD-PARTY-NOTICES.md` carries SecLists' MIT notice and the file's origin.
+**The common-password list.** `apps/api/src/accounts/common-passwords.txt`: the 46,146 distinct lower-cased entries of 12 or more characters from SecLists' `Passwords/Common-Credentials/xato-net-10-million-passwords-1000000.txt` at commit `ceb2223e60b15733ce9c91f05338f934cc73ded2`, loaded once into a set at start. `THIRD-PARTY-NOTICES.md` carries SecLists' MIT notice and the file's origin.
 
 **Web app.**
-- `SessionProvider` asks `GET /api/me` once and after each sign-in, accept, second step, setup or sign-out; `not_signed_in` means signed out. While a person is signed in, `LanguageProvider` follows `me.language`; the switch shows on public screens only.
-- Screens and addresses: `/sign-in`, `/sign-in/code`, `/setup`, `/invitation` (token in the fragment), `/forgot-password`, `/reset-password` (token in the fragment), `/settings`, `/` (the signed-in page). A token page reads the fragment, removes it from the address bar, and posts the token. Guards choose what to show: a signed-out person on a protected address goes to `/sign-in`, a signed-in one on `/sign-in` goes to `/`; the server refuses regardless.
-- Setup draws the `otpauth://` address with `qrcode`'s `toCanvas`, shows the key in groups of four, then the ten recovery codes with a "saved them" button that leads on.
-- Forms use the skeleton's components and keep their values when saving fails; length rules come from `packages/shared/src/passwords.ts`.
+- `SessionProvider` asks `GET /api/auth/session` on load and after every sign-in step and sign-out, and `GET /api/me` when the kind is `full`; `not_signed_in` means signed out.
+- `LanguageProvider` re-renders from React state; while a person is signed in it follows `me.language` and leaves the browser's stored choice alone, which still applies on public screens.
+- `apiRequest(schema, path, options?)` takes `null` as the schema for a 202 or 204.
+- Addresses: `/sign-in`, `/sign-in/code`, `/setup`, `/invitation`, `/setup-link`, `/forgot-password`, `/reset-password`, `/settings`, `/`. A token page copies the fragment into a ref before anything else, then removes it with `navigate(…, { replace: true })`, and keeps the token in memory only; this survives React's double effects in development.
+- `SignedInLayout`: the top bar with the person's name, settings and sign-out; the language switch shows on public screens only.
+- Guards are layout routes: a signed-out person on a protected address goes to `/sign-in`; a full session on `/sign-in` goes to `/`; a setup session goes to `/setup`; a second-step session to `/sign-in/code`. The server refuses regardless.
+- Setup draws `generateURI`'s address with `qrcode`'s `toCanvas`, shows the key in groups of four, then the recovery codes with a "saved them" button. Component tests replace `qrcode` with a stub, since jsdom has no canvas; the browser tests draw the real one.
 
-**Test support.** Factories `makeAccount` (practitioner or client, any state, a password, optionally a confirmed second step with a known secret), `makeInvitation`, `makePasswordReset`, `makeSession`; `signInAs(app, kind)` returning a cookie for a client, a practitioner, the owner with a fresh or a stale code, a second-step session and a setup session; `testClock(start)` with `advance`; `codeFor(secret, time)`; `readOutbox(dir)`.
+**Test support.** `makeAccount` (role, state, password, optionally a confirmed second step with a known secret), `makeInvitation`, `makePasswordReset`, `makeSecondStepLink`, `makeSession`; `signInAs(app, kind)` for a client, a practitioner, the owner with a fresh or a stale code, a second-step and a setup session; `testClock`; `codeFor(secret, time)`; `readOutbox(dir)`; an in-process SMTP server (`smtp-server`, a development dependency) for the SMTP mailer's tests.
+
+**Dependencies beyond `cross-phase.md`'s list.** `@types/qrcode` and `smtp-server` (development only).
 
 ## Data model
 
-The six tables, columns, checks, references, grants and the three roles are those of `cross-phase.md` (Design, Data model); this phase adds `created_at` to `sessions` and `recovery_codes`, and nothing else. The identity functions are `public.account_by_email(text)`, `public.session_by_token_hash(bytea)`, `public.invitation_by_token_hash(bytea)` and `public.password_reset_by_token_hash(bytea)` — `SECURITY DEFINER`, owned by the owner role, `SET search_path = pg_catalog, pg_temp`, tables named with their schema, `LIMIT 1`, execute revoked from everyone and granted to the application role. The schema checks' expected description gains the six tables, `sign_in_attempts` as the one exception, the grants, and the four functions.
+The tables, columns, checks, references, grants and roles of `cross-phase.md` (Design, Data model), with `second_step_links` as the owner's ruling added (entry [2026-12-07][b]). The identity functions are `public.account_by_email(text)`, `public.session_by_token_hash(bytea)`, `public.invitation_by_token_hash(bytea)`, `public.password_reset_by_token_hash(bytea)` and `public.second_step_link_by_token_hash(bytea)` — `SECURITY DEFINER`, owned by the owner role, `SET search_path = pg_catalog, pg_temp`, tables named with their schema, `LIMIT 1`, execute revoked from everyone and granted to the application role. The schema checks' expected description gains the seven tables, `sign_in_attempts` as the one exception, the grants and the five functions. A test runs `drizzle-kit generate` after the hand-written migrations and expects no new migration.
 
 ## External-system contracts (only when integrating new external systems)
 
-- **Authenticator apps (RFC 6238)** — as `cross-phase.md` states; the otplib 13.6.0 call shapes are in the spec's Research findings, and the RFC's Appendix B values are the tests' ground truth.
-- **SMTP** — nodemailer 10.6.4, plain text only; the failure codes in the spec's Research findings are the tests' contract for the SMTP path, tested against an in-process SMTP server.
+- **Authenticator apps (RFC 6238)** — as `cross-phase.md` states; the otplib call shapes are in the spec's Research findings; Appendix B of the RFC is the tests' ground truth. `generateURI` writes no algorithm, digits or period, which leaves the defaults the app uses.
+- **SMTP** — nodemailer, plain text; tested against an in-process SMTP server; the failure codes in the spec's Research findings.
 
 ## Failure modes
 
 - **Two requests send the same code, link or recovery code at once.** One conditional update each; the second finds no row.
-- **Someone guesses passwords or codes for one address.** The record-first limit, with its lock as a separate statement; measured at 5 of 20 in Research.
-- **Someone keeps the server busy hashing.** Four slots, a 2-second wait, then `too_many_attempts` with nothing recorded.
-- **A code's step is ahead of the server's clock, or the code is malformed.** otplib throws; the service treats it as a wrong code.
-- **The second-step key changes or is lost.** Decryption throws; the service answers as a wrong code and logs the class; the owner resets that practitioner's second step (or `owner-recovery` the owner's).
-- **An email cannot be sent.** The invitation or link stays; the command says so; a reset request's failure is only logged.
-- **A session outlives its account's activity.** Resolution refuses a session of an account that is not active, whatever its expiry.
-- **A promotion is half done.** Ending the old session and creating the new one share one transaction.
-- **A token reaches a log.** Tokens travel in bodies; the request log holds route patterns; a log-capture test fails on a token, an address or a code.
-- **A production server runs with development keys or the file mailer.** Settings refuse them at start, in the server and in the commands.
+- **Two requests make a full session from one step.** The pending session is ended by a conditional update first; setup is confirmed by one.
+- **Parallel wrong answers on a signed-in session.** The row lock and the atomic count; a test sends them at once.
+- **Someone guesses passwords or codes for one address.** The record-first limit with its lock as a separate statement.
+- **Someone keeps the server busy hashing, or floods reset requests.** Four slots and a 2-second wait; a queue of two workers and fifty places.
+- **A stolen password for a practitioner without a confirmed second step.** It gets only an emailed setup link (entry [2026-12-07][b]).
+- **A code's step is ahead of the clock, or the code is malformed.** otplib rejects; counted as a wrong code.
+- **The second-step key is lost.** Decryption throws; counted as a wrong code and logged by class; the owner resets that practitioner's second step.
+- **An email cannot be sent.** The invitation or link stays; the command says so; a reset's failure is logged.
+- **The server stops with reset work queued.** `drain()` before the pool closes.
+- **A production server starts with development settings.** `APP_ENV` is required; the production refusals.
+- **A token reaches a log or a cache.** Tokens only in bodies; route patterns in the log; `no-store`; a log-capture test fails on a token, an address or a code.
 
 ## Verification ground truth
 
-**The look of the sign-in screen (requirement 33).** Reference: `Herstelcoach-concept-v0.2.html`, re-opened in Chromium at the same width when the check runs. The binding elements are those of `cross-phase.md` (Design, Verification ground truth), whose readings this phase does not restate: the text, the brand token on the top bar and the primary button ("sign in"), the secondary button (the language switch), the panel, the page heading and the top bar. Incidental: where the form sits, and everything at 390 pixels wide except that the screen fits without sideways scrolling. The check runs on the task that builds the sign-in screen and the browser tests; the skeleton's `look.spec.ts` moves to this screen.
+**The look of the sign-in screen (requirement 33).** Reference: `Herstelcoach-concept-v0.2.html`, re-opened in Chromium at the same width when the check runs. The binding elements are those of `cross-phase.md` (Design, Verification ground truth), whose readings this phase does not restate: the text, the brand token on the top bar and the primary button ("sign in"), the secondary button (the language switch), the panel, the page heading and the top bar. Incidental: where the form sits, and everything at 390 pixels wide except that the screen fits without sideways scrolling. The check is a per-task one, on the task that moves `look.spec.ts` to this screen; the spec's close-level line stays `none`.
 
 ## Open questions (linked from open-questions.md)
 

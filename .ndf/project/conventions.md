@@ -35,7 +35,7 @@ records the confirmed top-level directories there before any code is written.
 ### Server structure
 - A rule that decides something on its own (access, a signal, a proposal, a payment state) is a pure function in a `*.rules.ts` file beside the service that uses it: it takes its data as arguments and touches no database.
 - Three layers in `apps/api/`, called downwards only: routes (HTTP, validation, calling the shared authorisation function) → services (business rules) → data access (the only layer that touches Drizzle).
-- Every data-access function takes the organisation-bound database context as its first argument. The only exceptions are the two that Key rule 1 names: the identity lookups and the store of failed sign-in attempts.
+- Every data-access function takes the organisation-bound database context as its first argument. The only exceptions are the two that Key rule 1 names, the identity lookups and the store of failed sign-in attempts, and the host commands' context, which only `apps/api/src/cli` opens on the owner role (Key rule 1).
 - A route handler opens the organisation's transaction itself, once, through the one helper for it, and sends email only after that helper has returned. No middleware wraps a request in a transaction.
 - A rule about time takes the current time from an injected clock; no SQL calls `now()` to decide a rule.
 - A scheduled job calls services, as a route does, after setting the organisation it runs for.

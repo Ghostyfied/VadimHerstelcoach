@@ -1,5 +1,25 @@
 <!-- Append new entries at top. Newest first. -->
 
+## [2026-12-07][c] — Sign-in design review: what was added and changed
+
+**Author:** /planning (ghosty session)
+[affects: phase-sign-in] [affects: phase-skeleton] [affects: phase-people-and-teams] [affects: phase-hosting]
+**Decision.** After the five design reviews of the `sign-in` phase: (1) The count of wrong answers on a signed-in session is raised by one atomic update under a lock on the session row, and only a correct authenticator code sets it back to zero; a correct current password no longer does. (2) Reset requests run through a small queue the server drains before it stops, and the 5-minute check takes a lock on the account row. (3) Whether the server runs in production is a required setting, `APP_ENV`, with no default; in production the development keys, the file mailer, an address without `https` and an SMTP connection without TLS are refused, and the two keys must be 32 bytes and different. Either key can be given as a file. (4) A second-step setup is confirmed by one conditional update and ends the account's other setup sessions; a second-step session is ended by one conditional update before its full session is made. (5) Signing in ends the session the browser already holds. (6) The token of an invitation, reset or setup link is checked before any password is hashed, and every password check takes one of the four slots. (7) The server sends `Cache-Control: no-store` on `/api` itself. (8) The account services the host commands use take a host context only `cli` can open; `conventions.md` names it as the third exception to the organisation-bound context. (9) The skeleton's contracts this phase changes are named in its design.
+**Rationale.** (1) Without the lock, parallel wrong codes could all read the count before it rises; and a stolen owner session with the password could otherwise reset the count and keep guessing codes. (2) A public route with no per-address limit must not start unbounded work. (3) A production setting that defaults to "not production" fails open. (4) and (5) Without them two requests can each make a full session from one step. (6) A request with a bad token must not cost a hash. (7) The proxy's header does not cover a run without the proxy. (8) The commands must apply the same rules as the routes. (9) The skeleton was being built while this was planned.
+**Alternatives considered.** For (1): two counts, one per check — more state for the same protection. For (3): keeping `NODE_ENV` — it is unset more often than it is wrong.
+**Impact.** `cross-phase.md` (Design), Checks made on a signed-in session; `.ndf/project/conventions.md`, Server structure; `phase-sign-in/design.md`; `phase-sign-in/spec.md` (A18, A20). The skeleton's `loadConfig` reads `APP_ENV` in place of `NODE_ENV` from this phase on; `hosting` sets `APP_ENV=production` for the server and the commands and gives the keys as files.
+**Open questions created.** none
+
+## [2026-12-07][b] — The owner: setting up a new authenticator needs an emailed link
+
+**Author:** ghosty
+[affects: phase-sign-in] [affects: phase-people-and-teams]
+**Decision.** A practitioner without a confirmed second step reaches the second-step setup only by accepting their invitation or through a single-use setup link sent by email, valid for one hour. A correct password for such a practitioner creates no session; it sends that link instead. This covers a practitioner whose second step was reset — by the owner, or the owner's own by the owner-recovery command — and one who accepted the invitation but left before finishing setup.
+**Rationale.** The security review of the sign-in design found that otherwise a stolen password alone would let someone connect their own phone in that window and take over an account that can see clients' data. The owner chose the extra email.
+**Alternatives considered.** The approved behaviour — the next sign-in with the password opens the setup — recorded as an accepted risk.
+**Impact.** Requirements 9, 18 and 35 and the Sign-in criterion in `cross-phase.md` (Spec); Session kinds, Links, Data model (`second_step_links`), grants and the identity lookups in `cross-phase.md` (Design); Key rule 1 in `CLAUDE.project.md`; `.ndf/project/architecture.md`; `phase-sign-in/spec.md` (A7, A10, A12, A14, A22, A23 and new A24).
+**Open questions created.** none
+
 ## [2026-12-07][a] — Sign-in design: three error codes, the host context, one code field, the password list
 
 **Author:** /planning (ghosty session)
