@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { emptyTables, meetParallelFile, workerDatabaseName, workerOwnerPool } from './databases.ts';
+import { emptyTables, workerDatabaseName, workerOwnerPool } from './databases.ts';
 import { makeOrganisation } from './factories.ts';
 import { E2E_DATABASE, OWNER_ROLE } from './local-settings.ts';
 
@@ -12,14 +12,15 @@ async function organisationIds(): Promise<string[]> {
   return rows.map((row) => row.id);
 }
 
-describe('this file and migrate.int.test.ts', () => {
-  it('run at the same time, each against its own worker database', async () => {
-    const meeting = await meetParallelFile('databases.int.test.ts', 'migrate.int.test.ts');
+describe('this file', () => {
+  it("runs on its own worker's database", async () => {
+    const { rows } = await workerOwnerPool().query<{ database: string }>(
+      'select current_database() as database',
+    );
 
-    expect(meeting.ownDatabase).toBe(workerDatabaseName(process.env.VITEST_POOL_ID));
-    expect(meeting.otherDatabase).toMatch(/^herstelcoach_test_[1-4]$/);
-    expect(meeting.otherDatabase).not.toBe(meeting.ownDatabase);
-  }, 40_000);
+    expect(rows[0]?.database).toBe(workerDatabaseName(process.env.VITEST_POOL_ID));
+    expect(rows[0]?.database).toMatch(/^herstelcoach_test_[1-4]$/);
+  });
 });
 
 describe('makeOrganisation', () => {

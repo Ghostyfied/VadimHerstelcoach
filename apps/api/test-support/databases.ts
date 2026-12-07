@@ -1,5 +1,4 @@
-import { setTimeout as wait } from 'node:timers/promises';
-import { Client, escapeIdentifier, type Pool } from 'pg';
+import { escapeIdentifier, type Pool } from 'pg';
 import { createOwnerPool } from '../src/db/owner-pool.ts';
 import { E2E_DATABASE, localDatabaseUrl, OWNER_ROLE, WORKER_DATABASES } from './local-settings.ts';
 
@@ -84,53 +83,5 @@ export async function emptyTables(database?: string): Promise<void> {
     await truncatePublicTables(pool);
   } finally {
     await pool.end();
-  }
-}
-
-/**
- * Proves that two test files run at the same time: each holds an owner session named after
- * itself, open until it has seen the other's and the other has seen its own. Sessions on
- * every database of the server are listed in `pg_stat_activity`, which is how each finds the
- * other's database.
- */
-export async function meetParallelFile(
-  ownName: string,
-  otherName: string,
-  timeoutMs = 30_000,
-): Promise<{ ownDatabase: string; otherDatabase: string }> {
-  const client = new Client({ connectionString: workerOwnerUrl(), application_name: ownName });
-  client.on('error', () => {});
-  await client.connect();
-  const deadline = Date.now() + timeoutMs;
-  const sessionsNamed = async (names: string[]) =>
-    (
-      await client.query<{ datname: string }>(
-        'select datname from pg_stat_activity where application_name = any($1)',
-        [names],
-      )
-    ).rows;
-  const until = async <T>(found: () => Promise<T | undefined>): Promise<T> => {
-    for (;;) {
-      const result = await found();
-      if (result !== undefined) {
-        return result;
-      }
-      if (Date.now() > deadline) {
-        throw new Error(`${ownName} did not meet ${otherName} within ${timeoutMs} ms.`);
-      }
-      await wait(50);
-    }
-  };
-  try {
-    const own = await client.query<{ database: string }>('select current_database() as database');
-    const other = await until(
-      async () => (await sessionsNamed([otherName, `${otherName}:met`]))[0],
-    );
-    await client.query("select set_config('application_name', $1, false)", [`${ownName}:met`]);
-    // Stay until the other has seen this session too: it renames itself, or leaves, only then.
-    await until(async () => ((await sessionsNamed([otherName])).length === 0 ? true : undefined));
-    return { ownDatabase: own.rows[0]?.database ?? '', otherDatabase: other.datname };
-  } finally {
-    await client.end();
   }
 }

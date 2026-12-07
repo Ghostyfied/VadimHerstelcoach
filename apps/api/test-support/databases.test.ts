@@ -1,5 +1,22 @@
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { emptyTables, workerDatabaseName } from './databases.ts';
+import { WORKER_DATABASES } from './local-settings.ts';
+
+describe('the test run', () => {
+  // Files that run at the same time run in different workers, and each worker has its own
+  // database only while there are no more workers than worker databases.
+  it('has one worker for each worker database, and runs test files in parallel', async () => {
+    const configPath = join(import.meta.dirname, '..', '..', '..', 'vitest.config.ts');
+    const config = (await import(pathToFileURL(configPath).href)) as {
+      default: { test?: { maxWorkers?: unknown; fileParallelism?: unknown } };
+    };
+
+    expect(config.default.test?.maxWorkers).toBe(WORKER_DATABASES.length);
+    expect(config.default.test?.fileParallelism).not.toBe(false);
+  });
+});
 
 describe('emptyTables', () => {
   // No database runs for this test: a refusal that came after a connection attempt would

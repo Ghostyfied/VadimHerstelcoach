@@ -2,11 +2,7 @@ import { readFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import {
-  meetParallelFile,
-  workerDatabaseName,
-  workerOwnerPool,
-} from '../../test-support/databases.ts';
+import { workerDatabaseName, workerOwnerPool } from '../../test-support/databases.ts';
 import { makeOrganisation } from '../../test-support/factories.ts';
 import { migrateWorkerDatabases } from '../../test-support/integration-setup.ts';
 import { localDatabaseUrl, OWNER_ROLE } from '../../test-support/local-settings.ts';
@@ -45,14 +41,15 @@ async function databaseState(): Promise<Record<string, unknown[]>> {
   };
 }
 
-describe('this file and databases.int.test.ts', () => {
-  it('run at the same time, each against its own worker database', async () => {
-    const meeting = await meetParallelFile('migrate.int.test.ts', 'databases.int.test.ts');
+describe('this file', () => {
+  it("runs on its own worker's database", async () => {
+    const { rows } = await workerOwnerPool().query<{ database: string }>(
+      'select current_database() as database',
+    );
 
-    expect(meeting.ownDatabase).toBe(workerDatabaseName(process.env.VITEST_POOL_ID));
-    expect(meeting.otherDatabase).toMatch(/^herstelcoach_test_[1-4]$/);
-    expect(meeting.otherDatabase).not.toBe(meeting.ownDatabase);
-  }, 40_000);
+    expect(rows[0]?.database).toBe(workerDatabaseName(process.env.VITEST_POOL_ID));
+    expect(rows[0]?.database).toMatch(/^herstelcoach_test_[1-4]$/);
+  });
 });
 
 describe('applyMigrations', () => {
