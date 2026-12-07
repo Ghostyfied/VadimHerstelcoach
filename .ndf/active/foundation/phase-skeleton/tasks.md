@@ -178,6 +178,7 @@ run browser tests.
 **Reviewers (declared):** tqg, pg, sc, sr
 **Files affected:**
 - `apps/api/src/db/pool.ts`, `apps/api/src/db/pool.int.test.ts`, `apps/api/src/db/application-role.int.test.ts` (new)
+- `apps/api/test-support/log-capture.ts` (new: the `Log` that keeps its entries, which this task's captured-log criterion is the first to use)
 - `apps/api/test-support/databases.ts` (modified: the application pool for the worker's database)
 
 **Acceptance criteria:**
@@ -244,7 +245,7 @@ run browser tests.
 **Files affected:**
 - `apps/api/src/http/create-app.ts`, `routes.ts`, `request-id.ts`, `request-log.ts` (new)
 - `apps/api/src/http/create-app.test.ts`, `routes.test.ts` (new)
-- `apps/api/test-support/log-capture.ts` (new); `apps/api/package.json`, `pnpm-lock.yaml` (modified)
+- `apps/api/package.json`, `pnpm-lock.yaml` (modified); the tests use `apps/api/test-support/log-capture.ts`, which Task 6 creates
 
 **Acceptance criteria:**
 - For each of the five error classes, a test route that throws it is answered with that class's code, status and the shared shape. An unknown path, and a known path with another method, are answered `not_found`. A thrown error of any other class is answered `unexpected` with a fixed message.

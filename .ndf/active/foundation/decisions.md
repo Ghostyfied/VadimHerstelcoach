@@ -1,5 +1,14 @@
 <!-- Append new entries at top. Newest first. -->
 
+## [2026-12-07][h] — K1 correction: phase-skeleton/tasks.md — `log-capture.ts` is created by Task 6, the first task that uses it [affects: phase-skeleton]
+
+**Author:** /implement (ghosty session)
+**Decision.** `apps/api/test-support/log-capture.ts` moves from Task 9's new files to Task 6's. Task 9's file list says that its tests use the file Task 6 creates.
+**Rationale.** A parked planning-quality finding, read as Task 6 opened: Task 6's criterion on the pool's errors reads "the captured log holds no statement text", and the design gives `log-capture.ts` as the `Log` that keeps its entries, while the task list had Task 9 create it, three tasks later. The file, its content and its users are as designed; only the task that writes it first changes, so nobody's intent changes.
+**Alternatives considered.** Creating it in Task 3, beside `log.ts` — Task 3 is closed and had no use for it.
+**Impact.** `phase-skeleton/tasks.md` (Task 6 and Task 9, Files affected). The parked line is removed from `open-questions.md`.
+**Open questions created.** none
+
 ## [2026-12-07][g] — Task 5: what the local setup and the test support settle that the plan left open [affects: phase-skeleton, phase-hosting]
 
 **Author:** task-implementer (ghosty session)
