@@ -77,12 +77,27 @@ describe('loadConfig with a wrong environment', () => {
       { ...validEnv, PUBLIC_BASE_URL: 'https://coach.example.nl/?from=mail' },
       'PUBLIC_BASE_URL',
     ],
+    [
+      'PUBLIC_BASE_URL has a fragment',
+      { ...validEnv, PUBLIC_BASE_URL: 'https://coach.example.nl/#start' },
+      'PUBLIC_BASE_URL',
+    ],
+    [
+      'PUBLIC_BASE_URL has a user and a password',
+      { ...validEnv, PUBLIC_BASE_URL: 'https://coach:site-secret@coach.example.nl' },
+      'PUBLIC_BASE_URL',
+    ],
     ['PORT is not a port', { ...validEnv, PORT: 'eighty' }, 'PORT'],
+    ['PORT is zero', { ...validEnv, PORT: '0' }, 'PORT'],
+    ['PORT is above 65535', { ...validEnv, PORT: '65536' }, 'PORT'],
+    ['PORT is not a whole number', { ...validEnv, PORT: '3000.5' }, 'PORT'],
+    ['HOST is empty', { ...validEnv, HOST: '' }, 'HOST'],
     [
       'MIGRATION_DATABASE_URL is present',
       {
         ...validEnv,
-        MIGRATION_DATABASE_URL: 'postgres://herstelcoach_owner:x@db.internal/herstelcoach',
+        MIGRATION_DATABASE_URL:
+          'postgres://herstelcoach_owner:owner-secret@db.internal/herstelcoach',
       },
       'MIGRATION_DATABASE_URL',
     ],
@@ -91,8 +106,18 @@ describe('loadConfig with a wrong environment', () => {
       { ...validEnv, MIGRATION_DATABASE_URL: '' },
       'MIGRATION_DATABASE_URL',
     ],
-  ])('throws naming the variable when %s', (_name, env, variable) => {
-    expect(messageOf(() => loadConfig(env))).toContain(variable);
+  ])('throws naming the variable and no value when %s', (_name, env, variable) => {
+    const message = messageOf(() => loadConfig(env));
+
+    expect(message).toContain(variable);
+    for (const secret of ['host-secret', 'owner-secret', 'site-secret', 'db.internal']) {
+      expect(message).not.toContain(secret);
+    }
+    for (const value of Object.values(env)) {
+      if (value !== '') {
+        expect(message).not.toContain(value);
+      }
+    }
   });
 
   it('names every wrong variable at once', () => {
