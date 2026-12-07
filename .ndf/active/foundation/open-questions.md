@@ -69,3 +69,5 @@ The feature sends invitations and password resets through a mail server set in t
 - [2026-12-07] LOW — The impact analysis's decision list omits [c], [d] and [e], which A12, A17 and A21 restate; "A16 and A19 restate them" is unclear (phase-sign-in/spec.md, Impact analysis)
 - [2026-12-07] LOW — Assumptions say Research checks the second and third of four; the fourth (hashing speed) also drives suite speed (phase-sign-in/spec.md, Assumptions)
 - [2026-12-07] LOW — A4 and its criterion say "every data-access module" without naming the failed-attempt store as the exception (phase-sign-in/spec.md, A4; .ndf/project/conventions.md, Server structure)
+- [2026-12-07] LOW — A20 now also serves requirement 31, but its group header says "serves requirements 15 to 17", and A23's header still claims 31 (phase-sign-in/spec.md, A20, A23)
+- [2026-12-07] LOW — A18 does not say whether a refused recovery code at re-confirmation counts toward the five (phase-sign-in/spec.md, A18)
