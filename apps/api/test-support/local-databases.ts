@@ -1,0 +1,269 @@
+import { Client, escapeIdentifier, escapeLiteral } from 'pg';
+import { applyMigrations, failureCode } from '../src/cli/migrate.ts';
+import {
+  APPLICATION_ROLE,
+  DEFAULT_LOCAL_PORT,
+  DEV_DATABASE,
+  E2E_DATABASE,
+  type Environment,
+  LOCAL_HOST,
+  LOCAL_PASSWORD,
+  localDatabasePort,
+  localDatabaseUrl,
+  OWNER_ROLE,
+  WORKER_DATABASES,
+} from './local-settings.ts';
+
+/** The README step that fixes each reason the setup stops, by its heading. */
+export const readmeSteps = {
+  adminAddress: 'Set DATABASE_ADMIN_URL',
+  databasePort: 'Choose the database port',
+  startDatabase: 'Start the database',
+  superuserPassword: "Give the database's superuser a password",
+  localRoles: 'Reset the local database roles',
+} as const;
+
+export class SetupStop extends Error {
+  readonly step: string;
+
+  constructor(message: string, step: string) {
+    super(message);
+    this.step = step;
+  }
+}
+
+export type AdminConnection = {
+  host: string;
+  port: number;
+  user: string;
+  password: string;
+  database: string;
+};
+
+// A non-special URL keeps its host as written, and an IPv6 host in brackets.
+const thisMachine = new Map([
+  ['localhost', 'localhost'],
+  [LOCAL_HOST, LOCAL_HOST],
+  ['[::1]', '::1'],
+]);
+
+function notThisMachine(): SetupStop {
+  return new SetupStop(
+    `DATABASE_ADMIN_URL must be a postgres:// address on this machine (localhost, ${LOCAL_HOST} or ::1); the setup connects to no other.`,
+    readmeSteps.adminAddress,
+  );
+}
+
+/**
+ * The superuser's login from `DATABASE_ADMIN_URL`, checked before anything connects. The
+ * connection is built from the parts checked here, so nothing else in the address can send it
+ * elsewhere.
+ */
+export function adminConnection(env: Environment): AdminConnection {
+  const address = env.DATABASE_ADMIN_URL;
+  if (!address) {
+    throw new SetupStop(
+      "DATABASE_ADMIN_URL is not set. It is the address of the database's superuser on this machine.",
+      readmeSteps.adminAddress,
+    );
+  }
+  const url = URL.parse(address);
+  const host = url === null ? undefined : thisMachine.get(url.hostname);
+  if (url === null || host === undefined || !/^postgres(ql)?:$/.test(url.protocol)) {
+    throw notThisMachine();
+  }
+  let localPort: number;
+  try {
+    localPort = localDatabasePort(env);
+  } catch (error) {
+    throw new SetupStop(error instanceof Error ? error.message : '', readmeSteps.databasePort);
+  }
+  const port = url.port === '' ? DEFAULT_LOCAL_PORT : Number(url.port);
+  if (port !== localPort) {
+    throw new SetupStop(
+      `DATABASE_ADMIN_URL names port ${port}, but the databases are looked for on port ${localPort}, ` +
+        `which LOCAL_DATABASE_PORT gives (${DEFAULT_LOCAL_PORT} when it is not set). Make the two the same.`,
+      readmeSteps.databasePort,
+    );
+  }
+  try {
+    return {
+      host,
+      port,
+      user: decodeURIComponent(url.username),
+      password: decodeURIComponent(url.password),
+      database: decodeURIComponent(url.pathname.slice(1)) || 'postgres',
+    };
+  } catch {
+    throw notThisMachine();
+  }
+}
+
+// PostgreSQL's class 28, a refused login: a wrong password, or no rule that lets the login in.
+const refusedLogin = new Set(['28P01', '28000']);
+
+export function stopForConnectionFailure(error: unknown, port: number): SetupStop | undefined {
+  const codes = [failureCode(error)];
+  if (error instanceof AggregateError) {
+    codes.push(...error.errors.map(failureCode));
+  }
+  if (codes.includes('ECONNREFUSED')) {
+    return new SetupStop(
+      `Nothing answers on port ${port} of this machine: the database is not running, or listens on another port.`,
+      readmeSteps.startDatabase,
+    );
+  }
+  if (codes.some((code) => refusedLogin.has(code))) {
+    return new SetupStop(
+      'The database refused the login in DATABASE_ADMIN_URL: its user name or password is wrong.',
+      readmeSteps.superuserPassword,
+    );
+  }
+  return undefined;
+}
+
+export type RoleAttributes = {
+  rolsuper: boolean;
+  rolcreaterole: boolean;
+  rolcreatedb: boolean;
+  rolcanlogin: boolean;
+  rolreplication: boolean;
+  rolbypassrls: boolean;
+  member_of_a_role: boolean;
+};
+
+const roleAsMade: RoleAttributes = {
+  rolsuper: false,
+  rolcreaterole: false,
+  rolcreatedb: false,
+  rolcanlogin: true,
+  rolreplication: false,
+  rolbypassrls: false,
+  member_of_a_role: false,
+};
+
+const roleOptions = 'login nosuperuser nocreaterole nocreatedb noreplication nobypassrls';
+
+const differences: Record<keyof RoleAttributes, string> = {
+  rolsuper: 'is a superuser',
+  rolcreaterole: 'may create roles',
+  rolcreatedb: 'may create databases',
+  rolcanlogin: 'may not log in',
+  rolreplication: 'may replicate',
+  rolbypassrls: 'bypasses row-level security',
+  member_of_a_role: 'is a member of another role',
+};
+
+export function existingRoleStop(role: string, attributes: RoleAttributes): SetupStop | undefined {
+  const found = (Object.keys(roleAsMade) as (keyof RoleAttributes)[])
+    .filter((attribute) => attributes[attribute] !== roleAsMade[attribute])
+    .map((attribute) => differences[attribute]);
+  if (found.length === 0) {
+    return undefined;
+  }
+  return new SetupStop(
+    `The role ${role} already exists and ${found.join(', ')}, unlike the role the setup makes.`,
+    readmeSteps.localRoles,
+  );
+}
+
+async function prepareRole(client: Client, role: string): Promise<void> {
+  const { rows } = await client.query<RoleAttributes>(
+    `select rolsuper, rolcreaterole, rolcreatedb, rolcanlogin, rolreplication, rolbypassrls,
+            exists (select 1 from pg_auth_members m where m.member = r.oid) as member_of_a_role
+       from pg_roles r where r.rolname = $1`,
+    [role],
+  );
+  const existing = rows[0];
+  const password = escapeLiteral(LOCAL_PASSWORD);
+  if (existing === undefined) {
+    await client.query(`create role ${escapeIdentifier(role)} ${roleOptions} password ${password}`);
+    return;
+  }
+  const stop = existingRoleStop(role, existing);
+  if (stop !== undefined) {
+    throw stop;
+  }
+  await client.query(`alter role ${escapeIdentifier(role)} password ${password}`);
+}
+
+async function prepareDatabase(client: Client, database: string): Promise<void> {
+  const { rowCount } = await client.query('select 1 from pg_database where datname = $1', [
+    database,
+  ]);
+  if (rowCount === 0) {
+    await client.query(
+      `create database ${escapeIdentifier(database)} owner ${escapeIdentifier(OWNER_ROLE)}`,
+    );
+  }
+}
+
+async function connectAsAdmin(connection: AdminConnection): Promise<Client> {
+  const client = new Client(connection);
+  client.on('error', () => {});
+  await client.connect();
+  return client;
+}
+
+const databasesOf = {
+  test: [...WORKER_DATABASES, E2E_DATABASE],
+  dev: [DEV_DATABASE],
+};
+
+/**
+ * Creates the two roles and the databases of `target` as the superuser, and migrates the
+ * databases as the owner role. Prints why it stopped, never an address or a database's message.
+ */
+export async function runDatabaseSetup(
+  target: string | undefined,
+  env: Environment,
+  connect: (connection: AdminConnection) => Promise<Client> = connectAsAdmin,
+): Promise<number> {
+  if (target !== 'test' && target !== 'dev') {
+    process.stderr.write('Name the databases to prepare: test or dev.\n');
+    return 1;
+  }
+  const databases = databasesOf[target];
+  let client: Client | undefined;
+  try {
+    const connection = adminConnection(env);
+    try {
+      client = await connect(connection);
+    } catch (error) {
+      throw stopForConnectionFailure(error, connection.port) ?? error;
+    }
+    const { rows } = await client.query<{ rolsuper: boolean }>(
+      'select rolsuper from pg_roles where rolname = current_user',
+    );
+    if (rows[0]?.rolsuper !== true) {
+      throw new SetupStop(
+        "The login in DATABASE_ADMIN_URL may not create roles: it must be the database's superuser.",
+        readmeSteps.adminAddress,
+      );
+    }
+    for (const role of [OWNER_ROLE, APPLICATION_ROLE]) {
+      await prepareRole(client, role);
+    }
+    for (const database of databases) {
+      await prepareDatabase(client, database);
+    }
+    for (const database of databases) {
+      await applyMigrations(localDatabaseUrl(OWNER_ROLE, database, env));
+    }
+  } catch (error) {
+    process.stderr.write(
+      error instanceof SetupStop
+        ? `Database setup stopped: ${error.message} See the README, step "${error.step}".\n`
+        : `Database setup failed with error code ${failureCode(error)}.\n`,
+    );
+    return 1;
+  } finally {
+    await client?.end().catch(() => {});
+  }
+  process.stdout.write(`Databases ready: ${databases.join(', ')}.\n`);
+  return 0;
+}
+
+if (import.meta.main) {
+  process.exitCode = await runDatabaseSetup(process.argv[2], process.env);
+}

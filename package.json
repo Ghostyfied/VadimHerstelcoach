@@ -9,7 +9,9 @@
     "test:coverage": "vitest run --coverage",
     "lint": "biome check .",
     "typecheck": "tsc -b",
-    "db:migrate": "node apps/api/src/cli/migrate.ts"
+    "db:migrate": "node apps/api/src/cli/migrate.ts",
+    "db:test:setup": "node apps/api/test-support/local-databases.ts test",
+    "db:dev:setup": "node apps/api/test-support/local-databases.ts dev"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.10",

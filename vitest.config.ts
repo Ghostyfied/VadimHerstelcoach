@@ -23,6 +23,15 @@ export default defineConfig({
           include: ['apps/web/**/*.test.{ts,tsx}'],
         },
       },
+      {
+        test: {
+          name: 'integration',
+          environment: 'node',
+          include: ['apps/api/**/*.int.test.ts'],
+          globalSetup: ['apps/api/test-support/integration-setup.ts'],
+          setupFiles: ['apps/api/test-support/integration-each.ts'],
+        },
+      },
     ],
   },
 });
