@@ -39,4 +39,13 @@ describe('errorEnvelopeSchema', () => {
 
     expect(errorEnvelopeSchema.safeParse(envelope).success).toBe(false);
   });
+
+  it.each([
+    ['without a code', { error: { message: 'Something happened.' } }],
+    ['with a message that is not a text', { error: { code: 'not_found', message: 42 } }],
+    ['without the error wrapper', { code: 'not_found', message: 'Something happened.' }],
+    ['that is empty', {}],
+  ])('rejects a body %s', (_name, body) => {
+    expect(errorEnvelopeSchema.safeParse(body).success).toBe(false);
+  });
 });
