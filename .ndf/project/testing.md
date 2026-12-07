@@ -88,7 +88,7 @@ weighs; falling short is a review finding, not an automatic failure of the run.
 
 ## Test infrastructure setup
 
-- Tests need a PostgreSQL 16 server on the machine. Nothing else has to run: the server under test is started in-process by the tests.
+- Tests need a PostgreSQL 16 server on the machine. Nothing else has to run: the server under test is started in-process by the tests. The tests reach it at `127.0.0.1`, on port 5432 unless `LOCAL_DATABASE_PORT` names another.
 - In a cloud session the database server is installed but stopped; `pg_ctlcluster 16 main start` starts it. Probed on 2026-12-06 in this environment: the server started, reported PostgreSQL 16.15, and a row-level security policy keyed on a session setting returned only the matching organisation's row to a role without superuser rights.
 - The tests connect as the application's database role, which is not a superuser and does not own the tables, so row-level security applies to it exactly as in production. Migrations run as a separate owner role. A test that connects as a superuser proves nothing about isolation and is not allowed.
 - The first feature provides one command that creates the two roles and migrates one database per test worker — four of them — and one for the browser tests, and documents it in the README. Every test run brings its databases up to the latest migration before the first test. Worker databases are named from Vitest's pool id, which the feature's research found reliable in the installed version but undocumented; a worker without a database fails at its start with a clear message.

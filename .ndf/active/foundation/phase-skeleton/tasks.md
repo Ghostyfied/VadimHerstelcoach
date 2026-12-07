@@ -155,18 +155,18 @@ run browser tests.
 
 **Acceptance criteria:**
 - After `pnpm db:test:setup` on a PostgreSQL that has none of them, the roles `herstelcoach_owner` and `herstelcoach_app` exist with the attributes of `cross-phase.md` (Design, Data model, Roles), and the databases `herstelcoach_test_1` to `_4` and `herstelcoach_e2e` exist, owned by the owner role and migrated. `pnpm db:dev:setup` does the same for `herstelcoach_dev`. A second run of either succeeds.
-- The setup stops with a failure status and its own message — each naming the README step that fixes it — when `DATABASE_ADMIN_URL` is not set, when nothing listens at its address, when the login is refused, and when the login may not create roles. It refuses an address that is not this machine's without connecting, and stops when an existing role's attributes differ.
-- `local-settings.ts` is the one place the local names are written; it takes the local development password from the constant `config.ts` exports.
+- The setup stops with a failure status and its own message — each naming the README step that fixes it — when `DATABASE_ADMIN_URL` is not set, when nothing listens at its address, when the login is refused, and when the login may not create roles. It refuses an address that is not this machine's without connecting, and stops when an existing role's attributes differ. It stops, naming `LOCAL_DATABASE_PORT`, when `DATABASE_ADMIN_URL` names another port than `local-settings.ts` gives; an address without a port counts as 5432.
+- `local-settings.ts` is the one place the local names are written; it takes the local development password from the constant `config.ts` exports. It reaches the databases at `127.0.0.1` on the port `LOCAL_DATABASE_PORT` names, 5432 when the variable is not set. The port comes from a function that takes the environment and parses the variable with a Zod schema; it throws, naming the variable, for a value that is not a port number.
 - `workerDatabaseName` returns the database for pool ids 1 to 4 and throws a message that says what to do for no id and for 5.
 - Before a test run, `integration-setup.ts` applies the migrations to the four worker databases; `applyMigrations` run twice changes nothing the second time; when the databases cannot be reached the run stops with "run `pnpm db:test:setup`".
 - In an integration test, `makeOrganisation()` returns the inserted row; a row one test made is gone when the next test starts, without either test asking; `emptyTables()` refuses a database whose name is not one of the local test databases or the browser-test database.
 - Two integration test files run at the same time against different databases.
 
 **Test plan:**
-- Unit: `workerDatabaseName`; the non-local refusal and the unset address (no database needed).
+- Unit: `workerDatabaseName`; the non-local refusal and the unset address (no database needed); the port from `LOCAL_DATABASE_PORT`, 5432 from an environment without it, and the throw for a value that is not a port number; the stop when `DATABASE_ADMIN_URL` names another port, with an address without a port counted as 5432 (no database needed).
 - Integration: the setup's "nothing listens", "login refused" (a wrong password) and "may not create roles" (the application role's own login used as the admin address) cases; the migrate-twice case; the emptying between tests; two files recording their database names.
 - The first acceptance criterion is exercised by running the two commands once against this session's PostgreSQL before the integration tests can pass at all; no separate check.
-- Parked finding to settle when this task opens: the setup has six ways to stop, not four (`open-questions.md`, parked list).
+- Parked finding to settle when this task opens: the setup has seven ways to stop, not four (`open-questions.md`, parked list).
 
 ---
 
@@ -292,7 +292,7 @@ run browser tests.
 - `GET /api/health` on the app `buildApp` returns answers 200 with `{ "database": "reachable" }` with the database running, and 503 with `{ "database": "unreachable" }` for a database nothing listens on; both bodies parse with `healthResponseSchema`, and the 503 does not pass through `onError`.
 - The registered routes of the app `buildApp` returns are exactly the health check, marked public, and equal Hono's own list.
 - The server process, started with `node` on `server.ts`: answers the health check; exits with a failure status and a message naming the variable when `PUBLIC_BASE_URL` is missing; and, when an error carrying a marker is thrown where nothing catches it, writes the error's class and not the marker, and exits with a failure status. On a stop signal it finishes a request in flight and exits successfully.
-- `.env.example` parses with `loadConfig`, agrees with `local-settings.ts` on the database's address, has `PUBLIC_BASE_URL=http://localhost:5173` and `PORT=3000`, and does not contain `MIGRATION_DATABASE_URL`.
+- `.env.example` parses with `loadConfig`, agrees with `local-settings.ts` on the database's address for an environment without `LOCAL_DATABASE_PORT` (the test passes one), has `PUBLIC_BASE_URL=http://localhost:5173` and `PORT=3000`, and does not contain `MIGRATION_DATABASE_URL`.
 
 **Test plan:**
 - Unit: the health schema; the `.env.example` cases. Integration: the health route through the in-process app; the server cases by starting the entry file as a child process on a free port (the uncaught-error case through a test-only entry file beside the test that imports the same handlers).
@@ -399,7 +399,7 @@ run browser tests.
 - `.ndf/project/testing.md` (modified: the rendered-output recipe's marker)
 
 **Acceptance criteria:**
-- `pnpm e2e` passes from a state in which neither server runs: Playwright starts `start-api.ts` — which applies the migrations to `herstelcoach_e2e`, empties it in a process of its own that ends, and then starts the server on port 3100 — and the web app's build followed by `vite preview` on port 4173. `@playwright/test` is exactly 1.63.0.
+- `pnpm e2e` passes from a state in which neither server runs: Playwright starts `start-api.ts` — which applies the migrations to `herstelcoach_e2e`, empties it in a process of its own that ends, and then starts the server on port 3100 — and the web app's build followed by `vite preview` on port 4173. `@playwright/test` is exactly 1.63.0. The Playwright configuration and `start-api.ts` take the database's name, address and port, and the two roles' addresses, from `local-settings.ts`; neither writes a port of its own.
 - At 390 and at 1280 pixels wide the start page reports the server as reachable; reports it as not reachable when the request to the server is made to fail, and recovers on "check again"; and an unknown address shows the not-found page.
 - The start page is in Dutch for a browser that prefers Dutch, in English for one that prefers English, and in Dutch for one that prefers German; after the switch it is in the other language and stays so after a reload; no visible text on either page equals a translation key.
 - The shared fixture fails a test in which a request goes to a host other than the app's own, the page's console reports an error, or the content security policy is violated — shown once by a test that expects that failure.
@@ -425,7 +425,7 @@ run browser tests.
 - `CLAUDE.project.md`, `.ndf/project/testing.md` (modified)
 
 **Acceptance criteria:**
-- The README gives, in order and as commands that can be copied: the tools and versions to install; `pnpm install --frozen-lockfile`; starting PostgreSQL; the hand-run step that gives the superuser a password the developer chooses, and setting `DATABASE_ADMIN_URL` with it; `pnpm db:test:setup`; the five verification commands, with `pnpm exec playwright install chromium` for a machine that has no browser; `pnpm db:dev:setup`; copying `.env.example` to `.env`; `pnpm dev`. It says where `MIGRATION_DATABASE_URL` comes from for `pnpm db:migrate`. Every message of the database setup names a step that exists here.
+- The README gives, in order and as commands that can be copied: the tools and versions to install; `pnpm install --frozen-lockfile`; starting PostgreSQL; the hand-run step that gives the superuser a password the developer chooses, and setting `DATABASE_ADMIN_URL` with it; `pnpm db:test:setup`; the five verification commands, with `pnpm exec playwright install chromium` for a machine that has no browser; `pnpm db:dev:setup`; copying `.env.example` to `.env`; `pnpm dev`. It says what to do on a machine where another PostgreSQL holds port 5432: run the project's PostgreSQL 16 on another port, set `LOCAL_DATABASE_PORT` to it, and use that port in `DATABASE_ADMIN_URL` and in `.env`. It says where `MIGRATION_DATABASE_URL` comes from for `pnpm db:migrate`. Every message of the database setup names a step that exists here.
 - `CLAUDE.project.md`: the opening paragraph says the versions are pinned in `package.json` and the lockfile, and the note under Verification commands says the scripts exist; neither says that no code exists. No Key rule is touched.
 - `.ndf/project/testing.md`: the note on running chosen tests says that `vitest related` also runs the integration project unless projects are named; the note on Chromium says the project pins Playwright 1.63.0 to match the pre-installed build; the coverage command is named; and a fresh-checkout recipe is added under Verification recipes, marked `unproven`, with its method, reference, preconditions and cost.
 - `VERIFY-AT-IMPLEMENT` (from the spec's Verification line; constrains `README.md`): the fresh-checkout check itself runs at the phase's close, from a new clone, following this README exactly as written.
