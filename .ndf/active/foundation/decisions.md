@@ -1,5 +1,15 @@
 <!-- Append new entries at top. Newest first. -->
 
+## [2026-12-07] — Sign-in phase: what acts on someone else's account waits for people and teams
+
+**Author:** /planning (ghosty session)
+[affects: phase-sign-in] [affects: phase-people-and-teams]
+**Decision.** (1) The routes and screens that act on someone else's account — inviting a practitioner or creating a client, resending or correcting another person's invitation, withdrawing and reopening one, deactivating and reactivating, the owner's reset of a practitioner's second step — are built in the `people-and-teams` phase, with `authorise.ownerChange` and the owner-change rule of requirement 36. The `sign-in` phase builds the services the two host commands use (creating an invited account, a new invitation for it, a corrected address, resetting the second step, ending an account's sessions) and the deactivation service's ending of sessions, with their tests, plus the signed-in person and `authorise.owner`, which the re-confirmation route needs. (2) Until `people-and-teams` builds each role's start page, everyone lands on one plain signed-in page. (3) In development without a mail server, emails go to the file-backed fake.
+**Rationale.** (1) Those actions are clicked on the practitioners page and the client screens, which `people-and-teams` builds; built here, they would be routes with no screen and no person to use them, and requirement 36's fresh-code rule, which guards them, is assigned there. (2) No role's start page exists yet. (3) The local mail viewer comes with the containers in `hosting`; the fake works on any machine and is what the tests read.
+**Alternatives considered.** Building those routes here and their screens later — routes no one can reach through the app for a whole phase.
+**Impact.** `cross-phase.md` (Design), Approach, Phases; `phase-sign-in/spec.md` (Out of scope, A7, A9, A14, A17, A18). Told to the owner before planning started, with no objection.
+**Open questions created.** none
+
 ## [2026-12-06][h] — Skeleton design: a generic error code, the health answer, missing texts, and what names an organisation
 
 **Author:** /planning (ghosty session)
