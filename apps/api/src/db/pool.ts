@@ -1,8 +1,9 @@
-import { type ClientBase, Pool } from 'pg';
+import { type ClientBase, Pool, type QueryConfig } from 'pg';
 import type { Log } from '../log.ts';
 import { applicationRole } from './schema.ts';
 
-type ConnectedRole = {
+/** What the database says about the role a connection logged in as. */
+export type ConnectedRole = {
   name: string;
   superuser: boolean;
   bypasses_row_level_security: boolean;
@@ -27,7 +28,8 @@ const connectedRole = `
     from pg_roles r
    where r.rolname = current_user`;
 
-function isApplicationRole(role: ConnectedRole | undefined): boolean {
+/** Whether a connection's role is the application role, with none of the rights it may not have. */
+export function isApplicationRole(role: ConnectedRole | undefined): boolean {
   return (
     role !== undefined &&
     role.name === applicationRole.name &&
@@ -40,6 +42,16 @@ function isApplicationRole(role: ConnectedRole | undefined): boolean {
     !role.owns_objects
   );
 }
+
+// As long as the pool's own limit on opening a connection: a database that has accepted the
+// connection and then stops answering must not hold the caller, or a place in the pool.
+const roleCheckTimeoutMs = 2000;
+
+// pg reads `query_timeout` from a query's own settings; its type declarations leave it out.
+const roleCheck: QueryConfig & { query_timeout: number } = {
+  text: connectedRole,
+  query_timeout: roleCheckTimeoutMs,
+};
 
 function exitProcess(): void {
   process.exit(1);
@@ -67,10 +79,13 @@ export function createAppPool(databaseUrl: string, log: Log, stop: () => void = 
     idle_in_transaction_session_timeout: 10_000,
     onConnect: async (client: ClientBase) => {
       // A query that fails here rejects this connection only; the stop is for a wrong role.
-      const { rows } = await client.query<ConnectedRole>(connectedRole);
+      const { rows } = await client.query<ConnectedRole>(roleCheck);
       if (!isApplicationRole(rows[0])) {
-        log({ event: 'database role refused' });
-        stop();
+        try {
+          log({ event: 'database role refused' });
+        } finally {
+          stop();
+        }
         throw new Error('The database connection is not the application role.');
       }
     },

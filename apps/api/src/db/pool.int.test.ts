@@ -1,4 +1,4 @@
-import { createServer } from 'node:net';
+import { connect, createServer, type Server, type Socket } from 'node:net';
 import type { Pool, PoolClient } from 'pg';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -54,6 +54,50 @@ async function unusedPortUrl(): Promise<string> {
   const url = new URL(workerAppUrl());
   url.port = String(address.port);
   return url.href;
+}
+
+/**
+ * A relay to the database that goes silent once the client has sent its first statement: the
+ * connection and the login succeed, and nothing ever answers after that.
+ */
+async function databaseThatStopsAnswering(): Promise<{ url: string; close: () => Promise<void> }> {
+  const database = new URL(workerAppUrl());
+  const sockets: Socket[] = [];
+  const server: Server = createServer((client) => {
+    const upstream = connect(Number(database.port), database.hostname);
+    sockets.push(client, upstream);
+    let silent = false;
+    client.on('data', (chunk) => {
+      // 'Q' opens a simple query in PostgreSQL's wire protocol
+      // (https://www.postgresql.org/docs/16/protocol-message-formats.html).
+      if (chunk[0] === 0x51) {
+        silent = true;
+      }
+      upstream.write(chunk);
+    });
+    upstream.on('data', (chunk) => {
+      if (!silent) {
+        client.write(chunk);
+      }
+    });
+    client.on('error', () => {});
+    upstream.on('error', () => {});
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  if (address === null || typeof address === 'string') {
+    throw new Error('The relay reported no port.');
+  }
+  database.port = String(address.port);
+  return {
+    url: database.href,
+    close: async () => {
+      for (const socket of sockets) {
+        socket.destroy();
+      }
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    },
+  };
 }
 
 async function organisationCount(): Promise<number> {
@@ -117,6 +161,38 @@ describe('the connection gate', () => {
     expect(entries).toEqual([{ event: 'database role refused' }]);
     expect(await organisationCount()).toBe(0);
   });
+
+  it('exits the process with a failure status when no stop function is given', async () => {
+    const exit = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
+    const pool = createAppPool(workerOwnerUrl(), captureLog().log);
+    pools.push(pool);
+
+    await expect(pool.query('select 1')).rejects.toThrow();
+
+    expect(exit).toHaveBeenCalledExactlyOnceWith(1);
+    exit.mockRestore();
+  });
+
+  it('gives up on a database that stops answering its question, without calling the stop function', async () => {
+    const stop = vi.fn();
+    const relay = await databaseThatStopsAnswering();
+    try {
+      const { pool, entries } = appPool(relay.url, stop);
+      const started = Date.now();
+
+      await expect(pool.query('select 1')).rejects.toThrow();
+
+      // The limit is 2 seconds; the margin is for a loaded machine.
+      const waited = Date.now() - started;
+      expect(waited).toBeGreaterThanOrEqual(1950);
+      expect(waited).toBeLessThan(6000);
+      expect(stop).not.toHaveBeenCalled();
+      expect(entries).not.toContainEqual({ event: 'database role refused' });
+      expect(pool.totalCount).toBe(0);
+    } finally {
+      await relay.close();
+    }
+  }, 15_000);
 
   it('rejects the caller and does not call the stop function when nothing listens at the address', async () => {
     const stop = vi.fn();
