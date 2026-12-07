@@ -1,5 +1,14 @@
 <!-- Append new entries at top. Newest first. -->
 
+## [2026-12-07][e] — K1 correction: phase-skeleton/design.md — source rule 2 says which files it is about [affects: phase-skeleton]
+
+**Author:** /implement (ghosty session)
+**Decision.** Source rule 2 in the design's `source-rules.ts` list now says that it is about the files under `apps/api/src`, the ones the scan reads, and that `apps/api/test-support` is outside the scan and makes the owner connections the tests and the local setup use.
+**Rationale.** security-reviewer found, on `[foundation/skeleton][task-5]`, that the rule's one line read as if no file anywhere might import `db/owner-pool.ts` but `cli`, while two test-support files import it. The design already says this elsewhere: its `createOwnerPool` line reads "imported only by `cli` among the files under `apps/api/src`", its `local-databases.ts` and `databases.ts` lines give test support an owner connection, and Task 12 runs the check on "every file under `apps/api/src`". The rule's line only left the scope out; nobody's intent changes. The one test under `apps/api/src` that imported the owner pool from outside `cli` was moved beside the migration command in the same task, so the code as built keeps the rule as it reads for test files too.
+**Alternatives considered.** none — the line now repeats what the design says in three other places.
+**Impact.** `phase-skeleton/design.md` (Test support, `source-rules.ts`, rule 2). Task 12 builds the rule as worded.
+**Open questions created.** none
+
 ## [2026-12-07][d] — K2 correction: phase-skeleton/design.md, phase-skeleton/spec.md, phase-skeleton/tasks.md, .ndf/project/testing.md — the local database's port is a setting, and the project stays on PostgreSQL 16 [affects: phase-skeleton]
 
 **Author:** ghosty
