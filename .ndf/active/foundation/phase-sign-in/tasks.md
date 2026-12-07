@@ -121,13 +121,13 @@ skeleton as it shipped.
 **Reviewers (declared):** tqg, pg, sc, sr
 **Files affected:**
 - `apps/api/src/accounts/hashing.ts`, `second-step-secret.ts`, `authenticator.ts`, `codes.rules.ts` and their tests (new)
-- `apps/api/package.json`, `pnpm-lock.yaml` (modified: `otplib`)
+- `apps/api/test-support/codes.ts` (new: `codeFor(secret, time)`); `apps/api/package.json` (modified: `otplib`; `codes.ts` in the test-support `exports`), `pnpm-lock.yaml` (modified)
 
 **Acceptance criteria:**
 - Tokens are 32 random bytes in base64url and hash to 32 bytes; recovery codes are 16 base32 characters, compared without spaces, hyphens or case; `addressHash` gives the same hash for an address in any capitals or with surrounding spaces.
 - The second-step secret's base32 text round-trips through encryption with the account id; decrypting under another account id or a changed ciphertext throws.
 - `authenticator.ts` reproduces the RFC 6238 Appendix B values (6-digit truncation), accepts a code one step either side and refuses two steps away, refuses a code whose step is not after the last accepted one, returns the accepted step, and turns otplib's rejections into a refusal.
-  - Verification: golden-output diff — RFC 6238, Appendix B (SHA-1 rows), as listed in `spec.md` (Research findings).
+  - Verification: golden-output diff — RFC 6238, Appendix B, the SHA-1 rows (times 59, 1111111109, 1111111111, 1234567890, 2000000000).
 - `codes.rules.kindOf` tells a 6-digit code from a 16-character recovery code and anything else as malformed; `endsSession(5)` is true and `endsSession(4)` false.
 
 **Test plan:**
@@ -228,6 +228,7 @@ skeleton as it shipped.
 - `apps/api/src/background.ts`, `apps/api/src/background.test.ts` (new)
 - `apps/api/src/http/routes.ts`, `create-app.ts`, `apps/api/src/app.ts`, `apps/api/src/server.ts` and their tests (modified)
 - `apps/api/src/http/health.routes.ts` (modified: the new handler signature)
+- `apps/api/test-support/source-rules.ts`, `apps/api/src/source-rules.test.ts` (modified: `http` may import `mail`; an example that breaks it)
 
 **Acceptance criteria:**
 - Handlers receive `deps` — `{ db, identity, attempts, clock, mailer, background, config, log }` — made in `app.ts` from the pool and settings; `createApp` and `buildApp` take it; the skeleton's tests and the health route pass with it.
@@ -246,7 +247,7 @@ skeleton as it shipped.
 **Class:** C3 +security
 **Reviewers (declared):** tqg, pg, sc, sr
 **Files affected:**
-- `apps/api/src/accounts/sessions.data.ts`, `accounts.data.ts`, `sessions.service.ts` and their integration tests (new)
+- `apps/api/src/accounts/sessions.data.ts`, `accounts.data.ts`, `sessions.service.ts` and their integration tests (new); `endAllSessions` takes the organisation context here, and Task 12 widens it to the host context
 - `apps/api/src/access/session.rules.ts` and its test (new)
 
 **Acceptance criteria:**
@@ -268,7 +269,8 @@ skeleton as it shipped.
 - `apps/api/src/http/session.ts`, `apps/api/src/access/actor.ts`, `apps/api/src/access/authorise.ts` and their tests (new)
 - `apps/api/src/http/routes.ts`, `create-app.ts` (modified: the kind methods, the middleware after the cross-site check)
 - `apps/api/src/accounts/auth.routes.ts` (new: `GET /auth/session`, `POST /auth/sign-out`)
-- `apps/api/test-support/sign-in.ts` (new: `signInAs`), `source-rules.ts` (modified: directions `http`→`access`/`mail`, `actorFromSession` only in `http/session.ts`)
+- `apps/api/test-support/sign-in.ts` (new: `signInAs`; in the test-support `exports`), `source-rules.ts` and `source-rules.test.ts` (modified: `actorFromSession` only in `http/session.ts`, with an example)
+- `apps/api/src/app.ts`, `apps/api/src/app.int.test.ts` (modified: the account routes mounted; the registry test lists them)
 - `apps/api/src/http/session-kinds.int.test.ts` (new)
 
 **Acceptance criteria:**
@@ -290,13 +292,17 @@ skeleton as it shipped.
 **Files affected:**
 - `apps/api/src/db/host-context.ts` and its test (new)
 - `apps/api/src/accounts/invitations.data.ts`, `invitations.service.ts` and their integration tests (new)
-- `apps/api/test-support/source-rules.ts` (modified: `openHostContext` only in `cli`, no cast to `HostContext`)
+- `apps/api/src/accounts/accounts.data.ts`, `sessions.service.ts` (modified: account insert and activation; `endAllSessions` under a host context)
+- `apps/api/src/accounts/links.ts` and its test (new: `linkTo(publicBaseUrl, page, token)`)
+- `apps/api/test-support/source-rules.ts`, `source-rules.test.ts` (modified: `openHostContext` only in `cli` and test files, no cast to `HostContext`, with examples)
 
 **Acceptance criteria:**
-- `createInvitedAccount` makes an `invited` account and a 7-day link, returning the token; an address that already has an account, in this organisation or another, is refused `email_unavailable` with the same response, and the database log shows nothing of the other organisation.
+- `createInvitedAccount` makes an `invited` account and a 7-day link, returning the token; an address that already has an account, in this organisation or another, is refused `email_unavailable` with the same response; neither the thrown error nor the captured log holds the address or any value from the failed statement.
 - `issueNewInvitation` ends the account's open links — also an expired one — and makes a new one; with a corrected address it changes the address; both are refused once the account is `active`.
 - `acceptInvitation` checks the token before hashing the password; one conditional update consumes the link, sets the password and activates the account in one transaction; a used, expired, ended or unknown link, or an account no longer `invited`, gives `link_invalid`; two accepts at once succeed once. `inspectInvitation` returns name and language without using the link.
 - A practitioner's accept gives a setup session; a client's gives a full session and clears the address's failed attempts.
+- `linkTo` builds `PUBLIC_BASE_URL` + `/` + the page + `#` + the token, and the token appears nowhere before the `#`.
+- The database holds the invitation token and the password only as hashes, and the captured log holds no address, password or token.
 - The services work under `inOrganisation` and under a host context; a second organisation's rows are neither read nor changed through the organisation context.
 
 **Test plan:**
@@ -313,16 +319,19 @@ skeleton as it shipped.
 - `apps/api/src/accounts/sign-in.service.ts`, `second-step-links.data.ts` and their tests (new)
 - `apps/api/src/accounts/auth.routes.ts` (modified: `POST /auth/sign-in`), `links.routes.ts` (new: `POST /links/setup/open`)
 - `apps/api/src/accounts/second-step.service.ts` (new: `sendSetupLink`, `openSetupLink`)
+- `apps/api/src/accounts/passwords.ts` (modified: `withSlot(fn)`, the slot `signIn` holds for record-first, lookup and check)
+- `apps/api/src/app.ts`, `apps/api/src/app.int.test.ts` (modified: `links.routes.ts` mounted)
 
 **Acceptance criteria:**
 - A wrong address, a wrong password, and an account that is invited, withdrawn or deactivated all get `sign_in_failed`, and the dummy hash is checked for them.
 - A correct password: removes its own attempt row; ends the session the request's cookie names; for a client makes a full session and clears the address; for a practitioner with a confirmed second step makes a second-step session; for one without, makes no session, queues a setup link email and answers `setup-link-sent`.
+- One password slot is taken once per sign-in, before the attempt is recorded; when none frees within 2 seconds the request is `too_many_attempts` and nothing is recorded.
 - The sixth attempt within 15 minutes is `too_many_attempts` for a known and an unknown address; a correct password alone does not clear a practitioner's earlier failures.
-- A setup link lasts one hour; a second sign-in within 5 minutes sends none; opening it consumes it once, gives a setup session, ends the account's other setup links, and gives `link_invalid` for a confirmed second step or an inactive account. The sign-in that sent it leaves earlier failures unchanged.
+- A setup link lasts one hour; a second sign-in within 5 minutes sends none; opening it consumes it once, gives a setup session, ends the account's other setup links, and gives `link_invalid` for a confirmed second step or an inactive account. The sign-in that sent it leaves earlier failures unchanged. The setup link is stored only as a hash, its email holds it after `#` in a `linkTo` address, and a failed send leaves the link stored and is logged by class.
 - The routes take tokens and addresses only in the body; the captured log holds no address, password or token.
 
 **Test plan:**
-- Integration through the in-process app; the queue drained in the test; emails read from the file mailer.
+- Integration through the in-process app; the queue drained in the test; emails read from the file mailer; a second organisation's setup links neither read nor changed.
 
 ---
 
@@ -332,7 +341,7 @@ skeleton as it shipped.
 **Class:** C3 +security
 **Reviewers (declared):** tqg, pg, sc, sr
 **Files affected:**
-- `apps/api/src/accounts/second-step.service.ts` (modified), `recovery-codes.data.ts` (new), and their tests
+- `apps/api/src/accounts/second-step.service.ts`, `sign-in.service.ts` (modified: `completeSecondStep`), `accounts.data.ts`, `sessions.data.ts` (modified: the secret, its confirmation and step; ending the account's other setup sessions), `recovery-codes.data.ts` (new), and their tests
 - `apps/api/src/accounts/auth.routes.ts` (modified: `POST /auth/second-step`, `POST /auth/setup/start`, `POST /auth/setup/confirm`)
 
 **Acceptance criteria:**
@@ -340,6 +349,7 @@ skeleton as it shipped.
 - `confirmSetup` with a correct code confirms by one conditional update, stores ten new recovery codes as hashes (the earlier ones stop working), ends the account's other setup sessions and this one, and makes a full session that records the code's time; the ten codes are in the answer once and never again.
 - On the second screen: an authenticator code within one step is accepted once — also when two requests send it at once — and gives a full session with the code's time; a recovery code works once and gives a full session with no time; a wrong code is `code_not_accepted` and counts toward the address's five; the pending session is ended by a conditional update before the full one is made; success clears the address.
 - `resetSecondStep` leaves no secret, no working recovery code and no session; the next correct password sends a setup link.
+- The captured log holds no code, recovery code, secret or address.
 
 **Test plan:**
 - Integration, with `codeFor(secret, time)` and the test clock; two organisations for the data files.
@@ -352,12 +362,12 @@ skeleton as it shipped.
 **Class:** C2 +security
 **Reviewers (declared):** tqg, pg, sr
 **Files affected:**
-- `apps/api/src/accounts/links.routes.ts` (modified: `POST /links/invitation/inspect`, `POST /links/invitation/accept`) and its integration test
+- `apps/api/src/accounts/links.routes.ts` (modified: `POST /links/invitation/inspect`, `POST /links/invitation/accept`) and its integration test; the route clears the address's attempts after a client's accept
 
 **Acceptance criteria:**
 - Inspect answers name and language for a valid token and `link_invalid` otherwise, using nothing up.
 - Accept checks the new password's rules (`invalid_input`, `password_too_common`), sets the cookie of the session the service made, and answers `next: home` for a client and `next: setup` for a practitioner.
-- Both are public, pass the cross-site check, and take the token only in the body.
+- Both are public, pass the cross-site check, and take the token only in the body; the captured log holds no token or password.
 
 **Test plan:**
 - Integration through the in-process app.
@@ -371,12 +381,12 @@ skeleton as it shipped.
 **Reviewers (declared):** tqg, pg, sc, sr
 **Files affected:**
 - `apps/api/src/accounts/password-resets.data.ts`, `password-reset.service.ts` and their tests (new)
-- `apps/api/src/accounts/links.routes.ts` (modified: `POST /password-resets` and `POST /links/password-reset/complete`)
+- `apps/api/src/accounts/links.routes.ts` (modified: `POST /password-resets` and `POST /links/password-reset/complete`); `accounts.data.ts` (modified: setting the password)
 
 **Acceptance criteria:**
 - The request answers 202 with no body for a known and an unknown address, at the same speed; its work runs on the queue: for an active account with no link in the last 5 minutes it makes a 1-hour link and sends the email; two requests at once send one.
-- Completing checks the token before hashing; consumes the link once; sets the password; ends the account's other links and all its sessions; clears the address's failed attempts — also while the address is blocked; does nothing for an invited, withdrawn or deactivated account. A new request leaves an earlier link working.
-- A second organisation's links are neither read nor changed.
+- Completing checks the token before hashing; refuses a new password that is too short, too long or common; consumes the link once; sets the password; ends the account's other links and all its sessions; clears the address's failed attempts — also while the address is blocked; does nothing for an invited, withdrawn or deactivated account. A new request leaves an earlier link working.
+- A second organisation's links are neither read nor changed; the reset token is stored only as a hash and its email holds it after `#`; a failed send leaves the link stored and is logged by class; the captured log holds no address, password or token.
 
 **Test plan:**
 - Integration through the in-process app, with the queue drained and the test clock.
@@ -390,13 +400,14 @@ skeleton as it shipped.
 **Reviewers (declared):** tqg, pg, sc, sr
 **Files affected:**
 - `apps/api/src/accounts/account.service.ts`, `account.routes.ts` and their tests (new)
-- `apps/api/src/accounts/second-step.service.ts` (modified: `reconfirm`)
+- `apps/api/src/accounts/second-step.service.ts` (modified: `reconfirm`), `sessions.data.ts` (modified: the row lock and the atomic count), `accounts.data.ts` (modified: language and password)
+- `apps/api/src/app.ts`, `apps/api/src/app.int.test.ts` (modified: `account.routes.ts` mounted)
 
 **Acceptance criteria:**
 - `GET /me` gives name, role, owner mark and language for a full session and `not_signed_in` without one; `PUT /me/language` changes the language of the next answer and the next email.
-- `POST /me/password` with the right current password sets a valid new one, ends the other sessions and the open reset links, and leaves the wrong-answer count as it is; a wrong current password is `current_password_wrong`.
+- `POST /me/password` refuses a new password that is too short, too long or common; with the right current password it sets a valid new one, ends the other sessions and the open reset links, and leaves the wrong-answer count as it is; a wrong current password is `current_password_wrong`.
 - `POST /me/reconfirm` for the owner: a correct code sets `second_step_at`, is refused when sent again, and sets the count to zero; a recovery code or a wrong code counts; a caller who is not the owner is `not_allowed`.
-- Wrong answers from both routes share one count on the session; the fifth ends the session and is answered `not_signed_in`; ten wrong answers sent at once check at most five before the session ends.
+- Wrong answers from both routes share one count on the session; the fifth ends the session and is answered `not_signed_in`; ten wrong answers sent at once check at most five before the session ends. The captured log holds no password or code.
 
 **Test plan:**
 - Integration through the in-process app, with `signInAs` for each kind of caller.
@@ -410,12 +421,13 @@ skeleton as it shipped.
 **Reviewers (declared):** tqg, pg, sc, sr
 **Files affected:**
 - `apps/api/src/accounts/host.service.ts`, `apps/api/src/cli/setup.ts`, `apps/api/src/cli/owner-recovery.ts` and their tests (new)
-- `package.json` (modified: the `cli` script), `apps/api/test-support/source-rules.ts` (modified: `cli`→`mail`)
+- `apps/api/src/accounts/organisations.data.ts` (new: counting organisations and inserting one, under the host context), `accounts.data.ts` (modified: finding the owner)
+- `package.json` (modified: the `cli` script), `apps/api/test-support/source-rules.ts`, `source-rules.test.ts` (modified: `cli`→`mail`, with an example)
 
 **Acceptance criteria:**
 - `pnpm cli setup …` creates the organisation and its owner (practitioner, owner mark, role label from the three, language) and sends the owner an invitation; run again, it changes nothing and exits with a failure status and a message; two runs at once create one organisation.
 - `pnpm cli owner-recovery`: an invited owner gets a new invitation — to a corrected address when given — and the earlier link ends; an active owner's second step is reset, their sessions end and their address is cleared; a corrected address for an active owner is refused; it refuses unless exactly one organisation exists and its owner is invited or active.
-- A failed send leaves the invitation stored, prints "email not sent" and exits with a failure status; no command prints a link or token or writes to the audit log; only `cli` can open a host context.
+- A failed send leaves the invitation stored, prints "email not sent" and exits with a failure status; no command prints a link or token, and the commands reach the database only through `host.service` and the data files it calls; only `cli` and test files can open a host context. The attempt store the owner-recovery command clears is made on the owner pool.
 
 **Test plan:**
 - Integration: the commands run as child processes against the worker database with the file mailer.
@@ -458,12 +470,12 @@ skeleton as it shipped.
 **Files affected:**
 - `apps/web/src/screens/invitation/`, `screens/setup/`, `screens/setup-link/` and their tests (new)
 - `apps/web/src/router.tsx`, the two translation files (modified); `apps/web/package.json`, `pnpm-lock.yaml` (modified: `qrcode`, `@types/qrcode`)
-- `e2e/invitation.spec.ts`, `e2e/setup-link.spec.ts` (new)
+- `e2e/invitation.spec.ts`, `e2e/setup-link.spec.ts`, `e2e/run-cli.ts` (new: runs `pnpm cli setup` against the browser-test database with the owner's local address, `APP_ENV=test` and the server's outbox)
 
 **Acceptance criteria:**
 - A token page copies the fragment into memory first, removes it from the address bar, and never stores it; the invitation page shows the name and sets the password.
 - The setup screen draws the code with `qrcode`'s `toCanvas`, shows the key in groups of four, confirms a code, then shows the ten recovery codes with a "saved them" button; component tests replace `qrcode` with a stub.
-- Browser tests: the owner made by the setup service follows the invitation link from the outbox, sets a password, sets up the second step with a code from the shown key, sees ten recovery codes once and lands on the signed-in page; a practitioner without a second step signs in, opens the setup link from the outbox and sets up the second step; a used link shows the `link_invalid` text.
+- Browser tests: the owner made by the setup service follows the invitation link from the outbox, sets a password, sets up the second step with a code from the shown key, sees ten recovery codes once and lands on the signed-in page; a practitioner without a second step signs in, opens the setup link from the outbox and sets up the second step; a used link shows the `link_invalid` text; each of these screens in both languages with no text equal to a key.
 
 **Test plan:**
 - Component and browser tests.
@@ -483,7 +495,7 @@ skeleton as it shipped.
 **Acceptance criteria:**
 - The forgot-password screen sends the request and shows the same message whatever the address; the reset page takes the token from the fragment as in Task 20 and sets a new password.
 - Settings change the language — the next page follows it — and the password, showing `current_password_wrong` and `password_too_common` texts.
-- Browser tests: a forgotten password reset from the outbox, then sign-in with the new one; settings changing language and password; a signed-out person sent to sign-in from every protected address; every form keeping what was typed when saving fails.
+- Browser tests: a forgotten password reset from the outbox, then sign-in with the new one; settings changing language and password; a signed-out person sent to sign-in from every protected address; every form keeping what was typed when saving fails; each of these screens in both languages with no text equal to a key.
 
 **Test plan:**
 - Component and browser tests.
