@@ -1,5 +1,6 @@
 packages:
   - packages/*
+  - apps/*
 
 # Must name the same version as .nvmrc.
 useNodeVersion: 24.23.0
