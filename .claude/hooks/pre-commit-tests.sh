@@ -17,14 +17,9 @@
 # re-run — fix the flaky test. Do not absorb it as a per-commit tax.
 
 # ── The fast-test command ────────────────────────────────────────────────────
-# Empty for now: the project has no stack yet (CLAUDE.project.md is still the
-# template). Once /planning Setup has chosen one, put the command here as an
-# array, one word per element. Examples:
-#   FAST_TESTS=(npm run test:unit --silent)
-#   FAST_TESTS=(uv run pytest tests/unit -x -q)
-#   FAST_TESTS=(cargo test --lib --quiet)
-#   FAST_TESTS=(go test -short ./...)
-FAST_TESTS=()
+# Unit and component tests only: no database, no browser. pnpm runs them on the
+# Node.js version pinned in pnpm-workspace.yaml, whatever `node` is on PATH.
+FAST_TESTS=(pnpm test:fast)
 
 if [ "${#FAST_TESTS[@]}" -gt 0 ]; then
   exec "${FAST_TESTS[@]}"
