@@ -121,9 +121,10 @@ run browser tests.
 
 ## Task 4: The schema, its migrations and the migration command
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
 **Class:** C3 +security
 **Reviewers (declared):** tqg, pg, sc, sr
+**Cost:** class=C3+security · reviewers=tqg,pg,sc,sr · promotions=0 · waivers=0 · dispatches=8 · runtime=n/a
 **Files affected:**
 - `apps/api/drizzle.config.ts`, `apps/api/src/db/schema.ts`, `apps/api/src/db/owner-pool.ts`, `apps/api/src/cli/migrate.ts` (new)
 - `apps/api/src/db/migrations/` — the generated migration, the hand-written grants migration, and drizzle-kit's `meta` files (new)
