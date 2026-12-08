@@ -1,5 +1,23 @@
 <!-- Append new entries at top. Newest first. -->
 
+## [2026-12-08] — The owner rules: the role check needs an explicit "no" for each right [affects: phase-skeleton]
+
+**Author:** ghosty
+**Decision.** `isApplicationRole` accepts a connection only when the database's answer says "no" (`false`) for each of the seven rights in `ConnectedRole`. A right the answer does not carry refuses the connection, the same as a right it reports as held.
+**Rationale.** On its re-check of `[foundation/skeleton][task-6]`'s first fix, simplicity-challenger found that the rule read a missing answer as "no": a column name mistyped in the check's query would have made that one condition accept every role, and neither the compiler nor the tests of that moment would have shown it. That was the reviewer's second flag on the task, so the run stopped and the owner chose between closing the gap and accepting it; the owner chose to close it. The unit tests 'refuses the application role when the answer has no "%s"' failed for all seven rights before the change and pass after it; the reviewer's re-check of the change passed.
+**Alternatives considered.** Accept the gap and record it: no code change, and a later typo in that file could go unnoticed.
+**Impact.** Extends entry [2026-12-07][i], point (2); nothing in it is overturned. Task 8's role rules, which use `isApplicationRole`, inherit the stricter reading.
+**Open questions created.** none
+
+## [2026-12-07][i] — Task 6: how the application pool stops, what its role check asks, and what it logs [affects: phase-skeleton, phase-sign-in]
+
+**Author:** task-implementer (ghosty session)
+**Decision.** Choices made while building `[foundation/skeleton][task-6]` and answering its reviews. (1) `createAppPool(databaseUrl, log, stop)` takes the stop function as an optional third argument; left out, it exits the process with a failure status. (2) The check on each new connection is one exported rule, `isApplicationRole`, over what the database reports about the connection's role (`ConnectedRole`): the name is the application role's; it is not a superuser; it may not bypass row-level security, create roles or databases, or replicate; it is a member of no role; it owns nothing in any database. (3) On a refusal the pool logs `database role refused`, calls the stop function — also when logging fails — and rejects the connection. (4) A check that fails, or gets no answer within 2 seconds, rejects that one connection and stops nothing. (5) A connection's error is logged as `database connection error` with the error's class name; the pool listens on a connection while a caller holds it and stops listening when it is released. (6) The test support gives the worker's application pool, whose stop function throws instead of ending the test worker, the two workers' addresses, and `captureLog()`.
+**Rationale.** (2) The design's Data model lists these attributes for the application role, and S7 says it owns nothing; simplicity-challenger, test-quality-gate and plan-guardian each asked for the rule as one exported function, tested condition by condition, so that Task 8's schema checks do not carry a second copy. (4) security-reviewer found that a database which accepts a connection and then stops answering would hold the caller past the pool's own 2-second limit and keep a place in the pool. The whole suite passed in this session, with a test that relays a connection to the database and goes silent after the login: the caller was rejected after 2 seconds and the stop function was not called. (5) The pool removes its own listener from a connection in use (read in the installed `pg-pool`), and an error with no listener ends the process.
+**Alternatives considered.** For (1): a required stop argument — one more argument at the server's single call, and the exit would be visible there (simplicity-challenger, LOW). For (5): one permanent listener for each connection and a pool listener that does nothing (simplicity-challenger, LOW).
+**Impact.** Task 8's role rules use `isApplicationRole` and `ConnectedRole` from `apps/api/src/db/pool.ts`. Task 11's `server.ts` passes no stop function. The tests end a session from a second connection of the application role, because the owner role may not signal another role's sessions. File beyond Task 6's list: `apps/api/src/db/pool.test.ts`.
+**Open questions created.** none
+
 ## [2026-12-07][h] — K1 correction: phase-skeleton/tasks.md — `log-capture.ts` is created by Task 6, the first task that uses it [affects: phase-skeleton]
 
 **Author:** /implement (ghosty session)

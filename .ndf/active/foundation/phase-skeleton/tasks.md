@@ -173,9 +173,10 @@ run browser tests.
 
 ## Task 6: The application pool and the role it runs as
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
 **Class:** C3 +security
 **Reviewers (declared):** tqg, pg, sc, sr
+**Cost:** class=C3+security · reviewers=tqg,pg,sc,sr · promotions=0 · waivers=0 · dispatches=10 · runtime=n/a
 **Files affected:**
 - `apps/api/src/db/pool.ts`, `apps/api/src/db/pool.int.test.ts`, `apps/api/src/db/application-role.int.test.ts` (new)
 - `apps/api/test-support/log-capture.ts` (new: the `Log` that keeps its entries, which this task's captured-log criterion is the first to use)
