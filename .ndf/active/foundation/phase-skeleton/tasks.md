@@ -196,9 +196,10 @@ run browser tests.
 
 ## Task 7: `inOrganisation`, `OrganisationRef` and the reachability check
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
 **Class:** C3 +security
 **Reviewers (declared):** tqg, pg, sc, sr
+**Cost:** class=C3+security · reviewers=tqg,pg,sc,sr · promotions=0 · waivers=0 · dispatches=7 · runtime=n/a
 **Files affected:**
 - `apps/api/src/db/organisation-ref.ts`, `apps/api/src/db/database.ts` (new)
 - `apps/api/src/db/organisation-ref.test.ts`, `apps/api/src/db/database.int.test.ts`, `apps/api/src/db/reachability.int.test.ts` (new)
@@ -319,6 +320,7 @@ run browser tests.
 
 **Test plan:**
 - Unit: reads the real files once; every other case is an example source given as text. If the check fails on the code as built, the code is corrected in this task and the task's files grow by the corrected file.
+- Open question to settle when this task opens: whether the rules also refuse a cast to the application pool's type (`open-questions.md`, "Nothing stops a cast to the application pool's type outside the tests").
 
 ---
 
