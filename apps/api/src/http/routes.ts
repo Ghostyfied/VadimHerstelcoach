@@ -36,6 +36,9 @@ export type RouteSet = {
 /**
  * A set of routes, each recorded with the kind of caller it accepts. `createApp` mounts the set
  * under `/api`; a route reaches the app no other way.
+ *
+ * A GET route changes nothing: the cross-site request check lets GET and HEAD through and holds
+ * every other method to its rule, so a GET that changed something could be called from any site.
  */
 export function defineRoutes(): RouteSet {
   const routes: RouteDefinition[] = [];

@@ -110,6 +110,7 @@ describe('cross-site request check — where the request comes from', () => {
     ['its own host on another port', 'http://localhost:5174'],
     ['its own host under another scheme', 'https://localhost:5173'],
     ['its own address with a path', `${ownOrigin}/`],
+    ['its own address in capitals', ownOrigin.toUpperCase()],
     ['null', 'null'],
     ['empty', ''],
   ])('refuses a POST whose Origin is %s', async (_what, origin) => {
@@ -127,6 +128,7 @@ describe('cross-site request check — where the request comes from', () => {
   it.each([
     ['another site', 'https://other.example'],
     ['null', 'null'],
+    ['empty', ''],
   ])(
     'refuses a POST whose Origin is %s, even with Sec-Fetch-Site: same-origin',
     async (_what, origin) => {
@@ -141,6 +143,32 @@ describe('cross-site request check — where the request comes from', () => {
       await expectRefused(response, ran);
     },
   );
+
+  // A header sent twice reaches the check as one value, the two joined by a comma.
+  it.each<[string, [string, string][]]>([
+    [
+      'two Origin headers, its own and another',
+      [
+        ['Content-Type', 'application/json'],
+        ['Origin', ownOrigin],
+        ['Origin', 'https://other.example'],
+      ],
+    ],
+    [
+      'two content types, the JSON one first',
+      [
+        ['Content-Type', 'application/json'],
+        ['Content-Type', 'text/plain'],
+        ['Origin', ownOrigin],
+      ],
+    ],
+  ])('refuses a POST with %s', async (_what, headers) => {
+    const { app, ran } = build();
+
+    const response = await app.request('/api/things', { method: 'POST', headers, body: '{}' });
+
+    await expectRefused(response, ran);
+  });
 
   it('refuses a POST with neither Origin nor Sec-Fetch-Site', async () => {
     const { app, ran } = build();
