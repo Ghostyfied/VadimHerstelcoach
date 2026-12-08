@@ -164,13 +164,16 @@ describe('the connection gate', () => {
 
   it('exits the process with a failure status when no stop function is given', async () => {
     const exit = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
-    const pool = createAppPool(workerOwnerUrl(), captureLog().log);
-    pools.push(pool);
+    try {
+      const pool = createAppPool(workerOwnerUrl(), captureLog().log);
+      pools.push(pool);
 
-    await expect(pool.query('select 1')).rejects.toThrow();
+      await expect(pool.query('select 1')).rejects.toThrow();
 
-    expect(exit).toHaveBeenCalledExactlyOnceWith(1);
-    exit.mockRestore();
+      expect(exit).toHaveBeenCalledExactlyOnceWith(1);
+    } finally {
+      exit.mockRestore();
+    }
   });
 
   it('gives up on a database that stops answering its question, without calling the stop function', async () => {

@@ -12,21 +12,28 @@ const applicationRole: ConnectedRole = {
   owns_objects: false,
 };
 
+const rights = [
+  'superuser',
+  'bypasses_row_level_security',
+  'creates_roles',
+  'creates_databases',
+  'replicates',
+  'member_of_a_role',
+  'owns_objects',
+] as const;
+
 describe('isApplicationRole', () => {
   it('accepts the application role with none of the rights it may not have', () => {
     expect(isApplicationRole(applicationRole)).toBe(true);
   });
 
-  it.each([
-    'superuser',
-    'bypasses_row_level_security',
-    'creates_roles',
-    'creates_databases',
-    'replicates',
-    'member_of_a_role',
-    'owns_objects',
-  ] as const)('refuses the application role when "%s" is true', (right) => {
+  it.each(rights)('refuses the application role when "%s" is true', (right) => {
     expect(isApplicationRole({ ...applicationRole, [right]: true })).toBe(false);
+  });
+
+  it.each(rights)('refuses the application role when the answer has no "%s"', (right) => {
+    const { [right]: _missing, ...answer } = applicationRole;
+    expect(isApplicationRole(answer as ConnectedRole)).toBe(false);
   });
 
   it.each(['herstelcoach_owner', 'postgres', 'HERSTELCOACH_APP', ''])(

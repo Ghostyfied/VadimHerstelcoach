@@ -33,13 +33,13 @@ export function isApplicationRole(role: ConnectedRole | undefined): boolean {
   return (
     role !== undefined &&
     role.name === applicationRole.name &&
-    !role.superuser &&
-    !role.bypasses_row_level_security &&
-    !role.creates_roles &&
-    !role.creates_databases &&
-    !role.replicates &&
-    !role.member_of_a_role &&
-    !role.owns_objects
+    role.superuser === false &&
+    role.bypasses_row_level_security === false &&
+    role.creates_roles === false &&
+    role.creates_databases === false &&
+    role.replicates === false &&
+    role.member_of_a_role === false &&
+    role.owns_objects === false
   );
 }
 
