@@ -29,6 +29,9 @@ importers:
       drizzle-orm:
         specifier: 0.45.4
         version: 0.45.4(@types/pg@8.23.1)(pg@8.23.1)
+      hono:
+        specifier: 4.13.23
+        version: 4.13.23
       pg:
         specifier: 8.23.1
         version: 8.23.1
@@ -1044,6 +1047,10 @@ packages:
   get-tsconfig@4.14.7:
     resolution: {integrity: sha512-uT5DTS9DxGH3MRSl+tqgUAeHHOG9eiJQQS6U3fWoP3W2o3qeo8EZTGXVy97+/0RGZTykasxCr2coaVs/vGsujA==}
 
+  hono@4.13.23:
+    resolution: {integrity: sha512-OS90dj7dcsftEEWCOef8jRbnHE5lbrOq0hNRqjSyPsOnaGZvvfof1KS05hQNb4kUOCfDq1mG3PmHoX37DMnHQg==}
+    engines: {node: '>=16.9.0'}
+
   i18next@27.2.11:
     resolution: {integrity: sha512-eVp93JFGHkDvTGnshSzDC+R3Vj1xx4F1Zj8q18CDbt9jeh/chIpKMTQ9Ho8oQTs0gJfJRkQtySk/eUVD2PsooQ==}
     engines: {node: '>=22'}
@@ -1955,6 +1962,8 @@ snapshots:
   get-tsconfig@4.14.7:
     dependencies:
       resolve-pkg-maps: 1.0.0
+
+  hono@4.13.23: {}
 
   i18next@27.2.11(typescript@7.0.2):
     optionalDependencies:

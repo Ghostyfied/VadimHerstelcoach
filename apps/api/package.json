@@ -5,6 +5,7 @@
   "dependencies": {
     "@herstelcoach/shared": "workspace:*",
     "drizzle-orm": "0.45.4",
+    "hono": "4.13.23",
     "pg": "8.23.1",
     "zod": "4.6.7"
   },
