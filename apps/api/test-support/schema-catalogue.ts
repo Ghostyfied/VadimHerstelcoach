@@ -1,11 +1,11 @@
 import { is, type SQL, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { type PgPolicy, PgRole, type PgTable, pgTable, uuid } from 'drizzle-orm/pg-core';
-import type { PoolClient, QueryResultRow } from 'pg';
-import { type ConnectedRole, isApplicationRole } from '../src/db/pool.ts';
+import type { ClientBase, Pool, PoolClient, QueryResultRow } from 'pg';
+import { type ConnectedRole, isApplicationRole, roleQuery } from '../src/db/pool.ts';
 import { isolationPolicy } from '../src/db/schema.ts';
 import type { ExpectedSchema } from '../src/db/schema-checks.expected.ts';
-import { APPLICATION_ROLE } from './local-settings.ts';
+import { APPLICATION_ROLE, OWNER_ROLE } from './local-settings.ts';
 
 export type CataloguePolicy = {
   name: string;
@@ -41,11 +41,16 @@ export type CataloguePrivilege = {
   table: string;
   /** Null for a privilege on the whole table. */
   column: string | null;
+  /** Whether the grantee may grant it to others. */
+  grantable: boolean;
 };
 
 export type CatalogueFunction = {
   signature: string;
+  owner: string;
   securityDefiner: boolean;
+  /** The settings the function runs with, each as `name=value`. */
+  settings: string[];
   executableBy: string[];
 };
 
@@ -67,6 +72,11 @@ export type Catalogue = {
   schemaPrivileges: { schema: string; privilege: string }[];
   /** The functions in `public`. */
   functions: CatalogueFunction[];
+  /**
+   * The settings stored for the application role, or for every role in this database, which a
+   * connection starts with; `role` is null for every role.
+   */
+  storedSettings: { role: string | null; setting: string }[];
   /** The conditions of a policy made with `isolationPolicy`, by the column it is made on. */
   isolationConditions: Readonly<Record<string, IsolationCondition>>;
   applicationRole: ConnectedRole | undefined;
@@ -178,7 +188,8 @@ const queries = {
   // A grant on single columns shows only in the column's own privilege list.
   privileges: `
     select ${roleName('a.grantee')} as grantee, a.privilege_type as privilege,
-           n.nspname::text as schema, c.relname::text as table, null::text as column
+           n.nspname::text as schema, c.relname::text as table, null::text as column,
+           a.is_grantable as grantable
       from pg_class c
       join pg_namespace n on n.oid = c.relnamespace
       cross join lateral aclexplode(c.relacl) a
@@ -186,7 +197,7 @@ const queries = {
        and a.grantee in (0, (select oid from pg_roles where rolname = $1))
     union all
     select ${roleName('a.grantee')}, a.privilege_type,
-           n.nspname::text, c.relname::text, t.attname::text
+           n.nspname::text, c.relname::text, t.attname::text, a.is_grantable
       from pg_attribute t
       join pg_class c on c.oid = t.attrelid
       join pg_namespace n on n.oid = c.relnamespace
@@ -203,7 +214,9 @@ const queries = {
   // A function nobody granted anything on still runs for everyone; only acldefault shows it.
   functions: `
     select p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ')' as signature,
+           pg_get_userbyid(p.proowner)::text as owner,
            p.prosecdef as "securityDefiner",
+           coalesce(p.proconfig, '{}') as settings,
            array(select ${roleName('a.grantee')}
                    from aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
                   where a.privilege_type = 'EXECUTE' and a.grantee <> p.proowner
@@ -211,20 +224,22 @@ const queries = {
       from pg_proc p
      where p.pronamespace = 'public'::regnamespace
      order by 1`,
-  applicationRole: `
-    select r.rolname as name,
-           r.rolsuper as superuser,
-           r.rolbypassrls as bypasses_row_level_security,
-           r.rolcreaterole as creates_roles,
-           r.rolcreatedb as creates_databases,
-           r.rolreplication as replicates,
-           exists (select 1 from pg_auth_members m where m.member = r.oid) as member_of_a_role,
-           exists (select 1 from pg_shdepend d
-                    where d.refclassid = 'pg_authid'::regclass and d.refobjid = r.oid
-                      and d.deptype = 'o') as owns_objects
-      from pg_roles r
-     where r.rolname = $1`,
+  storedSettings: `
+    select r.rolname::text as role, unnest(s.setconfig) as setting
+      from pg_db_role_setting s
+      left join pg_roles r on r.oid = s.setrole
+     where s.setdatabase in (0, (select oid from pg_database where datname = current_database()))
+       and (s.setrole = 0 or r.rolname = $1)
+     order by 1 nulls first, 2`,
 };
+
+/** What the database says about the role `name`, in the terms `isApplicationRole` judges. */
+export async function readRole(
+  client: ClientBase | Pool,
+  name: string,
+): Promise<ConnectedRole | undefined> {
+  return (await client.query<ConnectedRole>(roleQuery('$1'), [name])).rows[0];
+}
 
 /**
  * Reads what the schema checks judge, on an owner connection. It must run inside the caller's
@@ -242,8 +257,9 @@ export async function readCatalogue(client: PoolClient): Promise<Catalogue> {
     privileges: await rows(queries.privileges, role),
     schemaPrivileges: await rows(queries.schemaPrivileges, role),
     functions: await rows(queries.functions),
+    storedSettings: await rows(queries.storedSettings, role),
     isolationConditions: await readIsolationConditions(client),
-    applicationRole: (await rows<ConnectedRole>(queries.applicationRole, role))[0],
+    applicationRole: await readRole(client, APPLICATION_ROLE),
   };
 }
 
@@ -290,6 +306,12 @@ function conditionViolation(
     ];
   }
   return [];
+}
+
+function exceptionViolations(catalogue: Catalogue, expected: ExpectedSchema): string[] {
+  return expected.exceptions
+    .filter((name) => !catalogue.tables.some((table) => table.name === name))
+    .map((name) => `the list of exceptions names ${name}, which is not a table in public`);
 }
 
 function tableViolations(catalogue: Catalogue, expected: ExpectedSchema): string[] {
@@ -382,7 +404,7 @@ function grantViolations(catalogue: Catalogue, expected: ExpectedSchema): string
 
   const held = new Set<string>();
   const found: string[] = [];
-  for (const { grantee, privilege, schema, table, column } of catalogue.privileges) {
+  for (const { grantee, privilege, schema, table, column, grantable } of catalogue.privileges) {
     const grant = grantText(privilege, schema, table, column);
     if (grantee === 'PUBLIC') {
       found.push(`PUBLIC has ${grant}, and nothing on a table may be granted to everyone`);
@@ -391,12 +413,31 @@ function grantViolations(catalogue: Catalogue, expected: ExpectedSchema): string
       if (!listed.has(grant)) {
         found.push(`${APPLICATION_ROLE} has ${grant}, which is not on the list`);
       }
+      if (grantable) {
+        found.push(`${APPLICATION_ROLE} may grant ${grant} to others`);
+      }
     }
   }
   for (const grant of listed) {
     if (!held.has(grant)) {
       found.push(`${APPLICATION_ROLE} lacks ${grant}, which is on the list`);
     }
+  }
+  return found;
+}
+
+// A SECURITY DEFINER function runs with its owner's rights, past the policies. It is safe only
+// when that owner is the owner role and its search path is fixed, so that nothing the caller
+// made can stand in for what the function names.
+const fixedSearchPath = 'pg_catalog, pg_temp';
+
+function definerViolations(name: string, actual: CatalogueFunction): string[] {
+  const found: string[] = [];
+  if (actual.owner !== OWNER_ROLE) {
+    found.push(`${name} is SECURITY DEFINER and owned by ${actual.owner}, not by ${OWNER_ROLE}`);
+  }
+  if (!actual.settings.includes(`search_path=${fixedSearchPath}`)) {
+    found.push(`${name} is SECURITY DEFINER without the fixed search path "${fixedSearchPath}"`);
   }
   return found;
 }
@@ -409,6 +450,9 @@ function functionViolations(catalogue: Catalogue, expected: ExpectedSchema): str
     if (listed === undefined) {
       found.push(`${name} is a function not on the list`);
       continue;
+    }
+    if (actual.securityDefiner) {
+      found.push(...definerViolations(name, actual));
     }
     if (actual.securityDefiner !== listed.securityDefiner) {
       found.push(
@@ -433,6 +477,13 @@ function functionViolations(catalogue: Catalogue, expected: ExpectedSchema): str
   return found;
 }
 
+function storedSettingViolations(catalogue: Catalogue): string[] {
+  return catalogue.storedSettings.map(
+    ({ role, setting }) =>
+      `a setting is stored for ${role ?? 'every role'} in this database: ${setting}`,
+  );
+}
+
 // The decision is `isApplicationRole`'s; this only names what it refused.
 function roleViolations(role: ConnectedRole | undefined): string[] {
   if (role === undefined) {
@@ -454,10 +505,12 @@ export function findSchemaViolations(catalogue: Catalogue, expected: ExpectedSch
   return [
     ...schemaViolations(catalogue),
     ...relationViolations(catalogue),
+    ...exceptionViolations(catalogue, expected),
     ...tableViolations(catalogue, expected),
     ...foreignKeyViolations(catalogue, expected),
     ...grantViolations(catalogue, expected),
     ...functionViolations(catalogue, expected),
+    ...storedSettingViolations(catalogue),
     ...roleViolations(catalogue.applicationRole),
   ];
 }

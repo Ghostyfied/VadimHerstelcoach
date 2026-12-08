@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ConnectedRole } from '../src/db/pool.ts';
 import type { ExpectedSchema } from '../src/db/schema-checks.expected.ts';
-import { APPLICATION_ROLE } from './local-settings.ts';
+import { APPLICATION_ROLE, OWNER_ROLE } from './local-settings.ts';
 import { type Catalogue, findSchemaViolations } from './schema-catalogue.ts';
 
 // A role as the catalogue reader would describe it, written out by hand.
@@ -43,6 +43,7 @@ function catalogueWith(role: ConnectedRole | undefined): Catalogue {
     privileges: [],
     schemaPrivileges: [],
     functions: [],
+    storedSettings: [],
     isolationConditions: {},
     applicationRole: role,
   };
@@ -72,6 +73,48 @@ describe('findSchemaViolations, on the application role', () => {
 
     expect(findSchemaViolations(catalogueWith(answer as ConnectedRole), nothingExpected)).toEqual([
       `the application role ${APPLICATION_ROLE} is not accepted as the application role`,
+    ]);
+  });
+});
+
+describe('findSchemaViolations, on a SECURITY DEFINER function', () => {
+  const signature = 'find_account(text)';
+  const listed = { signature, securityDefiner: true, executableBy: [APPLICATION_ROLE] };
+  const asListed = {
+    signature,
+    owner: OWNER_ROLE,
+    securityDefiner: true,
+    settings: ['search_path=pg_catalog, pg_temp'],
+    executableBy: [APPLICATION_ROLE],
+  };
+  const catalogueWithFunction = (found: Catalogue['functions'][number]): Catalogue => ({
+    ...catalogueWith(applicationRole),
+    functions: [found],
+  });
+  const expected = { ...nothingExpected, functions: [listed] };
+
+  it('reports nothing for one the owner role owns, with the fixed search path', () => {
+    expect(findSchemaViolations(catalogueWithFunction(asListed), expected)).toEqual([]);
+  });
+
+  // The owner role cannot give a function to another role, so no test can make this one in
+  // the database.
+  it('reports one that another role owns', () => {
+    const found = { ...asListed, owner: 'someone_else' };
+
+    expect(findSchemaViolations(catalogueWithFunction(found), expected)).toEqual([
+      `public.${signature} is SECURITY DEFINER and owned by someone_else, not by ${OWNER_ROLE}`,
+    ]);
+  });
+
+  it('reports a setting stored for the application role', () => {
+    const catalogue: Catalogue = {
+      ...catalogueWith(applicationRole),
+      storedSettings: [{ role: APPLICATION_ROLE, setting: 'row_security=off' }],
+    };
+
+    expect(findSchemaViolations(catalogue, nothingExpected)).toEqual([
+      `a setting is stored for ${APPLICATION_ROLE} in this database: row_security=off`,
     ]);
   });
 });

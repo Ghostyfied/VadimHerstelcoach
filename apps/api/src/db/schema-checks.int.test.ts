@@ -5,7 +5,12 @@ import { escapeIdentifier, type PoolClient } from 'pg';
 import { describe, expect, it } from 'vitest';
 import { workerOwnerPool } from '../../test-support/databases.ts';
 import { APPLICATION_ROLE, OWNER_ROLE } from '../../test-support/local-settings.ts';
-import { checkSchema, policyStatement } from '../../test-support/schema-catalogue.ts';
+import {
+  checkSchema,
+  policyStatement,
+  readCatalogue,
+  readRole,
+} from '../../test-support/schema-catalogue.ts';
 import { isolationPolicy } from './schema.ts';
 import { type ExpectedSchema, expectedSchema } from './schema-checks.expected.ts';
 
@@ -22,6 +27,10 @@ const sameOrganisation = isolation.using;
 if (sameOrganisation === undefined) {
   throw new Error('isolationPolicy gave no reading condition.');
 }
+
+// Things with a second unique pair, so that a foreign key can name the two columns in either order.
+const crossable =
+  'id uuid primary key, organisation_id uuid not null, unique (organisation_id, id), unique (id, organisation_id)';
 
 const THINGS = 'public.schema_check_things';
 const POLICY = 'schema_check_things_isolation';
@@ -223,6 +232,32 @@ describe('the schema checks', () => {
     ]);
   });
 
+  it('pass for a foreign key whose organisation pair is not its first', async () => {
+    const violations = violationsAfter(async (client) => {
+      await makeThings(client, { columns: crossable });
+      await makeParts(
+        client,
+        'foreign key (thing_id, organisation_id) references schema_check_things (id, organisation_id)',
+      );
+    });
+
+    await expect(violations).resolves.toEqual([]);
+  });
+
+  it('report a foreign key that pairs the organisation with another column of the table it refers to', async () => {
+    const violations = violationsAfter(async (client) => {
+      await makeThings(client, { columns: crossable });
+      await makeParts(
+        client,
+        'constraint schema_check_parts_crossed foreign key (organisation_id, thing_id) references schema_check_things (id, organisation_id)',
+      );
+    });
+
+    await expect(violations).resolves.toEqual([
+      'public.schema_check_parts: foreign key schema_check_parts_crossed does not include the organisation',
+    ]);
+  });
+
   it('report a foreign key without the organisation', async () => {
     const violations = violationsAfter(async (client) => {
       await makeThings(client);
@@ -320,6 +355,61 @@ describe('the schema checks', () => {
     ]);
   });
 
+  it('report a grant on the list that the application role may pass on', async () => {
+    const violations = violationsAfter((client) =>
+      run(client, `grant select on organisations to ${app} with grant option`),
+    );
+
+    await expect(violations).resolves.toEqual([
+      `${APPLICATION_ROLE} may grant SELECT on public.organisations to others`,
+    ]);
+  });
+
+  it('report a name on the list of exceptions that is not a table', async () => {
+    const violations = violationsAfter(async () => {}, {
+      ...expectedSchema,
+      exceptions: ['schema_check_gone'],
+    });
+
+    await expect(violations).resolves.toEqual([
+      'the list of exceptions names schema_check_gone, which is not a table in public',
+    ]);
+  });
+
+  it('report a setting stored for the database, which every connection would start with', async () => {
+    const violations = violationsAfter(async (client) => {
+      const { rows } = await client.query<{ name: string }>('select current_database() as name');
+      await run(
+        client,
+        `alter database ${escapeIdentifier(rows[0]?.name ?? '')} set statement_timeout = '5s'`,
+      );
+    });
+
+    await expect(violations).resolves.toEqual([
+      'a setting is stored for every role in this database: statement_timeout=5s',
+    ]);
+  });
+
+  it('read back, for a policy made with isolationPolicy, the condition that compares the column with the setting', async () => {
+    const client = await workerOwnerPool().connect();
+    try {
+      await client.query('begin');
+      const { isolationConditions } = await readCatalogue(client);
+
+      // Written out once, in PostgreSQL 16's spelling, so that a change to the helper itself
+      // cannot pass unseen: the checks compare every policy with what is read back here.
+      const sameAs = (column: string) =>
+        `(${column} = (NULLIF(current_setting('app.organisation_id'::text, true), ''::text))::uuid)`;
+      expect(isolationConditions).toEqual({
+        id: { using: sameAs('id'), withCheck: sameAs('id') },
+        organisation_id: { using: sameAs('organisation_id'), withCheck: sameAs('organisation_id') },
+      });
+    } finally {
+      await client.query('rollback');
+      client.release();
+    }
+  });
+
   it('report a further schema', async () => {
     const violations = violationsAfter((client) => run(client, 'create schema schema_check_extra'));
 
@@ -342,14 +432,17 @@ describe('the schema checks', () => {
 describe('the schema checks, on a function the list names', () => {
   const signature = 'schema_check_function(integer)';
   const listed = { signature, securityDefiner: true, executableBy: [APPLICATION_ROLE] };
+  const fixedSearchPath = 'set search_path = pg_catalog, pg_temp';
 
-  function makeFunction(client: PoolClient): Promise<void> {
-    return run(
-      client,
-      "create function schema_check_function(integer) returns integer language sql security definer as 'select 1'",
-      `revoke execute on function ${signature} from public`,
-      `grant execute on function ${signature} to ${app}`,
-    );
+  /** A function for the application role alone, SECURITY DEFINER with the fixed search path unless told otherwise. */
+  function makeFunction(options = `security definer ${fixedSearchPath}`) {
+    return (client: PoolClient) =>
+      run(
+        client,
+        `create function schema_check_function(integer) returns integer language sql ${options} as 'select 1'`,
+        `revoke execute on function ${signature} from public`,
+        `grant execute on function ${signature} to ${app}`,
+      );
   }
 
   function listing(...functions: ExpectedSchema['functions']): ExpectedSchema {
@@ -357,12 +450,21 @@ describe('the schema checks, on a function the list names', () => {
   }
 
   it('pass when the function is as listed', async () => {
-    await expect(violationsAfter(makeFunction, listing(listed))).resolves.toEqual([]);
+    await expect(violationsAfter(makeFunction(), listing(listed))).resolves.toEqual([]);
+  });
+
+  it('pass for a listed function that is not SECURITY DEFINER and sets no search path', async () => {
+    const violations = violationsAfter(
+      makeFunction(''),
+      listing({ ...listed, securityDefiner: false }),
+    );
+
+    await expect(violations).resolves.toEqual([]);
   });
 
   it('report a function whose SECURITY DEFINER mark differs from the list', async () => {
     const violations = violationsAfter(
-      makeFunction,
+      makeFunction(),
       listing({ ...listed, securityDefiner: false }),
     );
 
@@ -371,9 +473,24 @@ describe('the schema checks, on a function the list names', () => {
     ]);
   });
 
+  it.each([
+    ['no search path of its own', 'security definer'],
+    ['another search path', 'security definer set search_path = public, pg_temp'],
+    [
+      'the fixed search path with a further schema after it',
+      'security definer set search_path = pg_catalog, pg_temp, public',
+    ],
+  ])('report a SECURITY DEFINER function with %s', async (_what, options) => {
+    const violations = violationsAfter(makeFunction(options), listing(listed));
+
+    await expect(violations).resolves.toEqual([
+      `public.${signature} is SECURITY DEFINER without the fixed search path "pg_catalog, pg_temp"`,
+    ]);
+  });
+
   it('report a function that others may execute than the list says', async () => {
     const violations = violationsAfter(
-      makeFunction,
+      makeFunction(),
       listing({ ...listed, executableBy: ['PUBLIC'] }),
     );
 
@@ -382,10 +499,87 @@ describe('the schema checks, on a function the list names', () => {
     ]);
   });
 
+  it.each([
+    ['its owner alone', [], 'its owner alone'],
+    ['the application role', [APPLICATION_ROLE], APPLICATION_ROLE],
+  ])(
+    'report a function nobody was granted anything on, which everyone may then execute, where the list says %s',
+    async (_who, executableBy, listedAs) => {
+      const violations = violationsAfter(
+        (client) =>
+          run(
+            client,
+            "create function schema_check_function(integer) returns integer language sql as 'select 1'",
+          ),
+        listing({ signature, securityDefiner: false, executableBy }),
+      );
+
+      await expect(violations).resolves.toEqual([
+        `public.${signature} may be executed by PUBLIC, where the list says ${listedAs}`,
+      ]);
+    },
+  );
+
   it('report a function on the list that does not exist', async () => {
     await expect(violationsAfter(async () => {}, listing(listed))).resolves.toEqual([
       `public.${signature} is on the list and does not exist`,
     ]);
+  });
+});
+
+describe('readRole', () => {
+  const none = {
+    superuser: false,
+    bypasses_row_level_security: false,
+    creates_roles: false,
+    creates_databases: false,
+    replicates: false,
+    member_of_a_role: false,
+    owns_objects: false,
+  };
+
+  it('reports none of the rights for the application role', async () => {
+    await expect(readRole(workerOwnerPool(), APPLICATION_ROLE)).resolves.toEqual({
+      name: APPLICATION_ROLE,
+      ...none,
+    });
+  });
+
+  it('reports the owner role as owning objects, and nothing else', async () => {
+    await expect(readRole(workerOwnerPool(), OWNER_ROLE)).resolves.toEqual({
+      name: OWNER_ROLE,
+      ...none,
+      owns_objects: true,
+    });
+  });
+
+  it("reports each right the server's first superuser holds by its attributes", async () => {
+    // The role PostgreSQL itself is installed as always has the object id 10.
+    const { rows } = await workerOwnerPool().query<{ name: string }>(
+      'select rolname::text as name from pg_roles where oid = 10',
+    );
+
+    await expect(readRole(workerOwnerPool(), rows[0]?.name ?? '')).resolves.toMatchObject({
+      superuser: true,
+      bypasses_row_level_security: true,
+      creates_roles: true,
+      creates_databases: true,
+      replicates: true,
+    });
+  });
+
+  it('reports a role that is a member of another, on a role PostgreSQL ships with', async () => {
+    // pg_monitor is a member of pg_read_all_settings, pg_read_all_stats and pg_stat_scan_tables
+    // (https://www.postgresql.org/docs/16/predefined-roles.html).
+    await expect(readRole(workerOwnerPool(), 'pg_monitor')).resolves.toEqual({
+      name: 'pg_monitor',
+      ...none,
+      member_of_a_role: true,
+    });
+  });
+
+  it('reports nothing for a role that does not exist', async () => {
+    await expect(readRole(workerOwnerPool(), 'schema_check_nobody')).resolves.toBeUndefined();
   });
 });
 

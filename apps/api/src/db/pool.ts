@@ -14,7 +14,12 @@ export type ConnectedRole = {
   owns_objects: boolean;
 };
 
-const connectedRole = `
+/**
+ * The statement that reads what the database says about one role: the connection's own
+ * (`current_user`), or the role its first parameter names (`$1`).
+ */
+export function roleQuery(role: 'current_user' | '$1'): string {
+  return `
   select r.rolname as name,
          r.rolsuper as superuser,
          r.rolbypassrls as bypasses_row_level_security,
@@ -26,7 +31,8 @@ const connectedRole = `
                   where d.refclassid = 'pg_authid'::regclass and d.refobjid = r.oid
                     and d.deptype = 'o') as owns_objects
     from pg_roles r
-   where r.rolname = current_user`;
+   where r.rolname = ${role}`;
+}
 
 /** Whether a connection's role is the application role, with none of the rights it may not have. */
 export function isApplicationRole(role: ConnectedRole | undefined): boolean {
@@ -49,7 +55,7 @@ const roleCheckTimeoutMs = 2000;
 
 // pg reads `query_timeout` from a query's own settings; its type declarations leave it out.
 const roleCheck: QueryConfig & { query_timeout: number } = {
-  text: connectedRole,
+  text: roleQuery('current_user'),
   query_timeout: roleCheckTimeoutMs,
 };
 
