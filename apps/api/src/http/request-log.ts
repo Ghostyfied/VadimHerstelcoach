@@ -5,6 +5,9 @@ import type { AppEnv, RegisteredRoute } from './routes.ts';
 
 const unmatched = 'unmatched';
 
+// A method outside these is the caller's own text, and is logged as `other`.
+const methods = new Set(['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']);
+
 /**
  * Logs every request once, after its answer: method, route pattern, status, duration and request
  * id. Never the path, the query, a header or the body, which can carry personal data.
@@ -22,7 +25,7 @@ export function requestLog(
     const route = last && known.has(`${last.method} ${last.path}`) ? last.path : unmatched;
     log({
       requestId: c.get('requestId'),
-      method: c.req.method,
+      method: methods.has(c.req.method) ? c.req.method : 'other',
       route,
       status: c.res.status,
       durationMs: Math.round(performance.now() - start),

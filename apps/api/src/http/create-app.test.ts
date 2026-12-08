@@ -2,6 +2,7 @@ import { errorEnvelopeSchema } from '@herstelcoach/shared';
 import { DrizzleQueryError } from 'drizzle-orm';
 import { DatabaseError } from 'pg';
 import { describe, expect, it } from 'vitest';
+import { routesHonoReports } from '../../test-support/hono-routes.ts';
 import { captureLog } from '../../test-support/log-capture.ts';
 import type { Config } from '../config.ts';
 import type { Database } from '../db/database.ts';
@@ -33,15 +34,6 @@ const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{1
 
 function build(routeSets: readonly RouteSet[], log: Log = captureLog().log) {
   return createApp({ config, db, log, routeSets });
-}
-
-type App = ReturnType<typeof createApp>['app'];
-
-/** What Hono reports as registered, leaving out the middleware `createApp` adds on every path. */
-function honoRoutes(app: App): { method: string; path: string }[] {
-  return app.routes
-    .filter((route) => !(route.method === 'ALL' && route.path === '/*'))
-    .map(({ method, path }) => ({ method, path }));
 }
 
 async function envelopeOf(response: Response) {
@@ -132,6 +124,48 @@ describe('createApp — errors', () => {
 });
 
 describe('createApp — what an unexpected error leaves in the log', () => {
+  it.each([
+    ["the error's own, as Node.js gives a failed connection", { code: 'ECONNREFUSED' }, undefined],
+    ['that of the database error a failed statement wraps', {}, '23505'],
+  ])('logs a short code beside the class: %s', async (_whose, own, ofCause) => {
+    const capture = captureLog();
+    const routes = defineRoutes().public('GET', '/fails', () => {
+      const cause = Object.assign(new DatabaseError('duplicate key', 0, 'error'), {
+        code: ofCause,
+      });
+      throw Object.assign(new DrizzleQueryError('select 1', [], cause), own);
+    });
+    const { app } = build([routes], capture.log);
+
+    const response = await app.request('/api/fails');
+
+    expect(capture.entries).toContainEqual({
+      requestId: response.headers.get('X-Request-Id'),
+      error: 'DrizzleQueryError',
+      code: ofCause ?? 'ECONNREFUSED',
+    });
+  });
+
+  it.each([
+    ['a sentence', 'client Jansen has no trajectory'],
+    ['lower-case text', 'marker-code-5e2a'],
+    ['longer than a code', 'A'.repeat(41)],
+    ['not a string', 42],
+  ])('logs no code that is %s', async (_what, code) => {
+    const capture = captureLog();
+    const routes = defineRoutes().public('GET', '/fails', () => {
+      throw Object.assign(new Error('broken'), { code });
+    });
+    const { app } = build([routes], capture.log);
+
+    const response = await app.request('/api/fails');
+
+    expect(capture.entries).toContainEqual({
+      requestId: response.headers.get('X-Request-Id'),
+      error: 'Error',
+    });
+  });
+
   it("logs a database error's class and the request id, and no trace of its statement or values", async () => {
     const marker = 'marker-statement-value-91c4';
     const capture = captureLog();
@@ -199,6 +233,16 @@ describe('createApp — request id', () => {
     expect(JSON.stringify(capture.entries)).not.toContain('caller-chosen-id');
   });
 
+  it('puts the id on an answer the handler made as a response of its own', async () => {
+    const routes = defineRoutes().public('GET', '/file', () => new Response('contents'));
+    const { app } = build([routes]);
+
+    const response = await app.request('/api/file');
+
+    expect(await response.text()).toBe('contents');
+    expect(response.headers.get('X-Request-Id')).toMatch(uuid);
+  });
+
   it('puts the id on an error answer and on a not-found answer', async () => {
     const routes = defineRoutes()
       .public('GET', '/conflict', () => {
@@ -264,11 +308,14 @@ describe('createApp — request log', () => {
 
     await app.request('/api/nothing-here/marker-unmatched-5d1e');
     await app.request('/api/things', { method: 'PUT' });
+    await app.request('/api/things', { method: 'MARKER-METHOD-77AB' });
 
     expect(capture.entries).toEqual([
       expect.objectContaining({ method: 'GET', route: 'unmatched', status: 404 }),
       expect.objectContaining({ method: 'PUT', route: 'unmatched', status: 404 }),
+      expect.objectContaining({ method: 'other', route: 'unmatched', status: 404 }),
     ]);
+    expect(JSON.stringify(capture.entries)).not.toContain('MARKER-METHOD-77AB');
     expect(JSON.stringify(capture.entries)).not.toContain('marker-unmatched-5d1e');
   });
 });
@@ -313,20 +360,27 @@ describe('createApp — registered routes', () => {
 
     const built = build([routes]);
 
-    expect(honoRoutes(built.app)).toEqual(
+    expect(routesHonoReports(built.app)).toEqual(
       built.routes.map(({ method, path }) => ({ method, path })),
     );
   });
 
-  it('no longer matches Hono’s list once a route is added to the app another way', () => {
+  it.each<[string, (app: ReturnType<typeof createApp>['app']) => void]>([
+    ['as a route of its own', (app) => app.get('/api/added-directly', (c) => c.json({}))],
+    [
+      'as middleware on one path',
+      (app) => app.use('/api/added-as-middleware', async (c, _next) => c.json({})),
+    ],
+    ['as middleware on every path', (app) => app.use(async (c, _next) => c.json({}))],
+    ['as a handler for every method on every path', (app) => app.all('/*', (c) => c.json({}))],
+  ])('no longer matches what Hono reports once something is added to the app %s', (_how, add) => {
     const routes = defineRoutes().public('GET', '/things', (c) => c.json({}));
-    const added = build([routes]);
-    added.app.get('/api/added-directly', (c) => c.json({}));
-    const addedAsMiddleware = build([routes]);
-    addedAsMiddleware.app.use('/api/added-as-middleware', async (c, _next) => c.json({}));
+    const built = build([routes]);
 
-    for (const { app, routes: listed } of [added, addedAsMiddleware]) {
-      expect(honoRoutes(app)).not.toEqual(listed.map(({ method, path }) => ({ method, path })));
-    }
+    add(built.app);
+
+    expect(routesHonoReports(built.app)).not.toEqual(
+      built.routes.map(({ method, path }) => ({ method, path })),
+    );
   });
 });
