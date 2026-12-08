@@ -2,7 +2,7 @@ import { escapeIdentifier, type Pool } from 'pg';
 import { createDatabase, type Database, type OrganisationSource } from '../src/db/database.ts';
 import { mintOrganisationRef } from '../src/db/organisation-ref.ts';
 import { createOwnerPool } from '../src/db/owner-pool.ts';
-import { createAppPool } from '../src/db/pool.ts';
+import { type AppPool, createAppPool } from '../src/db/pool.ts';
 import { writeLog } from '../src/log.ts';
 import {
   APPLICATION_ROLE,
@@ -45,7 +45,7 @@ export function workerAppUrl(): string {
 }
 
 let ownerPool: Pool | undefined;
-let appPool: Pool | undefined;
+let appPool: AppPool | undefined;
 let appDatabase: Database | undefined;
 
 /** The owner role's pool on this worker's database, which row-level security does not bind. */
@@ -55,7 +55,7 @@ export function workerOwnerPool(): Pool {
 }
 
 /** The application pool on this worker's database: the connection the tests of server code use. */
-export function workerAppPool(): Pool {
+export function workerAppPool(): AppPool {
   appPool ??= createAppPool(workerAppUrl(), writeLog, () => {
     throw new Error("The test database's application connection is not the application role.");
   });

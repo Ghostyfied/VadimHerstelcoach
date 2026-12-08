@@ -1,8 +1,15 @@
 import { sql } from 'drizzle-orm';
-import { Pool } from 'pg';
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { organisationSource, workerAppUrl, workerDatabase } from '../../test-support/databases.ts';
+import { escapeIdentifier, Pool } from 'pg';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  organisationSource,
+  workerAppUrl,
+  workerDatabase,
+  workerOwnerPool,
+} from '../../test-support/databases.ts';
 import { makeOrganisation } from '../../test-support/factories.ts';
+import { APPLICATION_ROLE } from '../../test-support/local-settings.ts';
+import { databaseRelay, type TestServer } from '../../test-support/test-servers.ts';
 import {
   createDatabase,
   type OrganisationContext,
@@ -10,20 +17,23 @@ import {
   type Transaction,
 } from './database.ts';
 import { OrganisationRef } from './organisation-ref.ts';
+import type { AppPool } from './pool.ts';
 import { organisations } from './schema.ts';
 
 const pools: Pool[] = [];
+const servers: TestServer[] = [];
 
 // A pool of the application role with a size of the test's choosing; the server's own pool
 // always has ten connections.
-function appPoolOf(max: number): Pool {
-  const pool = new Pool({ connectionString: workerAppUrl(), max });
+function appPoolOf(max: number, url: string = workerAppUrl()): AppPool {
+  const pool = new Pool({ connectionString: url, max });
   pools.push(pool);
-  return pool;
+  return pool as AppPool;
 }
 
 afterEach(async () => {
   await Promise.all(pools.splice(0).map((pool) => pool.end()));
+  await Promise.all(servers.splice(0).map((server) => server.close()));
 });
 
 async function organisationIds(tx: Transaction): Promise<string[]> {
@@ -87,24 +97,36 @@ describe('inOrganisation', () => {
   });
 
   describe('with a function that writes', () => {
-    // The application role may not write to organisations, so the function writes to a
-    // temporary table of the one connection the pool has, which a rollback also undoes.
-    async function databaseWithScratchTable() {
-      const pool = appPoolOf(1);
-      await pool.query('create temporary table written (value text)');
-      const written = async () => (await pool.query('select value from written')).rows;
-      return { database: createDatabase(pool), written };
+    // The application role may not write to organisations, and a table of its own would make
+    // it an owner of something, which the connection check of every worker refuses. So the
+    // owner role makes a table for these tests, lets the application role write to it, and
+    // drops it afterwards.
+    beforeEach(async () => {
+      await workerOwnerPool().query('create table scratch_written (value text)');
+      await workerOwnerPool().query(
+        `grant select, insert on scratch_written to ${escapeIdentifier(APPLICATION_ROLE)}`,
+      );
+    });
+
+    afterEach(async () => {
+      await workerOwnerPool().query('drop table if exists scratch_written');
+    });
+
+    async function written(): Promise<unknown[]> {
+      return (await workerOwnerPool().query('select value from scratch_written')).rows;
     }
 
     it('leaves nothing written when the function throws, and the error reaches the caller', async () => {
       const organisation = await makeOrganisation();
-      const { database, written } = await databaseWithScratchTable();
       const failure = new Error('the function failed');
 
-      const call = database.inOrganisation(organisationSource(organisation), async ({ tx }) => {
-        await tx.execute(sql`insert into written (value) values ('thrown')`);
-        throw failure;
-      });
+      const call = workerDatabase().inOrganisation(
+        organisationSource(organisation),
+        async ({ tx }) => {
+          await tx.execute(sql`insert into scratch_written (value) values ('thrown')`);
+          throw failure;
+        },
+      );
 
       await expect(call).rejects.toBe(failure);
       expect(await written()).toEqual([]);
@@ -112,18 +134,94 @@ describe('inOrganisation', () => {
 
     it('keeps what was written and returns the result when the function resolves', async () => {
       const organisation = await makeOrganisation();
-      const { database, written } = await databaseWithScratchTable();
 
-      const result = await database.inOrganisation(
+      const result = await workerDatabase().inOrganisation(
         organisationSource(organisation),
         async ({ tx }) => {
-          await tx.execute(sql`insert into written (value) values ('kept')`);
+          await tx.execute(sql`insert into scratch_written (value) values ('kept')`);
           return { answer: 42 };
         },
       );
 
       expect(result).toEqual({ answer: 42 });
       expect(await written()).toEqual([{ value: 'kept' }]);
+    });
+
+    it('undoes only a transaction the function opened inside it and that threw, and keeps the rest', async () => {
+      const organisation = await makeOrganisation();
+
+      await workerDatabase().inOrganisation(organisationSource(organisation), async ({ tx }) => {
+        await tx.execute(sql`insert into scratch_written (value) values ('outer')`);
+        const inner = tx.transaction(async (nested) => {
+          await nested.execute(sql`insert into scratch_written (value) values ('inner')`);
+          throw new Error('the inner function failed');
+        });
+        await expect(inner).rejects.toThrow('the inner function failed');
+        expect(await organisationIds(tx)).toEqual([organisation.id]);
+      });
+
+      expect(await written()).toEqual([{ value: 'outer' }]);
+    });
+  });
+
+  describe('a tx kept after inOrganisation has returned', () => {
+    it('runs no statement', async () => {
+      const organisation = await makeOrganisation();
+      let kept: Transaction | undefined;
+
+      await workerDatabase().inOrganisation(organisationSource(organisation), async ({ tx }) => {
+        kept = tx;
+      });
+
+      await expect(kept?.execute(sql`select 1`)).rejects.toMatchObject({
+        cause: { message: 'The transaction has ended.' },
+      });
+    });
+
+    it('runs no statement inside a later call for another organisation on the same connection', async () => {
+      const first = await makeOrganisation({ name: 'Praktijk Een' });
+      const second = await makeOrganisation({ name: 'Praktijk Twee' });
+      const database = createDatabase(appPoolOf(1));
+      let kept: Transaction | undefined;
+      await database.inOrganisation(organisationSource(first), async ({ tx }) => {
+        kept = tx;
+      });
+
+      const seenByTheKeptOne = await database.inOrganisation(
+        organisationSource(second),
+        async ({ tx }) => {
+          await organisationIds(tx);
+          return kept === undefined
+            ? 'nothing was kept'
+            : organisationIds(kept).catch(
+                (error: { cause?: { message?: string } }) => error.cause?.message,
+              );
+        },
+      );
+
+      expect(seenByTheKeptOne).toBe('The transaction has ended.');
+    });
+  });
+
+  describe('on a connection that dies', () => {
+    it('rejects the caller and does not keep the connection in the pool', async () => {
+      const organisation = await makeOrganisation();
+      const relay = await databaseRelay('closes the connection');
+      servers.push(relay);
+      // A pool without the server's role check, so that the first statement the relay sees
+      // is the one that opens the transaction.
+      const pool = appPoolOf(1, relay.url);
+      // The server's pool listens for errors on a connection in use; this plain one does not,
+      // and an error nobody listens for would end the test process.
+      pool.on('acquire', (client) => client.on('error', () => {}));
+      const fn = vi.fn(async () => 'ran');
+
+      await expect(
+        createDatabase(pool).inOrganisation(organisationSource(organisation), fn),
+      ).rejects.toThrow();
+
+      expect(fn).not.toHaveBeenCalled();
+      await vi.waitFor(() => expect(pool.totalCount).toBe(0), { timeout: 1000 });
     });
   });
 

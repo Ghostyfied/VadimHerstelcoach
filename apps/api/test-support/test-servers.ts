@@ -1,0 +1,85 @@
+import { connect, createServer, type Server, type Socket } from 'node:net';
+import { workerAppUrl } from './databases.ts';
+
+/** A local server a test started; the test closes it when it is done. */
+export type TestServer = { url: string; close: () => Promise<void> };
+
+/** The application role's address on this worker's database, at the port `server` listens on. */
+async function listen(server: Server): Promise<string> {
+  const url = new URL(workerAppUrl());
+  await new Promise<void>((resolve) => server.listen(0, url.hostname, resolve));
+  const address = server.address();
+  if (address === null || typeof address === 'string') {
+    throw new Error('The test server reported no port.');
+  }
+  url.port = String(address.port);
+  return url.href;
+}
+
+async function startServer(
+  onSocket: (socket: Socket, sockets: Socket[]) => void,
+): Promise<TestServer> {
+  const sockets: Socket[] = [];
+  const server = createServer((socket) => {
+    sockets.push(socket);
+    socket.on('error', () => {});
+    onSocket(socket, sockets);
+  });
+  const url = await listen(server);
+  return {
+    url,
+    close: async () => {
+      for (const socket of sockets) {
+        socket.destroy();
+      }
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    },
+  };
+}
+
+/** A database address on a port nothing listens on. */
+export async function unusedPortUrl(): Promise<string> {
+  const server = createServer();
+  const url = await listen(server);
+  await new Promise<void>((resolve) => server.close(() => resolve()));
+  return url;
+}
+
+/** A listener that accepts every connection and never sends a byte. */
+export function neverAnsweringListener(): Promise<TestServer> {
+  return startServer(() => {});
+}
+
+/**
+ * A relay to the worker's database that lets the connection and the login through, and at the
+ * client's first statement either goes silent for good or closes the connection.
+ */
+export function databaseRelay(
+  atFirstStatement: 'goes silent' | 'closes the connection',
+): Promise<TestServer> {
+  const database = new URL(workerAppUrl());
+  return startServer((client, sockets) => {
+    const upstream = connect(Number(database.port), database.hostname);
+    sockets.push(upstream);
+    upstream.on('error', () => {});
+    let silent = false;
+    client.on('data', (chunk) => {
+      // 'Q' opens a simple query in PostgreSQL's wire protocol
+      // (https://www.postgresql.org/docs/16/protocol-message-formats.html).
+      if (chunk[0] === 0x51) {
+        silent = true;
+        if (atFirstStatement === 'closes the connection') {
+          client.destroy();
+          upstream.destroy();
+          return;
+        }
+      }
+      upstream.write(chunk);
+    });
+    upstream.on('data', (chunk) => {
+      if (!silent) {
+        client.write(chunk);
+      }
+    });
+  });
+}

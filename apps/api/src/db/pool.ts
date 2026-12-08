@@ -61,11 +61,24 @@ function className(error: unknown): string {
   return error instanceof Error ? error.constructor.name : typeof error;
 }
 
+declare const appPoolBrand: unique symbol;
+
+/**
+ * A pool `createAppPool` made: checked to run as the application role, and with a limit on how
+ * long opening a connection may take. Code that must run under row-level security asks for this
+ * type, so the owner role's pool does not type-check in its place.
+ */
+export type AppPool = Pool & { readonly [appPoolBrand]: true };
+
 /**
  * The server's pool, on the application role. Every new connection is checked to be that role
  * before any caller gets it; when it is not, the pool logs it and calls `stop`.
  */
-export function createAppPool(databaseUrl: string, log: Log, stop: () => void = exitProcess): Pool {
+export function createAppPool(
+  databaseUrl: string,
+  log: Log,
+  stop: () => void = exitProcess,
+): AppPool {
   // Only the class: a database error's message carries the statement and its values.
   const logError = (error: unknown) => {
     log({ event: 'database connection error', error: className(error) });
@@ -96,5 +109,5 @@ export function createAppPool(databaseUrl: string, log: Log, stop: () => void = 
   pool.on('error', logError);
   pool.on('acquire', (client) => client.on('error', logError));
   pool.on('release', (_error, client) => client.off('error', logError));
-  return pool;
+  return pool as AppPool;
 }

@@ -31,6 +31,25 @@ describe('mintOrganisationRef', () => {
   });
 });
 
+describe('OrganisationRef', () => {
+  const otherId = '7c9e6679-7425-40de-944b-e07fc1f90ae7';
+
+  it.each([
+    ['the class', () => OrganisationRef],
+    ['the constructor of a reference already made', () => mintOrganisationRef(id).constructor],
+  ])('cannot be made by constructing %s, with or without a UUID', (_kind, classOf) => {
+    expect(() => Reflect.construct(classOf(), [otherId])).toThrow(
+      'Only mintOrganisationRef makes an organisation reference.',
+    );
+    expect(() => Reflect.construct(classOf(), ['x'])).toThrow(
+      'Only mintOrganisationRef makes an organisation reference.',
+    );
+    expect(() => Reflect.construct(classOf(), [])).toThrow(
+      'Only mintOrganisationRef makes an organisation reference.',
+    );
+  });
+});
+
 describe('organisationIdOf', () => {
   it.each([
     ['a plain object with an id', { id }],
