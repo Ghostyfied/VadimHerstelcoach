@@ -110,6 +110,31 @@ Decisions from Clarify, all the planner's, put to the owner before the run and s
 - The owner cannot deactivate themself or reset their own second step in the app (T13, T14).
 - This phase does not deactivate or archive clients (Out of scope).
 
+## Research findings (when Research ran)
+
+Taken on 2026-12-08 with PostgreSQL 16.15, Node.js 22.23.5 running drizzle-kit,
+drizzle-orm 0.45.4, drizzle-kit 0.31.11 and pg 8.23.1, in throwaway databases
+and a scratch directory outside the repository, dropped and removed afterwards.
+The roles were stand-ins without superuser rights; the application role had the
+isolation policy, select and insert on every table, update on two account
+columns and on `ended_at` and `ended_by` of the memberships, and nothing else.
+The feature's findings in `cross-phase.md` (Spec, Research findings) on
+isolation and on drizzle-kit hold here; nothing below corrects them.
+
+**Tying a membership to the two roles.**
+- A membership row that names a practitioner as its client was refused by the composite foreign key on (`organisation_id`, `client_account_id`, `client_role`) referencing `accounts` (`organisation_id`, `id`, `role`). The constant column was `client_role text not null default 'client'` with a check that it equals `'client'`; a row that set it to `'practitioner'` was refused by that check. A generated column (`generated always as ('practitioner') stored`) in the same place also worked as a referencing column. (Probe.)
+- drizzle-kit 0.31.11 `generate`, from a Drizzle schema with `foreignKey({ columns, foreignColumns })` over three columns, `check(…)`, `uniqueIndex(…).on(…).where(sql\`… is null\`)` and `pgPolicy`, emitted both composite foreign keys, both checks, the partial unique index and the policy. (Probe.)
+- Its default names for those two foreign keys are 99 and 113 characters; PostgreSQL cut each to 63 characters with a notice when the migration ran, leaving `team_memberships_organisation_id_client_account_id_client_role_` and `team_memberships_organisation_id_practitioner_account_id_practi`. (Probe.)
+
+**Two members removing each other at once.** Two sessions of the application role, each removing the other's membership of one client with one conditional update — the membership ends only when, apart from the one being removed, at least one open membership with an `active` practitioner remains — the second starting 0.3 seconds after the first, each holding its transaction open for a further second (read committed, the default level):
+- With `select … for update` on the client's account row first in each transaction, the first removal went through; the second waited for the lock and then removed nothing, leaving one open membership.
+- Without that lock, both removals went through and no open membership remained. (Probe.)
+- `select … for update` on `accounts` worked for the application role, which held update rights on two of its columns only. (Probe.)
+
+**What the application role cannot do.** With the grants above, updating an audit-log row, deleting one, and deleting a membership were each refused with "permission denied". (Probe.)
+
+**Not verified.** The web app's repeat of an owner change after re-confirmation: nothing in it depends on a library behaviour that reading cannot settle.
+
 ## Impact analysis (brownfield only)
 
 No application code exists on this branch: the skeleton was being built and sign-in was planned when this plan was written, so the files below are those their plans create, and the plan is checked against them before tasks are written.
