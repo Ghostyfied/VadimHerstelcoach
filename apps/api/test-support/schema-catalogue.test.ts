@@ -42,6 +42,7 @@ function catalogueWith(role: ConnectedRole | undefined): Catalogue {
     foreignKeys: [],
     privileges: [],
     schemaPrivileges: [],
+    createsSchemas: false,
     functions: [],
     storedSettings: [],
     isolationConditions: {},

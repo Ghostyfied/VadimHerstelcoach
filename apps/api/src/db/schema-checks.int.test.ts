@@ -10,6 +10,7 @@ import {
   policyStatement,
   readCatalogue,
   readRole,
+  readStoredSettings,
 } from '../../test-support/schema-catalogue.ts';
 import { isolationPolicy } from './schema.ts';
 import { type ExpectedSchema, expectedSchema } from './schema-checks.expected.ts';
@@ -388,6 +389,36 @@ describe('the schema checks', () => {
     await expect(violations).resolves.toEqual([
       'a setting is stored for every role in this database: statement_timeout=5s',
     ]);
+  });
+
+  it("read a setting stored for one role as that role's, and not as another role's", async () => {
+    const client = await workerOwnerPool().connect();
+    try {
+      await client.query('begin');
+      // A role may store a setting for itself; the owner role stands in for the application
+      // role here, which the owner role may not alter.
+      await client.query("alter role current_user set statement_timeout = '5s'");
+
+      await expect(readStoredSettings(client, OWNER_ROLE)).resolves.toEqual([
+        { role: OWNER_ROLE, setting: 'statement_timeout=5s' },
+      ]);
+      await expect(readStoredSettings(client, APPLICATION_ROLE)).resolves.toEqual([]);
+    } finally {
+      await client.query('rollback');
+      client.release();
+    }
+  });
+
+  it('report the application role being allowed to create schemas in the database', async () => {
+    const violations = violationsAfter(async (client) => {
+      const { rows } = await client.query<{ name: string }>('select current_database() as name');
+      await run(
+        client,
+        `grant create on database ${escapeIdentifier(rows[0]?.name ?? '')} to ${app}`,
+      );
+    });
+
+    await expect(violations).resolves.toEqual([`${APPLICATION_ROLE} has CREATE on the database`]);
   });
 
   it('read back, for a policy made with isolationPolicy, the condition that compares the column with the setting', async () => {

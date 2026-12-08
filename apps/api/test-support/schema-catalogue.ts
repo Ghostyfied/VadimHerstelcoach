@@ -70,6 +70,8 @@ export type Catalogue = {
   privileges: CataloguePrivilege[];
   /** What the application role holds on the schemas `public` and `drizzle`. */
   schemaPrivileges: { schema: string; privilege: string }[];
+  /** Whether the application role may create schemas in this database. */
+  createsSchemas: boolean;
   /** The functions in `public`. */
   functions: CatalogueFunction[];
   /**
@@ -211,6 +213,7 @@ const queries = {
       cross join (values ('USAGE'), ('CREATE')) p(privilege)
      where n.nspname in ('public', 'drizzle') and has_schema_privilege($1, n.oid, p.privilege)
      order by 1, 2`,
+  createsSchemas: `select has_database_privilege($1, current_database(), 'CREATE') as allowed`,
   // A function nobody granted anything on still runs for everyone; only acldefault shows it.
   functions: `
     select p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ')' as signature,
@@ -242,6 +245,17 @@ export async function readRole(
 }
 
 /**
+ * The settings stored for the role `name`, or for every role in this database, which a
+ * connection of that role starts with.
+ */
+export async function readStoredSettings(
+  client: ClientBase | Pool,
+  name: string,
+): Promise<Catalogue['storedSettings']> {
+  return (await client.query(queries.storedSettings, [name])).rows;
+}
+
+/**
  * Reads what the schema checks judge, on an owner connection. It must run inside the caller's
  * transaction, which it leaves as it found it, so the checks also see what that transaction made.
  */
@@ -256,8 +270,10 @@ export async function readCatalogue(client: PoolClient): Promise<Catalogue> {
     foreignKeys: await rows(queries.foreignKeys),
     privileges: await rows(queries.privileges, role),
     schemaPrivileges: await rows(queries.schemaPrivileges, role),
+    createsSchemas:
+      (await rows<{ allowed: boolean }>(queries.createsSchemas, role))[0]?.allowed !== false,
     functions: await rows(queries.functions),
-    storedSettings: await rows(queries.storedSettings, role),
+    storedSettings: await readStoredSettings(client, APPLICATION_ROLE),
     isolationConditions: await readIsolationConditions(client),
     applicationRole: await readRole(client, APPLICATION_ROLE),
   };
@@ -273,6 +289,7 @@ function schemaViolations(catalogue: Catalogue): string[] {
   return [
     ...further.map((schema) => `schema ${schema} is not expected`),
     ...forbidden.map((g) => `${APPLICATION_ROLE} has ${g.privilege} on schema ${g.schema}`),
+    ...(catalogue.createsSchemas ? [`${APPLICATION_ROLE} has CREATE on the database`] : []),
   ];
 }
 
