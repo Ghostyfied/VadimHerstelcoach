@@ -22,7 +22,7 @@ phases:
     owner: null
     branch: null
     status: planned
-    depends_on: []
+    depends_on: [skeleton, sign-in]
   - slug: hosting
     title: "Hosting: containers, proxy, backup and restore, hosting guide, the container check"
     owner: null

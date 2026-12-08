@@ -13,7 +13,7 @@ isolation.
 - **Web app** — the screens, in Dutch and English; shows what the API returns and decides nothing. `apps/web/`
 - **Server** — the HTTP API that holds every business and access rule. `apps/api/`
   - Requests enter through the middleware in `apps/api/src/http/`: cross-site request check, session and its kind, error mapping. A route handler then opens its organisation's transaction through the helper in `apps/api/src/db/`.
-  - Access is decided only in `apps/api/src/access/`; data functions about a client require the scope it hands out.
+  - Access is decided only in `apps/api/src/access/`; data functions about a client require the scope it hands out, or a value made from one.
   - Accounts, sign-in and sessions live in `apps/api/src/accounts/`; practitioners, clients, treatment teams and the owner's team overview in `apps/api/src/people/`.
   - The audit log (the app's log) is appended to through `apps/api/src/audit/`; email goes out through `apps/api/src/mail/`.
   - The schema, migrations and database context are in `apps/api/src/db/`; the host commands in `apps/api/src/cli/`.
