@@ -299,3 +299,15 @@ describe('inOrganisation', () => {
     });
   });
 });
+
+describe('createDatabase', () => {
+  // Checked by `pnpm typecheck`, like the cases above.
+  it("does not type-check a pool that createAppPool did not make, the owner role's included", () => {
+    // @ts-expect-error a pool made any other way is not the application pool
+    const overAnyPool = (pool: Pool) => createDatabase(pool);
+    // @ts-expect-error the owner role's pool is not the application pool
+    const overTheOwnerPool = () => createDatabase(workerOwnerPool());
+
+    expect([overAnyPool, overTheOwnerPool]).toHaveLength(2);
+  });
+});
