@@ -1,0 +1,81 @@
+import { healthResponseSchema } from '@herstelcoach/shared';
+import type { Pool } from 'pg';
+import { afterEach, describe, expect, it } from 'vitest';
+import { workerDatabase } from '../test-support/databases.ts';
+import { routesHonoReports } from '../test-support/hono-routes.ts';
+import { captureLog } from '../test-support/log-capture.ts';
+import { unusedPortUrl } from '../test-support/test-servers.ts';
+import { buildApp } from './app.ts';
+import type { Config } from './config.ts';
+import { createDatabase, type Database } from './db/database.ts';
+import { createAppPool } from './db/pool.ts';
+
+const config: Config = {
+  databaseUrl: 'postgres://not-used',
+  publicBaseUrl: 'http://localhost:5173',
+  port: 3000,
+  host: 'localhost',
+};
+
+const pools: Pool[] = [];
+
+afterEach(async () => {
+  await Promise.all(pools.splice(0).map((pool) => pool.end()));
+});
+
+async function unreachableDatabase(): Promise<Database> {
+  const pool = createAppPool(await unusedPortUrl(), captureLog().log, () => {
+    throw new Error('The health check must not stop the process.');
+  });
+  pools.push(pool);
+  return createDatabase(pool);
+}
+
+describe('GET /api/health', () => {
+  it('answers 200 with "reachable" when the database answers', async () => {
+    const capture = captureLog();
+    const { app } = buildApp({ config, db: workerDatabase(), log: capture.log });
+
+    const response = await app.request('/api/health');
+
+    expect(response.status).toBe(200);
+    expect(healthResponseSchema.parse(await response.json())).toEqual({ database: 'reachable' });
+  });
+
+  it('answers 503 with "unreachable" for a database nothing listens on, without passing through onError', async () => {
+    const capture = captureLog();
+    const { app } = buildApp({ config, db: await unreachableDatabase(), log: capture.log });
+
+    const response = await app.request('/api/health');
+
+    expect(response.status).toBe(503);
+    expect(healthResponseSchema.parse(await response.json())).toEqual({
+      database: 'unreachable',
+    });
+    // onError would have answered in the error shape and logged an unexpected error; the
+    // request line is the only entry.
+    expect(capture.entries).toEqual([
+      {
+        requestId: expect.any(String),
+        method: 'GET',
+        route: '/api/health',
+        status: 503,
+        durationMs: expect.any(Number),
+      },
+    ]);
+  });
+});
+
+describe('buildApp — registered routes', () => {
+  it('registers the health check alone, as a public route', () => {
+    const { routes } = buildApp({ config, db: workerDatabase(), log: captureLog().log });
+
+    expect(routes).toEqual([{ method: 'GET', path: '/api/health', kind: 'public' }]);
+  });
+
+  it('lists exactly what Hono reports as registered', () => {
+    const { app, routes } = buildApp({ config, db: workerDatabase(), log: captureLog().log });
+
+    expect(routesHonoReports(app)).toEqual(routes.map(({ method, path }) => ({ method, path })));
+  });
+});

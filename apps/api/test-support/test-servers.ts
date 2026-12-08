@@ -45,9 +45,9 @@ export async function unusedPortUrl(): Promise<string> {
   return url;
 }
 
-/** A listener that accepts every connection and never sends a byte. */
-export function neverAnsweringListener(): Promise<TestServer> {
-  return startServer(() => {});
+/** A listener that accepts every connection and never sends a byte; `onConnection` hears each. */
+export function neverAnsweringListener(onConnection: () => void = () => {}): Promise<TestServer> {
+  return startServer(onConnection);
 }
 
 /**
