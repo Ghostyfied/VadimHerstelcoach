@@ -265,9 +265,10 @@ run browser tests.
 
 ## Task 10: The body limit and the cross-site request check
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
 **Class:** C2 +security
 **Reviewers (declared):** tqg, pg, sr
+**Cost:** class=C3+security · reviewers=tqg,pg,sc,sr · promotions=1 · waivers=0 · dispatches=7 · runtime=n/a
 **Files affected:**
 - `apps/api/src/http/cross-site-check.ts`, `apps/api/src/http/cross-site-check.test.ts` (new)
 - `apps/api/src/http/create-app.ts`, `apps/api/src/http/create-app.test.ts` (modified)
@@ -303,6 +304,7 @@ run browser tests.
 
 **Test plan:**
 - Unit: the health schema; the `.env.example` cases. Integration: the health route through the in-process app; the server cases by starting the entry file as a child process on a free port (the uncaught-error case through a test-only entry file beside the test that imports the same handlers). Hono's own list is read with `routesHonoReports` of `apps/api/test-support/hono-routes.ts`, as Task 9's test does.
+- Integration, on a started server, over a plain socket: the body limit of Task 10 against a request whose declared length is wrong. The app the real entry file starts has no route that reads a body, so this case, like the uncaught-error case, runs through a test-only entry file beside the test: it starts the server the way `server.ts` does, over an app made with `createApp` and one route that reads its body and answers with the number of bytes it received. A body longer than its declared length, a body sent in pieces without a length that passes 100 kilobytes, and a length that is not a number are each either answered `invalid_input` or a bad request, or the connection is closed; in none of them does that route report more than 100 kilobytes. Task 10's own tests could not show this: its body limit compares a declared length without counting, and what then stops the body is the server under it, which this task adds (`decisions.md`, entries [2026-12-08][h] and [2026-12-08][g]).
 
 ---
 

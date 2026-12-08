@@ -1,5 +1,31 @@
 <!-- Append new entries at top. Newest first. -->
 
+## [2026-12-08][h] — K1 correction: phase-skeleton/tasks.md — Task 11's test plan tests the body limit on the started server [affects: phase-skeleton]
+
+**Author:** /implement (ghosty session)
+**Decision.** Task 11's test plan gains one integration case on a started server, over a plain socket: a body longer than its declared length, a body sent in pieces without a length that passes 100 kilobytes, and a length that is not a number are each answered `invalid_input` or a bad request, or the connection is closed, and in none does a handler receive more than 100 kilobytes. The real app has no route that reads a body, so the case runs through a test-only entry file beside the test, as the uncaught-error case of the same task does, over an app with one route that reports how many bytes it received.
+**Rationale.** Task 10's criterion "A body over 100 kilobytes is answered `invalid_input`, with and without a declared length" is met by its tests through Hono's in-process request. test-quality-gate and security-reviewer both read in the installed `hono` body-limit source that a declared length is compared and not counted (entry [2026-12-08][g], point (6)); what then stops a body that is longer than it says would be the server under Hono — not measured yet; Task 11's case is that measurement — and the first task that has one is Task 11, which adds `@hono/node-server` and starts the entry file as a child process. The case adds a test of what the plan already requires; it changes no criterion.
+**Alternatives considered.** Recording the reliance on Node.js's request parsing and testing nothing: both reviewers offered it as the lesser choice.
+**Impact.** `phase-skeleton/tasks.md`, Task 11. Until Task 11 has run that case, the body limit for a request with a wrong declared length is shown by no test.
+**Open questions created.** none
+
+## [2026-12-08][g] — Task 10: what the cross-site request check and the body limit hold a request to [affects: phase-skeleton, phase-sign-in, phase-people-and-teams]
+
+**Author:** task-implementer and /implement (ghosty session)
+**Decision.** Choices made while building `[foundation/skeleton][task-10]` and answering its reviews.
+(1) `crossSiteCheck(publicBaseUrl)` in `apps/api/src/http/cross-site-check.ts` holds every request whose method is not exactly GET or HEAD to the rule, OPTIONS and a method of the caller's own included. A CORS preflight is therefore answered `not_allowed`.
+(2) The content type is the part of the header before the first `;`, trimmed and in lower case, and must be `application/json`. A request without a body is held to it too.
+(3) An `Origin` header that is present, an empty one included, must equal the configured address exactly; with no `Origin` header, `Sec-Fetch-Site` must be exactly `same-origin`. The request's `Host` plays no part.
+(4) A refusal throws `NotAllowedError` with one of two fixed texts; the body limit throws `InvalidInputError` with a fixed text, through the `onError` option of Hono's `bodyLimit`.
+(5) "100 kilobytes" is 102400 bytes: a body of exactly that reaches the handler, one byte more is refused.
+(6) Hono's `bodyLimit` compares a declared length with the limit and counts the bytes only of a body sent without one.
+(7) `createApp` puts both handlers on every path after the guard, the body limit before the cross-site request check; `apps/api/test-support/hono-routes.ts` counts five handlers.
+(8) The doc comment of `defineRoutes` says a GET route changes nothing, because the check lets GET and HEAD through.
+**Rationale.** (1) to (3) follow `cross-phase.md` (Design, The cross-site request check): "every request that is not a GET or HEAD", and "The server sends no cross-origin headers". The exact comparison in (3) is safe because `PUBLIC_BASE_URL` is stored as an origin in the form a browser sends one (`config.ts`; read by simplicity-challenger, plan-guardian and security-reviewer). Measured by breaking the code and seeing the named test fail: an empty `Origin` treated as absent ('refuses a POST whose Origin is empty, even with Sec-Fetch-Site: same-origin'), and a comparison without regard to capitals ('refuses a POST whose Origin is its own address in capitals'). (6) was read in the installed `hono` body-limit source by the implementer and by both reviewers named in entry [2026-12-08][h]. (7): the test 'checks the size of a body before where it comes from' pins the order, which is the one the design's *Data flows* gives. The whole suite passed on the task's final code (27 files, 436 tests).
+**Alternatives considered.** For (7), the cross-site request check before the body limit, so that a request from another site is refused before its body is read (simplicity-challenger and security-reviewer, both LOW): the design fixes the order, and the cost is at most 100 kilobytes read for a request no handler sees.
+**Impact.** The web app's API client sends the JSON content type on every request that is not a GET, with or without a body. A later route that takes another content type, such as a video upload, is refused until the phase that adds it gives the route helper a declared option for it; the content type stays checked. A feature that needs calls from another origin changes point (1). No GET route may change anything. Tests of other things that send a request with another method than GET give it the JSON content type and the configured `Origin`. File beyond Task 10's list: `apps/api/src/http/routes.ts` (a doc comment).
+**Open questions created.** none
+
 ## [2026-12-08][f] — K1 correction: phase-skeleton/design.md and tasks.md — the HTTP building blocks as Task 9 built them [affects: phase-skeleton, phase-sign-in]
 
 **Author:** /implement (ghosty session)
