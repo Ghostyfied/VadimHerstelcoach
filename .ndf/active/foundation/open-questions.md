@@ -1,5 +1,16 @@
 <!-- Append new entries at top. Newest first. -->
 
+## [OPEN] What the hosting phase must settle for the server process [affects: phase-hosting]
+
+**Author:** /implement (ghosty session)
+security-reviewer's notes on `[foundation/skeleton][task-11]` that belong to the phase that puts the server in a container behind a proxy; none is settled in the `skeleton` phase.
+- The check that refuses the local development password runs only with `NODE_ENV` set to `production` (`apps/api/src/config.ts`), so the container must set it, and a test should fail when it does not.
+- Node.js's limits on a request's headers and duration are at their defaults in `startServer`; the proxy needs its own limits on header size, on slow requests and on the number of connections, or the server sets them.
+- A client that stalls in the middle of a request holds a stop until Node.js's own time limit; a forced exit after a fixed time would match the container's grace period.
+- `HOST` is a common variable name; an unrelated `HOST` in the container's environment would change the address the server listens on.
+- The health check shares the pool with real work, so a pool that is full answers "unreachable"; whatever restarts containers on a failed health check must allow for that.
+- The image must not carry test files: `apps/api/test-support` and the `*.test.ts` files beside the source.
+
 ## [OPEN] Nothing keeps a value out of an error's message, which the answer carries [affects: phase-skeleton, phase-sign-in, phase-people-and-teams]
 
 **Author:** /implement (ghosty session)
@@ -103,6 +114,10 @@ The feature sends invitations and password resets through a mail server set in t
 - [2026-12-08] MEDIUM — The design still states the shapes from before Task 7: the `OrganisationRef` bullet (no key-guarded constructor, no `organisationIdOf`, no word that the class has no public `id`), the `createDatabase(pool)` bullet (the argument is not `AppPool`; a kept `tx` running nothing once the call has ended is not stated, only that reading it throws), the test-support `databases.ts` bullet and file list (no `workerDatabase()`, no `test-servers.ts`); Task 7's criterion "Reading `tx` on the context…" says only that reading throws; the `sign-in` phase plans from these bullets (phase-skeleton/design.md, Components and interfaces, Database and Test support; phase-skeleton/tasks.md, Task 7; decisions.md, entry [2026-12-08][a], Impact)
 - [2026-12-08] LOW — A commit or rollback that fails on a live connection has no test of its own and no `[OPEN]` entry; it shares the code's one decision with the tested case of a connection that dies at the first statement (decisions.md, entry [2026-12-08][a], Rationale for (5))
 - [2026-12-08] LOW — Task 7's Files affected omits `apps/api/src/db/pool.ts`, `apps/api/src/db/pool.int.test.ts` and `apps/api/test-support/test-servers.ts`, which the decision's Impact names (phase-skeleton/tasks.md, Task 7; decisions.md, entry [2026-12-08][a])
+- [2026-12-08] LOW — Entry [j] is titled a K1 while the move of the test-only files in it is a choice the owner confirmed in entry [k]; entry [h] was retitled K2 for the same reason (decisions.md, entries [2026-12-08][j], [h] and [k])
+- [2026-12-08] LOW — Task 11's Files affected omits `pnpm-lock.yaml`, the `@hono/node-server` dependency, `apps/api/src/log.ts`, `apps/api/src/db/pool.ts`, `apps/api/src/http/create-app.ts`, `apps/api/test-support/test-servers.ts` and the two test-only files (phase-skeleton/tasks.md, Task 11; decisions.md, entry [2026-12-08][i], Impact)
+- [2026-12-08] LOW — "A client that stalls in the middle of a request holds a stop until Node.js's own time limit" is the security reviewer's reading, not a measurement (open-questions.md, "What the hosting phase must settle for the server process")
+- [2026-12-08] LOW — Task 16's entry and the design's browser-test paragraph do not say that `start-api.ts` cannot start the server by importing `server.ts`; only the decision's Impact does (phase-skeleton/tasks.md, Task 16; phase-skeleton/design.md, Browser tests; decisions.md, entry [2026-12-08][i], Impact)
 - [2026-12-08] LOW — Task 10's Files affected omits `apps/api/src/http/routes.ts`, whose doc comment the task changed (phase-skeleton/tasks.md, Task 10; decisions.md, entry [2026-12-08][g], Impact)
 - [2026-12-08] LOW — The Error envelope paragraph says the one `app.onError` "re-applies the request id header", while the header is put on every answer once, by the request id handler, after the handler has answered (cross-phase.md (Design), Error envelope; decisions.md, entry [2026-12-08][e], point (3))
 - [2026-12-08] LOW — Point (4) gives no measurement for reading the route with `matchedRoutes(c)` and the registry instead of `routePath`, and the spec's research finding on the matched route pattern still reads as the mechanism built (decisions.md, entry [2026-12-08][e]; phase-skeleton/spec.md, Research findings)

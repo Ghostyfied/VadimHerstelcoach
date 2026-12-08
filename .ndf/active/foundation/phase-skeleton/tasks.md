@@ -287,9 +287,10 @@ run browser tests.
 
 ## Task 11: The health route, the composition root and the server entry
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
 **Class:** C3 +security
 **Reviewers (declared):** tqg, pg, sc, sr
+**Cost:** class=C3+security · reviewers=tqg,pg,sc,sr · promotions=0 · waivers=0 · dispatches=9 · runtime=n/a
 **Files affected:**
 - `packages/shared/src/health.ts`, `packages/shared/src/health.test.ts` (new); `packages/shared/src/index.ts` (modified)
 - `apps/api/src/http/health.routes.ts`, `apps/api/src/app.ts`, `apps/api/src/server.ts` (new)
@@ -303,8 +304,8 @@ run browser tests.
 - `.env.example` parses with `loadConfig`, agrees with `local-settings.ts` on the database's address for an environment without `LOCAL_DATABASE_PORT` (the test passes one), has `PUBLIC_BASE_URL=http://localhost:5173` and `PORT=3000`, and does not contain `MIGRATION_DATABASE_URL`.
 
 **Test plan:**
-- Unit: the health schema; the `.env.example` cases. Integration: the health route through the in-process app; the server cases by starting the entry file as a child process on a free port (the uncaught-error case through a test-only entry file beside the test that imports the same handlers). Hono's own list is read with `routesHonoReports` of `apps/api/test-support/hono-routes.ts`, as Task 9's test does.
-- Integration, on a started server, over a plain socket: the body limit of Task 10 against a request whose declared length is wrong. The app the real entry file starts has no route that reads a body, so this case, like the uncaught-error case, runs through a test-only entry file beside the test: it starts the server the way `server.ts` does, over an app made with `createApp` and one route that reads its body and answers with the number of bytes it received. A body longer than its declared length, a body sent in pieces without a length that passes 100 kilobytes, and a length that is not a number are each either answered `invalid_input` or a bad request, or the connection is closed; in none of them does that route report more than 100 kilobytes. Task 10's own tests could not show this: its body limit compares a declared length without counting, and what then stops the body is the server under it, which this task adds (`decisions.md`, entries [2026-12-08][h] and [2026-12-08][g]).
+- Unit: the health schema; the `.env.example` cases. Integration: the health route through the in-process app; the server cases by starting the entry file as a child process on a free port (the uncaught-error case on the real entry file, started with a test-only preload from `apps/api/test-support` that throws when the test signals it). Hono's own list is read with `routesHonoReports` of `apps/api/test-support/hono-routes.ts`, as Task 9's test does.
+- Integration, on a started server, over a plain socket: the body limit of Task 10 against a request whose declared length is wrong. The app the real entry file starts has no route that reads a body, so this case runs through a test-only entry file in `apps/api/test-support`: it starts the server the way `server.ts` does, over an app made with `createApp` and a route that reads its body and answers with the number of bytes it received. (The same entry file has a second route, whose error the app fails to answer; it serves the test that a started server then answers an empty 500 and logs only a class — `decisions.md`, entry [2026-12-08][i], point (6).) A body longer than its declared length, a body sent in pieces without a length that passes 100 kilobytes, and a length that is not a number are each either answered `invalid_input` or a bad request, or the connection is closed; in none of them does that route report more than 100 kilobytes. Task 10's own tests could not show this: its body limit compares a declared length without counting, and what then stops the body is the server under it, which this task adds (`decisions.md`, entries [2026-12-08][h] and [2026-12-08][g]).
 
 ---
 
