@@ -1,0 +1,77 @@
+import { describe, expect, it } from 'vitest';
+import type { ConnectedRole } from '../src/db/pool.ts';
+import type { ExpectedSchema } from '../src/db/schema-checks.expected.ts';
+import { APPLICATION_ROLE } from './local-settings.ts';
+import { type Catalogue, findSchemaViolations } from './schema-catalogue.ts';
+
+// A role as the catalogue reader would describe it, written out by hand.
+const applicationRole: ConnectedRole = {
+  name: APPLICATION_ROLE,
+  superuser: false,
+  bypasses_row_level_security: false,
+  creates_roles: false,
+  creates_databases: false,
+  replicates: false,
+  member_of_a_role: false,
+  owns_objects: false,
+};
+
+const rights = [
+  'superuser',
+  'bypasses_row_level_security',
+  'creates_roles',
+  'creates_databases',
+  'replicates',
+  'member_of_a_role',
+  'owns_objects',
+] as const;
+
+const nothingExpected: ExpectedSchema = {
+  exceptions: [],
+  tableGrants: {},
+  columnGrants: {},
+  functions: [],
+};
+
+// A database with nothing in it but the two schemas, and the given application role.
+function catalogueWith(role: ConnectedRole | undefined): Catalogue {
+  return {
+    schemas: ['drizzle', 'public'],
+    relations: [],
+    tables: [],
+    foreignKeys: [],
+    privileges: [],
+    schemaPrivileges: [],
+    functions: [],
+    isolationConditions: {},
+    applicationRole: role,
+  };
+}
+
+describe('findSchemaViolations, on the application role', () => {
+  it('reports nothing for the application role with none of the rights it may not have', () => {
+    expect(findSchemaViolations(catalogueWith(applicationRole), nothingExpected)).toEqual([]);
+  });
+
+  it.each(rights)('reports the role by name, and "%s", when it holds that right', (right) => {
+    const role = { ...applicationRole, [right]: true };
+
+    expect(findSchemaViolations(catalogueWith(role), nothingExpected)).toEqual([
+      `the application role ${APPLICATION_ROLE} has a right it may not have: ${right}`,
+    ]);
+  });
+
+  it('reports an application role the catalogue does not hold', () => {
+    expect(findSchemaViolations(catalogueWith(undefined), nothingExpected)).toEqual([
+      `the application role ${APPLICATION_ROLE} does not exist`,
+    ]);
+  });
+
+  it('reports a role whose answer lacks a right, though it names none it holds', () => {
+    const { owns_objects: _missing, ...answer } = applicationRole;
+
+    expect(findSchemaViolations(catalogueWith(answer as ConnectedRole), nothingExpected)).toEqual([
+      `the application role ${APPLICATION_ROLE} is not accepted as the application role`,
+    ]);
+  });
+});
