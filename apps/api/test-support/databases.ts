@@ -1,4 +1,6 @@
 import { escapeIdentifier, type Pool } from 'pg';
+import { createDatabase, type Database, type OrganisationSource } from '../src/db/database.ts';
+import { mintOrganisationRef } from '../src/db/organisation-ref.ts';
 import { createOwnerPool } from '../src/db/owner-pool.ts';
 import { createAppPool } from '../src/db/pool.ts';
 import { writeLog } from '../src/log.ts';
@@ -44,6 +46,7 @@ export function workerAppUrl(): string {
 
 let ownerPool: Pool | undefined;
 let appPool: Pool | undefined;
+let appDatabase: Database | undefined;
 
 /** The owner role's pool on this worker's database, which row-level security does not bind. */
 export function workerOwnerPool(): Pool {
@@ -59,10 +62,22 @@ export function workerAppPool(): Pool {
   return appPool;
 }
 
+/** The application-role `Database` on this worker's database, over `workerAppPool()`. */
+export function workerDatabase(): Database {
+  appDatabase ??= createDatabase(workerAppPool());
+  return appDatabase;
+}
+
+/** The source `inOrganisation` takes, for an organisation `makeOrganisation` returned. */
+export function organisationSource(organisation: { readonly id: string }): OrganisationSource {
+  return { organisation: mintOrganisationRef(organisation.id) };
+}
+
 export async function closeWorkerConnections(): Promise<void> {
   const pools = [ownerPool, appPool];
   ownerPool = undefined;
   appPool = undefined;
+  appDatabase = undefined;
   await Promise.all(pools.map((pool) => pool?.end()));
 }
 
