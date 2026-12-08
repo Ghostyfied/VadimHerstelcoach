@@ -242,9 +242,10 @@ run browser tests.
 
 ## Task 9: The HTTP app — errors, request id, request log, route helper
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
 **Class:** C3 +security
 **Reviewers (declared):** tqg, pg, sc, sr
+**Cost:** class=C3+security · reviewers=tqg,pg,sc,sr · promotions=0 · waivers=0 · dispatches=8 · runtime=n/a
 **Files affected:**
 - `apps/api/src/http/create-app.ts`, `routes.ts`, `request-id.ts`, `request-log.ts` (new)
 - `apps/api/src/http/create-app.test.ts`, `routes.test.ts` (new)
@@ -270,6 +271,7 @@ run browser tests.
 **Files affected:**
 - `apps/api/src/http/cross-site-check.ts`, `apps/api/src/http/cross-site-check.test.ts` (new)
 - `apps/api/src/http/create-app.ts`, `apps/api/src/http/create-app.test.ts` (modified)
+- `apps/api/test-support/hono-routes.ts` (modified: the number of handlers `createApp` puts on every path before any route, which this task raises)
 
 **Acceptance criteria:**
 - A body over 100 kilobytes is answered `invalid_input`, with and without a declared length; a body under it reaches the handler.
@@ -300,7 +302,7 @@ run browser tests.
 - `.env.example` parses with `loadConfig`, agrees with `local-settings.ts` on the database's address for an environment without `LOCAL_DATABASE_PORT` (the test passes one), has `PUBLIC_BASE_URL=http://localhost:5173` and `PORT=3000`, and does not contain `MIGRATION_DATABASE_URL`.
 
 **Test plan:**
-- Unit: the health schema; the `.env.example` cases. Integration: the health route through the in-process app; the server cases by starting the entry file as a child process on a free port (the uncaught-error case through a test-only entry file beside the test that imports the same handlers).
+- Unit: the health schema; the `.env.example` cases. Integration: the health route through the in-process app; the server cases by starting the entry file as a child process on a free port (the uncaught-error case through a test-only entry file beside the test that imports the same handlers). Hono's own list is read with `routesHonoReports` of `apps/api/test-support/hono-routes.ts`, as Task 9's test does.
 
 ---
 
@@ -322,6 +324,7 @@ run browser tests.
 **Test plan:**
 - Unit: reads the real files once; every other case is an example source given as text. If the check fails on the code as built, the code is corrected in this task and the task's files grow by the corrected file.
 - Open question to settle when this task opens: whether the rules also refuse a cast to the application pool's type (`open-questions.md`, "Nothing stops a cast to the application pool's type outside the tests").
+- Open question to settle when this task opens: whether the rules also refuse an error message built from a value (`open-questions.md`, "Nothing keeps a value out of an error's message, which the answer carries").
 
 ---
 
