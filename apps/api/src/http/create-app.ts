@@ -4,7 +4,7 @@ import { bodyLimit } from 'hono/body-limit';
 import type { Config } from '../config.ts';
 import type { Database } from '../db/database.ts';
 import { AppError, InvalidInputError, statusOf } from '../errors.ts';
-import type { Log } from '../log.ts';
+import { errorClass, errorCode, type Log } from '../log.ts';
 import { crossSiteCheck } from './cross-site-check.ts';
 import { requestId } from './request-id.ts';
 import { requestLog } from './request-log.ts';
@@ -42,17 +42,6 @@ function errorsOnly(): MiddlewareHandler<AppEnv> {
       throw thrown instanceof Error ? thrown : new NonErrorThrown();
     }
   };
-}
-
-// A code as PostgreSQL and Node.js give one (`23505`, `ECONNREFUSED`): short, and of capitals,
-// digits and underscores only, so that nothing written by a person can pass as one.
-const shortCode = /^[A-Z0-9_]{1,40}$/;
-
-function codeOf(value: unknown): string | undefined {
-  if (typeof value !== 'object' || value === null || !('code' in value)) {
-    return undefined;
-  }
-  return typeof value.code === 'string' && shortCode.test(value.code) ? value.code : undefined;
 }
 
 function envelope(code: ErrorEnvelope['error']['code'], message: string): ErrorEnvelope {
@@ -101,10 +90,10 @@ export function createApp(deps: AppDependencies): {
     }
     // The class and a short code, its own or that of the error it wraps; never the message: a
     // database error's message carries the statement and its values.
-    const code = codeOf(error) ?? codeOf(error.cause);
+    const code = errorCode(error) ?? errorCode(error.cause);
     log({
       requestId: c.get('requestId'),
-      error: error.constructor.name,
+      error: errorClass(error),
       ...(code === undefined ? {} : { code }),
     });
     return c.json(envelope('unexpected', unexpectedMessage), statusOf('unexpected'));

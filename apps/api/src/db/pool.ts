@@ -1,5 +1,5 @@
 import { type ClientBase, Pool, type QueryConfig } from 'pg';
-import type { Log } from '../log.ts';
+import { errorClass, type Log } from '../log.ts';
 import { applicationRole } from './schema.ts';
 
 /** What the database says about the role a connection logged in as. */
@@ -63,10 +63,6 @@ function exitProcess(): void {
   process.exit(1);
 }
 
-function className(error: unknown): string {
-  return error instanceof Error ? error.constructor.name : typeof error;
-}
-
 declare const appPoolBrand: unique symbol;
 
 /**
@@ -87,7 +83,7 @@ export function createAppPool(
 ): AppPool {
   // Only the class: a database error's message carries the statement and its values.
   const logError = (error: unknown) => {
-    log({ event: 'database connection error', error: className(error) });
+    log({ event: 'database connection error', error: errorClass(error) });
   };
 
   const pool = new Pool({

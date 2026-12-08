@@ -1,7 +1,8 @@
 import { type ChildProcess, spawn } from 'node:child_process';
-import { connect } from 'node:net';
+import { connect, createServer } from 'node:net';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { pathToFileURL } from 'node:url';
 import { healthResponseSchema } from '@herstelcoach/shared';
 import { afterEach, describe, expect, it } from 'vitest';
 import { workerAppUrl } from '../test-support/databases.ts';
@@ -35,9 +36,19 @@ afterEach(async () => {
   await Promise.all(listeners.splice(0).map((listener) => listener.close()));
 });
 
-/** Starts an entry file beside this test on the project's Node.js, with only the given settings. */
-function startEntry(file: string, args: readonly string[], env: Record<string, string>): Started {
-  const child = spawn(process.execPath, [join(import.meta.dirname, file), ...args], {
+// The real entry file, and the two test-only files in test support that start or disturb it.
+const serverEntry = join(import.meta.dirname, 'server.ts');
+const testSupport = join(import.meta.dirname, '..', 'test-support');
+const testServerEntry = join(testSupport, 'test-server.entry.ts');
+const throwOnSignal = pathToFileURL(join(testSupport, 'throw-on-signal.preload.ts')).href;
+
+/** Starts an entry file on the project's Node.js, with only the given settings. */
+function startEntry(
+  file: string,
+  env: Record<string, string>,
+  nodeOptions: readonly string[] = [],
+): Started {
+  const child = spawn(process.execPath, [...nodeOptions, file], {
     env,
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -91,16 +102,29 @@ async function untilListening(started: Started, hostname: string, port: number):
   }
 }
 
-async function startServing(file: string, databaseUrl: string) {
+async function startServing(
+  file: string,
+  databaseUrl: string,
+  more: { env?: Record<string, string>; nodeOptions?: readonly string[] } = {},
+) {
   const settings = await serverSettings(databaseUrl);
-  const started = startEntry(file, [], settings.env);
+  const started = startEntry(file, { ...settings.env, ...more.env }, more.nodeOptions);
   await untilListening(started, settings.hostname, settings.port);
   return { ...started, ...settings, base: `http://${settings.hostname}:${settings.port}` };
 }
 
+/** Every line the process wrote to its log. */
+function logLines(started: Started): unknown[] {
+  return started
+    .stdout()
+    .split('\n')
+    .filter((line) => line !== '')
+    .map((line) => JSON.parse(line));
+}
+
 describe('server.ts, started with node', { timeout: 30_000 }, () => {
   it('answers the health check, and exits successfully on a stop signal', async () => {
-    const server = await startServing('server.ts', workerAppUrl());
+    const server = await startServing(serverEntry, workerAppUrl());
 
     const response = await fetch(`${server.base}/api/health`);
 
@@ -120,7 +144,7 @@ describe('server.ts, started with node', { timeout: 30_000 }, () => {
     // A database that never answers holds the health check for its 2-second limit.
     const database = await neverAnsweringListener(() => reachDatabase());
     listeners.push(database);
-    const server = await startServing('server.ts', database.url);
+    const server = await startServing(serverEntry, database.url);
 
     const answer = fetch(`${server.base}/api/health`);
     await handlerRunning;
@@ -142,7 +166,7 @@ describe('server.ts, started with node', { timeout: 30_000 }, () => {
     const { env } = await serverSettings(workerAppUrl());
     const { PUBLIC_BASE_URL: _left, ...withoutAddress } = env;
 
-    const started = startEntry('server.ts', [], withoutAddress);
+    const started = startEntry(serverEntry, withoutAddress);
 
     expect(await started.exited).toBe(1);
     expect(started.stderr()).toContain('PUBLIC_BASE_URL');
@@ -156,19 +180,58 @@ describe('server.ts, started with node', { timeout: 30_000 }, () => {
     'when an error is %s where nothing catches it, logs its class and not the marker, and exits with a failure status',
     async (_how, how, event) => {
       const marker = `MARKER-UNCAUGHT-${how}-81c4`;
+      // The real entry file, with a preload that throws when it is signalled.
+      const server = await startServing(serverEntry, workerAppUrl(), {
+        env: { THROW_ON_SIGNAL: how, THROW_MARKER: marker },
+        nodeOptions: ['--import', throwOnSignal],
+      });
 
-      const started = startEntry('uncaught.test-entry.ts', [how, marker], {});
+      server.child.kill('SIGUSR2');
 
-      expect(await started.exited).toBe(1);
-      const lines = started
-        .stdout()
-        .trim()
-        .split('\n')
-        .map((line) => JSON.parse(line));
-      expect(lines).toEqual([{ event, error: 'MarkerCarryingError' }]);
-      expect(started.stdout() + started.stderr()).not.toContain(marker);
+      expect(await server.exited).toBe(1);
+      expect(logLines(server)).toEqual([{ event, error: 'MarkerCarryingError' }]);
+      expect(server.stdout() + server.stderr()).not.toContain(marker);
     },
   );
+
+  it('says why, by class and code, when its port is taken, and exits with a failure status', async () => {
+    const settings = await serverSettings(workerAppUrl());
+    const taken = createServer();
+    await new Promise<void>((resolve) => taken.listen(settings.port, settings.hostname, resolve));
+    try {
+      const started = startEntry(serverEntry, settings.env);
+
+      expect(await started.exited).toBe(1);
+      expect(logLines(started)).toEqual([
+        { event: 'server error', error: 'Error', code: 'EADDRINUSE' },
+      ]);
+      expect(started.stderr()).toBe('');
+    } finally {
+      await new Promise<void>((resolve) => taken.close(() => resolve()));
+    }
+  });
+});
+
+describe('a started server whose app fails to answer an error', { timeout: 30_000 }, () => {
+  it('answers 500 with nothing in it, and logs the class of what went wrong and not its message', async () => {
+    const marker = 'MARKER-FETCH-FAILED-3d9e';
+    const server = await startServing(testServerEntry, workerAppUrl(), {
+      env: { LOG_FAILS_WITH: marker },
+    });
+
+    const response = await fetch(`${server.base}/api/log-fails`);
+    const body = await response.text();
+    server.child.kill('SIGTERM');
+    await server.exited;
+
+    expect(response.status).toBe(500);
+    expect(body).toBe('');
+    expect(logLines(server)).toContainEqual({
+      event: 'unhandled fetch error',
+      error: 'MarkerCarryingError',
+    });
+    expect(server.stdout() + server.stderr()).not.toContain(marker);
+  });
 });
 
 type Exchange = {
@@ -267,7 +330,7 @@ describe('the body limit on a started server, for a request whose declared lengt
   const over = 'x'.repeat(limit + 50 * 1024);
 
   it('lets a body of 100 kilobytes with its true length reach the route, which reports it', async () => {
-    const server = await startServing('body-size.test-entry.ts', workerAppUrl());
+    const server = await startServing(testServerEntry, workerAppUrl());
     const host = `${server.hostname}:${server.port}`;
 
     const { responses } = await exchange(server.hostname, server.port, [
@@ -278,6 +341,21 @@ describe('the body limit on a started server, for a request whose declared lengt
     expect(responses.map(({ status }) => status)).toEqual([200]);
     expect(JSON.parse(responses[0]?.body ?? '')).toEqual({ received: limit });
     expect(await bodiesReceived(server)).toEqual([limit]);
+  });
+
+  it('lets a body sent in pieces without a length, under 100 kilobytes, reach the route whole', async () => {
+    const server = await startServing(testServerEntry, workerAppUrl());
+    const host = `${server.hostname}:${server.port}`;
+    const size = 50 * 1024;
+
+    const { responses } = await exchange(server.hostname, server.port, [
+      head(host, 'Transfer-Encoding: chunked'),
+      ...chunked(size),
+    ]);
+
+    expect(responses.map(({ status }) => status)).toEqual([200]);
+    expect(JSON.parse(responses[0]?.body ?? '')).toEqual({ received: size });
+    expect(await bodiesReceived(server)).toEqual([size]);
   });
 
   it.each<[string, (host: string) => string[]]>([
@@ -291,7 +369,7 @@ describe('the body limit on a started server, for a request whose declared lengt
     ],
     ['a length that is not a number', (host) => [head(host, 'Content-Length: abc'), over]],
   ])('refuses %s, and the route never receives more than 100 kilobytes', async (_case, pieces) => {
-    const server = await startServing('body-size.test-entry.ts', workerAppUrl());
+    const server = await startServing(testServerEntry, workerAppUrl());
 
     const { responses, closedByServer } = await exchange(
       server.hostname,
