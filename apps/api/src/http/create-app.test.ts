@@ -40,6 +40,9 @@ async function envelopeOf(response: Response) {
   return errorEnvelopeSchema.parse(await response.json());
 }
 
+// What the cross-site request check asks of a request that is not a GET or HEAD.
+const fromOwnApp = { 'Content-Type': 'application/json', Origin: config.publicBaseUrl };
+
 describe('createApp — errors', () => {
   const errorCases = [
     { name: 'NotSignedInError', error: NotSignedInError, code: 'not_signed_in', status: 401 },
@@ -78,7 +81,7 @@ describe('createApp — errors', () => {
   it('answers a known path with another method with not_found in the shared shape', async () => {
     const { app } = build([defineRoutes().public('GET', '/things', (c) => c.json({}))]);
 
-    const response = await app.request('/api/things', { method: 'DELETE' });
+    const response = await app.request('/api/things', { method: 'DELETE', headers: fromOwnApp });
 
     expect(response.status).toBe(404);
     expect((await envelopeOf(response)).error.code).toBe('not_found');
@@ -183,7 +186,7 @@ describe('createApp — what an unexpected error leaves in the log', () => {
     });
     const { app } = build([routes], capture.log);
 
-    const response = await app.request('/api/notes', { method: 'POST' });
+    const response = await app.request('/api/notes', { method: 'POST', headers: fromOwnApp });
 
     expect(response.status).toBe(500);
     expect(await response.text()).not.toContain(marker);
@@ -268,7 +271,7 @@ describe('createApp — request log', () => {
 
     const response = await app.request('/api/things/marker-path-7f2a?search=marker-query-7f2a', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Note': 'marker-header-7f2a' },
+      headers: { ...fromOwnApp, 'X-Note': 'marker-header-7f2a' },
       body: JSON.stringify({ text: 'marker-body-7f2a' }),
     });
 
@@ -307,8 +310,8 @@ describe('createApp — request log', () => {
     );
 
     await app.request('/api/nothing-here/marker-unmatched-5d1e');
-    await app.request('/api/things', { method: 'PUT' });
-    await app.request('/api/things', { method: 'MARKER-METHOD-77AB' });
+    await app.request('/api/things', { method: 'PUT', headers: fromOwnApp });
+    await app.request('/api/things', { method: 'MARKER-METHOD-77AB', headers: fromOwnApp });
 
     expect(capture.entries).toEqual([
       expect.objectContaining({ method: 'GET', route: 'unmatched', status: 404 }),
@@ -317,6 +320,83 @@ describe('createApp — request log', () => {
     ]);
     expect(JSON.stringify(capture.entries)).not.toContain('MARKER-METHOD-77AB');
     expect(JSON.stringify(capture.entries)).not.toContain('marker-unmatched-5d1e');
+  });
+});
+
+describe('createApp — body limit', () => {
+  const limit = 100 * 1024;
+
+  /** A route that records the length of each body it receives. */
+  function buildReceiver() {
+    const received: number[] = [];
+    const routes = defineRoutes().public('POST', '/things', async (c) => {
+      received.push((await c.req.text()).length);
+      return c.json({}, 201);
+    });
+    return { app: build([routes]).app, received };
+  }
+
+  function declared(size: number): RequestInit {
+    return {
+      method: 'POST',
+      headers: { ...fromOwnApp, 'Content-Length': String(size) },
+      body: 'x'.repeat(size),
+    };
+  }
+
+  // A body sent in pieces, with no length declared beforehand.
+  function undeclared(size: number): RequestInit {
+    const piece = 'x'.repeat(1024);
+    let left = size;
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (left === 0) {
+          controller.close();
+          return;
+        }
+        const next = piece.slice(0, Math.min(left, piece.length));
+        left -= next.length;
+        controller.enqueue(new TextEncoder().encode(next));
+      },
+    });
+    return { method: 'POST', headers: fromOwnApp, body, duplex: 'half' } as RequestInit;
+  }
+
+  it.each([
+    ['declared', declared],
+    ['not declared', undeclared],
+  ])('answers a body over 100 kilobytes, its length %s, with invalid_input', async (_how, init) => {
+    const { app, received } = buildReceiver();
+
+    const response = await app.request('/api/things', init(limit + 1));
+
+    expect(response.status).toBe(400);
+    expect((await envelopeOf(response)).error.code).toBe('invalid_input');
+    expect(received).toEqual([]);
+  });
+
+  it.each([
+    ['declared', declared],
+    ['not declared', undeclared],
+  ])('lets a body of 100 kilobytes, its length %s, reach the handler whole', async (_how, init) => {
+    const { app, received } = buildReceiver();
+
+    const response = await app.request('/api/things', init(limit));
+
+    expect(response.status).toBe(201);
+    expect(received).toEqual([limit]);
+  });
+
+  it('checks the size of a body before where it comes from', async () => {
+    const { app, received } = buildReceiver();
+
+    const response = await app.request('/api/things', {
+      method: 'POST',
+      body: 'x'.repeat(limit + 1),
+    });
+
+    expect((await envelopeOf(response)).error.code).toBe('invalid_input');
+    expect(received).toEqual([]);
   });
 });
 

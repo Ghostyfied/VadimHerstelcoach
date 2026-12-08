@@ -1,8 +1,9 @@
 /**
  * How many handlers `createApp` puts on every path before any route: the request id, the
- * request log, and the guard that turns a thrown value that is not an error into one.
+ * request log, the guard that turns a thrown value that is not an error into one, the body limit
+ * and the cross-site request check.
  */
-const createAppMiddleware = 3;
+const createAppMiddleware = 5;
 
 type ReportedRoute = { method: string; path: string };
 
