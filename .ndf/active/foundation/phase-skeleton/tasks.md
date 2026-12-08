@@ -220,9 +220,10 @@ run browser tests.
 
 ## Task 8: The schema checks
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
 **Class:** C1 +security
 **Reviewers (declared):** tqg, sr
+**Cost:** class=C3+security · reviewers=tqg,pg,sc,sr · promotions=2 · waivers=0 · dispatches=11 · runtime=n/a
 **Files affected:**
 - `apps/api/test-support/schema-catalogue.ts` (new)
 - `apps/api/src/db/schema-checks.expected.ts`, `apps/api/src/db/schema-checks.int.test.ts` (new)

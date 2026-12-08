@@ -161,12 +161,15 @@ The `unit` project runs `*.test.ts` in `apps/api` and `packages/shared` in Node.
 One table, as `cross-phase.md` (Design, Data model) defines it: `organisations` — `id` (random UUID), `name`, `time_zone` (default `Europe/Amsterdam`). Row-level security enabled, not forced; one policy for the application role with the reading and the writing condition on `id`. The application role is granted `SELECT` on it and nothing else.
 
 **What the schema checks read** (S10; the rules of `cross-phase.md`, Design, Data model, Schema checks, made exact):
-- *Schemas.* Besides PostgreSQL's own, the database holds the schemas `public` and `drizzle` and no other. `public` holds tables with their indexes and sequences, and no view of either kind. The application role has no privilege on `drizzle` and may not create anything in `public`.
-- *Every table in `public`,* bar the named exceptions: row-level security enabled; exactly one policy, permissive, for every command, for the application role alone, whose reading and writing conditions both equal the one expression of the policy helper on the table's isolation column — `id` on `organisations`, `organisation_id` on every other table, where that column is a `uuid` and not null.
+- *Schemas.* Besides PostgreSQL's own, the database holds the schemas `public` and `drizzle` and no other. `public` holds tables with their indexes and sequences, and no view of either kind. The application role has no privilege on `drizzle`, may not create anything in `public`, and may not create schemas in the database.
+- *Every table in `public`,* bar the named exceptions, each of which must name a table that exists: row-level security enabled; exactly one policy, permissive, for every command, for the application role alone, whose reading and writing conditions both equal the one expression of the policy helper on the table's isolation column — `id` on `organisations`, `organisation_id` on every other table, where that column is a `uuid` and not null.
 - *Foreign keys* between organisation tables include the organisation.
-- *Grants.* The application role's privileges on tables and on single columns are exactly those on the list; no privilege on any table is granted to everyone.
-- *Functions.* The functions in `public` are exactly those on the list, each marked as `SECURITY DEFINER` or not, with who may execute it.
-- *The application role.* Not a superuser; may not bypass row-level security, create roles or databases, or replicate; a member of no role; owns no object.
+- *Grants.* The application role's privileges on tables and on single columns are exactly those on the list, and it may pass none of them on; no privilege on any table is granted to everyone.
+- *Functions.* The functions in `public` are exactly those on the list, each marked as `SECURITY DEFINER` or not, with who may execute it. A `SECURITY DEFINER` function is owned by the owner role and carries the fixed `search_path` of `pg_catalog, pg_temp`; this is a rule of the checks, not something a list entry states.
+- *Stored settings.* No setting is stored for the application role, or for every role in the database.
+- *The application role.* Not a superuser; may not bypass row-level security, create roles or databases, or replicate; a member of no role; owns no object. The statement that reads this is the one the server's connection check uses (`roleQuery` in `apps/api/src/db/pool.ts`), and `isApplicationRole` judges the answer.
+
+What the checks do not read is listed in `decisions.md`, entry [2026-12-08][c].
 
 In this phase the expected description is: one table, no exception, no function.
 
