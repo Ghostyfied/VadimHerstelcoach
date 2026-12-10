@@ -26,6 +26,39 @@ describe('the web app build and server settings', () => {
     expect(apiTarget(config.preview?.proxy)?.target).toBe('http://127.0.0.1:3100');
   });
 
+  it('forwards /api to the default when API_URL is empty', () => {
+    const config = webConfig({ API_URL: '' });
+
+    expect(apiTarget(config.server?.proxy)?.target).toBe('http://127.0.0.1:3000');
+    expect(apiTarget(config.preview?.proxy)?.target).toBe('http://127.0.0.1:3000');
+  });
+
+  it.each(['http://localhost:3100', 'http://[::1]:3100'])('accepts API_URL=%s', (value) => {
+    const config = webConfig({ API_URL: value });
+
+    expect(apiTarget(config.server?.proxy)?.target).toBe(value);
+  });
+
+  it.each([
+    'https://127.0.0.1:3000',
+    'http://example.com:3000',
+    'http://127.0.0.1.example.com',
+    'not an address',
+  ])('refuses API_URL=%s, naming the setting and not its value', (value) => {
+    let refusal: unknown;
+    try {
+      webConfig({ API_URL: value });
+    } catch (error) {
+      refusal = error;
+    }
+
+    expect(refusal).toBeInstanceOf(Error);
+    const message = (refusal as Error).message;
+    expect(message).toContain('API_URL');
+    expect(message).toContain('http address on this machine');
+    expect(message).not.toContain(value);
+  });
+
   it('leaves the request as the browser sent it', () => {
     const config = webConfig({});
 

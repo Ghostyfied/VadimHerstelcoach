@@ -68,6 +68,26 @@ describe('LanguageProvider', () => {
     );
   });
 
+  it('starts in the browser preference when the browser refuses to read its storage', () => {
+    prefer(['en-GB']);
+    localStorage.setItem('herstelcoach.language', 'nl');
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new DOMException('The operation is insecure.', 'SecurityError');
+    });
+
+    render(
+      <LanguageProvider>
+        <ShowsText textKey="errors.unexpected" />
+        <ShowsLanguage />
+      </LanguageProvider>,
+    );
+
+    expect(screen.getByTestId('text')).toHaveTextContent(
+      createTranslator('en').t('errors.unexpected'),
+    );
+    expect(screen.getByTestId('language')).toHaveTextContent('en');
+  });
+
   it('fails the render of a component that asks for an unknown key', () => {
     prefer(['nl-NL']);
     vi.spyOn(console, 'error').mockImplementation(() => {});

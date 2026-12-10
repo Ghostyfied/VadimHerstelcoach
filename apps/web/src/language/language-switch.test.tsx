@@ -53,6 +53,31 @@ describe('LanguageSwitch', () => {
     expect(document.title).toBe(english.t('app.title'));
   });
 
+  it('still switches for this visit when the browser refuses to store the choice', async () => {
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('The quota has been exceeded.', 'QuotaExceededError');
+    });
+    const uncaught: unknown[] = [];
+    const onError = (event: ErrorEvent) => {
+      uncaught.push(event.error);
+      event.preventDefault();
+    };
+    window.addEventListener('error', onError);
+    try {
+      renderPage();
+
+      await userEvent.click(screen.getByRole('button', { name: dutch.t('language.switch') }));
+
+      expect(uncaught).toEqual([]);
+      expect(screen.getByTestId('text')).toHaveTextContent(english.t('errors.unexpected'));
+      expect(screen.getByRole('button')).toHaveTextContent(english.t('language.switch'));
+      expect(document.documentElement.lang).toBe('en');
+      expect(document.title).toBe(english.t('app.title'));
+    } finally {
+      window.removeEventListener('error', onError);
+    }
+  });
+
   it('switches back on a second press', async () => {
     renderPage();
 

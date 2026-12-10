@@ -13,6 +13,23 @@ import { pickLanguage } from './pick-language.ts';
 
 const storageKey = 'herstelcoach.language';
 
+// A browser that blocks storage throws on reading and writing it, and on a write when it is full.
+function readStoredLanguage(): string | null {
+  try {
+    return localStorage.getItem(storageKey);
+  } catch {
+    return null;
+  }
+}
+
+function storeLanguage(language: Language): void {
+  try {
+    localStorage.setItem(storageKey, language);
+  } catch {
+    // The choice then holds for this visit only.
+  }
+}
+
 interface LanguageContextValue {
   language: Language;
   setLanguage: (language: Language) => void;
@@ -21,9 +38,7 @@ interface LanguageContextValue {
 const LanguageContext = createContext<LanguageContextValue | null>(null);
 
 export function LanguageProvider({ children }: { children: ReactNode }) {
-  const [picked] = useState(() =>
-    pickLanguage(navigator.languages, localStorage.getItem(storageKey)),
-  );
+  const [picked] = useState(() => pickLanguage(navigator.languages, readStoredLanguage()));
   const [translator] = useState(() => createTranslator(picked));
   const [language, setCurrentLanguage] = useState(picked);
 
@@ -35,7 +50,7 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
   const setLanguage = useCallback(
     (next: Language) => {
       void translator.changeLanguage(next);
-      localStorage.setItem(storageKey, next);
+      storeLanguage(next);
       setCurrentLanguage(next);
     },
     [translator],
