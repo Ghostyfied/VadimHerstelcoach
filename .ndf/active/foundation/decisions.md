@@ -1,5 +1,15 @@
 <!-- Append new entries at top. Newest first. -->
 
+## [2026-12-10][g] — K2 correction: phase-skeleton design.md and tasks.md — the browser tests start the server's own program, by the owner's ruling [affects: phase-skeleton, phase-sign-in, phase-people-and-teams]
+
+**Author:** ghosty
+**Decision.** The browser tests start the server's own program, `apps/api/src/server.ts`. Before it, in the same command, `e2e/prepare-database.ts` applies the migrations to the browser-test database and empties it. `e2e/start-api.ts`, which did both and then started a server it had put together itself from `buildApp` and `startServer`, goes. The `exports` of `apps/api/package.json` list test support and `src/cli/migrate.ts` and no other file of `src`.
+**Supersedes in part:** [2026-12-10][f], points (4) and (7): the browser tests no longer put a server together, and the package's `exports` no longer list the files that needed.
+**Rationale.** On `[foundation/skeleton][task-16]` simplicity-challenger found that the start written for the tests copies `main` of `server.ts` without its handling of unusable settings, so the browser tests never ran the real entry file and a later step added to `main` would be silently missing from them; and that the separate process the copy was built around buys nothing, because the migration command and `emptyTables(name)` each end their owner connection themselves. plan-guardian found the code followed the plan and that point (7) of entry [2026-12-10][f] was a choice of /implement's recorded under a rung that involves no one else. Two reviewers on two sides of one sentence of the plan is the owner's to settle: asked on 2026-12-10 whether the browser tests should start the real server program or keep the copy, the owner chose the real program. That is the whole of the ruling. How it is carried out — the file `prepare-database.ts`, the two steps in one command, and `exports` that keep only `src/cli/migrate.ts` — is /implement's proposal, taken from simplicity-challenger's finding.
+**Alternatives considered.** Keeping the copy, as built and as the plan described it — the owner's other option. A relative path from `e2e` into `apps/api/src` in place of `exports`, which entry [2026-12-10][f] had weighed for the files the copy needed.
+**Impact.** `phase-skeleton/design.md` (the `e2e` file list; Test support: its opening sentence and `databases.ts`; Browser tests), `phase-skeleton/tasks.md` (Task 16: Files affected and first criterion). The file list of Task 16 also names `packages/shared/src/zod-settings.ts`, which the task's first commit added. The code follows in the task's fix commit. For later phases: a step added to the server's start is exercised by the browser tests without a change in `e2e`; a setting that becomes required is given to the server in `e2e/playwright.config.ts`.
+**Open questions created.** none
+
 ## [2026-12-10][f] — K1 correction: phase-skeleton spec.md, design.md and tasks.md — what Tasks 16 and 17 were left to settle when they opened [affects: phase-skeleton]
 
 **Author:** /implement (ghosty session)
@@ -15,6 +25,7 @@
 **Alternatives considered.** A requirement of its own for the pin; leaving the two success criteria to the phase's close, where the fresh-checkout check runs the commands but reads neither the coverage report's list nor the write gate.
 **Impact.** `phase-skeleton/spec.md` (S1), `phase-skeleton/design.md` (Test support, `databases.ts`; Browser tests), `phase-skeleton/tasks.md` (Task 16's criteria and test plan; Task 17's criteria). The open question "What Task 16 meets in the web app as built" is in `open-questions-resolved.md`; five parked notes are answered and taken off the list. planning-quality's check of this correction (three MEDIUM, four LOW) was answered in the same pass: Task 17's criterion names `main`, a clone of this repository, the script `.claude/hooks/plan-check.sh` and its exit status 2 — the script lets a `fix/` branch through and needs the repository's own hook settings, so "a branch of another shape" could have shown no refusal; point (7); the positions in point (6); the two rows of the coverage map at the top of `tasks.md`; the design's sentence on console errors; the date in the citation of entry [2026-12-06][g]. Two LOW notes are parked.
 **Open questions created.** none
+**Superseded in part by:** [2026-12-10][g] — points (4) and (7): the browser tests start the server's own program and the `exports` list `src/cli/migrate.ts` only.
 
 ## [2026-12-10][e] — K1 correction: phase-skeleton design.md and tasks.md, and testing.md — the API client and the start page as Task 15 built them, with one known limit kept by the owner [affects: phase-skeleton, phase-sign-in, phase-people-and-teams, phase-hosting]
 
