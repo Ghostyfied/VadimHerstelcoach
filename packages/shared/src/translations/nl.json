@@ -5,6 +5,10 @@
   "language": {
     "switch": "English"
   },
+  "notFound": {
+    "heading": "Deze pagina bestaat niet",
+    "toStart": "Naar de startpagina"
+  },
   "errors": {
     "not_signed_in": "Je bent niet ingelogd.",
     "not_found": "Dit is niet gevonden.",

@@ -1,4 +1,5 @@
 import { useTranslation } from 'react-i18next';
+import { Button } from '../ui/button.tsx';
 import { useLanguage } from './language-provider.tsx';
 
 export function LanguageSwitch() {
@@ -7,8 +8,8 @@ export function LanguageSwitch() {
   const other = language === 'nl' ? 'en' : 'nl';
 
   return (
-    <button type="button" onClick={() => setLanguage(other)}>
+    <Button variant="secondary" onClick={() => setLanguage(other)}>
       {t('language.switch')}
-    </button>
+    </Button>
   );
 }

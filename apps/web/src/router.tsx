@@ -1,4 +1,10 @@
-import { createBrowserRouter } from 'react-router';
-import { LanguageSwitch } from './language/language-switch.tsx';
+import type { RouteObject } from 'react-router';
+import { PublicLayout } from './layouts/public-layout.tsx';
+import { NotFoundPage } from './screens/not-found/not-found-page.tsx';
 
-export const router = createBrowserRouter([{ path: '/', element: <LanguageSwitch /> }]);
+export const routes: RouteObject[] = [
+  {
+    element: <PublicLayout />,
+    children: [{ index: true }, { path: '*', element: <NotFoundPage /> }],
+  },
+];

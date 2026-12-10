@@ -1,0 +1,23 @@
+/* The look's values. Every other style sheet reads these and states no colour, font size or radius of its own. */
+:root {
+  --colour-brand: rgb(15, 95, 102);
+  --colour-on-brand: rgb(255, 255, 255);
+  --colour-ink: rgb(28, 33, 38);
+  --colour-surface: rgb(255, 255, 255);
+  --colour-line: rgb(231, 233, 236);
+
+  --font-family: "Figtree", system-ui, sans-serif;
+  --font-size-body: 15px;
+  --line-height-body: 1.5;
+  --font-size-app-name: 18px;
+  --font-size-button: 13px;
+  --font-size-heading: 22px;
+  --font-weight-strong: 600;
+
+  --border-width: 1px;
+  --radius-button: 9px;
+  --radius-panel: 16px;
+  --panel-padding-block: 18px;
+  --panel-padding-inline: 20px;
+  --top-bar-height: 60px;
+}

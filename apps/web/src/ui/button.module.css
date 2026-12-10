@@ -1,0 +1,23 @@
+.button {
+  display: inline-flex;
+  align-items: center;
+  padding: 6px 11px;
+  border: var(--border-width) solid;
+  border-radius: var(--radius-button);
+  font-size: var(--font-size-button);
+  font-weight: var(--font-weight-strong);
+  line-height: 1.2;
+  cursor: pointer;
+}
+
+.primary {
+  border-color: var(--colour-brand);
+  background: var(--colour-brand);
+  color: var(--colour-on-brand);
+}
+
+.secondary {
+  border-color: var(--colour-line);
+  background: var(--colour-surface);
+  color: var(--colour-ink);
+}
