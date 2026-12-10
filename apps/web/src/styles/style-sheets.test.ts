@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { join, relative } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 const webRoot = join(import.meta.dirname, '..', '..');
@@ -19,8 +19,110 @@ function styleSheetsUnderSource(): string[] {
     .sort();
 }
 
+// The lint test writes a component into src for a moment, so a listed file may be gone when read.
+function componentsImportingSheets(): Array<{ path: string; source: string }> {
+  const components: Array<{ path: string; source: string }> = [];
+  const files = readdirSync(sourceRoot, { recursive: true, encoding: 'utf8' })
+    .filter((path) => /\.tsx?$/.test(path) && !/\.test\.tsx?$/.test(path))
+    .sort();
+  for (const file of files) {
+    const path = join(sourceRoot, file);
+    let source: string;
+    try {
+      source = readFileSync(path, 'utf8');
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+        continue;
+      }
+      throw error;
+    }
+    if (anySheetNamed.test(source)) {
+      components.push({ path, source });
+    }
+  }
+  return components;
+}
+
 function withoutComments(css: string): string {
   return css.replace(/\/\*[\s\S]*?\*\//g, '');
+}
+
+const anySheetNamed = /['"][^'"]+\.module\.css['"]/;
+
+function sheetImport(): RegExp {
+  return /import\s+([A-Za-z_$][\w$]*)\s+from\s+['"]([^'"]+\.module\.css)['"]/g;
+}
+
+/** The class selectors a style sheet defines, in any of its rules. */
+function classesOf(css: string): Set<string> {
+  const classes = new Set<string>();
+  for (const [, selector] of withoutComments(css).matchAll(/([^{};]*)\{/g)) {
+    for (const [, name] of (selector ?? '').matchAll(/\.(-?[_a-zA-Z][\w-]*)/g)) {
+      classes.add(name ?? '');
+    }
+  }
+  return classes;
+}
+
+// `styles[variant]` is resolved through the string-literal union the file gives `variant`.
+function namesOfKey(key: string, source: string): string[] | undefined {
+  const literal = /^(['"])([^'"]*)\1$/.exec(key);
+  if (literal) {
+    return [literal[2] ?? ''];
+  }
+  if (!/^[A-Za-z_$][\w$]*$/.test(key)) {
+    return undefined;
+  }
+  const union = new RegExp(
+    `(?<![\\w$])${key}\\??\\s*:\\s*((?:'[^']*'|"[^"]*")(?:\\s*\\|\\s*(?:'[^']*'|"[^"]*"))*)`,
+  ).exec(source);
+  return union
+    ? [...(union[1] ?? '').matchAll(/(['"])([^'"]*)\1/g)].map((m) => m[2] ?? '')
+    : undefined;
+}
+
+/**
+ * The class names a component reads from the style sheets it imports that the sheet does not
+ * define, and the reads by a computed name it cannot list.
+ */
+function classReadsMissing(source: string, sheetOf: (specifier: string) => string): string[] {
+  const missing: string[] = [];
+  const named = source.match(new RegExp(anySheetNamed, 'g'))?.length ?? 0;
+  if (named !== [...source.matchAll(sheetImport())].length) {
+    missing.push('a style sheet is imported other than as `import <name> from`');
+  }
+  for (const [, name, specifier] of source.matchAll(sheetImport())) {
+    const defined = classesOf(sheetOf(specifier ?? ''));
+    const reads = new RegExp(
+      `(?<![\\w$.])${(name ?? '').replaceAll('$', '\\$')}(?:\\.([A-Za-z_$][\\w$]*)|\\[\\s*([^\\]]*?)\\s*\\])`,
+      'g',
+    );
+    for (const [read, dotted, key] of source.matchAll(reads)) {
+      const names = dotted === undefined ? namesOfKey(key ?? '', source) : [dotted];
+      if (names === undefined) {
+        missing.push(`${read} reads a class by a name that cannot be listed (${specifier})`);
+        continue;
+      }
+      for (const className of names.filter((each) => !defined.has(each))) {
+        missing.push(`.${className} read as ${read} is not in ${specifier}`);
+      }
+    }
+  }
+  return missing;
+}
+
+/** The declarations of the rule whose selector is exactly `.<className>`, in their order. */
+function ruleOf(css: string, className: string): Declaration[] {
+  const rule = new RegExp(`(?:^|[{};])\\s*\\.${className}\\s*\\{([^{}]*)\\}`).exec(
+    withoutComments(css),
+  );
+  expect(rule, `.${className} has a rule of its own`).not.toBeNull();
+  return declarationsOf(rule?.[1] ?? '');
+}
+
+/** The value of the last declaration in a rule that sets one of the given properties. */
+function lastValueOf(declarations: Declaration[], properties: string[]): string | undefined {
+  return declarations.filter(({ property }) => properties.includes(property)).at(-1)?.value;
 }
 
 interface Declaration {
@@ -28,15 +130,21 @@ interface Declaration {
   value: string;
 }
 
-// A declaration starts after `{` or `;` and ends at `;` or `}`; a selector ends at `{` and never matches.
+// A declaration starts after `{`, `;` or a nested rule's `}` and ends at `;` or `}`; a selector ends
+// at `{` and never matches.
 function declarationsOf(css: string): Declaration[] {
-  const pattern = /(?<=^|[{;])\s*(--[\w-]+|[a-z][a-z-]*)\s*:\s*([^;{}]*?)\s*(?=[;}])/g;
-  return [...withoutComments(css).matchAll(pattern)].map((match) => ({
-    property: (match[1] ?? '').toLowerCase(),
-    value: match[2] ?? '',
-  }));
+  const pattern = /(?<=^|[{;}])\s*(--[\w-]+|-?[a-z][a-z0-9-]*)\s*:\s*([^;{}]*?)\s*(?=[;}])/gi;
+  return [...withoutComments(css).matchAll(pattern)].map((match) => {
+    const property = match[1] ?? '';
+    return {
+      property: property.startsWith('--') ? property : property.toLowerCase(),
+      value: match[2] ?? '',
+    };
+  });
 }
 
+const colourLiteral =
+  /#[0-9a-f]{3,8}\b|(?<![\w-])(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color|color-mix)\(/i;
 const colourOnly = /(^|-)color$|^(fill|stroke)$/;
 const colourShorthand =
   /^(background|border(-(top|right|bottom|left|block|inline)(-(start|end))?)?|outline|box-shadow|text-shadow|text-decoration|column-rule)$/;
@@ -71,6 +179,7 @@ function findLiteralValues(css: string): string[] {
     const words = wordsBesideTokens(value);
     const literal =
       property.startsWith('--') ||
+      colourLiteral.test(value) ||
       (property === 'font' && value.trim() !== 'inherit') ||
       (sizeOnly.test(property) && words.some((word) => word !== 'inherit')) ||
       (colourOnly.test(property) &&
@@ -109,6 +218,25 @@ describe('the checker of literal values', () => {
     ['a token of its own', '.a { --colour-local: red; color: var(--colour-local); }'],
     ['a declaration inside a nested rule', '@media (width > 1px) { .a:hover { color: red } }'],
     ['an important literal', '.a { color: red !important; }'],
+    ['a declaration after a nested rule', '.a { &:hover { color: inherit } background: #fff; }'],
+    ['a property written in capitals', '.a { COLOR: #fff; }'],
+    ['a vendor-prefixed property', '.a { -webkit-text-fill-color: #fff; }'],
+    ['a colour in an outline', '.a { outline: 2px solid #000; }'],
+    ['an hsl colour', '.a { color: hsl(180 50% 30%); }'],
+    ['an oklch colour', '.a { color: oklch(50% 0.1 200); }'],
+    ['a colour mix', '.a { color: color-mix(in srgb, var(--colour-brand), white); }'],
+    ['a colour of one border side', '.a { border-top-color: #000; }'],
+    ['a fill', '.a { fill: rgb(0 0 0); }'],
+    ['a stroke', '.a { stroke: black; }'],
+    ['a text shadow', '.a { text-shadow: 0 1px 0 #000; }'],
+    ['a gradient in a background image', '.a { background-image: linear-gradient(#fff, #000); }'],
+    ['a colour in a border image', '.a { border-image: linear-gradient(#fff, #000) 1; }'],
+    ['a colour in a mask', '.a { mask: linear-gradient(rgb(0 0 0), transparent); }'],
+    ['a colour in a filter', '.a { filter: drop-shadow(0 1px 2px #000); }'],
+    [
+      'a colour in a value over two lines',
+      '.a {\n  background-image:\n    linear-gradient(\n      #fff,\n      #000\n    );\n}',
+    ],
   ])('reports %s', (_, css) => {
     expect(findLiteralValues(css)).toHaveLength(1);
   });
@@ -118,7 +246,10 @@ describe('the checker of literal values', () => {
       .a:focus-visible { outline: 2px solid var(--colour-brand); outline-offset: 2px; }
       .b { border: var(--border-width) solid var(--colour-line); border-radius: var(--radius-button); }
       .c { font: inherit; color: inherit; background: none; font-size: var(--font-size-button); }
-      .d { padding: 6px 11px; display: flex; font-weight: var(--font-weight-strong); }`;
+      .d { padding: 6px 11px; display: flex; font-weight: var(--font-weight-strong); }
+      .e { color: currentColor; border-color: transparent; }
+      .f { border: 0; } .g { border: none; }
+      .h { &:hover { text-decoration: underline } background-image: none; }`;
 
     expect(findLiteralValues(css)).toEqual([]);
   });
@@ -164,6 +295,78 @@ describe('the style sheets under apps/web/src', () => {
     const base = withoutComments(readFileSync(join(sourceRoot, 'styles', 'base.css'), 'utf8'));
 
     expect(base).toMatch(/:focus-visible\s*\{[^}]*outline:[^;}]*var\(--colour-brand\)/);
+  });
+});
+
+describe('the checker of class reads', () => {
+  const sheet =
+    '.button { display: flex; }\n.primary { color: inherit; }\n.wide :focus-visible { }';
+  const component = (body: string) =>
+    `import styles from './x.module.css';\ninterface P { variant: 'primary' | 'secondary' }\n${body}`;
+
+  it('reports a class the sheet does not define, by its name and its sheet', () => {
+    expect(classReadsMissing(component('styles.button; styles.missing;'), () => sheet)).toEqual([
+      '.missing read as styles.missing is not in ./x.module.css',
+    ]);
+  });
+
+  it('reports a variant of a computed read that the sheet does not define', () => {
+    expect(classReadsMissing(component('styles[variant];'), () => sheet)).toEqual([
+      '.secondary read as styles[variant] is not in ./x.module.css',
+    ]);
+  });
+
+  it('reports a read by a computed name it cannot list', () => {
+    expect(classReadsMissing(component('styles[variant + size];'), () => sheet)).toHaveLength(1);
+  });
+
+  it('reports a sheet imported in a form whose reads it cannot follow', () => {
+    const source = "import * as styles from './x.module.css';\nstyles.missing;";
+
+    expect(classReadsMissing(source, () => sheet)).toHaveLength(1);
+  });
+
+  it('accepts classes the sheet defines, in any selector', () => {
+    const reads = "styles.button; styles['primary']; styles.wide;";
+
+    expect(classReadsMissing(component(reads), () => sheet)).toEqual([]);
+  });
+});
+
+describe('the components under apps/web/src', () => {
+  it('include every component that imports a style sheet of its own', () => {
+    const listed = componentsImportingSheets().map(({ path }) => relative(sourceRoot, path));
+
+    expect(listed).toEqual(
+      expect.arrayContaining([
+        'ui/button.tsx',
+        'ui/panel.tsx',
+        'ui/page-heading.tsx',
+        'ui/top-bar.tsx',
+        'layouts/public-layout.tsx',
+      ]),
+    );
+  });
+
+  it('read only classes that their style sheets define', () => {
+    for (const { path, source } of componentsImportingSheets()) {
+      const sheetOf = (specifier: string) =>
+        readFileSync(resolve(dirname(path), specifier), 'utf8');
+
+      expect(classReadsMissing(source, sheetOf), relative(sourceRoot, path)).toEqual([]);
+    }
+  });
+
+  it('give the top bar and the primary button the brand colour, and the secondary button the line colour', () => {
+    const topBar = readFileSync(join(sourceRoot, 'ui', 'top-bar.module.css'), 'utf8');
+    const button = readFileSync(join(sourceRoot, 'ui', 'button.module.css'), 'utf8');
+    const background = ['background', 'background-color'];
+
+    expect(lastValueOf(ruleOf(topBar, 'topBar'), background)).toBe('var(--colour-brand)');
+    expect(lastValueOf(ruleOf(button, 'primary'), background)).toBe('var(--colour-brand)');
+    expect(lastValueOf(ruleOf(button, 'secondary'), ['border', 'border-color'])).toMatch(
+      /var\(--colour-line\)/,
+    );
   });
 });
 
