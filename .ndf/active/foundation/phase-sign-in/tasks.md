@@ -56,7 +56,7 @@ skeleton as it shipped.
 **Class:** C3
 **Reviewers (declared):** tqg, pg, sc
 **Files affected:**
-- `packages/shared/src/errors.ts`, `packages/shared/src/index.ts` (modified)
+- `packages/shared/src/errors.ts`, `packages/shared/src/errors.test.ts`, `packages/shared/src/index.ts` (modified; the test holds its own list of the codes; the index keeps `./zod-settings.ts` as its first import)
 - `packages/shared/src/auth.ts`, `packages/shared/src/account.ts`, `packages/shared/src/passwords.ts` and their tests (new)
 - `packages/shared/src/translations/nl.json`, `en.json` (modified)
 - `apps/api/src/errors.ts`, `apps/api/src/errors.test.ts` (modified)
@@ -79,15 +79,15 @@ skeleton as it shipped.
 **Files affected:**
 - `apps/api/src/clock.ts`, `apps/api/src/clock.test.ts` (new)
 - `apps/api/src/config.ts`, `apps/api/src/config.test.ts` (modified)
-- `apps/api/test-support/local-settings.ts`, `apps/api/test-support/source-rules.ts`, `apps/api/src/source-rules.test.ts`, `apps/api/src/env-example.test.ts` (modified); `apps/api/test-support/clock.ts` (new: the test clock)
-- `.env.example`, `e2e/start-api.ts`, `e2e/playwright.config.ts` (modified)
+- `apps/api/test-support/local-settings.ts`, `apps/api/test-support/local-settings.test.ts`, `apps/api/test-support/browser-test-servers.test.ts`, `apps/api/test-support/source-rules.ts`, `apps/api/src/source-rules.test.ts`, `apps/api/src/env-example.test.ts`, `apps/api/src/server.int.test.ts` (modified); `apps/api/src/app.int.test.ts`, `apps/api/src/http/create-app.test.ts`, `apps/api/src/http/cross-site-check.test.ts` (modified: their `Config` values); `apps/api/test-support/clock.ts` (new: the test clock)
+- `.env.example`, `e2e/playwright.config.ts` (modified: the step that starts `apps/api/src/server.ts` names the new settings)
 
 **Acceptance criteria:**
 - `Clock` and `systemClock` exist; `testClock(start)` with `advance(ms)` exists for tests.
 - `loadConfig` requires `APP_ENV` (`development`, `test` or `production`) in place of `NODE_ENV`, and reads the keys and mail settings of `design.md` (Settings), each key from a value or a `_FILE` path; it refuses a key that is not 32 bytes, that is all zeros, or two equal keys, naming the setting and never its value.
 - With `APP_ENV=production` it refuses the database password and keys of `.env.example`, the file mail transport, an SMTP setup without `SMTP_SECURE` where TLS cannot be required, and a `PUBLIC_BASE_URL` without `https`. `loadHostConfig` reads the commands' settings (no `SECOND_STEP_KEY`) with the same refusals, through one shared helper.
-- `.env.example`, `local-settings.ts` and the browser tests' server carry the new local settings; the skeleton's agreement test covers them.
-- The source rules list `clock.ts` and `background.ts` among the files that belong to no module, and fail a file under `apps/api/src/db` or `apps/api/src/accounts` whose SQL text calls `now()`.
+- `.env.example` and the server's step in `e2e/playwright.config.ts` carry the new local settings, each taken from `local-settings.ts`; the development keys are constants exported from `config.ts`, as the local password is, and `local-settings.ts` imports them; `env-example.test.ts`, `local-settings.test.ts` and `browser-test-servers.test.ts` hold the agreement.
+- The source rules name `clock.ts` and `background.ts` in `directions` and in `freeFiles`, in `source-rules.ts` and in the copy of both in `apps/api/src/source-rules.test.ts`; `background.ts`'s line names `log.ts`, the one file under `apps/api/src` it may import. A new rule fails a file under `apps/api/src/db` or `apps/api/src/accounts` whose SQL text calls `now()`.
 
 **Test plan:**
 - Unit: one case per bullet; a malformed key holding a marker value does not appear in the error message; the skeleton's `NODE_ENV` cases rewritten for `APP_ENV`.
@@ -102,8 +102,10 @@ skeleton as it shipped.
 **Files affected:**
 - `apps/api/src/accounts/passwords.rules.ts`, `passwords.ts`, `common-passwords.txt` and the tests of the first two (new)
 - `THIRD-PARTY-NOTICES.md` (new); `apps/api/package.json`, `pnpm-lock.yaml` (modified: `@node-rs/argon2`)
+- `packages/shared/src/zod-settings.ts` (modified: its comment says the setting also holds in the server)
 
 **Acceptance criteria:**
+- `passwords.rules.ts` takes the length rule from `packages/shared`. This is the server's first value import from that package, so the setting of `zod-settings.ts` holds in the server from here on, and the comment in that file says so.
 - `checkNewPassword(text, commonSet)` gives `too_short` at 11 characters, `too_long` at 129, `too_common` for a listed password in any capitals, and `ok` for a 12-character uncommon one.
 - `common-passwords.txt` holds the 46,146 lower-cased entries of `design.md` (The common-password list), one per line; `THIRD-PARTY-NOTICES.md` carries SecLists' MIT notice, the file's origin and commit.
 - `hash` produces `$argon2id$v=19$m=19456,t=2,p=1$…`; `verify` returns `true`, `false`, and `false` for a malformed stored string without throwing; the dummy-hash path and a real wrong-password path take times within a margin the test states.
@@ -121,7 +123,7 @@ skeleton as it shipped.
 **Reviewers (declared):** tqg, pg, sc, sr
 **Files affected:**
 - `apps/api/src/accounts/hashing.ts`, `second-step-secret.ts`, `authenticator.ts`, `codes.rules.ts` and their tests (new)
-- `apps/api/test-support/codes.ts` (new: `codeFor(secret, time)`); `apps/api/package.json` (modified: `otplib`; `codes.ts` in the test-support `exports`), `pnpm-lock.yaml` (modified)
+- `apps/api/test-support/codes.ts` (new: `codeFor(secret, time)`); `apps/api/package.json` (modified: `otplib`), `pnpm-lock.yaml` (modified)
 
 **Acceptance criteria:**
 - Tokens are 32 random bytes in base64url and hash to 32 bytes; recovery codes are 16 base32 characters, compared without spaces, hyphens or case; `addressHash` gives the same hash for an address in any capitals or with surrounding spaces.
@@ -165,7 +167,8 @@ skeleton as it shipped.
 - `apps/api/src/db/schema.ts` (modified)
 - `apps/api/src/db/migrations/` — one generated migration and one hand-written grants migration, with drizzle-kit's `meta` files (new)
 - `apps/api/src/db/schema-checks.expected.ts`, `apps/api/src/db/migrations.test.ts` (modified)
-- `apps/api/test-support/factories.ts` (modified: `makeAccount`, `makeInvitation`, `makePasswordReset`, `makeSecondStepLink`, `makeSession`)
+- `apps/api/src/db/schema-checks.int.test.ts` (modified: its cases add to the lists of `expectedSchema` instead of replacing them)
+- `apps/api/test-support/factories.ts` (modified: `makeAccount`, `makeInvitation`, `makePasswordReset`, `makeSecondStepLink`, `makeSession`; every factory takes its owner pool from one function in that file, the worker's pool by default, so that a later task can point them at another database in one place)
 - `apps/api/src/db/sign-in-tables.int.test.ts` (new)
 
 **Acceptance criteria:**
@@ -185,10 +188,12 @@ skeleton as it shipped.
 **Status:** NOT STARTED
 **Class:** C3 +security
 **Reviewers (declared):** tqg, pg, sc, sr
+**Before dispatch:** the owner has ruled how "cannot execute the functions under another role" (`spec.md`, A1–A3) is shown: the local databases have the owner role and the application role and no third to call as (`decisions.md`, entry [2026-12-10][p], Impact). The ruling removes this line.
 **Files affected:**
 - `apps/api/src/db/migrations/` — a hand-written migration for the five functions (new)
 - `apps/api/src/db/identity.ts`, `apps/api/src/db/identity.int.test.ts` (new)
 - `apps/api/src/db/schema-checks.expected.ts`, `apps/api/test-support/source-rules.ts` (modified: `identity.ts` allowed to make an `OrganisationRef`)
+- `apps/api/src/db/schema-checks.int.test.ts` (modified: `listing()` keeps the five functions)
 
 **Acceptance criteria:**
 - The five `SECURITY DEFINER` functions of `design.md` (Data model) exist, owned by the owner role, with the fixed search path, executable only by the application role; the schema checks list exactly these five.
@@ -227,17 +232,17 @@ skeleton as it shipped.
 **Files affected:**
 - `apps/api/src/background.ts`, `apps/api/src/background.test.ts` (new)
 - `apps/api/src/http/routes.ts`, `create-app.ts`, `apps/api/src/app.ts`, `apps/api/src/server.ts` and their tests (modified)
-- `apps/api/src/http/health.routes.ts` (modified: the new handler signature)
+- `apps/api/src/http/cross-site-check.test.ts`, `apps/api/test-support/test-server.entry.ts` (modified: the dependencies object; in the entry file a route that queues work, for the shutdown case); `apps/api/test-support/hono-routes.ts` (modified, when the header is set by a handler of its own on every path: the number it counts)
 - `apps/api/test-support/source-rules.ts`, `apps/api/src/source-rules.test.ts` (modified: `http` may import `mail`; an example that breaks it)
 
 **Acceptance criteria:**
-- Handlers receive `deps` — `{ db, identity, attempts, clock, mailer, background, config, log }` — made in `app.ts` from the pool and settings; `createApp` and `buildApp` take it; the skeleton's tests and the health route pass with it.
+- Handlers receive `deps` — `{ db, identity, attempts, clock, mailer, background, config, log }`. `server.ts` makes it: the pool with `createAppPool`, from it `createDatabase`, `createIdentity` and `createAttemptStore`, then the clock, the mailer and the queue. `buildApp(deps)` adds the route sets and `createApp` takes the whole. `RouteDependencies` in `http/routes.ts` becomes that object; the health route already receives its dependencies as an object and is unchanged; the skeleton's tests pass with it.
 - `createBackground` runs at most two jobs at once, holds at most fifty more, drops and logs beyond that, and `drain()` waits for queued and running work.
-- `server.ts` on a stop signal stops accepting, waits for the server to close, drains the queue, then closes the pool.
+- `server.ts` on a stop signal stops accepting, waits for the server to close, drains the queue, then closes the pool: it hands `startServer` an `onClosed` that does the last two in that order. A job that fails is caught inside the queue and logged by its class; nothing it throws reaches the process as an unhandled rejection.
 - Every `/api` response — a 200, a 204, an error answer and a not-found answer — carries `Cache-Control: no-store`.
 
 **Test plan:**
-- Unit: the queue's limits and drain. Integration: the header on each kind of answer; the shutdown order through a child process.
+- Unit: the queue's limits and drain, and a job that throws. Integration: the header on each kind of answer; the shutdown order through a child process — `server.ts` exports the function that drains the queue and then closes the pool, `main` hands it to `startServer`, and `test-server.entry.ts` hands the same function to `startServer` for an app with a route that queues work, so the test sees the queued job finish before the pool closes.
 
 ---
 
@@ -267,9 +272,10 @@ skeleton as it shipped.
 **Reviewers (declared):** tqg, pg, sc, sr
 **Files affected:**
 - `apps/api/src/http/session.ts`, `apps/api/src/access/actor.ts`, `apps/api/src/access/authorise.ts` and their tests (new)
-- `apps/api/src/http/routes.ts`, `create-app.ts` (modified: the kind methods, the middleware after the cross-site check)
+- `apps/api/src/http/routes.ts`, `create-app.ts` (modified: the kind methods; session resolution as one more handler on every path, after the cross-site check; the gate inside each route's own handler)
+- `apps/api/test-support/hono-routes.ts` (modified: the number of handlers on every path)
 - `apps/api/src/accounts/auth.routes.ts` (new: `GET /auth/session`, `POST /auth/sign-out`)
-- `apps/api/test-support/sign-in.ts` (new: `signInAs`; in the test-support `exports`), `source-rules.ts` and `source-rules.test.ts` (modified: `actorFromSession` only in `http/session.ts`, with an example)
+- `apps/api/test-support/sign-in.ts` (new: `signInAs`), `apps/api/test-support/source-rules.ts` and `apps/api/src/source-rules.test.ts` (modified: `makeActor` named only in `access/actor.ts`, `http/session.ts` and test files, and no cast to `Actor`, with examples)
 - `apps/api/src/app.ts`, `apps/api/src/app.int.test.ts` (modified: the account routes mounted; the registry test lists them)
 - `apps/api/src/http/session-kinds.int.test.ts` (new)
 
@@ -277,7 +283,7 @@ skeleton as it shipped.
 - The cookie is written as `__Host-session` with `HttpOnly`, `Secure`, `SameSite=Lax`, `Path=/` and a `Max-Age` equal to the session's remaining life; sign-out ends the session and sends the cleared cookie under the same name.
 - A route registered with `full`, `secondStep`, `setup` or `anySession` receives what `design.md` (Session resolution and the gate) says, and is answered `not_signed_in` before its handler runs for any other session or none.
 - A test lists every registered route that is not public, calls each with a second-step and a setup session, and expects a refusal except for the routes registered for that kind.
-- `GET /auth/session` gives the kind for each session; `authorise.owner` gives an `OwnerScope` for the owner and `not_allowed` for anyone else; an `Actor` cannot be made outside `http/session.ts`.
+- `GET /auth/session` gives the kind for each session; `authorise.owner` gives an `OwnerScope` for the owner and `not_allowed` for anyone else; an `Actor` is made only by `makeActor` of `access/actor.ts` — its constructor refuses every other caller at run time — and `isActor`, which tests for the class's `#` private field with `in`, refuses an object cast to the type where `authorise` and the gate use it; outside test files, the source rules let only `access/actor.ts` and `http/session.ts` name `makeActor`, and fail a cast to `Actor`.
 
 **Test plan:**
 - Integration: sessions made by the factory, through the in-process app.
@@ -294,7 +300,7 @@ skeleton as it shipped.
 - `apps/api/src/accounts/invitations.data.ts`, `invitations.service.ts` and their integration tests (new)
 - `apps/api/src/accounts/accounts.data.ts`, `sessions.service.ts` (modified: account insert and activation; `endAllSessions` under a host context)
 - `apps/api/src/accounts/links.ts` and its test (new: `linkTo(publicBaseUrl, page, token)`)
-- `apps/api/test-support/source-rules.ts`, `source-rules.test.ts` (modified: `openHostContext` only in `cli` and test files, no cast to `HostContext`, with examples)
+- `apps/api/test-support/source-rules.ts`, `apps/api/src/source-rules.test.ts` (modified: `openHostContext` only in `db/host-context.ts`, `cli` and test files, no cast to `HostContext`, with examples)
 
 **Acceptance criteria:**
 - `createInvitedAccount` makes an `invited` account and a 7-day link, returning the token; an address that already has an account, in this organisation or another, is refused `email_unavailable` with the same response; neither the thrown error nor the captured log holds the address or any value from the failed statement.
@@ -303,7 +309,8 @@ skeleton as it shipped.
 - A practitioner's accept gives a setup session; a client's gives a full session and clears the address's failed attempts.
 - `linkTo` builds `PUBLIC_BASE_URL` + `/` + the page + `#` + the token, and the token appears nowhere before the `#`.
 - The database holds the invitation token and the password only as hashes, and the captured log holds no address, password or token.
-- The services work under `inOrganisation` and under a host context; a second organisation's rows are neither read nor changed through the organisation context.
+- The services work under `inOrganisation` and under a host context; a second organisation's rows are neither read nor changed through the organisation context. Under a host context, with two organisations present, a row a service inserts lands in the organisation whose id the caller passed.
+- A `HostContext` cannot be constructed outside `db/host-context.ts`: the constructor refuses it at run time, and `openHostContext` is the only way to get one.
 
 **Test plan:**
 - Integration: every case, with two organisations and the test clock.
@@ -343,6 +350,7 @@ skeleton as it shipped.
 **Files affected:**
 - `apps/api/src/accounts/second-step.service.ts`, `sign-in.service.ts` (modified: `completeSecondStep`), `accounts.data.ts`, `sessions.data.ts` (modified: the secret, its confirmation and step; ending the account's other setup sessions), `recovery-codes.data.ts` (new), and their tests
 - `apps/api/src/accounts/auth.routes.ts` (modified: `POST /auth/second-step`, `POST /auth/setup/start`, `POST /auth/setup/confirm`)
+- `apps/api/src/app.int.test.ts` (modified: the registry test lists the new routes)
 
 **Acceptance criteria:**
 - `startSetup` is refused for a confirmed second step; it stores the secret encrypted, replacing an unconfirmed one, and returns the `otpauth://` address and the key text.
@@ -363,6 +371,7 @@ skeleton as it shipped.
 **Reviewers (declared):** tqg, pg, sr
 **Files affected:**
 - `apps/api/src/accounts/links.routes.ts` (modified: `POST /links/invitation/inspect`, `POST /links/invitation/accept`) and its integration test; the route clears the address's attempts after a client's accept
+- `apps/api/src/app.int.test.ts` (modified: the registry test lists the new routes)
 
 **Acceptance criteria:**
 - Inspect answers name and language for a valid token and `link_invalid` otherwise, using nothing up.
@@ -382,6 +391,7 @@ skeleton as it shipped.
 **Files affected:**
 - `apps/api/src/accounts/password-resets.data.ts`, `password-reset.service.ts` and their tests (new)
 - `apps/api/src/accounts/links.routes.ts` (modified: `POST /password-resets` and `POST /links/password-reset/complete`); `accounts.data.ts` (modified: setting the password)
+- `apps/api/src/app.int.test.ts` (modified: the registry test lists the new routes)
 
 **Acceptance criteria:**
 - The request answers 202 with no body for a known and an unknown address, at the same speed; its work runs on the queue: for an active account with no link in the last 5 minutes it makes a 1-hour link and sends the email; two requests at once send one.
@@ -422,12 +432,12 @@ skeleton as it shipped.
 **Files affected:**
 - `apps/api/src/accounts/host.service.ts`, `apps/api/src/cli/setup.ts`, `apps/api/src/cli/owner-recovery.ts` and their tests (new)
 - `apps/api/src/accounts/organisations.data.ts` (new: counting organisations and inserting one, under the host context), `accounts.data.ts` (modified: finding the owner)
-- `package.json` (modified: the `cli` script), `apps/api/test-support/source-rules.ts`, `source-rules.test.ts` (modified: `cli`→`mail`, with an example)
+- `package.json` (modified: the `cli` script), `apps/api/test-support/source-rules.ts`, `apps/api/src/source-rules.test.ts` (modified: `cli`→`mail`, with an example)
 
 **Acceptance criteria:**
 - `pnpm cli setup …` creates the organisation and its owner (practitioner, owner mark, role label from the three, language) and sends the owner an invitation; run again, it changes nothing and exits with a failure status and a message; two runs at once create one organisation.
 - `pnpm cli owner-recovery`: an invited owner gets a new invitation — to a corrected address when given — and the earlier link ends; an active owner's second step is reset, their sessions end and their address is cleared; a corrected address for an active owner is refused; it refuses unless exactly one organisation exists and its owner is invited or active.
-- A failed send leaves the invitation stored, prints "email not sent" and exits with a failure status; no command prints a link or token, and the commands reach the database only through `host.service` and the data files it calls; only `cli` and test files can open a host context. The attempt store the owner-recovery command clears is made on the owner pool.
+- A failed send leaves the invitation stored, prints "email not sent" and exits with a failure status; no command prints a link or token, and the commands reach the database only through `host.service` and the data files it calls; outside `db/host-context.ts`, only `cli` and test files can name `openHostContext`. The attempt store the owner-recovery command clears is made on the owner pool.
 
 **Test plan:**
 - Integration: the commands run as child processes against the worker database with the file mailer.
@@ -439,12 +449,13 @@ skeleton as it shipped.
 **Status:** NOT STARTED
 **Class:** C3
 **Reviewers (declared):** tqg, pg, sc
+**Before dispatch:** the open question "How the browser tests of `sign-in` get their accounts and a database state of their own" (`open-questions.md`) is closed; closing it removes this line.
 **Files affected:**
 - `apps/web/src/session/session-provider.tsx`, `session/guards.tsx`, `layouts/signed-in-layout.tsx`, `screens/home/home-page.tsx`, `screens/sign-in/`, `screens/second-step/` and their tests (new); `screens/start/` (deleted)
 - `apps/web/src/api/api-client.ts`, `language/language-provider.tsx`, `router.tsx` and their tests (modified)
+- `apps/web/src/ui/button.tsx`, `ui/button.test.tsx` (modified: a `type`; `onClick` optional for a submit button); `apps/web/test-support/fake-api.ts` (modified: answers for the session, the signed-in person and the sign-in routes, each parsed with its shared schema); `apps/web/src/main.tsx` (modified: the session provider); `apps/web/src/screens/not-found/not-found-page.test.tsx` (modified: the start address sends a signed-out person to `/sign-in`)
 - `packages/shared/src/translations/nl.json`, `en.json` (modified)
-- `e2e/fixtures.ts` (modified: the outbox reader; the one expected `401` console line of `GET /api/auth/session` ignored), `e2e/sign-in.spec.ts` (new), `e2e/start-page.spec.ts` (deleted), `e2e/look.spec.ts`, `e2e/language.spec.ts` (modified: the sign-in screen)
-- `.ndf/project/testing.md` (modified: the rendered-output recipe's date)
+- `e2e/fixtures.ts` (modified: the outbox reader; the one expected `401` console line of `GET /api/auth/session` ignored), `e2e/sign-in.spec.ts` (new), `e2e/start-page.spec.ts` (deleted; its block "the shared fixture fails a test" moves to `e2e/fixtures.spec.ts` (new), run on the sign-in screen, and its test of the not-found page for an unknown address moves to `e2e/sign-in.spec.ts`), `e2e/look.spec.ts`, `e2e/language.spec.ts`, `e2e/built-files.spec.ts` (modified: the sign-in screen and its texts)
 
 **Acceptance criteria:**
 - `apiRequest` accepts `null` as the schema for a 202 or 204.
@@ -458,7 +469,7 @@ skeleton as it shipped.
   - Verification: rendered-output check — the recipe of that name in `.ndf/project/testing.md`, against `Herstelcoach-concept-v0.2.html` re-opened in Chromium at 1280 pixels wide.
 
 **Test plan:**
-- Component tests with the API answered by schema-checked fakes; browser tests with accounts made by the test-support factories. The start page, its browser test and the guards change together, because the guards take the start address over.
+- Component tests with the API answered by schema-checked fakes; browser tests with accounts made by the test-support factories. The start page, its browser test and the guards change together, because the guards take the start address over. After the rendered-output check, /implement records the run in `.ndf/project/testing.md` (Verification recipes); the implementer does not write that file.
 
 ---
 
@@ -467,6 +478,7 @@ skeleton as it shipped.
 **Status:** NOT STARTED
 **Class:** C3
 **Reviewers (declared):** tqg, pg, sc
+**Before dispatch:** the open question "How the browser tests of `sign-in` get their accounts and a database state of their own" (`open-questions.md`) is closed; closing it removes this line.
 **Files affected:**
 - `apps/web/src/screens/invitation/`, `screens/setup/`, `screens/setup-link/` and their tests (new)
 - `apps/web/src/router.tsx`, the two translation files (modified); `apps/web/package.json`, `pnpm-lock.yaml` (modified: `qrcode`, `@types/qrcode`)
@@ -487,6 +499,7 @@ skeleton as it shipped.
 **Status:** NOT STARTED
 **Class:** C3
 **Reviewers (declared):** tqg, pg, sc
+**Before dispatch:** the open question "How the browser tests of `sign-in` get their accounts and a database state of their own" (`open-questions.md`) is closed; closing it removes this line.
 **Files affected:**
 - `apps/web/src/screens/password-reset/`, `screens/settings/` and their tests (new)
 - `apps/web/src/router.tsx`, the two translation files (modified)

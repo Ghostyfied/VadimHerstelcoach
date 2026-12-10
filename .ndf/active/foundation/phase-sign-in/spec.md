@@ -182,7 +182,7 @@ This phase changes these files of the skeleton's plan:
 - `apps/api/src/app.ts` — the account routes mounted.
 - `apps/api/test-support/factories.ts` and `databases.ts` — factories for the new tables, helpers that sign in as a caller.
 - `packages/shared/src/translations/nl.json` and `en.json` — the screens' and emails' texts.
-- `apps/web/src/router.tsx` and `apps/web/src/screens/start/` — the start page is replaced by sign-in; the skeleton's start-page browser tests (`e2e/start-page.spec.ts`, `e2e/look.spec.ts`, `e2e/language.spec.ts`) move to the sign-in screen.
+- `apps/web/src/router.tsx` and `apps/web/src/screens/start/` — the start page is replaced by sign-in; the skeleton's browser tests that open the start page (`e2e/start-page.spec.ts`, `e2e/look.spec.ts`, `e2e/language.spec.ts`, `e2e/built-files.spec.ts`) move to the sign-in screen, and the tests of the browser-test fixture itself, which `e2e/start-page.spec.ts` holds, move to `e2e/fixtures.spec.ts`.
 - `README.md` — where emails land in development, and the new settings.
 
 New modules: `apps/api/src/accounts/`, `apps/api/src/access/`, `apps/api/src/mail/`, and the commands in `apps/api/src/cli/`. No existing test covers any of it.
