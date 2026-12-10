@@ -27,6 +27,9 @@
     "link_invalid": "This link is invalid or has expired.",
     "email_unavailable": "This email address cannot be used.",
     "second_step_required": "First confirm with the code from your authenticator app.",
+    "code_not_accepted": "This code was not accepted.",
+    "current_password_wrong": "Your current password is incorrect.",
+    "password_too_common": "This password is used too often. Choose a different password.",
     "unexpected": "Something went wrong. Please try again.",
     "unreachable": "The server cannot be reached. Check your connection and try again."
   }

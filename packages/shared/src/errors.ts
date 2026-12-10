@@ -11,6 +11,9 @@ export const errorCodes = [
   'link_invalid',
   'email_unavailable',
   'second_step_required',
+  'code_not_accepted',
+  'current_password_wrong',
+  'password_too_common',
   'unexpected',
 ] as const;
 

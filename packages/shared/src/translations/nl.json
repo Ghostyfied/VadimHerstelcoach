@@ -27,6 +27,9 @@
     "link_invalid": "Deze link is ongeldig of verlopen.",
     "email_unavailable": "Dit e-mailadres kan niet worden gebruikt.",
     "second_step_required": "Bevestig eerst met de code uit je authenticator-app.",
+    "code_not_accepted": "Deze code is niet geaccepteerd.",
+    "current_password_wrong": "Je huidige wachtwoord klopt niet.",
+    "password_too_common": "Dit wachtwoord wordt te vaak gebruikt. Kies een ander wachtwoord.",
     "unexpected": "Er ging iets mis. Probeer het opnieuw.",
     "unreachable": "De server is niet bereikbaar. Controleer je verbinding en probeer het opnieuw."
   }
