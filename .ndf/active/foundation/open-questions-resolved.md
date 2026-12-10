@@ -1,5 +1,11 @@
 <!-- Open questions that a decision resolved, moved here from open-questions.md. Newest first. -->
 
+## [OPEN] What Task 16 meets in the web app as built [affects: phase-skeleton]
+
+**Author:** /implement (ghosty session)
+From the implementer's report on `[foundation/skeleton][task-13]`; to read when Task 16 opens. The built script file holds the text `data:` four times, from library code and not from an asset, so the check that the built files hold no `data:` address must look for an address that starts with `data:`, not for the bare text. That the Playwright configuration gives `vite preview` the port of the server `start-api.ts` starts is in Task 16's first criterion since `decisions.md`, entry [2026-12-10][c].
+**Resolved by:** [2026-12-10][f] — K1 correction: phase-skeleton spec.md, design.md and tasks.md — what Tasks 16 and 17 were left to settle when they opened
+
 ## [OPEN] The ports the plan gives the server, 3000 and 3100, are taken on the owner's machine [affects: phase-skeleton]
 
 **Author:** /implement (ghosty session)

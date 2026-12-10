@@ -19,11 +19,11 @@ and the phase's close also need `LOCAL_E2E_API_PORT` exported with a free port.
 | Requirement | Task(s) |
 |---|---|
 | S1 workspace, pinned versions | 1 (root, `packages/shared`), 3 (`apps/api`), 13 (`apps/web`), 16 (`e2e`) |
-| S2 the five commands, coverage | 1 (`test`, `test:fast`, `test:coverage`, `lint`, `typecheck`), 16 (`e2e`) |
+| S2 the five commands, coverage | 1 (`test`, `test:fast`, `test:coverage`, `lint`, `typecheck`), 16 (`e2e`, and what the coverage report lists) |
 | S3 test databases | 5 |
 | S4 `pnpm dev` | 5 (`db:dev:setup`), 11 (server), 15 (web app, and the check of both) |
 | S5 README | 17 |
-| S6 records | 1 (`FAST_TESTS`), 16 (rendered-output recipe marker), 17 (`CLAUDE.project.md`, `testing.md`) |
+| S6 records | 1 (`FAST_TESTS`), 16 (rendered-output recipe marker), 17 (`CLAUDE.project.md`, `testing.md`, the write gate) |
 | S7 application role | 5 (roles created), 6 (pool, connection gate, attributes) |
 | S8 `organisations`, policy helper | 4 (schema, migrations), 6 (what the role may do) |
 | S9 `inOrganisation`, `OrganisationRef` | 7 |
@@ -416,16 +416,18 @@ and the phase's close also need `LOCAL_E2E_API_PORT` exported with a free port.
 **Reviewers (declared):** tqg, pg, sc
 **Files affected:**
 - `e2e/package.json`, `e2e/tsconfig.json`, `e2e/playwright.config.ts`, `e2e/start-api.ts`, `e2e/fixtures.ts`, `e2e/start-page.spec.ts`, `e2e/language.spec.ts`, `e2e/look.spec.ts`, `e2e/built-files.spec.ts` (new)
-- `package.json` (`e2e`), `pnpm-workspace.yaml`, `tsconfig.json`, `apps/api/package.json` (`exports` for `test-support`), `apps/api/test-support/local-settings.ts` and its test (the browser tests' port), `.gitignore`, `pnpm-lock.yaml` (modified)
+- `package.json` (`e2e`), `pnpm-workspace.yaml`, `tsconfig.json`, `apps/api/package.json` (`exports` for `test-support` and for the files of `src` that `start-api.ts` needs), `apps/api/test-support/local-settings.ts` and its test (the browser tests' port), `.gitignore`, `pnpm-lock.yaml` (modified)
 - `.ndf/project/testing.md` (modified: the rendered-output recipe's marker)
 
 **Acceptance criteria:**
-- `pnpm e2e` passes from a state in which neither server runs: Playwright starts `start-api.ts` — which applies the migrations to `herstelcoach_e2e`, empties it in a process of its own that ends, and then starts the server on the browser tests' port — and the web app's build followed by `vite preview` on port 4173, given the same `PORT`. `@playwright/test` is exactly 1.63.0. The Playwright configuration and `start-api.ts` take the database's name, address and port, the two roles' addresses and the server's port from `local-settings.ts`; neither writes a database port or a server port of its own. The configuration sets every setting of the two servers itself, takes none from the developer's shell, and reuses no server that is already running.
+- `pnpm e2e` passes from a state in which neither server runs: Playwright starts `start-api.ts` — which applies the migrations to `herstelcoach_e2e`, empties it with `emptyTables` given that database's name, in a process of its own that ends, and then starts the server on the browser tests' port, put together from `buildApp` and `startServer`, since importing `server.ts` starts nothing; it reaches them, the settings and the pool by the package's name, so the `exports` of `apps/api/package.json` list those files of `src` beside test support — and the web app's build followed by `vite preview` on port 4173, given the same `PORT`. `@playwright/test` is exactly 1.63.0. The Playwright configuration and `start-api.ts` take the database's name, address and port, the two roles' addresses and the server's port from `local-settings.ts`; neither writes a database port or a server port of its own. The configuration sets every setting of the two servers itself, takes none from the developer's shell, and reuses no server that is already running.
 - `local-settings.ts` gives the browser tests' server port: 3100 for an environment without `LOCAL_E2E_API_PORT`, the port that variable names otherwise, and an error that names the variable for a value that is not a port number.
 - At 390 and at 1280 pixels wide the start page reports the server as reachable; reports it as not reachable when the request to the server is made to fail, and recovers on "check again"; and an unknown address shows the not-found page.
 - The start page is in Dutch for a browser that prefers Dutch, in English for one that prefers English, and in Dutch for one that prefers German; after the switch it is in the other language and stays so after a reload; no visible text on either page equals a translation key.
-- The shared fixture fails a test in which a request goes to a host other than the app's own, the page's console reports an error, or the content security policy is violated — shown once by a test that expects that failure.
-- The built files hold no inline script, no inline style, no `data:` address and no service-worker registration, and none of the server's settings: built with a recognisable `DATABASE_URL` and `PUBLIC_BASE_URL` in the environment, they contain neither value.
+- The shared fixture fails a test in which a request goes to a host other than the app's own, the page's console reports an error, or the content security policy is violated — shown once by a test that expects that failure. A test names the console errors it expects, and the fixture lets only those pass: the "request made to fail" case names the browser's own line for the failed request.
+- `pnpm test:coverage` writes a report that lists files of `apps/api`, `apps/web` and `packages/shared`.
+  - Verification: state assertion — the report's file list after one run of the command.
+- The built files hold no inline script, no inline style, no `data:` address and no service-worker registration — for the address: in the built page no attribute value, and in the built style sheets no `url(...)`, starts with `data:`, and no built file holds an asset written inline as `data:`, a media type and `;base64,`; the bare text `data:` occurs in library code and is not one — and none of the server's settings: built with a recognisable `DATABASE_URL` and `PUBLIC_BASE_URL` in the environment, they contain neither value.
 - `look.spec.ts` asserts, at 1280 pixels wide, the properties listed under "The look on the start page" in `design.md` (Verification ground truth), comparing the two brand-coloured elements with the token's value; at 390 wide the page has no sideways scrolling.
 - The start page matches the concept on those binding elements.
   - Verification: rendered-output check — the recipe of that name in `.ndf/project/testing.md` (Verification recipes), against `Herstelcoach-concept-v0.2.html` re-opened in Chromium at 1280 pixels wide; the binding and incidental lists are in `cross-phase.md` and `design.md` (Verification ground truth).
@@ -433,7 +435,7 @@ and the phase's close also need `LOCAL_E2E_API_PORT` exported with a free port.
 
 **Test plan:**
 - Browser: the four files. The "request made to fail" case intercepts the health request in the page; nothing else is faked.
-- Parked finding to settle when this task opens: the Playwright pin had no requirement of its own (`open-questions.md`, parked list).
+- The Playwright pin's requirement is the last sentence of S1 in `spec.md` (`decisions.md`, entry [2026-12-10][f]).
 
 ---
 
@@ -450,6 +452,8 @@ and the phase's close also need `LOCAL_E2E_API_PORT` exported with a free port.
 - The README gives, in order and as commands that can be copied: the tools and versions to install; `pnpm install --frozen-lockfile`; starting PostgreSQL; the hand-run step that gives the superuser a password the developer chooses, and setting `DATABASE_ADMIN_URL` with it; `pnpm db:test:setup`; the five verification commands, with `pnpm exec playwright install chromium` for a machine that has no browser; `pnpm db:dev:setup`; copying `.env.example` to `.env`; `pnpm dev`. It says what to do on a machine where another PostgreSQL holds port 5432: run the project's PostgreSQL 16 on another port, set `LOCAL_DATABASE_PORT` to it, and use that port in `DATABASE_ADMIN_URL` and in `.env`. It says what to do where another program holds port 3000 or 3100: write another `PORT` in `.env`, which moves the server and the web app's proxy together, and set `LOCAL_E2E_API_PORT` for the browser tests. It says where `MIGRATION_DATABASE_URL` comes from for `pnpm db:migrate`. Every message of the database setup names a step that exists here.
 - `CLAUDE.project.md`: the opening paragraph says the versions are pinned in `package.json` and the lockfile, and the note under Verification commands says the scripts exist; neither says that no code exists. No Key rule is touched.
 - `.ndf/project/testing.md`: the note on running chosen tests says that `vitest related` also runs the integration project unless projects are named; the note on Chromium says the project pins Playwright 1.63.0 to match the pre-installed build; the coverage command is named; and a fresh-checkout recipe is added under Verification recipes, marked `unproven`, with its method, reference, preconditions and cost.
+- The framework's write gate refuses a write to a file under `apps/` on a branch that is not a feature branch.
+  - Verification: state assertion — in a scratch clone of this repository with `main` checked out, `.claude/hooks/plan-check.sh` run once with a write to a path under `apps/` as its input; the result is its exit status 2 and its message that such writes are permitted only on a feature branch. This shows the script; that it is the gate on every write is its entry in `.claude/settings.json`.
 - `VERIFY-AT-IMPLEMENT` (from the spec's Verification line; constrains `README.md`): the fresh-checkout check itself runs at the phase's close, from a new clone, following this README exactly as written.
 
 **Test plan:**
