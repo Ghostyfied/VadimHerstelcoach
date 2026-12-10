@@ -1,0 +1,12 @@
+{
+  "name": "@herstelcoach/shared",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "i18next": "27.2.11",
+    "zod": "4.6.7"
+  }
+}

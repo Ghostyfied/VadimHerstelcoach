@@ -1,8 +1,8 @@
 # Testing: Herstelcoach
 
-Greenfield: no test exists yet. This document sets how the project tests; the
-first feature creates the scripts and helpers it names. Commands are the ones
-in `CLAUDE.project.md` (Verification commands).
+This document sets how the project tests. The scripts and helpers it names
+exist since the feature `foundation`. Commands are the ones in
+`CLAUDE.project.md` (Verification commands).
 
 ## Test taxonomy
 
@@ -72,7 +72,7 @@ identity-lookup test below, the sign-in and token tests named in the security
 carve-out, and the notification signature test.
 
 **Coverage** is measured with Vitest's coverage report over the full tier and
-reported at each task's close; the first feature defines the command. Rule
+reported at each task's close; the command is `pnpm test:coverage`. Rule
 functions live in files of their own (`*.rules.ts`), so the 90% target is read
 per file; the other files of services and data access are held to the 80%
 target. The targets are what the test-quality review
@@ -90,11 +90,11 @@ weighs; falling short is a review finding, not an automatic failure of the run.
 
 ## Test infrastructure setup
 
-- Tests need a PostgreSQL 16 server on the machine. Nothing else has to run: the server under test is started in-process by the tests.
+- Tests need a PostgreSQL 16 server on the machine. Nothing else has to run: the server under test is started in-process by the tests. The tests reach it at `127.0.0.1`, on port 5432 unless `LOCAL_DATABASE_PORT` names another.
 - In a cloud session the database server is installed but stopped; `pg_ctlcluster 16 main start` starts it. Probed on 2026-12-06 in this environment: the server started, reported PostgreSQL 16.15, and a row-level security policy keyed on a session setting returned only the matching organisation's row to a role without superuser rights.
 - The tests connect as the application's database role, which is not a superuser and does not own the tables, so row-level security applies to it exactly as in production. Migrations run as a separate owner role. A test that connects as a superuser proves nothing about isolation and is not allowed.
-- The first feature provides one command that creates the two roles and migrates one database per test worker — four of them — and one for the browser tests, and documents it in the README. Every test run brings its databases up to the latest migration before the first test. Worker databases are named from Vitest's pool id, which the feature's research found reliable in the installed version but undocumented; a worker without a database fails at its start with a clear message.
-- Browser tests start the web app and the server themselves against their own database. Chromium is pre-installed in cloud sessions; the first feature confirms that its build matches the Playwright version it installs.
+- `pnpm db:test:setup` creates the two roles and migrates one database per test worker — four of them — and one for the browser tests; `pnpm db:dev:setup` does the same for the development database. The README has the steps. Every test run brings its databases up to the latest migration before the first test. Worker databases are named from Vitest's pool id, which the feature's research found reliable in the installed version but undocumented; a worker without a database fails at its start with a clear message.
+- Browser tests start the web app and the server themselves against their own database. The project pins Playwright 1.63.0, whose Chromium build is the one pre-installed in cloud sessions; on a machine without it, `pnpm --filter @herstelcoach/e2e exec playwright install chromium` fetches that build, and the browser's system libraries are installed as root (the README says which).
 - No test needs a Docker daemon; the tests of the Compose files use only the Docker client. The containers are checked separately (see Known testing gaps).
 
 ## Test data conventions
@@ -104,7 +104,7 @@ weighs; falling short is a review finding, not an automatic failure of the run.
 - Two connections per test: the factories insert through the owner role, which the policies do not restrict, and commit; the code under test runs on its own connection as the application role. That is what lets a test create a second organisation's rows and then prove the application role cannot reach them.
 - Isolation between tests: the owner connection empties the tables before each test. Test files run in parallel, each worker against its own database; tests within a file run one after the other.
 - Names, email addresses and health details in tests are invented. No real person's data is ever used in a test or a fixture.
-- Time is injected: code that depends on "now" (inactivity, 90 days, 6 months, week x of y) takes a clock, and tests set it. No test sleeps or depends on the real date.
+- Time is injected: code that depends on "now" (inactivity, 90 days, 6 months, week x of y) takes a clock, and tests set it. No test sleeps or depends on the real date, except to wait on a real limit of the code under test (Suite execution, Timing a wait in a test).
 
 ## Mocking conventions
 
@@ -159,18 +159,17 @@ Beyond "the tests pass", a task's result is good when:
 ## Verification recipes
 
 How an acceptance criterion is verified against a ground truth a unit test
-cannot capture. Each recipe is linear: one method, one run. The methods below
-are illustrations for the first feature to make real; none has been run yet,
-and every recipe is `unproven` until a task runs it and records that here.
+cannot capture. Each recipe is linear: one method, one run. A recipe is
+`unproven` until a task runs it and records that here.
 
-<!-- rendered-output check (heavy, linear) — unproven
+<!-- rendered-output check (heavy, linear) — proven 2026-12-10 (foundation, phase skeleton, Task 16: the start page against the concept at 1280 pixels wide)
      method: start the web app and server against the browser-test database, open the page in Chromium through Playwright at the stated width, and read the element's computed style or measured box — or capture the page — then compare with the RE-OPENED reference.
      ground-truth reference: for look and feel, `Herstelcoach-concept-v0.2.html`, opened in the same browser at the same width; the feature's design.md element checklist says which elements are binding and which divergences are intended (the concept predates several scope decisions, and its brand colours are placeholders). An unrecorded divergence is a finding.
      sister surfaces: the practitioner and client views of the same thing (a schema, a training, a chat thread) are checked against each other where a task touches one of them.
      preconditions: PostgreSQL running; Chromium; the page reachable without real credentials (a test account created by the factories).
      cost/secrets: one render; reuse a running dev server if one is up; no project secrets needed. -->
 
-<!-- real-system exercise (heavy, linear) — unproven
+<!-- real-system exercise (heavy, linear) — proven 2026-12-10 for a read through the HTTP API (foundation, phase skeleton, Task 15); a run that reads database state is still unproven
      method: drive the running server once through its HTTP API and read the response and the resulting database state. Behaviour that can only be observed in the browser uses the rendered-output check instead. A step on the payment provider's own test page is done by the owner by hand; the recipe then reads the resulting state.
      ground-truth reference: the observable behaviour the feature's design.md names (status code, response fields, rows written, log entry present).
      preconditions: PostgreSQL running; for the payment provider, its test mode and a test key; for email, the in-memory fake or a local mail catcher.
@@ -182,11 +181,18 @@ and every recipe is `unproven` until a task runs it and records that here.
      preconditions: a running Docker daemon. Cloud sessions have the Docker client but no daemon (checked 2026-12-06), so this recipe runs on the owner's machine or the host, and a task that needs it says so.
      cost/secrets: one build and one start; the local secrets that one command generates into a folder git ignores, never a production secret. -->
 
+<!-- fresh-checkout check (heavy, linear) — proven 2026-12-10 at the close of the `skeleton` phase, with a PostgreSQL 16 container in place of the operating system's; not proven: the README's three steps that install PostgreSQL, start it and set its superuser's password; also not run, because the machine already had them: installing Node.js, pnpm, and the browser and its libraries
+     method: clone the branch into an empty directory and run the README's steps exactly as written, in order, from "Install the tools" to "Start the app"; the sections after it (moving the ports, applying new migrations, resetting the roles) are run only where the machine needs them. `pnpm dev` does not end by itself: it is judged by one request to the page and one to the health route, then stopped. Where a step cannot be run as written on the machine at hand, the check says so and stops rather than adapting the step. One adaptation is the owner's ruling (`decisions.md` of `foundation`, entry [2026-12-10][k]): on a machine with no PostgreSQL of the operating system's, a throwaway `postgres:16` container published on a free local port stands in for the three steps that install PostgreSQL, start it and set its superuser's password; the check names those three as not proven and removes the container and the clone when it ends.
+     ground-truth reference: every step run exits successfully; `pnpm test`, `pnpm test:fast`, `pnpm lint`, `pnpm typecheck` and `pnpm e2e` pass in the clone; the page answers and the health route reports the database reachable.
+     preconditions: pnpm 10 and a PostgreSQL 16 that has none of the project's roles or databases, which the developer can start and give a superuser password; the package registry and the Node.js download reachable; Chromium for Playwright and its system libraries; free ports for the server and the browser tests, or the settings the README names for a machine where they are taken.
+     cost/secrets: one clone, one install and one run of each command. The superuser's password is the developer's own and is set by hand; no project secret is needed, and a real `.env` is the developer's to write. -->
+
 ## Suite execution
 
-- **Fast tier — every commit.** Unit and component tests only: no database, no browser; the command excludes the `*.int.test.ts` files. The first feature sets `FAST_TESTS` in `.claude/hooks/pre-commit-tests.sh` to this command (`pnpm test:fast`). That script already refuses a commit once code exists and no command is set.
+- **Fast tier — every commit.** Unit and component tests only: no database, no browser; the command excludes the `*.int.test.ts` files. `FAST_TESTS` in `.claude/hooks/pre-commit-tests.sh` is this command (`pnpm test:fast`); the script runs it before a commit the coding agent makes and refuses the commit when it fails.
 - **Full tier — once per task, on the task's final code.** `pnpm test` (unit, component and integration, with PostgreSQL), then `pnpm lint` and `pnpm typecheck`.
-- **Running chosen tests.** `pnpm vitest run <files>` runs chosen test files; `pnpm vitest related <source files> --run` runs the tests that import the given source files. Both forms are from Vitest's documented command line and are confirmed against the installed version when the first feature sets the suite up.
+- **Running chosen tests.** `pnpm vitest run <files>` runs chosen test files; `pnpm vitest related <source files> --run` runs the tests that import the given source files. Both forms work in the installed Vitest 5.1.2. `vitest related` also runs the integration project, which needs the databases, unless the projects are named: `pnpm vitest related <source files> --run --project unit --project web`.
+- **Timing a wait in a test.** A few tests must wait on a real limit of the code under test, such as the pool giving up on a database that stops answering; the rule that time is injected (Test data conventions) is about the application's own "now" and does not reach them. Such a test, when it asserts how long the wait took, measures it with `performance.now()`, never with `Date.now()`: a machine's wall clock can be set back while the test waits, and the test then fails though the code waited as long as it should. A limit after which a test stops waiting, such as the 15 seconds a started server gets to accept connections, asserts no duration and is outside this rule; a wall clock set back only lengthens such a wait, and one set forward ends it early.
 - **Browser tests — once per task that changes a screen or a critical path, never per fix round.** `pnpm e2e`. A task that changes no screen and no route on a critical path does not run them.
 - **Never run the browser tests at the same time as the Vitest integration tests against the same database.** They use separate databases; where a session has only one, they run one after the other.
 - **Critical paths the browser tests cover**, each added by the feature that builds it:

@@ -1,0 +1,14 @@
+{
+  "name": "@herstelcoach/e2e",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "e2e": "playwright test"
+  },
+  "devDependencies": {
+    "@herstelcoach/api": "workspace:*",
+    "@herstelcoach/shared": "workspace:*",
+    "@playwright/test": "1.63.0",
+    "@types/node": "24.19.4"
+  }
+}

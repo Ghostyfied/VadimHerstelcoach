@@ -1,0 +1,6 @@
+.panel {
+  padding: var(--panel-padding-block) var(--panel-padding-inline);
+  border: var(--border-width) solid var(--colour-line);
+  border-radius: var(--radius-panel);
+  background: var(--colour-surface);
+}

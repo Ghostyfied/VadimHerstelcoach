@@ -1,0 +1,33 @@
+{
+  "app": {
+    "title": "Herstelcoach"
+  },
+  "language": {
+    "switch": "English"
+  },
+  "notFound": {
+    "heading": "Deze pagina bestaat niet",
+    "toStart": "Naar de startpagina"
+  },
+  "start": {
+    "heading": "Welkom bij Herstelcoach",
+    "checking": "Controleren of de server bereikbaar is…",
+    "reachable": "De server is bereikbaar.",
+    "notReachable": "De server is op dit moment niet bereikbaar.",
+    "checkAgain": "Opnieuw controleren"
+  },
+  "errors": {
+    "not_signed_in": "Je bent niet ingelogd.",
+    "not_found": "Dit is niet gevonden.",
+    "not_allowed": "Je hebt hier geen toegang toe.",
+    "invalid_input": "Controleer wat je hebt ingevuld.",
+    "conflict": "Dit is intussen gewijzigd. Laad de pagina opnieuw en probeer het nog eens.",
+    "sign_in_failed": "Het e-mailadres of het wachtwoord klopt niet.",
+    "too_many_attempts": "Te veel pogingen. Probeer het later opnieuw.",
+    "link_invalid": "Deze link is ongeldig of verlopen.",
+    "email_unavailable": "Dit e-mailadres kan niet worden gebruikt.",
+    "second_step_required": "Bevestig eerst met de code uit je authenticator-app.",
+    "unexpected": "Er ging iets mis. Probeer het opnieuw.",
+    "unreachable": "De server is niet bereikbaar. Controleer je verbinding en probeer het opnieuw."
+  }
+}

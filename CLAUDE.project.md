@@ -1,9 +1,9 @@
 # Herstelcoach
 
-No code exists yet. The versions below are the ones current when the stack was
-chosen (2026-12-06). The first feature scaffolds the project, pins them in
-`package.json` and the lockfile, which then govern, and updates this paragraph
-and the note under Verification commands.
+The exact version of every tool and library is pinned in the `package.json`
+files and the committed lockfile, which govern. The Stack below names the major
+versions the project is built on, as chosen on 2026-12-06. The README gives the
+steps from a fresh checkout to a running app.
 
 ## Stack
 - Language: TypeScript 7 on Node.js 24 LTS, one language for web app and server. Package manager: pnpm 10 (workspace).
@@ -26,7 +26,7 @@ Derived from the five principles and the version-one scope in `.ndf/project/proj
 6. **Two interface languages.** Every text the interface or an email shows comes from the Dutch and English translation files; no user-visible text is hard-coded. Content written by users is stored once, with no translation field; the intake questions are the only content with a Dutch and an English text.
 
 ## Verification commands
-The first feature creates these scripts; until then there is nothing to run.
+These scripts are in the root `package.json`. `pnpm test` and `pnpm e2e` need the local databases that `pnpm db:test:setup` prepares; the README has the steps.
 
 ```bash
 pnpm test        # whole Vitest suite: unit, component and integration tests, against a local PostgreSQL

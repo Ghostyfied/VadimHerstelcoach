@@ -1,0 +1,9 @@
+node_modules/
+coverage/
+*.tsbuildinfo
+.env
+.claude/orchestrator/
+.claude/worktrees/
+dist/
+e2e/test-results/
+e2e/playwright-report/

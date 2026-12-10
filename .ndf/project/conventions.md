@@ -21,7 +21,7 @@ The framework's write gate only covers the directories named in
 records the confirmed top-level directories there before any code is written.
 
 ### Naming
-- Files and directories: kebab-case (`client-list.tsx`, `session-report.ts`).
+- Files and directories: kebab-case (`client-list.tsx`, `session-report.ts`). In `apps/api`, a routes file is named `<name>.routes.ts` and a services file `<name>.service.ts`; the source rules tell them by these names.
 - React components and types: PascalCase. Functions and variables: camelCase. Constants: UPPER_SNAKE_CASE only for true constants.
 - Database tables and columns: snake_case, tables plural (`session_reports`). JSON in the API: camelCase.
 - API paths: kebab-case plural nouns (`/clients/:clientId/session-reports`).
@@ -43,7 +43,7 @@ records the confirmed top-level directories there before any code is written.
 
 ### Error handling
 - Services throw typed errors from one small set (not signed in, not found, not allowed, invalid input, conflict). A feature adds a code only for a case the user must be told apart from these, and lists it in its design. Errors are thrown, never returned as a response by a handler. One place in the server maps them to HTTP status codes and to one response shape, defined as a shared Zod schema: `{ "error": { "code": string, "message": string } }`.
-- The web app shows a translated text chosen by `code`. `message` is for logs and developers and is never shown to a user.
+- The web app shows a translated text chosen by `code`. `message` is for logs and developers and is never shown to a user. It travels in the answer all the same, so it is a fixed text, never built from a value of a request or a record.
 - A request for another organisation's or another client's data is answered as "not found", so the API does not reveal that something exists. "Not allowed" is used only inside the user's own reach, such as a practitioner calling an owner-only route.
 - No error is swallowed. An unexpected error is logged without sensitive content (Key rule 5) and returned as a generic error. A request is logged as method, route pattern, status, duration and request id; a database error's message is never logged, because it carries the statement's values.
 - The web app shows errors through one shared mechanism; a failed save keeps what the user entered on the screen and offers a retry.
@@ -83,7 +83,7 @@ records the confirmed top-level directories there before any code is written.
 - Security updates are applied when they appear; other updates are made between features, not inside one.
 
 ### Toolchain
-- Node.js, pnpm and PostgreSQL in the versions the Stack in `CLAUDE.project.md` names (`.nvmrc` mirrors the Node.js version), Docker with Docker Compose, and Chromium for Playwright.
+- Node.js, pnpm and PostgreSQL in the versions the Stack in `CLAUDE.project.md` names (`.nvmrc` mirrors the Node.js version; `useNodeVersion` in `pnpm-workspace.yaml` pins the Node.js that pnpm runs the project's commands on, and `packageManager` in the root `package.json` pins pnpm), Docker with Docker Compose, and Chromium for Playwright.
 - The first feature writes the fresh-checkout steps into the repository's README: install, start the database, run the tests, start the app locally.
 
 ### Deployment

@@ -1,0 +1,25 @@
+{
+  "name": "@herstelcoach/api",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./src/cli/migrate.ts": "./src/cli/migrate.ts",
+    "./test-support/*": "./test-support/*"
+  },
+  "scripts": {
+    "dev": "node --env-file=../../.env --watch src/server.ts"
+  },
+  "dependencies": {
+    "@herstelcoach/shared": "workspace:*",
+    "@hono/node-server": "2.1.11",
+    "drizzle-orm": "0.45.4",
+    "hono": "4.13.23",
+    "pg": "8.23.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.4",
+    "@types/pg": "8.23.1",
+    "drizzle-kit": "0.31.11"
+  }
+}

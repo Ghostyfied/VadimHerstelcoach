@@ -7,9 +7,9 @@ phase_count: 4
 phases:
   - slug: skeleton
     title: "Project skeleton: workspace, tooling, database isolation, server and web shell"
-    owner: null
-    branch: null
-    status: planned
+    owner: ghosty
+    branch: feature/foundation/phase-skeleton
+    status: shipped
     depends_on: []
   - slug: sign-in
     title: "Accounts and sign-in: setup command, invitations, second step, sessions, password reset"

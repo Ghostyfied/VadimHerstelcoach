@@ -1,0 +1,350 @@
+import { posix } from 'node:path';
+
+export type SourceFile = { readonly path: string; readonly text: string };
+
+export type SourceViolation = {
+  readonly rule: number;
+  readonly path: string;
+  readonly detail: string;
+};
+
+const sourceRoot = 'apps/api/src/';
+const testSupportRoot = 'apps/api/test-support/';
+
+// The parts of apps/api/src: a module is a directory, the files at the top are named by file name.
+// Each part may import itself, the parts listed here, and the free files below.
+const directions: Readonly<Record<string, readonly string[]>> = {
+  db: [],
+  access: ['db'],
+  http: ['db', 'access'],
+  audit: ['db', 'access'],
+  mail: [],
+  accounts: ['db', 'access', 'mail', 'http'],
+  people: ['db', 'access', 'audit', 'http', 'accounts'],
+  cli: ['db', 'accounts'],
+  'errors.ts': [],
+  'config.ts': [],
+  'log.ts': [],
+  'app.ts': ['db', 'access', 'http', 'audit', 'mail', 'accounts', 'people'],
+  'server.ts': ['db', 'access', 'http', 'audit', 'mail', 'accounts', 'people', 'app.ts'],
+};
+
+// Files that belong to no module: they import no part, and every other part may import them.
+const freeFiles = ['errors.ts', 'config.ts', 'log.ts'];
+
+// Paths under apps/api/src; one ending in `/` stands for everything under that directory.
+export const ownerPool = 'db/owner-pool.ts';
+export const applicationPool = 'db/pool.ts';
+export const organisationRefFile = 'db/organisation-ref.ts';
+export const mayNameMintOrganisationRef = ['db/organisation-ref.ts'];
+export const mayHoldOrganisationSetting = ['db/schema.ts', 'db/database.ts', 'db/migrations/'];
+export const mayCastToAppPool = ['db/pool.ts'];
+export const errorsFile = 'errors.ts';
+
+// An import by this name, followed by a path, names a file under apps/api.
+export const apiPackageName = '@herstelcoach/api';
+
+const moduleNamePatterns = [/\bfrom\s*(['"])([^'"\n]*)\1/g, /\bimport\s*(['"])([^'"\n]*)\1/g];
+const wholeImportPattern =
+  /\b(?:import|export)\s+(?:type\s+)?\*\s*(?:as\s+[\w$]+\s*)?from\s*(['"])([^'"\n]*)\1/g;
+// A module a test loads while it runs, named by a string literal; read in test files only.
+const dynamicImportPattern = /\b(?:import|importActual)\s*\(\s*(['"])([^'"\n]*)\1/g;
+const unfollowablePattern = /\b(?:import|require)\s*\(/g;
+const organisationRefPatterns = [/\bnew\s+OrganisationRef(?![\w$])/g, /\bOrganisationRef\s+as\b/g];
+const mintPattern = /\bmintOrganisationRef\b/g;
+const organisationSettingPattern = /set_config|app\.organisation_id/gi;
+// A file named `<name>.routes.ts` or `<name>.service.ts`, its tests included.
+const routesOrServicesPattern = /\.(?:routes|service)\./;
+const appPoolCastPattern = /\bas\s+AppPool(?![\w$])/g;
+const errorClassPattern = /\bexport\s+class\s+([A-Za-z_$][\w$]*)/g;
+
+// An argument of an error may be a string literal with no escape, a template with no placeholder
+// and no escape, or a bare name.
+const allowedArgumentPatterns = [
+  /^'[^'\\\n]*'$/,
+  /^"[^"\\\n]*"$/,
+  /^`[^`\\$]*(?:\$(?!\{)[^`\\$]*)*`$/,
+  /^[A-Za-z_$][\w$]*$/,
+];
+
+type Import = { readonly index: number; readonly specifier: string; readonly resolved?: string };
+
+/** The classes `apps/api/src/errors.ts` exports, read from its text among `files`. */
+export function errorClassesIn(files: readonly SourceFile[]): string[] {
+  const errors = files.find((file) => file.path === `${sourceRoot}${errorsFile}`);
+  return errors ? [...errors.text.matchAll(errorClassPattern)].map((match) => match[1] ?? '') : [];
+}
+
+/** The violations of the source rules in `files`, each of which must be under `apps/api/src`. */
+export function findSourceViolations(files: readonly SourceFile[]): SourceViolation[] {
+  for (const file of files) {
+    if (!file.path.startsWith(sourceRoot)) {
+      throw new Error(`${file.path} is not under ${sourceRoot}; the source rules judge only that.`);
+    }
+  }
+  const errorClasses = errorClassesIn(files);
+  return files.flatMap((file) => violationsIn(file, errorClasses));
+}
+
+function violationsIn(file: SourceFile, errorClasses: readonly string[]): SourceViolation[] {
+  const path = file.path.slice(sourceRoot.length);
+  const isTest = path.endsWith('.test.ts');
+  const found: SourceViolation[] = [];
+  const report = (rule: number, index: number, detail: string): void => {
+    found.push({ rule, path: file.path, detail: `line ${lineAt(file.text, index)}: ${detail}` });
+  };
+  const imports = importsIn(file, isTest);
+
+  if (!isTest) {
+    checkDirections(path, imports, report);
+    checkOrganisationRef(file.text, path, report);
+    checkWords(file.text, organisationSettingPattern, path, mayHoldOrganisationSetting, 5, report);
+    checkWords(file.text, unfollowablePattern, path, [], 6, report);
+    checkWords(file.text, appPoolCastPattern, path, mayCastToAppPool, 7, report);
+  }
+
+  for (const { index, resolved } of imports) {
+    if (landsOn(resolved, ownerPool) && !path.startsWith('cli/')) {
+      report(2, index, 'imports the owner pool outside cli');
+    }
+    if (landsOn(resolved, applicationPool) && routesOrServicesPattern.test(path)) {
+      report(3, index, 'a routes or services file imports the application pool');
+    }
+  }
+  checkErrorArguments(file.text, errorClasses, report);
+
+  return found;
+}
+
+type Report = (rule: number, index: number, detail: string) => void;
+
+function checkDirections(path: string, imports: readonly Import[], report: Report): void {
+  const from = partOf(path);
+  const allowed = directions[from];
+  if (allowed === undefined) {
+    report(1, 0, `${from} is a part of apps/api/src that the table does not name`);
+    return;
+  }
+  for (const { index, specifier, resolved } of imports) {
+    if (resolved === undefined) {
+      continue;
+    }
+    if (`${resolved}/`.startsWith(testSupportRoot)) {
+      report(1, index, `imports ${specifier}, test support, which only a test file may import`);
+      continue;
+    }
+    if (!resolved.startsWith(sourceRoot)) {
+      continue;
+    }
+    const to = partOf(resolved.slice(sourceRoot.length));
+    const free = freeFiles.includes(to) && !freeFiles.includes(from);
+    if (to !== from && !free && !allowed.includes(to)) {
+      report(1, index, `imports ${to}, which ${from} may not import`);
+    }
+  }
+}
+
+function checkOrganisationRef(text: string, path: string, report: Report): void {
+  checkWords(text, mintPattern, path, mayNameMintOrganisationRef, 4, report);
+  for (const pattern of organisationRefPatterns) {
+    checkWords(text, pattern, path, [organisationRefFile], 4, report);
+  }
+  for (const match of text.matchAll(wholeImportPattern)) {
+    if (landsOn(resolve(path, match[2] ?? ''), organisationRefFile)) {
+      report(4, match.index, `takes ${organisationRefFile} as a whole: ${match[0]}`);
+    }
+  }
+}
+
+/** Reports each match of `pattern` in a file that is not on `allowedPaths`. */
+function checkWords(
+  text: string,
+  pattern: RegExp,
+  path: string,
+  allowedPaths: readonly string[],
+  rule: number,
+  report: Report,
+): void {
+  const allowed = allowedPaths.some((allowedPath) =>
+    allowedPath.endsWith('/') ? path.startsWith(allowedPath) : path === allowedPath,
+  );
+  if (allowed) {
+    return;
+  }
+  for (const match of text.matchAll(pattern)) {
+    report(rule, match.index, `holds "${match[0]}"`);
+  }
+}
+
+function checkErrorArguments(text: string, errorClasses: readonly string[], report: Report): void {
+  if (errorClasses.length === 0) {
+    return;
+  }
+  const names = errorClasses.map((name) => name.replaceAll('$', '\\$')).join('|');
+  // One `name.` may stand before the class, for a class reached through `import * as name`.
+  const pattern = new RegExp(
+    String.raw`\bnew\s+(?:[A-Za-z_$][\w$]*\.)?(${names})(?![\w$])\s*\(`,
+    'g',
+  );
+  for (const match of text.matchAll(pattern)) {
+    const args = argumentsAt(text, match.index + match[0].length - 1);
+    if (args === undefined) {
+      report(8, match.index, `the arguments of ${match[1]} do not close`);
+      continue;
+    }
+    for (const arg of args) {
+      if (!allowedArgumentPatterns.some((allowed) => allowed.test(arg))) {
+        report(8, match.index, `${match[1]} is given ${arg}, not a string literal or a bare name`);
+      }
+    }
+  }
+}
+
+/**
+ * The arguments, trimmed, of the call whose `(` is at `open`; a comma after the last argument
+ * makes no argument. Undefined when the list does not close.
+ */
+function argumentsAt(text: string, open: number): string[] | undefined {
+  const args: string[] = [];
+  let start = open + 1;
+  let depth = 0;
+  let index = open + 1;
+  while (index < text.length) {
+    const char = text[index];
+    if (char === "'" || char === '"') {
+      index = endOfString(text, index);
+      continue;
+    }
+    if (char === '`') {
+      index = endOfTemplate(text, index);
+      continue;
+    }
+    if (char === '(' || char === '[' || char === '{') {
+      depth += 1;
+    } else if (char === ')' || char === ']' || char === '}') {
+      if (depth === 0) {
+        args.push(text.slice(start, index).trim());
+        if (args.at(-1) === '') {
+          args.pop();
+        }
+        return args;
+      }
+      depth -= 1;
+    } else if (char === ',' && depth === 0) {
+      args.push(text.slice(start, index).trim());
+      start = index + 1;
+    }
+    index += 1;
+  }
+  return undefined;
+}
+
+/** The index after the string literal that starts at `start`, or after the line it leaves open. */
+function endOfString(text: string, start: number): number {
+  const quote = text[start];
+  let index = start + 1;
+  while (index < text.length && text[index] !== '\n') {
+    if (text[index] === '\\') {
+      index += 2;
+      continue;
+    }
+    if (text[index] === quote) {
+      return index + 1;
+    }
+    index += 1;
+  }
+  return index;
+}
+
+/** The index after the template that starts at `start`, placeholders included. */
+function endOfTemplate(text: string, start: number): number {
+  let index = start + 1;
+  while (index < text.length) {
+    const char = text[index];
+    if (char === '\\') {
+      index += 2;
+      continue;
+    }
+    if (char === '`') {
+      return index + 1;
+    }
+    if (char === '$' && text[index + 1] === '{') {
+      index = endOfPlaceholder(text, index + 1);
+      continue;
+    }
+    index += 1;
+  }
+  return index;
+}
+
+/** The index after the `}` that closes the `{` at `open`. */
+function endOfPlaceholder(text: string, open: number): number {
+  let depth = 0;
+  let index = open;
+  while (index < text.length) {
+    const char = text[index];
+    if (char === "'" || char === '"') {
+      index = endOfString(text, index);
+      continue;
+    }
+    if (char === '`') {
+      index = endOfTemplate(text, index);
+      continue;
+    }
+    if (char === '{') {
+      depth += 1;
+    } else if (char === '}') {
+      depth -= 1;
+      if (depth === 0) {
+        return index + 1;
+      }
+    }
+    index += 1;
+  }
+  return index;
+}
+
+/**
+ * Every module a file names, with the repository path a relative one or one under the api package
+ * lands on; in a test file also each module it loads while it runs.
+ */
+function importsIn(file: SourceFile, isTest: boolean): Import[] {
+  const path = file.path.slice(sourceRoot.length);
+  const patterns = isTest ? [...moduleNamePatterns, dynamicImportPattern] : moduleNamePatterns;
+  return patterns.flatMap((pattern) =>
+    [...file.text.matchAll(pattern)].map((match) => {
+      const specifier = match[2] ?? '';
+      return { index: match.index, specifier, resolved: resolve(path, specifier) };
+    }),
+  );
+}
+
+/** The repository path `specifier` lands on from the file at `path` under the root, if any. */
+function resolve(path: string, specifier: string): string | undefined {
+  if (specifier.startsWith(`${apiPackageName}/`)) {
+    return posix.join('apps/api', specifier.slice(apiPackageName.length + 1));
+  }
+  if (!specifier.startsWith('./') && !specifier.startsWith('../')) {
+    return undefined;
+  }
+  return posix.join(posix.dirname(`${sourceRoot}${path}`), specifier);
+}
+
+/** Whether `resolved` names the file at `path` under the root, with or without an extension. */
+function landsOn(resolved: string | undefined, path: string): boolean {
+  const withoutExtension = (name: string): string => name.replace(/\.[cm]?[jt]sx?$/, '');
+  return (
+    resolved !== undefined &&
+    withoutExtension(resolved) === withoutExtension(`${sourceRoot}${path}`)
+  );
+}
+
+/** The part of apps/api/src a path under it belongs to: its directory, or its own name at the top. */
+function partOf(path: string): string {
+  const slash = path.indexOf('/');
+  return slash === -1 ? path : path.slice(0, slash);
+}
+
+function lineAt(text: string, index: number): number {
+  return text.slice(0, index).split('\n').length;
+}

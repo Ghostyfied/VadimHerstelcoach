@@ -1,0 +1,20 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1796640098998,
+      "tag": "0000_organisations",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796640101404,
+      "tag": "0001_application_role_grants",
+      "breakpoints": true
+    }
+  ]
+}

@@ -1,0 +1,130 @@
+import { escapeIdentifier, type Pool } from 'pg';
+import { createDatabase, type Database, type OrganisationSource } from '../src/db/database.ts';
+import { mintOrganisationRef } from '../src/db/organisation-ref.ts';
+import { createOwnerPool } from '../src/db/owner-pool.ts';
+import { type AppPool, createAppPool } from '../src/db/pool.ts';
+import { writeLog } from '../src/log.ts';
+import {
+  APPLICATION_ROLE,
+  E2E_DATABASE,
+  localDatabaseUrl,
+  OWNER_ROLE,
+  WORKER_DATABASES,
+} from './local-settings.ts';
+
+/** The database of the test worker Vitest numbers `poolId` (its `VITEST_POOL_ID`). */
+export function workerDatabaseName(poolId: string | undefined): string {
+  if (poolId === undefined) {
+    throw new Error(
+      'No test worker number (VITEST_POOL_ID) is set, so this process has no test database: ' +
+        'run the integration tests with `pnpm test` or `pnpm vitest run`.',
+    );
+  }
+  const database = /^[1-9][0-9]*$/.test(poolId) ? WORKER_DATABASES[Number(poolId) - 1] : undefined;
+  if (database === undefined) {
+    throw new Error(
+      `Test worker ${poolId} has no database: there are ${WORKER_DATABASES.length}. ` +
+        `Keep the run at four workers (maxWorkers in vitest.config.ts).`,
+    );
+  }
+  return database;
+}
+
+/** The owner role's address on this worker's database. */
+export function workerOwnerUrl(): string {
+  return localDatabaseUrl(OWNER_ROLE, workerDatabaseName(process.env.VITEST_POOL_ID), process.env);
+}
+
+/** The application role's address on this worker's database. */
+export function workerAppUrl(): string {
+  return localDatabaseUrl(
+    APPLICATION_ROLE,
+    workerDatabaseName(process.env.VITEST_POOL_ID),
+    process.env,
+  );
+}
+
+let ownerPool: Pool | undefined;
+let appPool: AppPool | undefined;
+let appDatabase: Database | undefined;
+
+/** The owner role's pool on this worker's database, which row-level security does not bind. */
+export function workerOwnerPool(): Pool {
+  ownerPool ??= createOwnerPool(workerOwnerUrl());
+  return ownerPool;
+}
+
+/** The application pool on this worker's database: the connection the tests of server code use. */
+export function workerAppPool(): AppPool {
+  appPool ??= createAppPool(workerAppUrl(), writeLog, () => {
+    throw new Error("The test database's application connection is not the application role.");
+  });
+  return appPool;
+}
+
+/** The application-role `Database` on this worker's database, over `workerAppPool()`. */
+export function workerDatabase(): Database {
+  appDatabase ??= createDatabase(workerAppPool());
+  return appDatabase;
+}
+
+/** The source `inOrganisation` takes, for an organisation `makeOrganisation` returned. */
+export function organisationSource(organisation: { readonly id: string }): OrganisationSource {
+  return { organisation: mintOrganisationRef(organisation.id) };
+}
+
+export async function closeWorkerConnections(): Promise<void> {
+  const pools = [ownerPool, appPool];
+  ownerPool = undefined;
+  appPool = undefined;
+  appDatabase = undefined;
+  await Promise.all(pools.map((pool) => pool?.end()));
+}
+
+const emptiableDatabases = new Set([...WORKER_DATABASES, E2E_DATABASE]);
+
+function refuseUnlessEmptiable(database: string): void {
+  if (!emptiableDatabases.has(database)) {
+    throw new Error(
+      `emptyTables refuses to empty the database "${database}": it is not a local test database.`,
+    );
+  }
+}
+
+async function truncatePublicTables(pool: Pool): Promise<void> {
+  const client = await pool.connect();
+  try {
+    const { rows } = await client.query<{ database: string }>(
+      'select current_database() as database',
+    );
+    refuseUnlessEmptiable(rows[0]?.database ?? '');
+    const tables = await client.query<{ name: string }>(
+      "select tablename as name from pg_tables where schemaname = 'public'",
+    );
+    if (tables.rows.length > 0) {
+      const names = tables.rows.map((table) => `public.${escapeIdentifier(table.name)}`);
+      await client.query(`truncate table ${names.join(', ')} restart identity cascade`);
+    }
+  } finally {
+    client.release();
+  }
+}
+
+/**
+ * Empties every table of the `public` schema of a local test database: this worker's, or the
+ * one named. The connection is always made from the local settings, never handed in, and a
+ * name that is not a local test database is refused before anything connects.
+ */
+export async function emptyTables(database?: string): Promise<void> {
+  if (database === undefined) {
+    await truncatePublicTables(workerOwnerPool());
+    return;
+  }
+  refuseUnlessEmptiable(database);
+  const pool = createOwnerPool(localDatabaseUrl(OWNER_ROLE, database, process.env));
+  try {
+    await truncatePublicTables(pool);
+  } finally {
+    await pool.end();
+  }
+}
