@@ -1,0 +1,76 @@
+import { createTranslator } from '@herstelcoach/shared';
+import { render, screen } from '@testing-library/react';
+import { userEvent } from '@testing-library/user-event';
+import { useTranslation } from 'react-i18next';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { LanguageProvider } from './language-provider.tsx';
+import { LanguageSwitch } from './language-switch.tsx';
+
+const dutch = createTranslator('nl');
+const english = createTranslator('en');
+
+function ShowsText() {
+  const { t } = useTranslation();
+  return <p data-testid="text">{t('errors.unexpected')}</p>;
+}
+
+function renderPage() {
+  return render(
+    <LanguageProvider>
+      <ShowsText />
+      <LanguageSwitch />
+    </LanguageProvider>,
+  );
+}
+
+beforeEach(() => {
+  localStorage.clear();
+  vi.spyOn(window.navigator, 'languages', 'get').mockReturnValue(['nl-NL']);
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe('LanguageSwitch', () => {
+  it('names the other language', () => {
+    renderPage();
+
+    expect(screen.getByRole('button')).toHaveTextContent(dutch.t('language.switch'));
+    expect(dutch.t('language.switch')).not.toBe(english.t('language.switch'));
+  });
+
+  it('switches to the other language, stores the choice, and sets lang and title', async () => {
+    renderPage();
+    document.title = 'not set by the switch yet';
+
+    await userEvent.click(screen.getByRole('button', { name: dutch.t('language.switch') }));
+
+    expect(screen.getByTestId('text')).toHaveTextContent(english.t('errors.unexpected'));
+    expect(screen.getByRole('button')).toHaveTextContent(english.t('language.switch'));
+    expect(localStorage.getItem('herstelcoach.language')).toBe('en');
+    expect(document.documentElement.lang).toBe('en');
+    expect(document.title).toBe(english.t('app.title'));
+  });
+
+  it('switches back on a second press', async () => {
+    renderPage();
+
+    await userEvent.click(screen.getByRole('button'));
+    await userEvent.click(screen.getByRole('button'));
+
+    expect(screen.getByTestId('text')).toHaveTextContent(dutch.t('errors.unexpected'));
+    expect(localStorage.getItem('herstelcoach.language')).toBe('nl');
+    expect(document.documentElement.lang).toBe('nl');
+  });
+
+  it('leaves a provider made afterwards in the stored language', async () => {
+    const first = renderPage();
+    await userEvent.click(screen.getByRole('button'));
+    first.unmount();
+
+    renderPage();
+
+    expect(screen.getByTestId('text')).toHaveTextContent(english.t('errors.unexpected'));
+  });
+});

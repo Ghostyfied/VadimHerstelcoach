@@ -4,3 +4,4 @@ coverage/
 .env
 .claude/orchestrator/
 .claude/worktrees/
+dist/

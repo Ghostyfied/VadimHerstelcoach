@@ -1,4 +1,10 @@
 {
+  "app": {
+    "title": "Herstelcoach"
+  },
+  "language": {
+    "switch": "Nederlands"
+  },
   "errors": {
     "not_signed_in": "You are not signed in.",
     "not_found": "This could not be found.",
