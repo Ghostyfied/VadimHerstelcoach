@@ -60,6 +60,16 @@ describe.each(cases)('%s', (_name, schema, valid, invalid) => {
   it.each(invalid)('rejects a body with %s', (_case, body) => {
     expect(schema.safeParse(body).success).toBe(false);
   });
+
+  it.each(Object.keys(valid))('rejects a body without %s', (key) => {
+    const { [key]: _left, ...rest } = valid;
+
+    expect(schema.safeParse(rest).success).toBe(false);
+  });
+
+  it.each(Object.keys(valid))('rejects a body whose %s is an object', (key) => {
+    expect(schema.safeParse({ ...valid, [key]: {} }).success).toBe(false);
+  });
 });
 
 describe('meResponseSchema', () => {

@@ -6,14 +6,16 @@ export const PASSWORD_MAX_LENGTH = 128;
 export type PasswordLength = 'ok' | 'too_short' | 'too_long';
 
 /**
- * Whether a new password has an allowed length. Counted in UTF-16 code units, as Zod's `min` and
- * `max` and the `minlength` and `maxlength` attributes of a form field count them.
+ * Whether a new password has an allowed length. Counted in Unicode code points, as Zod's `min`
+ * and `max` count a text, so that this rule and the schemas below agree on every password: an
+ * emoji is one character here, and two for the `minlength` and `maxlength` of a form field.
  */
 export function passwordLengthOf(text: string): PasswordLength {
-  if (text.length < PASSWORD_MIN_LENGTH) {
+  const length = [...text].length;
+  if (length < PASSWORD_MIN_LENGTH) {
     return 'too_short';
   }
-  if (text.length > PASSWORD_MAX_LENGTH) {
+  if (length > PASSWORD_MAX_LENGTH) {
     return 'too_long';
   }
   return 'ok';

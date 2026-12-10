@@ -31,6 +31,24 @@ describe('newPasswordSchema', () => {
   });
 });
 
+describe('the length of a password', () => {
+  // One of these emoji is one code point and two UTF-16 code units.
+  it.each([
+    [11, 'too_short', false],
+    [12, 'ok', true],
+    [128, 'ok', true],
+    [129, 'too_long', false],
+  ] as const)(
+    'is counted in code points by the rule and by the schema alike: %i emoji are %s',
+    (count, expected, accepted) => {
+      const password = '😀'.repeat(count);
+
+      expect(passwordLengthOf(password)).toBe(expected);
+      expect(newPasswordSchema.safeParse(password).success).toBe(accepted);
+    },
+  );
+});
+
 describe('givenPasswordSchema', () => {
   it.each([
     [1, true],

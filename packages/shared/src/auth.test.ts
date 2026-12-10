@@ -159,6 +159,41 @@ describe.each(cases)('%s', (_name, schema, valid, invalid) => {
   it.each(invalid)('rejects a body with %s', (_case, body) => {
     expect(schema.safeParse(body).success).toBe(false);
   });
+
+  it.each(Object.keys(valid))('rejects a body without %s', (key) => {
+    const { [key]: _left, ...rest } = valid;
+
+    expect(schema.safeParse(rest).success).toBe(false);
+  });
+
+  it.each(Object.keys(valid))('rejects a body whose %s is an object', (key) => {
+    expect(schema.safeParse({ ...valid, [key]: {} }).success).toBe(false);
+  });
+});
+
+describe('what a request schema leaves to the server to judge', () => {
+  it.each(['ABCD-EFGH-IJKL-MNOP', 'abcd efgh ijkl mnop', 'abc'])(
+    'codeRequestSchema accepts the code %s',
+    (code) => {
+      expect(codeRequestSchema.safeParse({ code }).success).toBe(true);
+    },
+  );
+
+  it('signInRequestSchema accepts an email that is not an address', () => {
+    const body = { email: 'not an address', password: 'whatever was typed' };
+
+    expect(signInRequestSchema.safeParse(body).success).toBe(true);
+  });
+
+  it('emailRequestSchema accepts an email that is not an address', () => {
+    expect(emailRequestSchema.safeParse({ email: 'not an address' }).success).toBe(true);
+  });
+
+  it('signInRequestSchema accepts a password shorter than a new one may be', () => {
+    const body = { email: 'sanne@example.org', password: 'short' };
+
+    expect(signInRequestSchema.safeParse(body).success).toBe(true);
+  });
 });
 
 describe.each([
