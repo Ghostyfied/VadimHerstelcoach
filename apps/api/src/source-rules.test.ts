@@ -1,0 +1,481 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { join, relative, sep } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import {
+  errorClassesIn,
+  findSourceViolations,
+  type SourceFile,
+} from '../test-support/source-rules.ts';
+
+// This file is one of the files the real-files case reads, and it is held to rules 2, 3 and 8 like
+// any test file. So its example sources that break those rules are built by the two functions
+// below from a module's path or a class's name given as a value: this file's own text then holds
+// no import of a module and no `new` of an error class in a form the checker reads.
+
+/** A line that imports `module` in one of the forms the checker reads. */
+type ImportForm = (module: string) => string;
+
+const importForms: readonly (readonly [string, ImportForm])[] = [
+  ['import … from', (module) => `import { thing } from '${module}';`],
+  [
+    'import … from, over several lines',
+    (module) => `import {\n  thing,\n  other,\n} from '${module}';`,
+  ],
+  ['import type … from', (module) => `import type { Thing } from '${module}';`],
+  ['a bare import', (module) => `import '${module}';`],
+  ['export … from', (module) => `export { thing } from '${module}';`],
+  ['export * from', (module) => `export * from '${module}';`],
+];
+
+const importing: ImportForm = (module) => `import { thing } from '${module}';`;
+
+/** A line that makes an error of `className` with `args`, the text between the parentheses. */
+function throwing(className: string, args: string): string {
+  return `throw new ${className}(${args});`;
+}
+
+const repositoryRoot = join(import.meta.dirname, '..', '..', '..');
+
+function readSourceFiles(): SourceFile[] {
+  return readdirSync(join(repositoryRoot, 'apps', 'api', 'src'), {
+    recursive: true,
+    withFileTypes: true,
+  })
+    .filter((entry) => entry.isFile())
+    .map((entry) => {
+      const fullPath = join(entry.parentPath, entry.name);
+      return {
+        path: relative(repositoryRoot, fullPath).split(sep).join('/'),
+        text: readFileSync(fullPath, 'utf8'),
+      };
+    });
+}
+
+/** An example file at `path` under `apps/api/src`. */
+function file(path: string, text: string): SourceFile {
+  return { path: `apps/api/src/${path}`, text };
+}
+
+/** The rule of each violation found in the given files, in the order found. */
+function rulesBroken(...files: SourceFile[]): number[] {
+  return findSourceViolations(files).map((violation) => violation.rule);
+}
+
+describe('the source rules, on the files under apps/api/src', () => {
+  const files = readSourceFiles();
+
+  it('reads this test file too', () => {
+    expect(files.map((source) => source.path)).toContain('apps/api/src/source-rules.test.ts');
+  });
+
+  it('reads the classes errors.ts exports, so the rule on their arguments has classes to look for', () => {
+    const classes = errorClassesIn(files);
+
+    expect(classes).not.toEqual([]);
+    expect(classes).toContain('AppError');
+  });
+
+  it('finds no violation', () => {
+    expect(findSourceViolations(files)).toEqual([]);
+  });
+});
+
+describe('findSourceViolations, on what it is given', () => {
+  it('refuses a file outside apps/api/src, which it does not judge', () => {
+    expect(() =>
+      findSourceViolations([{ path: 'apps/api/test-support/databases.ts', text: '' }]),
+    ).toThrow('apps/api/test-support/databases.ts is not under apps/api/src/');
+  });
+
+  it('names the file, the rule and the line of a violation', () => {
+    expect(
+      findSourceViolations([
+        file('db/schema.ts', `// first line\n${importing('../http/routes.ts')}`),
+      ]),
+    ).toEqual([
+      {
+        rule: 1,
+        path: 'apps/api/src/db/schema.ts',
+        detail: 'line 2: imports http, which db may not import',
+      },
+    ]);
+  });
+});
+
+// Each case breaks one rule by an import, and its closest allowed example does not.
+const importCases = [
+  {
+    breaks: 'a direction (rule 1)',
+    rule: 1,
+    path: 'db/schema.ts',
+    module: '../http/routes.ts',
+    allowed: { path: 'http/routes.ts', module: '../db/schema.ts' },
+  },
+  {
+    breaks: 'a direction, climbing two directories (rule 1)',
+    rule: 1,
+    path: 'accounts/sign-in/session.ts',
+    module: '../../people/clients.ts',
+    allowed: { path: 'people/clients/client.ts', module: '../../accounts/session.ts' },
+  },
+  {
+    breaks: 'test support imported by a file that is not a test (rule 1)',
+    rule: 1,
+    path: 'http/create-app.ts',
+    module: '../../test-support/log-capture.ts',
+    allowed: { path: 'http/create-app.test.ts', module: '../../test-support/log-capture.ts' },
+  },
+  {
+    breaks: 'the owner pool imported outside cli (rule 2)',
+    rule: 2,
+    path: 'http/create-app.ts',
+    module: '../db/owner-pool.ts',
+    allowed: { path: 'cli/migrate.ts', module: '../db/owner-pool.ts' },
+  },
+  {
+    breaks: 'the owner pool imported inside db (rule 2)',
+    rule: 2,
+    path: 'db/database.ts',
+    module: './owner-pool.ts',
+    allowed: { path: 'cli/setup.ts', module: '../db/owner-pool.ts' },
+  },
+  {
+    breaks: 'the application pool imported by a routes file (rule 3)',
+    rule: 3,
+    path: 'http/health.routes.ts',
+    module: '../db/pool.ts',
+    allowed: { path: 'http/health.routes.ts', module: '../db/database.ts' },
+  },
+  {
+    breaks: 'the application pool imported by a services file (rule 3)',
+    rule: 3,
+    path: 'accounts/sign-in.service.ts',
+    module: '../db/pool.ts',
+    allowed: { path: 'server.ts', module: './db/pool.ts' },
+  },
+];
+
+describe.each(importForms)('findSourceViolations, on the form "%s"', (_form, form) => {
+  it.each(importCases)('reports $breaks', ({ rule, path, module }) => {
+    expect(rulesBroken(file(path, form(module)))).toEqual([rule]);
+  });
+
+  it.each(importCases)('reports nothing for the closest allowed to $breaks', ({ allowed }) => {
+    expect(rulesBroken(file(allowed.path, form(allowed.module)))).toEqual([]);
+  });
+
+  it('reports nothing for an import of a package', () => {
+    expect(rulesBroken(file('db/schema.ts', form('drizzle-orm/pg-core')))).toEqual([]);
+  });
+});
+
+describe('findSourceViolations, on the directions (rule 1)', () => {
+  // The table of the design, written out again so that a change to the checker's own table fails
+  // this test.
+  const modules = ['db', 'access', 'http', 'audit', 'mail', 'accounts', 'people', 'cli'];
+  const freeFiles = ['errors.ts', 'config.ts', 'log.ts'];
+  const modulesButCli = modules.filter((module) => module !== 'cli');
+  const designDirections: Record<string, readonly string[]> = {
+    db: [],
+    access: ['db'],
+    http: ['db', 'access'],
+    audit: ['db', 'access'],
+    mail: [],
+    accounts: ['db', 'access', 'mail', 'http'],
+    people: ['db', 'access', 'audit', 'http', 'accounts'],
+    cli: ['db', 'accounts'],
+    'errors.ts': [],
+    'config.ts': [],
+    'log.ts': [],
+    'app.ts': modulesButCli,
+    'server.ts': [...modulesButCli, 'app.ts'],
+  };
+  const parts = Object.keys(designDirections);
+  const allowed = (from: string, to: string): boolean =>
+    (designDirections[from] ?? []).includes(to) ||
+    (freeFiles.includes(to) && !freeFiles.includes(from));
+
+  // A file of `part`, and the path from it to a file of another part.
+  const fileOf = (part: string): string => (part.endsWith('.ts') ? part : `${part}/example.ts`);
+  const pathTo = (from: string, to: string): string =>
+    `${from.endsWith('.ts') ? '.' : '..'}/${fileOf(to)}`;
+
+  const pairs = parts.flatMap((from) =>
+    parts.filter((to) => to !== from).map((to) => ({ from, to, allowed: allowed(from, to) })),
+  );
+
+  it.each(pairs)('$from importing $to: allowed $allowed', ({ from, to, allowed }) => {
+    expect(rulesBroken(file(fileOf(from), importing(pathTo(from, to))))).toEqual(
+      allowed ? [] : [1],
+    );
+  });
+
+  it.each(modules)('reports nothing for %s importing a file of its own', (module) => {
+    expect(
+      rulesBroken(
+        file(`${module}/a.ts`, importing('./b.ts')),
+        file(`${module}/inner/a.ts`, importing(`../../${module}/b.ts`)),
+      ),
+    ).toEqual([]);
+  });
+
+  it('reports a directory the table does not name', () => {
+    expect(rulesBroken(file('utils/strings.ts', ''))).toEqual([1]);
+  });
+
+  it('reports a file at the top that the table does not name', () => {
+    expect(rulesBroken(file('utils.ts', ''))).toEqual([1]);
+  });
+
+  it('reports nothing for a directory the table names before it has been built', () => {
+    expect(rulesBroken(file('mail/mailer.ts', ''))).toEqual([]);
+  });
+
+  it('reports an import of a directory the table does not name', () => {
+    expect(rulesBroken(file('http/routes.ts', importing('../utils/strings.ts')))).toEqual([1]);
+  });
+});
+
+describe('findSourceViolations, on making an OrganisationRef (rule 4)', () => {
+  it.each([
+    ['the name mintOrganisationRef', 'const ref = mintOrganisationRef(id);'],
+    [
+      'mintOrganisationRef imported under another name',
+      "import { mintOrganisationRef as mint } from './organisation-ref.ts';",
+    ],
+    ['new OrganisationRef', 'const ref = new OrganisationRef(key, id);'],
+    ['new OrganisationRef over two lines', 'const ref = new\n  OrganisationRef(key, id);'],
+    [
+      'OrganisationRef imported under another name',
+      "import { OrganisationRef as Ref } from './organisation-ref.ts';",
+    ],
+  ])('reports %s outside its file', (_what, text) => {
+    expect(rulesBroken(file('db/database.ts', text))).toEqual([4]);
+  });
+
+  it.each([
+    ['import * as', "import * as ref from '../db/organisation-ref.ts';"],
+    ['import type * as', "import type * as ref from '../db/organisation-ref.ts';"],
+    ['export *', "export * from '../db/organisation-ref.ts';"],
+    ['export * as', "export * as ref from '../db/organisation-ref.ts';"],
+  ])('reports organisation-ref.ts taken as a whole with %s', (_form, text) => {
+    expect(rulesBroken(file('http/routes.ts', text))).toEqual([4]);
+  });
+
+  it('reports nothing for each of these in organisation-ref.ts itself', () => {
+    const text = [
+      'make = (id) => new OrganisationRef(mintKey, id);',
+      'export function mintOrganisationRef(id: string): OrganisationRef {',
+      'const same = value as OrganisationRef;',
+    ].join('\n');
+
+    expect(rulesBroken(file('db/organisation-ref.ts', text))).toEqual([]);
+  });
+
+  it('reports nothing for the type and the other names imported from organisation-ref.ts', () => {
+    const text = "import { type OrganisationRef, organisationIdOf } from './organisation-ref.ts';";
+
+    expect(rulesBroken(file('db/database.ts', text))).toEqual([]);
+  });
+
+  it('reports nothing for another module taken as a whole', () => {
+    expect(rulesBroken(file('http/routes.ts', "import * as pg from 'pg';"))).toEqual([]);
+  });
+});
+
+describe('findSourceViolations, on the organisation setting (rule 5)', () => {
+  const setting = "select set_config('organisation', $1, true)";
+  const reading = "select current_setting('app.organisation_id', true)";
+
+  it.each([
+    ['set_config', 'http/routes.ts', setting],
+    ['app.organisation_id', 'http/routes.ts', reading],
+    ['set_config in a db file not on the list', 'db/pool.ts', setting],
+    ['app.organisation_id in a db file not on the list', 'db/pool.ts', reading],
+  ])('reports %s', (_what, path, text) => {
+    expect(rulesBroken(file(path, text))).toEqual([5]);
+  });
+
+  it.each(['db/schema.ts', 'db/database.ts', 'db/migrations/0002_example.sql'])(
+    'reports nothing for either in %s',
+    (path) => {
+      expect(rulesBroken(file(path, `${setting}\n${reading}`))).toEqual([]);
+    },
+  );
+});
+
+describe('findSourceViolations, on imports the scan could not follow (rule 6)', () => {
+  it.each([
+    "const routes = await import('./routes.ts');",
+    "const routes = await import ('./routes.ts');",
+    "const routes = require('./routes.ts');",
+  ])('reports %s', (text) => {
+    expect(rulesBroken(file('http/create-app.ts', text))).toEqual([6]);
+  });
+
+  it('reports nothing for an import it can follow, or for import.meta', () => {
+    const text = `${importing('./routes.ts')}\nconst here = import.meta.dirname;`;
+
+    expect(rulesBroken(file('http/create-app.ts', text))).toEqual([]);
+  });
+});
+
+describe('findSourceViolations, on a cast to the application pool (rule 7)', () => {
+  it.each([
+    ['one space', 'return pool as AppPool;'],
+    ['a line break', 'return pool as\n    AppPool;'],
+    ['a tab and two spaces', 'return pool as\t  AppPool;'],
+    ['a cast through unknown', 'return pool as unknown as AppPool;'],
+  ])('reports the cast with %s between the words', (_what, text) => {
+    expect(rulesBroken(file('http/create-app.ts', text))).toEqual([7]);
+  });
+
+  it('reports nothing for the cast in db/pool.ts', () => {
+    expect(rulesBroken(file('db/pool.ts', 'return pool as AppPool;'))).toEqual([]);
+  });
+
+  it('reports nothing for the type named without a cast, or a longer name', () => {
+    const text = 'const pool: AppPool = createAppPool(url, log);\nconst o = x as AppPoolOptions;';
+
+    expect(rulesBroken(file('http/create-app.ts', text))).toEqual([]);
+  });
+});
+
+describe('findSourceViolations, on the arguments of an error (rule 8)', () => {
+  // errors.ts as the checker is given it: the class list comes from this text, and one class here
+  // is not in the real errors.ts while one real class is missing.
+  const errors = file(
+    'errors.ts',
+    [
+      'export class AppError extends Error {',
+      '  constructor(code: ErrorCode, message: string) {',
+      '    super(message);',
+      '  }',
+      '}',
+      'export class NotFoundError extends AppError {}',
+      'export class TakenError extends AppError {}',
+    ].join('\n'),
+  );
+  const classes = ['AppError', 'NotFoundError', 'TakenError'];
+
+  // The arguments of a `new` of `className` whose message is `message`, on one line or one per
+  // line as the formatter writes a long call.
+  const argumentsWith = (className: string, message: string, multiline = false): string => {
+    const all = className === 'AppError' ? ["'not_found'", message] : [message];
+    return multiline ? `\n  ${all.join(',\n  ')},\n` : all.join(', ');
+  };
+
+  const forbidden = [
+    ['a template with a placeholder', `\`No client \${id}.\``],
+    ['strings joined with +', "'No client ' + id"],
+    ['a call', 'messageFor(id)'],
+    ['a member of an object', 'request.id'],
+  ];
+  const allowed = [
+    ['a string literal', "'No such client.'"],
+    ['a string literal in double quotes', '"No such client."'],
+    ['a template without a placeholder', '`No such client, costs $5.`'],
+    ['a bare name', 'message'],
+  ];
+
+  it('reads the classes from the text of errors.ts', () => {
+    expect(errorClassesIn([errors, file('http/routes.ts', 'export class OtherError {}')])).toEqual(
+      classes,
+    );
+  });
+
+  describe.each(classes)('for %s', (className) => {
+    it.each(forbidden)('reports %s', (_what, message) => {
+      const source = file('http/routes.ts', throwing(className, argumentsWith(className, message)));
+
+      expect(rulesBroken(errors, source)).toEqual([8]);
+    });
+
+    it.each(forbidden)('reports %s on the line after the parenthesis', (_what, message) => {
+      const text = throwing(className, argumentsWith(className, message, true));
+
+      expect(rulesBroken(errors, file('http/routes.ts', text))).toEqual([8]);
+    });
+
+    it.each(allowed)('reports nothing for %s', (_what, message) => {
+      const text = throwing(className, argumentsWith(className, message));
+
+      expect(rulesBroken(errors, file('http/routes.ts', text))).toEqual([]);
+    });
+
+    it.each(allowed)('reports nothing for %s on the line after the parenthesis', (_w, message) => {
+      const text = throwing(className, argumentsWith(className, message, true));
+
+      expect(rulesBroken(errors, file('http/routes.ts', text))).toEqual([]);
+    });
+  });
+
+  it.each([
+    ['a template with a placeholder', `\`\${kind}\`, 'Taken.'`],
+    ['a call', "codeFor(kind), 'Taken.'"],
+  ])('reports %s as the first argument of AppError', (_what, args) => {
+    expect(rulesBroken(errors, file('http/routes.ts', throwing('AppError', args)))).toEqual([8]);
+  });
+
+  it('reports each offending argument of one AppError', () => {
+    const text = throwing('AppError', "codeFor(kind), 'Taken: ' + name");
+
+    expect(rulesBroken(errors, file('http/routes.ts', text))).toEqual([8, 8]);
+  });
+
+  it('reports an argument list that does not close', () => {
+    const text = throwing('NotFoundError', "'No such client.'").slice(0, -2);
+
+    expect(rulesBroken(errors, file('http/routes.ts', text))).toEqual([8]);
+  });
+
+  it.each([
+    ['a plain Error', 'Error'],
+    ['a real class that this errors.ts does not export', 'ConflictError'],
+    ['a class no errors.ts exports', 'OtherError'],
+    ['a longer name that starts with an exported one', 'NotFoundErrorish'],
+  ])('reports nothing for a template given to %s', (_what, className) => {
+    const text = throwing(className, `\`No client \${id}.\``);
+
+    expect(rulesBroken(errors, file('http/routes.ts', text))).toEqual([]);
+  });
+});
+
+describe('findSourceViolations, on test files', () => {
+  const errors = file('errors.ts', 'export class NotFoundError extends Error {}');
+
+  it.each([
+    ['a direction (rule 1)', importing('../accounts/session.ts')],
+    ['test support (rule 1)', importing('../../test-support/databases.ts')],
+    ['mintOrganisationRef (rule 4)', 'const ref = mintOrganisationRef(id);'],
+    ['new OrganisationRef (rule 4)', 'const ref = new OrganisationRef(key, id);'],
+    ['the organisation setting (rule 5)', "select current_setting('app.organisation_id', true)"],
+    ['import( (rule 6)', "const routes = await import('./routes.ts');"],
+    ['as AppPool (rule 7)', 'return pool as AppPool;'],
+  ])('reports nothing for %s', (_what, text) => {
+    expect(rulesBroken(file('http/routes.test.ts', text))).toEqual([]);
+    expect(rulesBroken(file('http/routes.int.test.ts', text))).toEqual([]);
+  });
+
+  it('reports nothing for a test file in a directory the table does not name', () => {
+    expect(rulesBroken(file('utils/strings.test.ts', ''))).toEqual([]);
+  });
+
+  it.each([
+    ['the owner pool (rule 2)', 'http/create-app.int.test.ts', importing('../db/owner-pool.ts'), 2],
+    [
+      'the application pool in a routes test (rule 3)',
+      'http/health.routes.test.ts',
+      importing('../db/pool.ts'),
+      3,
+    ],
+    [
+      'an error argument (rule 8)',
+      'http/routes.test.ts',
+      throwing('NotFoundError', 'messageFor(id)'),
+      8,
+    ],
+  ])('reports %s', (_what, path, text, rule) => {
+    expect(rulesBroken(errors, file(path, text))).toEqual([rule]);
+  });
+});
