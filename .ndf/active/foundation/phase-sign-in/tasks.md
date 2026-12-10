@@ -52,9 +52,10 @@ skeleton as it shipped.
 
 ## Task 1: Shared contracts and the three new error codes
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
 **Class:** C3
 **Reviewers (declared):** tqg, pg, sc
+**Cost:** class=C3+security · reviewers=tqg,pg,sc,sr · promotions=1 · waivers=0 · dispatches=7 · runtime=11m
 **Files affected:**
 - `packages/shared/src/errors.ts`, `packages/shared/src/errors.test.ts`, `packages/shared/src/index.ts` (modified; the test holds its own list of the codes; the index keeps `./zod-settings.ts` as its first import)
 - `packages/shared/src/auth.ts`, `packages/shared/src/account.ts`, `packages/shared/src/passwords.ts` and their tests (new)
