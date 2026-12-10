@@ -20,17 +20,24 @@ const POISONED = {
 
 type WebServer = { name?: string; command: string; reuseExistingServer?: boolean };
 
-const configPath = join(import.meta.dirname, '..', '..', '..', 'e2e', 'playwright.config.ts');
+const e2eFolder = join(import.meta.dirname, '..', '..', '..', 'e2e');
 
 let webServers: WebServer[] = [];
+let buildMarkers: Record<string, string> = {};
 
 beforeAll(async () => {
   for (const [name, value] of Object.entries(POISONED)) {
     vi.stubEnv(name, value);
   }
-  // Loaded by its path: the configuration belongs to the browser tests' package.
-  const config = (await import(configPath)).default as { webServer: WebServer[] };
+  // Loaded by their paths: the configuration and the markers belong to the browser tests' package.
+  const config = (await import(join(e2eFolder, 'playwright.config.ts'))).default as {
+    webServer: WebServer[];
+  };
   webServers = config.webServer;
+  const markers = (await import(join(e2eFolder, 'build-markers.ts'))) as {
+    BUILD_ENVIRONMENT_MARKERS: Record<string, string>;
+  };
+  buildMarkers = markers.BUILD_ENVIRONMENT_MARKERS;
 });
 
 afterAll(() => {
@@ -74,6 +81,7 @@ function settingsIn(lines: readonly string[]): Record<string, string> {
 /** One step of a server's command: what it names, and what its program would really receive. */
 function stepOf(command: string): Step {
   const [launcher = '', ...rest] = wordsOf(command);
+  expect(launcher, command).toBe('/usr/bin/env');
   const programAt = rest.indexOf(process.execPath);
   expect(programAt, command).toBeGreaterThanOrEqual(0);
   const prefix = rest.slice(0, programAt);
@@ -88,6 +96,16 @@ function stepOf(command: string): Step {
 
 function stepsOf(name: string): Step[] {
   return server(name).command.split(' && ').map(stepOf);
+}
+
+/**
+ * The step receives exactly `expected`. The names are compared first, so that a step handed the
+ * shell's environment fails on a list of names and never prints the shell's values.
+ */
+function expectGiven(step: Step | undefined, expected: Record<string, string>): void {
+  const given = step?.given ?? {};
+  expect(Object.keys(given).sort()).toEqual(Object.keys(expected).sort());
+  expect(given).toEqual(expected);
 }
 
 describe('the servers of the browser tests', () => {
@@ -105,7 +123,7 @@ describe('the servers of the browser tests', () => {
 
       expect(steps).toHaveLength(2);
       for (const step of steps) {
-        expect(step.given).toEqual(step.named);
+        expectGiven(step, step.named);
         for (const value of Object.values(POISONED)) {
           expect(Object.values(step.given)).not.toContain(value);
         }
@@ -120,13 +138,21 @@ describe('the servers of the browser tests', () => {
     const [prepare, serve] = stepsOf('api');
 
     expect(prepare?.program).toEqual(['prepare-database.ts']);
-    expect(prepare?.given).toEqual({ LOCAL_DATABASE_PORT: String(localDatabasePort(process.env)) });
+    expectGiven(prepare, { LOCAL_DATABASE_PORT: String(localDatabasePort(process.env)) });
     expect(serve?.program).toEqual(['../apps/api/src/server.ts']);
-    expect(serve?.given).toEqual({
+    expectGiven(serve, {
       DATABASE_URL: localDatabaseUrl(APPLICATION_ROLE, E2E_DATABASE, process.env),
       PUBLIC_BASE_URL: 'http://localhost:4173',
       HOST: LOCAL_HOST,
       PORT: String(e2eApiPort(process.env)),
     });
+  });
+
+  it("build the web app with the server's settings as markers, then preview it with the port only", () => {
+    const [build, preview] = stepsOf('web');
+
+    expect(Object.keys(buildMarkers).length).toBeGreaterThan(0);
+    expectGiven(build, buildMarkers);
+    expectGiven(preview, { PORT: String(e2eApiPort(process.env)) });
   });
 });
