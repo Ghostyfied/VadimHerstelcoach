@@ -91,12 +91,17 @@ function classReadsMissing(source: string, sheetOf: (specifier: string) => strin
   if (named !== [...source.matchAll(sheetImport())].length) {
     missing.push('a style sheet is imported other than as `import <name> from`');
   }
-  for (const [, name, specifier] of source.matchAll(sheetImport())) {
+  for (const [statement, name, specifier] of source.matchAll(sheetImport())) {
     const defined = classesOf(sheetOf(specifier ?? ''));
+    const identifier = `(?<![\\w$.])${(name ?? '').replaceAll('$', '\\$')}`;
     const reads = new RegExp(
-      `(?<![\\w$.])${(name ?? '').replaceAll('$', '\\$')}(?:\\.([A-Za-z_$][\\w$]*)|\\[\\s*([^\\]]*?)\\s*\\])`,
+      `${identifier}(?:\\.([A-Za-z_$][\\w$]*)|\\[\\s*([^\\]]*?)\\s*\\])`,
       'g',
     );
+    const otherUses = new RegExp(`${identifier}(?![\\w$])(?!\\.[A-Za-z_$]|\\[)`, 'g');
+    if (otherUses.test(source.replace(statement, ''))) {
+      missing.push(`${name} is used other than as ${name}.<class> or ${name}[…] (${specifier})`);
+    }
     for (const [read, dotted, key] of source.matchAll(reads)) {
       const names = dotted === undefined ? namesOfKey(key ?? '', source) : [dotted];
       if (names === undefined) {
@@ -111,12 +116,15 @@ function classReadsMissing(source: string, sheetOf: (specifier: string) => strin
   return missing;
 }
 
-/** The declarations of the rule whose selector is exactly `.<className>`, in their order. */
+/** The declarations of the top-level rule whose selector is exactly `.<className>`, in their order. */
 function ruleOf(css: string, className: string): Declaration[] {
-  const rule = new RegExp(`(?:^|[{};])\\s*\\.${className}\\s*\\{([^{}]*)\\}`).exec(
-    withoutComments(css),
-  );
-  expect(rule, `.${className} has a rule of its own`).not.toBeNull();
+  const text = withoutComments(css);
+  const depthAt = (index: number) =>
+    [...text.slice(0, index)].reduce((depth, c) => depth + (c === '{' ? 1 : c === '}' ? -1 : 0), 0);
+  const rule = [
+    ...text.matchAll(new RegExp(`(?<=^|[{};])\\s*\\.${className}\\s*\\{([^{}]*)\\}`, 'g')),
+  ].find((match) => depthAt(match.index) === 0);
+  expect(rule, `.${className} has a top-level rule of its own`).toBeDefined();
   return declarationsOf(rule?.[1] ?? '');
 }
 
@@ -163,6 +171,35 @@ const shorthandWords = new Set([
   'inherit',
 ]);
 
+// The named colours of CSS Color; `transparent` and `currentcolor` are keywords, not named colours.
+const namedColours = new Set(
+  `aliceblue antiquewhite aqua aquamarine azure beige bisque black blanchedalmond blue blueviolet
+  brown burlywood cadetblue chartreuse chocolate coral cornflowerblue cornsilk crimson cyan darkblue
+  darkcyan darkgoldenrod darkgray darkgreen darkgrey darkkhaki darkmagenta darkolivegreen darkorange
+  darkorchid darkred darksalmon darkseagreen darkslateblue darkslategray darkslategrey darkturquoise
+  darkviolet deeppink deepskyblue dimgray dimgrey dodgerblue firebrick floralwhite forestgreen
+  fuchsia gainsboro ghostwhite gold goldenrod gray green greenyellow grey honeydew hotpink indianred
+  indigo ivory khaki lavender lavenderblush lawngreen lemonchiffon lightblue lightcoral lightcyan
+  lightgoldenrodyellow lightgray lightgreen lightgrey lightpink lightsalmon lightseagreen
+  lightskyblue lightslategray lightslategrey lightsteelblue lightyellow lime limegreen linen magenta
+  maroon mediumaquamarine mediumblue mediumorchid mediumpurple mediumseagreen mediumslateblue
+  mediumspringgreen mediumturquoise mediumvioletred midnightblue mintcream mistyrose moccasin
+  navajowhite navy oldlace olive olivedrab orange orangered orchid palegoldenrod palegreen
+  paleturquoise palevioletred papayawhip peachpuff peru pink plum powderblue purple rebeccapurple
+  red rosybrown royalblue saddlebrown salmon sandybrown seagreen seashell sienna silver skyblue
+  slateblue slategray slategrey snow springgreen steelblue tan teal thistle tomato turquoise violet
+  wheat white whitesmoke yellow yellowgreen`.split(/\s+/),
+);
+
+// A whole word of a value, outside a `url(...)` and a quoted string; a hyphen belongs to the word,
+// so a custom property's name such as `--colour-brand` holds none.
+function namesAColour(value: string): boolean {
+  const bare = value.replace(/(['"])(?:\\.|(?!\1).)*\1/g, ' ').replace(/url\([^)]*\)/gi, ' ');
+  return [...bare.matchAll(/(?<![\w-])[a-z]+(?![\w-])/gi)].some(([word]) =>
+    namedColours.has(word.toLowerCase()),
+  );
+}
+
 function wordsBesideTokens(value: string): string[] {
   return value
     .replace(/!important/gi, '')
@@ -180,6 +217,7 @@ function findLiteralValues(css: string): string[] {
     const literal =
       property.startsWith('--') ||
       colourLiteral.test(value) ||
+      namesAColour(value) ||
       (property === 'font' && value.trim() !== 'inherit') ||
       (sizeOnly.test(property) && words.some((word) => word !== 'inherit')) ||
       (colourOnly.test(property) &&
@@ -233,12 +271,21 @@ describe('the checker of literal values', () => {
     ['a colour in a border image', '.a { border-image: linear-gradient(#fff, #000) 1; }'],
     ['a colour in a mask', '.a { mask: linear-gradient(rgb(0 0 0), transparent); }'],
     ['a colour in a filter', '.a { filter: drop-shadow(0 1px 2px #000); }'],
+    ['a named colour in a gradient', '.a { background-image: linear-gradient(red, blue); }'],
+    ['a named colour in a filter', '.a { filter: drop-shadow(0 1px red); }'],
+    ['a named colour in a border image', '.a { border-image: linear-gradient(White, tan) 1; }'],
+    ['a named colour in a text stroke', '.a { -webkit-text-stroke: 1px rebeccapurple; }'],
     [
       'a colour in a value over two lines',
       '.a {\n  background-image:\n    linear-gradient(\n      #fff,\n      #000\n    );\n}',
     ],
   ])('reports %s', (_, css) => {
     expect(findLiteralValues(css)).toHaveLength(1);
+  });
+
+  it('knows the 148 named colours of CSS Color', () => {
+    expect(namedColours.size).toBe(148);
+    expect(namedColours.has('transparent') || namedColours.has('currentcolor')).toBe(false);
   });
 
   it('accepts tokens, widths, keywords, and properties it does not govern', () => {
@@ -249,7 +296,12 @@ describe('the checker of literal values', () => {
       .d { padding: 6px 11px; display: flex; font-weight: var(--font-weight-strong); }
       .e { color: currentColor; border-color: transparent; }
       .f { border: 0; } .g { border: none; }
-      .h { &:hover { text-decoration: underline } background-image: none; }`;
+      .h { &:hover { text-decoration: underline } background-image: none; }
+      .i { background-image: linear-gradient(var(--colour-brand), var(--colour-surface)); }
+      .m { padding: var(--red) var(--space-white); }
+      .j { font-family: "Tan", 'Linen', sans-serif; border-style: solid; }
+      .k { background-image: url("red.svg"); mask: url(white-mask.svg); cursor: pointer; }
+      .l { display: inline-flex; justify-content: space-between; content: "black"; }`;
 
     expect(findLiteralValues(css)).toEqual([]);
   });
@@ -326,10 +378,28 @@ describe('the checker of class reads', () => {
     expect(classReadsMissing(source, () => sheet)).toHaveLength(1);
   });
 
+  it.each([
+    ['taken apart', 'const { missing } = styles;'],
+    ['under another name', 'const s = styles;\ns.missing;'],
+    ['passed whole', 'render(styles);'],
+  ])('reports a sheet used %s, whose reads it cannot follow', (_, body) => {
+    expect(classReadsMissing(component(body), () => sheet)).toHaveLength(1);
+  });
+
   it('accepts classes the sheet defines, in any selector', () => {
     const reads = "styles.button; styles['primary']; styles.wide;";
 
     expect(classReadsMissing(component(reads), () => sheet)).toEqual([]);
+  });
+});
+
+describe('the reader of a rule', () => {
+  it('reads the top-level rule of a class, not one inside @media', () => {
+    const css =
+      '@media (width > 1px) { .primary { background: var(--colour-ink) } }\n' +
+      '.primary { background: var(--colour-brand); }';
+
+    expect(lastValueOf(ruleOf(css, 'primary'), ['background'])).toBe('var(--colour-brand)');
   });
 });
 
