@@ -362,14 +362,15 @@ and the phase's close also need `LOCAL_E2E_API_PORT` exported with a free port.
 
 ## Task 14: The look — tokens, font, base components, the layout before sign-in
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
 **Class:** C3
 **Reviewers (declared):** tqg, pg, sc
+**Cost:** class=C3 · reviewers=tqg,pg,sc · promotions=0 · waivers=0 · dispatches=8 · runtime=n/a
 **Files affected:**
-- `apps/web/src/styles/tokens.css`, `fonts.css`, `base.css` (new)
+- `apps/web/src/styles/tokens.css`, `fonts.css`, `base.css`, `style-sheets.test.ts` (new)
 - `apps/web/src/ui/` — `button`, `panel`, `page-heading`, `top-bar`, each a `.tsx` with a `.module.css`, and their tests (new)
-- `apps/web/src/layouts/public-layout.tsx`, `apps/web/src/screens/not-found/not-found-page.tsx` and their tests (new)
-- `apps/web/src/router.tsx`, `apps/web/src/main.tsx`, the two translation files, `apps/web/package.json`, `pnpm-lock.yaml` (modified)
+- `apps/web/src/layouts/public-layout.tsx` with `public-layout.module.css`, `apps/web/src/screens/not-found/not-found-page.tsx` and their tests (new)
+- `apps/web/src/router.tsx`, `apps/web/src/main.tsx`, `apps/web/src/language/language-switch.tsx`, the two translation files, `apps/web/package.json`, `pnpm-lock.yaml` (modified)
 
 **Acceptance criteria:**
 - `tokens.css` holds the values of the binding elements in `cross-phase.md` (Design, Verification ground truth) as custom properties, and no component style sheet states a colour, a font size or a radius of its own — a test reads the component style sheets and finds only references to tokens for those properties.
