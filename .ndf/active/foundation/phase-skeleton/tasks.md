@@ -9,7 +9,8 @@ is started (in a cloud session: `pg_ctlcluster 16 main start`), a superuser
 password set once by hand, `DATABASE_ADMIN_URL` exported with it, and
 `pnpm db:test:setup` run once. Task 5 builds that command; Task 17 writes the
 steps into the README. `pnpm e2e` exists from Task 16 on; no earlier task can
-run browser tests.
+run browser tests. On a machine where another program holds port 3100, Task 16
+and the phase's close also need `LOCAL_E2E_API_PORT` exported with a free port.
 
 ## Backward-traceability tables (M+ only)
 
@@ -389,14 +390,15 @@ run browser tests.
 **Reviewers (declared):** tqg, pg, sc, sr
 **Files affected:**
 - `apps/web/src/api/api-client.ts`, `apps/web/src/ui/error-notice.tsx` (with its style sheet), `apps/web/src/screens/start/start-page.tsx` and their tests (new)
-- `apps/web/src/router.tsx`, the two translation files, `apps/web/package.json` (the `dev` script), `package.json` (`dev`) (modified)
+- `apps/web/src/router.tsx`, the two translation files, `apps/web/package.json` (the `dev` script), `package.json` (`dev`), `apps/web/vite.config.ts` and `apps/web/vite-config.test.ts` (the proxy follows `PORT`; `API_URL` goes) (modified)
 
 **Acceptance criteria:**
 - `apiRequest` returns the body parsed with the given schema for a success, and for a status the caller named; sends the JSON content type on a POST with and without a body, and not on a GET; throws an `ApiError` with the envelope's code for an error answer, with `unexpected` for a body that is not the shared shape or carries an unknown code or fails the schema, and with `unreachable` when the request itself fails.
 - `ErrorNotice` shows the translated text for each code in `errorCodes` and for `unreachable`, in both languages, and never the envelope's message.
 - The start page shows "reachable" for a 200 that says so; "not reachable" for a 503 with the health body and when the request fails; the error notice for any other code; and after "check again" the result of a new request. A failed check leaves the page in place.
 - A thrown error in a route shows the error notice for `unexpected` inside the layout.
-- `pnpm dev` starts the server and the web app; with `herstelcoach_dev` prepared and `.env` copied from `.env.example`, the start page reports the server as reachable.
+- Vite's two proxies forward `/api` to `http://127.0.0.1` on the port in `PORT`, and on port 3000 when `PORT` is unset or empty. A `PORT` that is not a whole number from 1 to 65535 — `3000@example.com` and `3000.5` among the cases — stops Vite with a message that names `PORT` and does not repeat the value. `API_URL` is no longer read. The web app's `dev` script starts Vite with the developer's `.env`, as the server's does.
+- `pnpm dev` starts the server and the web app; with `herstelcoach_dev` prepared and `.env` copied from `.env.example` — with its own database port and `PORT` on a machine where the standard ones are taken — the start page reports the server as reachable.
   - Verification: real-system exercise — the recipe of that name in `.ndf/project/testing.md` (Verification recipes): start `pnpm dev` once, request `http://localhost:5173/` and `http://localhost:5173/api/health`, and read status 200 and `{ "database": "reachable" }`; then stop it.
 
 **Test plan:**
@@ -411,15 +413,16 @@ run browser tests.
 **Reviewers (declared):** tqg, pg, sc
 **Files affected:**
 - `e2e/package.json`, `e2e/tsconfig.json`, `e2e/playwright.config.ts`, `e2e/start-api.ts`, `e2e/fixtures.ts`, `e2e/start-page.spec.ts`, `e2e/language.spec.ts`, `e2e/look.spec.ts`, `e2e/built-files.spec.ts` (new)
-- `package.json` (`e2e`), `pnpm-workspace.yaml`, `tsconfig.json`, `apps/api/package.json` (`exports` for `test-support`), `.gitignore`, `pnpm-lock.yaml` (modified)
+- `package.json` (`e2e`), `pnpm-workspace.yaml`, `tsconfig.json`, `apps/api/package.json` (`exports` for `test-support`), `apps/api/test-support/local-settings.ts` and its test (the browser tests' port), `.gitignore`, `pnpm-lock.yaml` (modified)
 - `.ndf/project/testing.md` (modified: the rendered-output recipe's marker)
 
 **Acceptance criteria:**
-- `pnpm e2e` passes from a state in which neither server runs: Playwright starts `start-api.ts` — which applies the migrations to `herstelcoach_e2e`, empties it in a process of its own that ends, and then starts the server on port 3100 — and the web app's build followed by `vite preview` on port 4173. `@playwright/test` is exactly 1.63.0. The Playwright configuration and `start-api.ts` take the database's name, address and port, and the two roles' addresses, from `local-settings.ts`; neither writes a port of its own.
+- `pnpm e2e` passes from a state in which neither server runs: Playwright starts `start-api.ts` — which applies the migrations to `herstelcoach_e2e`, empties it in a process of its own that ends, and then starts the server on the browser tests' port — and the web app's build followed by `vite preview` on port 4173, given the same `PORT`. `@playwright/test` is exactly 1.63.0. The Playwright configuration and `start-api.ts` take the database's name, address and port, the two roles' addresses and the server's port from `local-settings.ts`; neither writes a database port or a server port of its own. The configuration sets every setting of the two servers itself, takes none from the developer's shell, and reuses no server that is already running.
+- `local-settings.ts` gives the browser tests' server port: 3100 for an environment without `LOCAL_E2E_API_PORT`, the port that variable names otherwise, and an error that names the variable for a value that is not a port number.
 - At 390 and at 1280 pixels wide the start page reports the server as reachable; reports it as not reachable when the request to the server is made to fail, and recovers on "check again"; and an unknown address shows the not-found page.
 - The start page is in Dutch for a browser that prefers Dutch, in English for one that prefers English, and in Dutch for one that prefers German; after the switch it is in the other language and stays so after a reload; no visible text on either page equals a translation key.
 - The shared fixture fails a test in which a request goes to a host other than the app's own, the page's console reports an error, or the content security policy is violated — shown once by a test that expects that failure.
-- The built files hold no inline script, no inline style, no `data:` address and no service-worker registration.
+- The built files hold no inline script, no inline style, no `data:` address and no service-worker registration, and none of the server's settings: built with a recognisable `DATABASE_URL` and `PUBLIC_BASE_URL` in the environment, they contain neither value.
 - `look.spec.ts` asserts, at 1280 pixels wide, the properties listed under "The look on the start page" in `design.md` (Verification ground truth), comparing the two brand-coloured elements with the token's value; at 390 wide the page has no sideways scrolling.
 - The start page matches the concept on those binding elements.
   - Verification: rendered-output check — the recipe of that name in `.ndf/project/testing.md` (Verification recipes), against `Herstelcoach-concept-v0.2.html` re-opened in Chromium at 1280 pixels wide; the binding and incidental lists are in `cross-phase.md` and `design.md` (Verification ground truth).
@@ -441,7 +444,7 @@ run browser tests.
 - `CLAUDE.project.md`, `.ndf/project/testing.md` (modified)
 
 **Acceptance criteria:**
-- The README gives, in order and as commands that can be copied: the tools and versions to install; `pnpm install --frozen-lockfile`; starting PostgreSQL; the hand-run step that gives the superuser a password the developer chooses, and setting `DATABASE_ADMIN_URL` with it; `pnpm db:test:setup`; the five verification commands, with `pnpm exec playwright install chromium` for a machine that has no browser; `pnpm db:dev:setup`; copying `.env.example` to `.env`; `pnpm dev`. It says what to do on a machine where another PostgreSQL holds port 5432: run the project's PostgreSQL 16 on another port, set `LOCAL_DATABASE_PORT` to it, and use that port in `DATABASE_ADMIN_URL` and in `.env`. It says where `MIGRATION_DATABASE_URL` comes from for `pnpm db:migrate`. Every message of the database setup names a step that exists here.
+- The README gives, in order and as commands that can be copied: the tools and versions to install; `pnpm install --frozen-lockfile`; starting PostgreSQL; the hand-run step that gives the superuser a password the developer chooses, and setting `DATABASE_ADMIN_URL` with it; `pnpm db:test:setup`; the five verification commands, with `pnpm exec playwright install chromium` for a machine that has no browser; `pnpm db:dev:setup`; copying `.env.example` to `.env`; `pnpm dev`. It says what to do on a machine where another PostgreSQL holds port 5432: run the project's PostgreSQL 16 on another port, set `LOCAL_DATABASE_PORT` to it, and use that port in `DATABASE_ADMIN_URL` and in `.env`. It says what to do where another program holds port 3000 or 3100: write another `PORT` in `.env`, which moves the server and the web app's proxy together, and set `LOCAL_E2E_API_PORT` for the browser tests. It says where `MIGRATION_DATABASE_URL` comes from for `pnpm db:migrate`. Every message of the database setup names a step that exists here.
 - `CLAUDE.project.md`: the opening paragraph says the versions are pinned in `package.json` and the lockfile, and the note under Verification commands says the scripts exist; neither says that no code exists. No Key rule is touched.
 - `.ndf/project/testing.md`: the note on running chosen tests says that `vitest related` also runs the integration project unless projects are named; the note on Chromium says the project pins Playwright 1.63.0 to match the pre-installed build; the coverage command is named; and a fresh-checkout recipe is added under Verification recipes, marked `unproven`, with its method, reference, preconditions and cost.
 - `VERIFY-AT-IMPLEMENT` (from the spec's Verification line; constrains `README.md`): the fresh-checkout check itself runs at the phase's close, from a new clone, following this README exactly as written.
