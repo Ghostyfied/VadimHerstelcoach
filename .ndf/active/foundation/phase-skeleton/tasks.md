@@ -353,7 +353,7 @@ run browser tests.
 
 **Test plan:**
 - Unit: `pickLanguage`. Component (jsdom): the provider and the switch. Each rendered component is removed after its test by `test-setup.ts`.
-- Parked finding to settle when this task opens: the lint rule had no requirement of its own (`open-questions.md`, parked list).
+- The lint rule's requirement is the last sentence of S19's acceptance line in `spec.md` (`decisions.md`, entry [2026-12-10][a]).
 
 ---
 

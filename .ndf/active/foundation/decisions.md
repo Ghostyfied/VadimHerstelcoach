@@ -1,5 +1,14 @@
 <!-- Append new entries at top. Newest first. -->
 
+## [2026-12-10][a] — K1 correction: phase-skeleton spec.md — S19's acceptance names the lint rule against text between tags [affects: phase-skeleton]
+
+**Author:** ghosty
+**Decision.** The acceptance line of S19 in `phase-skeleton/spec.md` gains one sentence: `pnpm lint` fails on text written between tags in a file under `apps/web`.
+**Rationale.** The rule was decided at planning and stood in three places — the spec's assumption that the linter can flag such text, the design's Linter paragraph (`style/noJsxLiterals` on for `apps/web`) and Task 13's fourth criterion with its verification — but in no requirement. A parked note said so and Task 13's test plan asked for it to be settled when the task opened. Nobody's intent changes: the sentence states as a requirement what the design and the task already build.
+**Alternatives considered.** Leaving the criterion of Task 13 as the only statement of it; a requirement of its own with a new number, which would renumber nothing but adds a statement for one sentence.
+**Impact.** `phase-skeleton/spec.md` (S19, acceptance); `phase-skeleton/tasks.md` (Task 13's test plan now points at that sentence). The parked note keeps its other half, the pin of `@playwright/test`, which names Task 16.
+**Open questions created.** none
+
 ## [2026-12-10] — K2 correction: phase-skeleton design.md and conventions.md — what the source rules read, as Task 12 built them [affects: phase-skeleton, phase-sign-in, phase-people-and-teams]
 
 **Author:** ghosty
