@@ -1,5 +1,15 @@
 <!-- Append new entries at top. Newest first. -->
 
+## [OPEN] The ports the plan gives the server, 3000 and 3100, are taken on the owner's machine [affects: phase-skeleton]
+
+**Author:** /implement (ghosty session)
+Seen on 2026-12-10 with `docker ps` and `ss -ltn`, after the implementer of `[foundation/skeleton][task-13]` reported that a one-off `vite preview` reached a health answer through its proxy while no Herstelcoach server ran: on the owner's machine port 3000 is published by a container named `grafana`, which answers `/api/health` with status 200, and port 3100 by one named `loki`. Both are other software of the owner and are not to be touched. The plan uses both: the design ("How settings reach each process") has `.env.example` name `PORT=3000`, and the default of `API_URL` is that port, for the local development that Task 15's real-system exercise starts with `pnpm dev`; Task 16's first criterion has `start-api.ts` start the server "on port 3100". On this machine a server told to listen on either port cannot, and a request to `127.0.0.1:3000/api/health` is answered by the other software. Ports 4173 and 5173 were free. To settle before Task 15's exercise and Task 16 run here. For Task 15 the developer's own `.env` can name another port for the server, as it does for the database, but that is half of it: only the server's `dev` script reads `.env`, and Vite's proxy takes its address from `API_URL` in its own environment, 3000 when unset, so the web app would still ask the other software. Task 15 changes the `dev` scripts; how `API_URL` follows the server's port in development is for that task's plan to say, and running the exercise on another port than the `PORT=3000` of `.env.example` is a difference of this machine, not of the criterion. For Task 16 the port is written into a criterion and into the design's paragraph on the browser tests, and `start-api.ts` takes it from the Playwright configuration, not from `.env`; changing it or making it a setting is a change to the plan, which is the owner's.
+
+## [OPEN] What Task 16 meets in the web app as built [affects: phase-skeleton]
+
+**Author:** /implement (ghosty session)
+From the implementer's report on `[foundation/skeleton][task-13]`; to read when Task 16 opens. The built script file holds the text `data:` four times, from library code and not from an asset, so the check that the built files hold no `data:` address must look for an address that starts with `data:`, not for the bare text. `vite preview` forwards `/api` to the address in `API_URL`, `http://127.0.0.1:3000` when it is unset, so the Playwright configuration must start the preview with `API_URL` naming the address of the server that `start-api.ts` starts.
+
 ## [OPEN] Nothing stops a module outside `db` from making a database pool of its own [affects: phase-sign-in, phase-people-and-teams]
 
 **Author:** /implement (ghosty session)
@@ -36,6 +46,7 @@ security-reviewer's notes on `[foundation/skeleton][task-11]` that belong to the
 - `HOST` is a common variable name; an unrelated `HOST` in the container's environment would change the address the server listens on.
 - The health check shares the pool with real work, so a pool that is full answers "unreachable"; whatever restarts containers on a failed health check must allow for that.
 - The image must not carry test files: `apps/api/test-support` and the `*.test.ts` files beside the source.
+- `apps/web/vite.config.ts` refuses an `API_URL` that is not an `http` address on this machine (`decisions.md`, entry [2026-12-10][b]). `cross-phase.md` (Design, Deployment files) has Caddy serve the built files and forward `/api`, so no container needs Vite's proxy; a container that ran `vite preview` against the server by a service name would be refused.
 
 ## [OPEN] A temporary table made by the application role stops every new connection [affects: phase-skeleton, phase-sign-in, phase-people-and-teams, phase-hosting]
 
@@ -141,3 +152,6 @@ The feature sends invitations and password resets through a mail server set in t
 - [2026-12-08] LOW — The Rationale says each measurement was made "by breaking the code and seeing the named test fail" and names what was broken, not the tests (decisions.md, entry [2026-12-08][c], Rationale)
 - [2026-12-08] LOW — The Rationale's first sentence credits (7) to security-reviewer's findings on the task's first commit, while its test came at the close-out gate; and Alternatives considered for (7) names a source rule on who may call `createDatabase` without linking the open question on casts (decisions.md, entry [2026-12-08][a], Rationale and Alternatives considered)
 - [2026-12-08] LOW — "the two workers' addresses" should read "the worker's two addresses": `workerOwnerUrl()` and `workerAppUrl()` are one worker's owner-role and application-role addresses (decisions.md, entry [2026-12-07][i], Decision (6))
+- [2026-12-10] MEDIUM — The plan Task 16 is built from does not say that `vite preview` is started with `API_URL` naming the server the browser tests start; without it the preview forwards `/api` to port 3000. Only a decision's Impact and an open question say it (phase-skeleton/design.md, Browser tests (`e2e`); phase-skeleton/tasks.md, Task 16, first criterion; decisions.md, entry [2026-12-10][b], Impact; open-questions.md, "What Task 16 meets in the web app as built")
+- [2026-12-10] LOW — "Task 15 changes the `dev` scripts" is loose: Task 15 lists the `dev` scripts of `apps/web` and of the root, not that of `apps/api` (open-questions.md, "The ports the plan gives the server, 3000 and 3100, are taken on the owner's machine")
+- [2026-12-10] LOW — Task 16's first criterion says both "on port 3100" and that neither the Playwright configuration nor `start-api.ts` "writes a port of its own"; whoever edits the criterion when the port question is settled must settle that wording too (phase-skeleton/tasks.md, Task 16, first criterion)

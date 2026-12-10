@@ -335,13 +335,15 @@ run browser tests.
 
 ## Task 13: The web app's frame — build settings, language choice and provider
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
 **Class:** C3
 **Reviewers (declared):** tqg, pg, sc
+**Cost:** class=C3 · reviewers=tqg,pg,sc,sr · promotions=1 · waivers=0 · dispatches=10 · runtime=n/a
 **Files affected:**
 - `apps/web/package.json`, `apps/web/tsconfig.json`, `apps/web/index.html`, `apps/web/vite.config.ts`, `apps/web/src/main.tsx`, `apps/web/src/router.tsx`, `apps/web/src/test-setup.ts` (new)
 - `apps/web/src/language/pick-language.ts`, `language-provider.tsx`, `language-switch.tsx` and their tests (new)
-- `packages/shared/src/translations/nl.json`, `en.json`, `vitest.config.ts`, `biome.json`, `tsconfig.json`, `pnpm-lock.yaml` (modified)
+- `apps/web/vite-config.test.ts`, `apps/web/lint-rule.test.ts` (new: the tests of the last two criteria)
+- `packages/shared/src/translations/nl.json`, `en.json`, `vitest.config.ts`, `biome.json`, `tsconfig.json`, `.gitignore`, `pnpm-lock.yaml` (modified)
 
 **Acceptance criteria:**
 - `pickLanguage` returns the stored choice when it is `nl` or `en`; otherwise Dutch for `nl` and `nl-BE`, English for `en` and `en-GB`, the first of several that is either, and Dutch for `de-DE`, for an empty list and for a stored value that is neither.
