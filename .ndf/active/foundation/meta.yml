@@ -9,7 +9,7 @@ phases:
     title: "Project skeleton: workspace, tooling, database isolation, server and web shell"
     owner: ghosty
     branch: feature/foundation/phase-skeleton
-    status: in-progress
+    status: shipped
     depends_on: []
   - slug: sign-in
     title: "Accounts and sign-in: setup command, invitations, second step, sessions, password reset"
