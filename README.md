@@ -129,6 +129,29 @@ README that fixes it.
 
 ## Run the checks
 
+The last of the five checks, `pnpm e2e`, runs in Chromium through Playwright
+1.63.0. On a machine that does not have Playwright's Chromium, install it first:
+
+```sh
+pnpm --filter @herstelcoach/e2e exec playwright install chromium
+```
+
+If Chromium is there but cannot start because system libraries are missing,
+install them as root. On Ubuntu 24.04 these are `libnspr4`, `libnss3` and
+`libasound2t64`:
+
+```sh
+sudo apt install libnspr4 libnss3 libasound2t64
+```
+
+or install everything Playwright names for Chromium (it asks for `sudo` itself):
+
+```sh
+pnpm --filter @herstelcoach/e2e exec playwright install-deps chromium
+```
+
+Then run the checks:
+
 ```sh
 pnpm test
 pnpm test:fast
@@ -149,27 +172,6 @@ pnpm e2e
   already running: if another program holds one of those ports, the run fails.
 
 `pnpm test:coverage` writes a coverage report to `coverage/`.
-
-The browser tests use Playwright 1.63.0. On a machine that does not have its
-Chromium, install it:
-
-```sh
-pnpm --filter @herstelcoach/e2e exec playwright install chromium
-```
-
-If Chromium is there but cannot start because system libraries are missing,
-install them as root. On Ubuntu 24.04 these are `libnspr4`, `libnss3` and
-`libasound2t64`:
-
-```sh
-sudo apt install libnspr4 libnss3 libasound2t64
-```
-
-or install everything Playwright names for Chromium (it asks for `sudo` itself):
-
-```sh
-pnpm --filter @herstelcoach/e2e exec playwright install-deps chromium
-```
 
 ## Prepare the development database
 
