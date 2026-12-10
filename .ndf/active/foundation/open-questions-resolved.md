@@ -1,5 +1,11 @@
 <!-- Open questions that a decision resolved, moved here from open-questions.md. Newest first. -->
 
+## [OPEN] The fresh-checkout check cannot be run as the README is written on the owner's machine [affects: phase-skeleton]
+
+**Author:** /implement (ghosty session)
+The phase's Verification line has a fresh clone follow the README exactly as written, ending with the five verification commands. Found while `[foundation/skeleton][task-17]` ran the README's commands on the owner's machine, 2026-12-10: four of its steps cannot be run there by an agent, or at all. The README installs and starts a PostgreSQL 16 of the operating system (`sudo apt install postgresql-16`, `sudo pg_ctlcluster 16 main start`) and sets the superuser's password through `sudo -u postgres psql`; that machine has no such PostgreSQL — the project's database there is a container on port 5433 — and `sudo` asks for a password no agent has. Copying `.env.example` to `.env` is refused to agents by the project's own settings. What was run there, and passed, with the container as the database, the port settings of the README's own sections, and the `.env` the owner had asked for: `pnpm install --frozen-lockfile`, the two database setups, the five verification commands, `pnpm db:migrate` and `pnpm dev`. Not run either: installing the browser and its libraries, which that machine has, and the reset of the local roles, which would delete its databases. The recipe says that where a step cannot be run as written the check says so and stops. To settle at the phase's close, before the check runs: who runs it and where — the owner by hand on this machine, a cloud session, which has the operating system's PostgreSQL the README assumes, or a run on this machine that starts at the first step it can and names the steps it did not run.
+**Resolved by:** [2026-12-10][k] — The owner rules: the fresh-checkout check runs on the owner's machine with a throwaway database container
+
 ## [OPEN] What Task 16 meets in the web app as built [affects: phase-skeleton]
 
 **Author:** /implement (ghosty session)
