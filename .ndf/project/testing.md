@@ -168,7 +168,7 @@ and every recipe is `unproven` until a task runs it and records that here.
      preconditions: PostgreSQL running; Chromium; the page reachable without real credentials (a test account created by the factories).
      cost/secrets: one render; reuse a running dev server if one is up; no project secrets needed. -->
 
-<!-- real-system exercise (heavy, linear) — unproven
+<!-- real-system exercise (heavy, linear) — proven 2026-12-10 for a read through the HTTP API (foundation, phase skeleton, Task 15); a run that reads database state is still unproven
      method: drive the running server once through its HTTP API and read the response and the resulting database state. Behaviour that can only be observed in the browser uses the rendered-output check instead. A step on the payment provider's own test page is done by the owner by hand; the recipe then reads the resulting state.
      ground-truth reference: the observable behaviour the feature's design.md names (status code, response fields, rows written, log entry present).
      preconditions: PostgreSQL running; for the payment provider, its test mode and a test key; for email, the in-memory fake or a local mail catcher.

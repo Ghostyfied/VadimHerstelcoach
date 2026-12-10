@@ -386,11 +386,13 @@ and the phase's close also need `LOCAL_E2E_API_PORT` exported with a free port.
 
 ## Task 15: The API client, the error notice and the start page
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
 **Class:** C3 +security
 **Reviewers (declared):** tqg, pg, sc, sr
+**Cost:** class=C3+security · reviewers=tqg,pg,sc,sr · promotions=0 · waivers=0 · dispatches=8 · runtime=n/a
 **Files affected:**
 - `apps/web/src/api/api-client.ts`, `apps/web/src/ui/error-notice.tsx` (with its style sheet), `apps/web/src/screens/start/start-page.tsx` and their tests (new)
+- `apps/web/test-support/fake-api.ts`, `apps/web/src/router.test.tsx`, `apps/web/src/styles/test-support-imports.test.ts` (new); `apps/web/src/test-setup.ts`, `apps/web/tsconfig.json` (modified)
 - `apps/web/src/router.tsx`, the two translation files, `apps/web/package.json` (the `dev` script), `package.json` (`dev`), `apps/web/vite.config.ts` and `apps/web/vite-config.test.ts` (the proxy follows `PORT`; `API_URL` goes) (modified)
 
 **Acceptance criteria:**
