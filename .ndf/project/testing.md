@@ -180,7 +180,7 @@ and every recipe is `unproven` until a task runs it and records that here.
      method: build the images and start the Compose stack once, wait for the health checks, and request the app's health endpoint and its sign-in page.
      ground-truth reference: every container reports healthy and both requests succeed.
      preconditions: a running Docker daemon. Cloud sessions have the Docker client but no daemon (checked 2026-12-06), so this recipe runs on the owner's machine or the host, and a task that needs it says so.
-     cost/secrets: one build and one start; the example environment file only. -->
+     cost/secrets: one build and one start; the local secrets that one command generates into a folder git ignores, never a production secret. -->
 
 ## Suite execution
 

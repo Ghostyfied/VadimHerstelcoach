@@ -1,5 +1,15 @@
 <!-- Append new entries at top. Newest first. -->
 
+## [2026-12-10] — Hosting: the container check runs in the build, on the owner's computer
+
+**Author:** /planning (ghosty session)
+[affects: phase-hosting]
+**Decision.** The `hosting` phase is built in the Remote session on the owner's own computer, which runs Docker Desktop. The extended container check (`cross-phase.md`, Spec, Verification) runs there as part of the build, once, and its result is recorded with the task that runs it; the feature's close-level verification is that run.
+**Rationale.** Cloud sessions have the Docker client but no daemon, so the check cannot run there; the owner's computer has one, and the session building the phase can drive it, so no step is left for the owner to run by hand.
+**Alternatives considered.** The owner runs the check by following the hosting guide and reports the result — a manual step whose outcome reaches the plan only by report.
+**Impact.** `phase-hosting/spec.md` (H17, Verification); `.ndf/project/testing.md`, the container check recipe and Known testing gaps (by the phase's tasks). Resolves the open question "Who runs the container check, and how?".
+**Open questions created.** none
+
 ## [2026-12-08] — People and teams: the planner's choices in Clarify and Design
 
 **Author:** /planning (ghosty session)
