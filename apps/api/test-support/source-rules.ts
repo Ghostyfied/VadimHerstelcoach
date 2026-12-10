@@ -33,21 +33,28 @@ const directions: Readonly<Record<string, readonly string[]>> = {
 const freeFiles = ['errors.ts', 'config.ts', 'log.ts'];
 
 // Paths under apps/api/src; one ending in `/` stands for everything under that directory.
-const ownerPool = 'db/owner-pool.ts';
-const applicationPool = 'db/pool.ts';
-const organisationRefFile = 'db/organisation-ref.ts';
-const mayNameMintOrganisationRef = ['db/organisation-ref.ts'];
-const mayHoldOrganisationSetting = ['db/schema.ts', 'db/database.ts', 'db/migrations/'];
-const mayCastToAppPool = ['db/pool.ts'];
-const errorsFile = 'errors.ts';
+export const ownerPool = 'db/owner-pool.ts';
+export const applicationPool = 'db/pool.ts';
+export const organisationRefFile = 'db/organisation-ref.ts';
+export const mayNameMintOrganisationRef = ['db/organisation-ref.ts'];
+export const mayHoldOrganisationSetting = ['db/schema.ts', 'db/database.ts', 'db/migrations/'];
+export const mayCastToAppPool = ['db/pool.ts'];
+export const errorsFile = 'errors.ts';
+
+// An import by this name, followed by a path, names a file under apps/api.
+export const apiPackageName = '@herstelcoach/api';
 
 const moduleNamePatterns = [/\bfrom\s*(['"])([^'"\n]*)\1/g, /\bimport\s*(['"])([^'"\n]*)\1/g];
 const wholeImportPattern =
   /\b(?:import|export)\s+(?:type\s+)?\*\s*(?:as\s+[\w$]+\s*)?from\s*(['"])([^'"\n]*)\1/g;
+// A module a test loads while it runs, named by a string literal; read in test files only.
+const dynamicImportPattern = /\b(?:import|importActual)\s*\(\s*(['"])([^'"\n]*)\1/g;
 const unfollowablePattern = /\b(?:import|require)\s*\(/g;
 const organisationRefPatterns = [/\bnew\s+OrganisationRef(?![\w$])/g, /\bOrganisationRef\s+as\b/g];
 const mintPattern = /\bmintOrganisationRef\b/g;
-const organisationSettingPattern = /set_config|app\.organisation_id/g;
+const organisationSettingPattern = /set_config|app\.organisation_id/gi;
+// A file named `<name>.routes.ts` or `<name>.service.ts`, its tests included.
+const routesOrServicesPattern = /\.(?:routes|service)\./;
 const appPoolCastPattern = /\bas\s+AppPool(?![\w$])/g;
 const errorClassPattern = /\bexport\s+class\s+([A-Za-z_$][\w$]*)/g;
 
@@ -86,7 +93,7 @@ function violationsIn(file: SourceFile, errorClasses: readonly string[]): Source
   const report = (rule: number, index: number, detail: string): void => {
     found.push({ rule, path: file.path, detail: `line ${lineAt(file.text, index)}: ${detail}` });
   };
-  const imports = importsIn(file);
+  const imports = importsIn(file, isTest);
 
   if (!isTest) {
     checkDirections(path, imports, report);
@@ -100,7 +107,7 @@ function violationsIn(file: SourceFile, errorClasses: readonly string[]): Source
     if (landsOn(resolved, ownerPool) && !path.startsWith('cli/')) {
       report(2, index, 'imports the owner pool outside cli');
     }
-    if (landsOn(resolved, applicationPool) && /\.(?:routes|service)\./.test(path)) {
+    if (landsOn(resolved, applicationPool) && routesOrServicesPattern.test(path)) {
       report(3, index, 'a routes or services file imports the application pool');
     }
   }
@@ -174,7 +181,11 @@ function checkErrorArguments(text: string, errorClasses: readonly string[], repo
     return;
   }
   const names = errorClasses.map((name) => name.replaceAll('$', '\\$')).join('|');
-  const pattern = new RegExp(String.raw`\bnew\s+(${names})(?![\w$])\s*\(`, 'g');
+  // One `name.` may stand before the class, for a class reached through `import * as name`.
+  const pattern = new RegExp(
+    String.raw`\bnew\s+(?:[A-Za-z_$][\w$]*\.)?(${names})(?![\w$])\s*\(`,
+    'g',
+  );
   for (const match of text.matchAll(pattern)) {
     const args = argumentsAt(text, match.index + match[0].length - 1);
     if (args === undefined) {
@@ -293,10 +304,14 @@ function endOfPlaceholder(text: string, open: number): number {
   return index;
 }
 
-/** Every module a file names, with the repository path a relative one lands on. */
-function importsIn(file: SourceFile): Import[] {
+/**
+ * Every module a file names, with the repository path a relative one or one under the api package
+ * lands on; in a test file also each module it loads while it runs.
+ */
+function importsIn(file: SourceFile, isTest: boolean): Import[] {
   const path = file.path.slice(sourceRoot.length);
-  return moduleNamePatterns.flatMap((pattern) =>
+  const patterns = isTest ? [...moduleNamePatterns, dynamicImportPattern] : moduleNamePatterns;
+  return patterns.flatMap((pattern) =>
     [...file.text.matchAll(pattern)].map((match) => {
       const specifier = match[2] ?? '';
       return { index: match.index, specifier, resolved: resolve(path, specifier) };
@@ -304,8 +319,11 @@ function importsIn(file: SourceFile): Import[] {
   );
 }
 
-/** The repository path a relative `specifier` lands on, from the file at `path` under the root. */
+/** The repository path `specifier` lands on from the file at `path` under the root, if any. */
 function resolve(path: string, specifier: string): string | undefined {
+  if (specifier.startsWith(`${apiPackageName}/`)) {
+    return posix.join('apps/api', specifier.slice(apiPackageName.length + 1));
+  }
   if (!specifier.startsWith('./') && !specifier.startsWith('../')) {
     return undefined;
   }
