@@ -9,6 +9,13 @@
     "heading": "This page does not exist",
     "toStart": "To the start page"
   },
+  "start": {
+    "heading": "Welcome to Herstelcoach",
+    "checking": "Checking whether the server can be reached…",
+    "reachable": "The server can be reached.",
+    "notReachable": "The server cannot be reached right now.",
+    "checkAgain": "Check again"
+  },
   "errors": {
     "not_signed_in": "You are not signed in.",
     "not_found": "This could not be found.",

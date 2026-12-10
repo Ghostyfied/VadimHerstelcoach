@@ -9,6 +9,13 @@
     "heading": "Deze pagina bestaat niet",
     "toStart": "Naar de startpagina"
   },
+  "start": {
+    "heading": "Welkom bij Herstelcoach",
+    "checking": "Controleren of de server bereikbaar is…",
+    "reachable": "De server is bereikbaar.",
+    "notReachable": "De server is op dit moment niet bereikbaar.",
+    "checkAgain": "Opnieuw controleren"
+  },
   "errors": {
     "not_signed_in": "Je bent niet ingelogd.",
     "not_found": "Dit is niet gevonden.",

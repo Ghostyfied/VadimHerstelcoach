@@ -1,0 +1,9 @@
+.notice {
+  margin: 0;
+  padding: 10px 12px;
+  border: var(--border-width) solid var(--colour-line);
+  border-radius: var(--radius-button);
+  background: var(--colour-surface);
+  color: var(--colour-ink);
+  font-weight: var(--font-weight-strong);
+}
