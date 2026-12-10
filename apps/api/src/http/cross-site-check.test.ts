@@ -11,10 +11,14 @@ import { defineRoutes, type HttpMethod } from './routes.ts';
 const ownOrigin = 'http://localhost:5173';
 
 const config: Config = {
+  appEnv: 'test',
   databaseUrl: 'postgres://herstelcoach_app@127.0.0.1:5432/not_used',
   publicBaseUrl: ownOrigin,
   port: 3000,
   host: '127.0.0.1',
+  secondStepKey: { id: 'not-used', key: Buffer.alloc(32, 1) },
+  addressHashKey: Buffer.alloc(32, 2),
+  mail: { transport: 'file', outbox: 'not-used' },
 };
 
 // Stands in for the database: these tests reach no data.

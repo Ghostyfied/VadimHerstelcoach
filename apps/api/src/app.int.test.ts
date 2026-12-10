@@ -11,10 +11,14 @@ import { createDatabase, type Database } from './db/database.ts';
 import { createAppPool } from './db/pool.ts';
 
 const config: Config = {
+  appEnv: 'test',
   databaseUrl: 'postgres://not-used',
   publicBaseUrl: 'http://localhost:5173',
   port: 3000,
   host: 'localhost',
+  secondStepKey: { id: 'not-used', key: Buffer.alloc(32, 1) },
+  addressHashKey: Buffer.alloc(32, 2),
+  mail: { transport: 'file', outbox: 'not-used' },
 };
 
 const pools: Pool[] = [];

@@ -25,12 +25,15 @@ const directions: Readonly<Record<string, readonly string[]>> = {
   'errors.ts': [],
   'config.ts': [],
   'log.ts': [],
+  'clock.ts': [],
+  'background.ts': ['log.ts'],
   'app.ts': ['db', 'access', 'http', 'audit', 'mail', 'accounts', 'people'],
   'server.ts': ['db', 'access', 'http', 'audit', 'mail', 'accounts', 'people', 'app.ts'],
 };
 
-// Files that belong to no module: they import no part, and every other part may import them.
-const freeFiles = ['errors.ts', 'config.ts', 'log.ts'];
+// Files that belong to no module: they import no part but what their own line names, and every
+// other part may import them.
+const freeFiles = ['errors.ts', 'config.ts', 'log.ts', 'clock.ts', 'background.ts'];
 
 // Paths under apps/api/src; one ending in `/` stands for everything under that directory.
 export const ownerPool = 'db/owner-pool.ts';
@@ -39,6 +42,7 @@ export const organisationRefFile = 'db/organisation-ref.ts';
 export const mayNameMintOrganisationRef = ['db/organisation-ref.ts'];
 export const mayHoldOrganisationSetting = ['db/schema.ts', 'db/database.ts', 'db/migrations/'];
 export const mayCastToAppPool = ['db/pool.ts'];
+export const mayNotReadTheDatabaseClock = ['db/', 'accounts/'];
 export const errorsFile = 'errors.ts';
 
 // An import by this name, followed by a path, names a file under apps/api.
@@ -57,6 +61,18 @@ const organisationSettingPattern = /set_config|app\.organisation_id/gi;
 const routesOrServicesPattern = /\.(?:routes|service)\./;
 const appPoolCastPattern = /\bas\s+AppPool(?![\w$])/g;
 const errorClassPattern = /\bexport\s+class\s+([A-Za-z_$][\w$]*)/g;
+// SQL that reads the database's own clock. A `now(` after a dot is a call on an object, such as
+// the injected clock or Date, unless the object is PostgreSQL's catalogue.
+const databaseClockPattern = new RegExp(
+  [
+    String.raw`\bpg_catalog\s*\.\s*now\s*\(`,
+    String.raw`(?<![\w$])(?<!\.\s*)now\s*\(`,
+    String.raw`\b(?:current_timestamp|current_date|current_time|localtimestamp|localtime)\b`,
+    String.raw`\b(?:clock_timestamp|statement_timestamp|transaction_timestamp|timeofday)\s*\(`,
+    "'now'",
+  ].join('|'),
+  'gi',
+);
 
 // An argument of an error may be a string literal with no escape, a template with no placeholder
 // and no escape, or a bare name.
@@ -101,6 +117,11 @@ function violationsIn(file: SourceFile, errorClasses: readonly string[]): Source
     checkWords(file.text, organisationSettingPattern, path, mayHoldOrganisationSetting, 5, report);
     checkWords(file.text, unfollowablePattern, path, [], 6, report);
     checkWords(file.text, appPoolCastPattern, path, mayCastToAppPool, 7, report);
+    if (isUnder(path, mayNotReadTheDatabaseClock)) {
+      for (const match of file.text.matchAll(databaseClockPattern)) {
+        report(9, match.index, `holds "${match[0]}"`);
+      }
+    }
   }
 
   for (const { index, resolved } of imports) {
@@ -156,6 +177,11 @@ function checkOrganisationRef(text: string, path: string, report: Report): void 
   }
 }
 
+/** Whether `path` is one of `paths`, or under one of them that ends in `/`. */
+function isUnder(path: string, paths: readonly string[]): boolean {
+  return paths.some((listed) => (listed.endsWith('/') ? path.startsWith(listed) : path === listed));
+}
+
 /** Reports each match of `pattern` in a file that is not on `allowedPaths`. */
 function checkWords(
   text: string,
@@ -165,10 +191,7 @@ function checkWords(
   rule: number,
   report: Report,
 ): void {
-  const allowed = allowedPaths.some((allowedPath) =>
-    allowedPath.endsWith('/') ? path.startsWith(allowedPath) : path === allowedPath,
-  );
-  if (allowed) {
+  if (isUnder(path, allowedPaths)) {
     return;
   }
   for (const match of text.matchAll(pattern)) {

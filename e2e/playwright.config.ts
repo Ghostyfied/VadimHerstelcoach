@@ -1,10 +1,13 @@
 import {
   APPLICATION_ROLE,
+  E2E_APP_ENV,
   E2E_DATABASE,
+  E2E_OUTBOX,
   e2eApiPort,
   LOCAL_HOST,
   localDatabasePort,
   localDatabaseUrl,
+  localServerSettings,
 } from '@herstelcoach/api/test-support/local-settings.ts';
 import { defineConfig } from '@playwright/test';
 import { BUILD_ENVIRONMENT_MARKERS } from './build-markers.ts';
@@ -62,10 +65,12 @@ export default defineConfig({
         ]),
         withOnly(
           {
+            APP_ENV: E2E_APP_ENV,
             DATABASE_URL: localDatabaseUrl(APPLICATION_ROLE, E2E_DATABASE, process.env),
             PUBLIC_BASE_URL: webOrigin,
             HOST: LOCAL_HOST,
             PORT: String(apiPort),
+            ...localServerSettings(E2E_OUTBOX),
           },
           [node, '../apps/api/src/server.ts'],
         ),

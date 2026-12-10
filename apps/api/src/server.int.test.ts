@@ -1,11 +1,14 @@
 import { type ChildProcess, spawn } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { connect, createServer } from 'node:net';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { healthResponseSchema } from '@herstelcoach/shared';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, describe, expect, it } from 'vitest';
 import { workerAppUrl } from '../test-support/databases.ts';
+import { E2E_APP_ENV, localServerSettings } from '../test-support/local-settings.ts';
 import {
   neverAnsweringListener,
   type TestServer,
@@ -25,6 +28,12 @@ type Started = {
 
 const running: Started[] = [];
 const listeners: TestServer[] = [];
+// The file outbox of the started servers.
+const outbox = mkdtempSync(join(tmpdir(), 'server-test-outbox-'));
+
+afterAll(() => {
+  rmSync(outbox, { recursive: true, force: true });
+});
 
 afterEach(async () => {
   for (const started of running.splice(0)) {
@@ -74,7 +83,14 @@ async function serverSettings(databaseUrl: string) {
   return {
     hostname,
     port: Number(port),
-    env: { DATABASE_URL: databaseUrl, PUBLIC_BASE_URL: publicBaseUrl, PORT: port, HOST: hostname },
+    env: {
+      APP_ENV: E2E_APP_ENV,
+      DATABASE_URL: databaseUrl,
+      PUBLIC_BASE_URL: publicBaseUrl,
+      PORT: port,
+      HOST: hostname,
+      ...localServerSettings(outbox),
+    },
   };
 }
 
@@ -162,15 +178,29 @@ describe('server.ts, started with node', { timeout: 30_000 }, () => {
     expect(performance.now() - answeredAt).toBeLessThan(1000);
   });
 
-  it('exits with a failure status and names the variable when PUBLIC_BASE_URL is missing', async () => {
-    const { env } = await serverSettings(workerAppUrl());
-    const { PUBLIC_BASE_URL: _left, ...withoutAddress } = env;
+  it.each(['PUBLIC_BASE_URL', 'APP_ENV'] as const)(
+    'exits with a failure status and names the variable when %s is missing',
+    async (name) => {
+      const { env } = await serverSettings(workerAppUrl());
+      const { [name]: _left, ...without } = env;
 
-    const started = startEntry(serverEntry, withoutAddress);
+      const started = startEntry(serverEntry, without);
+
+      expect(await started.exited).toBe(1);
+      expect(started.stderr()).toContain(name);
+      expect(started.stdout() + started.stderr()).not.toContain(new URL(workerAppUrl()).password);
+    },
+  );
+
+  it('exits with a failure status, naming the setting and not the value, when a key is malformed', async () => {
+    const marker = 'MARKER-SERVER-KEY-2a6f';
+    const { env } = await serverSettings(workerAppUrl());
+
+    const started = startEntry(serverEntry, { ...env, SECOND_STEP_KEY: marker });
 
     expect(await started.exited).toBe(1);
-    expect(started.stderr()).toContain('PUBLIC_BASE_URL');
-    expect(started.stdout() + started.stderr()).not.toContain(new URL(workerAppUrl()).password);
+    expect(started.stderr()).toContain('SECOND_STEP_KEY');
+    expect(started.stdout() + started.stderr()).not.toContain(marker);
   });
 
   it.each([

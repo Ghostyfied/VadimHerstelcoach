@@ -1,16 +1,29 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { LOCAL_DEVELOPMENT_PASSWORD } from '../src/config.ts';
+import {
+  DEVELOPMENT_ADDRESS_HASH_KEY,
+  DEVELOPMENT_SECOND_STEP_KEY,
+  LOCAL_DEVELOPMENT_PASSWORD,
+  loadConfig,
+} from '../src/config.ts';
 import { applicationRole } from '../src/db/schema.ts';
 import {
   APPLICATION_ROLE,
+  DEV_APP_ENV,
   DEV_DATABASE,
+  DEV_OUTBOX,
+  E2E_APP_ENV,
   E2E_DATABASE,
+  E2E_OUTBOX,
   e2eApiPort,
+  LOCAL_ADDRESS_HASH_KEY,
   LOCAL_PASSWORD,
+  LOCAL_SECOND_STEP_KEY,
+  LOCAL_SECOND_STEP_KEY_ID,
   localDatabasePort,
   localDatabaseUrl,
+  localServerSettings,
   OWNER_ROLE,
   WORKER_DATABASES,
 } from './local-settings.ts';
@@ -101,6 +114,21 @@ describe('the local names', () => {
     expect(LOCAL_PASSWORD).toBe(LOCAL_DEVELOPMENT_PASSWORD);
   });
 
+  it('take the local keys from the constants config.ts exports', () => {
+    expect(LOCAL_SECOND_STEP_KEY).toBe(DEVELOPMENT_SECOND_STEP_KEY);
+    expect(LOCAL_ADDRESS_HASH_KEY).toBe(DEVELOPMENT_ADDRESS_HASH_KEY);
+  });
+
+  it('run the development server as development and the browser tests as test', () => {
+    expect(DEV_APP_ENV).toBe('development');
+    expect(E2E_APP_ENV).toBe('test');
+  });
+
+  it("keep the development outbox in the server's own folder and the browser tests' outbox in e2e", () => {
+    expect(DEV_OUTBOX).toBe('.outbox');
+    expect(E2E_OUTBOX).toBe(join(import.meta.dirname, '..', '..', '..', 'e2e', '.outbox'));
+  });
+
   it('are written in no other test-support source file, nor where the browser tests start their servers', () => {
     const others = readdirSync(import.meta.dirname)
       .filter(
@@ -117,8 +145,38 @@ describe('the local names', () => {
     expect(others.length).toBeGreaterThan(2);
     for (const path of others) {
       const text = readFileSync(path, 'utf8');
-      expect(text, path).not.toMatch(/herstelcoach_|5432|3100|127\.0\.0\.1/);
+      expect(text, path).not.toMatch(/herstelcoach_|5432|3100|127\.0\.0\.1|\.outbox/);
       expect(text, path).not.toContain(LOCAL_DEVELOPMENT_PASSWORD);
+      expect(text, path).not.toContain(DEVELOPMENT_SECOND_STEP_KEY);
+      expect(text, path).not.toContain(DEVELOPMENT_ADDRESS_HASH_KEY);
+      expect(text, path).not.toContain(LOCAL_SECOND_STEP_KEY_ID);
     }
   });
+});
+
+describe('localServerSettings', () => {
+  it('names the local keys and the file outbox it is given', () => {
+    expect(localServerSettings('/some/outbox')).toEqual({
+      SECOND_STEP_KEY: DEVELOPMENT_SECOND_STEP_KEY,
+      SECOND_STEP_KEY_ID: LOCAL_SECOND_STEP_KEY_ID,
+      ADDRESS_HASH_KEY: DEVELOPMENT_ADDRESS_HASH_KEY,
+      MAIL_TRANSPORT: 'file',
+      MAIL_OUTBOX: '/some/outbox',
+    });
+  });
+
+  it.each([DEV_APP_ENV, E2E_APP_ENV])(
+    'makes, with APP_ENV %s, settings loadConfig accepts',
+    (appEnv) => {
+      const config = loadConfig({
+        APP_ENV: appEnv,
+        DATABASE_URL: localDatabaseUrl(APPLICATION_ROLE, DEV_DATABASE, {}),
+        PUBLIC_BASE_URL: 'http://localhost:5173',
+        ...localServerSettings(E2E_OUTBOX),
+      });
+
+      expect(config.secondStepKey.id).toBe(LOCAL_SECOND_STEP_KEY_ID);
+      expect(config.mail).toEqual({ transport: 'file', outbox: E2E_OUTBOX });
+    },
+  );
 });

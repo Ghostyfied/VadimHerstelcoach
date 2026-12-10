@@ -10,6 +10,7 @@ import {
   mayCastToAppPool,
   mayHoldOrganisationSetting,
   mayNameMintOrganisationRef,
+  mayNotReadTheDatabaseClock,
   organisationRefFile,
   ownerPool,
   type SourceFile,
@@ -54,6 +55,29 @@ const dynamicImportForms: readonly (readonly [string, ImportForm])[] = [
 function classesDeclaredIn(text: string): string[] {
   return [...text.matchAll(/\bclass\s+([A-Za-z_$][\w$]*)/g)].map((match) => match[1] ?? '');
 }
+
+// The table of directions of the design, written out again so that a change to the checker's own
+// table fails the tests of rule 1.
+const designModules = ['db', 'access', 'http', 'audit', 'mail', 'accounts', 'people', 'cli'];
+const freeFiles = ['errors.ts', 'config.ts', 'log.ts', 'clock.ts', 'background.ts'];
+const modulesButCli = designModules.filter((module) => module !== 'cli');
+const designDirections: Record<string, readonly string[]> = {
+  db: [],
+  access: ['db'],
+  http: ['db', 'access'],
+  audit: ['db', 'access'],
+  mail: [],
+  accounts: ['db', 'access', 'mail', 'http'],
+  people: ['db', 'access', 'audit', 'http', 'accounts'],
+  cli: ['db', 'accounts'],
+  'errors.ts': [],
+  'config.ts': [],
+  'log.ts': [],
+  'clock.ts': [],
+  'background.ts': ['log.ts'],
+  'app.ts': modulesButCli,
+  'server.ts': [...modulesButCli, 'app.ts'],
+};
 
 const repositoryRoot = join(import.meta.dirname, '..', '..', '..');
 
@@ -132,6 +156,14 @@ describe('the source rules, on the files under apps/api/src', () => {
 
     expect(text).toMatch(new RegExp(`\\bexport function ${name}\\(`));
   });
+
+  it.each(mayNotReadTheDatabaseClock)(
+    'applies the rule on the database clock to %s, a module of the table of directions',
+    (path) => {
+      expect(path.endsWith('/')).toBe(true);
+      expect(designModules).toContain(path.slice(0, -1));
+    },
+  );
 
   it('follows imports by the name apps/api/package.json gives the package', () => {
     const packageJson = readFileSync(join(repositoryRoot, 'apps', 'api', 'package.json'), 'utf8');
@@ -254,26 +286,7 @@ describe('findSourceViolations, on an import by the name of the api package', ()
 });
 
 describe('findSourceViolations, on the directions (rule 1)', () => {
-  // The table of the design, written out again so that a change to the checker's own table fails
-  // this test.
-  const modules = ['db', 'access', 'http', 'audit', 'mail', 'accounts', 'people', 'cli'];
-  const freeFiles = ['errors.ts', 'config.ts', 'log.ts'];
-  const modulesButCli = modules.filter((module) => module !== 'cli');
-  const designDirections: Record<string, readonly string[]> = {
-    db: [],
-    access: ['db'],
-    http: ['db', 'access'],
-    audit: ['db', 'access'],
-    mail: [],
-    accounts: ['db', 'access', 'mail', 'http'],
-    people: ['db', 'access', 'audit', 'http', 'accounts'],
-    cli: ['db', 'accounts'],
-    'errors.ts': [],
-    'config.ts': [],
-    'log.ts': [],
-    'app.ts': modulesButCli,
-    'server.ts': [...modulesButCli, 'app.ts'],
-  };
+  const modules = designModules;
   const parts = Object.keys(designDirections);
   const allowed = (from: string, to: string): boolean =>
     (designDirections[from] ?? []).includes(to) ||
@@ -313,6 +326,25 @@ describe('findSourceViolations, on the directions (rule 1)', () => {
 
   it('reports nothing for a directory the table names before it has been built', () => {
     expect(rulesBroken(file('mail/mailer.ts', ''))).toEqual([]);
+  });
+
+  it('reports nothing for background.ts, a file the table names before it has been built, importing log.ts', () => {
+    expect(rulesBroken(file('background.ts', importing('./log.ts')))).toEqual([]);
+  });
+
+  it.each([
+    ['clock.ts', './log.ts', 'log.ts'],
+    ['background.ts', './clock.ts', 'clock.ts'],
+    ['background.ts', './errors.ts', 'errors.ts'],
+    ['background.ts', './db/database.ts', 'db'],
+  ])('reports %s importing %s, which its line does not name', (from, module, to) => {
+    expect(findSourceViolations([file(from, importing(module))])).toEqual([
+      {
+        rule: 1,
+        path: `apps/api/src/${from}`,
+        detail: `line 1: imports ${to}, which ${from} may not import`,
+      },
+    ]);
   });
 
   it('reports an import of a directory the table does not name', () => {
@@ -569,6 +601,78 @@ describe('findSourceViolations, on the arguments of an error (rule 8)', () => {
 
     expect(rulesBroken(errors, file('http/routes.ts', text))).toEqual([]);
   });
+});
+
+describe('findSourceViolations, on SQL that reads the database clock (rule 9)', () => {
+  it.each([
+    [
+      'now()',
+      'db/identity.ts',
+      'const expired = sql`select * from sessions where expires_at < now()`;',
+    ],
+    ['NOW() in capitals', 'db/attempts.ts', 'DELETE FROM sign_in_attempts WHERE failed_at < NOW()'],
+    ['now () with a space', 'accounts/sessions.data.ts', 'update sessions set ended_at = now ()'],
+    ['now() over a line break', 'accounts/sessions.data.ts', 'set ended_at = now(\n)'],
+    ['pg_catalog.now()', 'db/identity.ts', 'where expires_at > pg_catalog.now()'],
+    [
+      'a default of now() in a migration',
+      'db/migrations/0002_example.sql',
+      'ALTER TABLE "x" ADD COLUMN "at" timestamp with time zone DEFAULT now() NOT NULL;',
+    ],
+    [
+      'a default of now() in a snapshot',
+      'db/migrations/meta/0002_snapshot.json',
+      '{ "default": "now()" }',
+    ],
+    ['current_timestamp', 'accounts/invitations.data.ts', 'and expires_at > current_timestamp'],
+    ['CURRENT_TIMESTAMP in capitals', 'db/identity.ts', 'AND expires_at > CURRENT_TIMESTAMP'],
+    ['current_date', 'db/identity.ts', 'where created_on = current_date'],
+    ['current_time', 'db/identity.ts', 'select current_time'],
+    ['localtimestamp', 'db/identity.ts', 'select localtimestamp'],
+    ['localtime', 'db/identity.ts', 'select localtime'],
+    ['clock_timestamp()', 'db/identity.ts', 'select clock_timestamp()'],
+    ['statement_timestamp()', 'db/identity.ts', 'select statement_timestamp()'],
+    ['transaction_timestamp()', 'db/identity.ts', 'select transaction_timestamp()'],
+    ['timeofday()', 'db/identity.ts', 'select timeofday()'],
+    ["the input 'now'", 'db/identity.ts', "where expires_at > 'now'::timestamptz"],
+  ])('reports %s in a file of db or accounts', (_what, path, text) => {
+    expect(rulesBroken(file(path, text))).toEqual([9]);
+  });
+
+  it('names the file, the rule and the line', () => {
+    expect(
+      findSourceViolations([file('db/identity.ts', '// first line\nwhere expires_at < now()')]),
+    ).toEqual([{ rule: 9, path: 'apps/api/src/db/identity.ts', detail: 'line 2: holds "now("' }]);
+  });
+
+  it.each([
+    ['the injected clock', 'const now = clock.now();'],
+    ['the injected clock, optionally called', 'const now = deps.clock?.now();'],
+    ['a clock on this', 'return this.clock.now();'],
+    ['the clock split over a line', 'const now = clock\n  .now();'],
+    ["JavaScript's own clock", 'const started = Date.now();'],
+    ['a timer', 'const start = performance.now();'],
+    ['drizzle-orm defaultNow', "at: timestamp('at').defaultNow()"],
+    ['a time passed as a parameter', `sql\`where expires_at > \${now}\``],
+    ['longer words', 'const snow = knownow(); const nowhere = current_timestamps;'],
+  ])('reports nothing for %s', (_what, text) => {
+    expect(rulesBroken(file('accounts/sessions.data.ts', text))).toEqual([]);
+    expect(rulesBroken(file('db/identity.ts', text))).toEqual([]);
+  });
+
+  it.each(['http/session.ts', 'cli/setup.ts', 'server.ts', 'mail/mailer.ts'])(
+    'reports nothing for now() in %s, outside db and accounts',
+    (path) => {
+      expect(rulesBroken(file(path, 'select now()'))).toEqual([]);
+    },
+  );
+
+  it.each(['db/identity.int.test.ts', 'accounts/sessions.data.test.ts'])(
+    'reports nothing for now() in the test file %s',
+    (path) => {
+      expect(rulesBroken(file(path, 'select now()'))).toEqual([]);
+    },
+  );
 });
 
 describe('findSourceViolations, on test files', () => {

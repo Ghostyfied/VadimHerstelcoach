@@ -1,10 +1,60 @@
-import { describe, expect, it } from 'vitest';
-import { LOCAL_DEVELOPMENT_PASSWORD, loadConfig } from './config.ts';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, describe, expect, it } from 'vitest';
+import {
+  DEVELOPMENT_ADDRESS_HASH_KEY,
+  DEVELOPMENT_SECOND_STEP_KEY,
+  LOCAL_DEVELOPMENT_PASSWORD,
+  loadConfig,
+  loadHostConfig,
+} from './config.ts';
 
-const validEnv = {
+type Env = Record<string, string | undefined>;
+
+/** A key of 32 bytes, each `byte`, in base64. */
+function keyOf(byte: number, length = 32): string {
+  return Buffer.alloc(length, byte).toString('base64');
+}
+
+const secondStepKey = keyOf(0x11);
+const addressHashKey = keyOf(0x22);
+
+const validEnv: Env = {
+  APP_ENV: 'development',
   DATABASE_URL: 'postgres://herstelcoach_app:host-secret@db.internal:5432/herstelcoach',
   PUBLIC_BASE_URL: 'https://coach.example.nl',
+  SECOND_STEP_KEY: secondStepKey,
+  SECOND_STEP_KEY_ID: 'key-1',
+  ADDRESS_HASH_KEY: addressHashKey,
+  MAIL_TRANSPORT: 'file',
+  MAIL_OUTBOX: '/srv/outbox',
 };
+
+const { MAIL_OUTBOX: _outbox, ...withoutMail } = validEnv;
+const smtpEnv: Env = {
+  ...withoutMail,
+  MAIL_TRANSPORT: 'smtp',
+  SMTP_HOST: 'mail.example.nl',
+  SMTP_PORT: '587',
+  SMTP_SECURE: 'false',
+  MAIL_FROM: 'noreply@example.nl',
+};
+
+const productionEnv: Env = { ...smtpEnv, APP_ENV: 'production' };
+
+const folder = mkdtempSync(join(tmpdir(), 'config-test-'));
+
+afterAll(() => {
+  rmSync(folder, { recursive: true, force: true });
+});
+
+/** The path of a new file in the test's folder that holds `text`. */
+function fileHolding(name: string, text: string): string {
+  const path = join(folder, name);
+  writeFileSync(path, text);
+  return path;
+}
 
 function messageOf(action: () => unknown): string {
   try {
@@ -12,16 +62,35 @@ function messageOf(action: () => unknown): string {
   } catch (error) {
     return (error as Error).message;
   }
-  throw new Error('expected loadConfig to throw');
+  throw new Error('expected the settings to be refused');
+}
+
+/** The message names each of `names` and holds none of the values in `env`. */
+function expectNamesOnly(message: string, env: Env, names: readonly string[]): void {
+  for (const name of names) {
+    expect(message).toContain(name);
+  }
+  for (const secret of ['host-secret', 'owner-secret', 'site-secret', 'db.internal']) {
+    expect(message).not.toContain(secret);
+  }
+  for (const value of Object.values(env)) {
+    if (value !== undefined && value.length > 2) {
+      expect(message).not.toContain(value);
+    }
+  }
 }
 
 describe('loadConfig with a valid environment', () => {
   it('returns the settings, with the default port and host', () => {
     expect(loadConfig(validEnv)).toEqual({
+      appEnv: 'development',
       databaseUrl: 'postgres://herstelcoach_app:host-secret@db.internal:5432/herstelcoach',
       publicBaseUrl: 'https://coach.example.nl',
       port: 3000,
       host: '127.0.0.1',
+      secondStepKey: { id: 'key-1', key: Buffer.alloc(32, 0x11) },
+      addressHashKey: Buffer.alloc(32, 0x22),
+      mail: { transport: 'file', outbox: '/srv/outbox' },
     });
   });
 
@@ -40,16 +109,222 @@ describe('loadConfig with a valid environment', () => {
     expect(loadConfig({ ...validEnv, PUBLIC_BASE_URL: value }).publicBaseUrl).toBe(origin);
   });
 
-  it('accepts the local development password outside production', () => {
+  it.each(['development', 'test', 'production'])('accepts APP_ENV "%s"', (appEnv) => {
+    expect(loadConfig({ ...productionEnv, APP_ENV: appEnv }).appEnv).toBe(appEnv);
+  });
+
+  it('accepts the local development password, the development keys and the file outbox outside production', () => {
     const databaseUrl = `postgres://herstelcoach_app:${LOCAL_DEVELOPMENT_PASSWORD}@localhost:5432/herstelcoach_dev`;
 
-    expect(loadConfig({ ...validEnv, DATABASE_URL: databaseUrl }).databaseUrl).toBe(databaseUrl);
+    const config = loadConfig({
+      ...validEnv,
+      DATABASE_URL: databaseUrl,
+      PUBLIC_BASE_URL: 'http://localhost:5173',
+      SECOND_STEP_KEY: DEVELOPMENT_SECOND_STEP_KEY,
+      ADDRESS_HASH_KEY: DEVELOPMENT_ADDRESS_HASH_KEY,
+    });
+
+    expect(config.databaseUrl).toBe(databaseUrl);
+    expect(config.secondStepKey.key).toEqual(Buffer.from(DEVELOPMENT_SECOND_STEP_KEY, 'base64'));
+    expect(config.addressHashKey).toEqual(Buffer.from(DEVELOPMENT_ADDRESS_HASH_KEY, 'base64'));
+    expect(config.mail).toEqual({ transport: 'file', outbox: '/srv/outbox' });
+  });
+
+  it('does not read NODE_ENV: production is what APP_ENV says', () => {
+    const databaseUrl = `postgres://herstelcoach_app:${LOCAL_DEVELOPMENT_PASSWORD}@db.internal/herstelcoach`;
+
+    const config = loadConfig({ ...validEnv, NODE_ENV: 'production', DATABASE_URL: databaseUrl });
+
+    expect(config.appEnv).toBe('development');
+  });
+});
+
+describe('loadConfig, on the keys', () => {
+  it.each(['SECOND_STEP_KEY', 'ADDRESS_HASH_KEY'] as const)(
+    'reads %s from the file its _FILE setting names, without the line end',
+    (name) => {
+      const path = fileHolding(`${name}-good`, `${keyOf(0x33)}\n`);
+      const { [name]: _value, ...env } = validEnv;
+
+      const config = loadConfig({ ...env, [`${name}_FILE`]: path });
+
+      const key = name === 'SECOND_STEP_KEY' ? config.secondStepKey.key : config.addressHashKey;
+      expect(key).toEqual(Buffer.alloc(32, 0x33));
+    },
+  );
+
+  describe.each(['SECOND_STEP_KEY', 'ADDRESS_HASH_KEY'])('%s', (name) => {
+    const fileName = `${name}_FILE`;
+    const { [name]: _value, ...withoutKey } = validEnv;
+
+    it.each([
+      ['31 bytes', keyOf(0x44, 31)],
+      ['33 bytes', keyOf(0x44, 33)],
+      ['64 bytes', keyOf(0x44, 64)],
+      ['not base64', 'not a key at all, not base64!'],
+      ['base64url in place of base64', Buffer.alloc(32, 0xfb).toString('base64url')],
+      ['all zeros', keyOf(0)],
+      ['empty', ''],
+    ])('refuses a value of %s, naming the setting and not the value', (_what, value) => {
+      const env = { ...validEnv, [name]: value };
+
+      expectNamesOnly(
+        messageOf(() => loadConfig(env)),
+        env,
+        [name],
+      );
+    });
+
+    it.each([
+      ['31 bytes', keyOf(0x44, 31)],
+      ['all zeros', keyOf(0)],
+      ['not base64', 'not a key at all, not base64!'],
+    ])('refuses a file holding %s, naming the file setting', (what, value) => {
+      const env = { ...withoutKey, [fileName]: fileHolding(`${name}-${what}`, value) };
+
+      const message = messageOf(() => loadConfig(env));
+
+      expect(message).toContain(fileName);
+      expect(message).not.toContain(value);
+    });
+
+    it('refuses a malformed key holding a marker, and the message holds no part of it', () => {
+      const marker = 'MARKER-KEY-VALUE-c41e';
+      const env = { ...validEnv, [name]: `${marker}${keyOf(0x55)}` };
+
+      const message = messageOf(() => loadConfig(env));
+
+      expect(message).toContain(name);
+      expect(message).not.toContain(marker);
+      expect(message).not.toContain(keyOf(0x55));
+    });
+
+    it('refuses a file holding a malformed key with a marker, and the message holds no part of it', () => {
+      const marker = 'MARKER-KEY-FILE-9b07';
+      const env = { ...withoutKey, [fileName]: fileHolding(`${name}-marker`, marker) };
+
+      const message = messageOf(() => loadConfig(env));
+
+      expect(message).toContain(fileName);
+      expect(message).not.toContain(marker);
+    });
+
+    it('refuses the key missing in both forms, naming the setting', () => {
+      expect(messageOf(() => loadConfig(withoutKey))).toContain(name);
+    });
+
+    it('refuses the key given both as a value and as a file', () => {
+      const env = { ...validEnv, [fileName]: fileHolding(`${name}-both`, keyOf(0x66)) };
+
+      const message = messageOf(() => loadConfig(env));
+
+      expect(message).toContain(name);
+      expect(message).toContain(fileName);
+    });
+
+    it('refuses a file that cannot be read, naming the file setting', () => {
+      const env = { ...withoutKey, [fileName]: join(folder, 'no-such-file') };
+
+      expect(messageOf(() => loadConfig(env))).toContain(fileName);
+    });
+  });
+
+  it('refuses two equal keys, naming both settings and neither value', () => {
+    const env = { ...validEnv, ADDRESS_HASH_KEY: secondStepKey };
+
+    expectNamesOnly(
+      messageOf(() => loadConfig(env)),
+      env,
+      ['SECOND_STEP_KEY', 'ADDRESS_HASH_KEY'],
+    );
+  });
+
+  it('refuses two equal keys when one is given as a file', () => {
+    const { ADDRESS_HASH_KEY: _key, ...env } = validEnv;
+    const path = fileHolding('equal-key', `${secondStepKey}\n`);
+
+    const message = messageOf(() => loadConfig({ ...env, ADDRESS_HASH_KEY_FILE: path }));
+
+    expect(message).toContain('SECOND_STEP_KEY');
+    expect(message).toContain('ADDRESS_HASH_KEY_FILE');
+  });
+
+  it.each([
+    ['missing', undefined],
+    ['empty', ''],
+    ['holding a space', 'key 1'],
+  ])('refuses SECOND_STEP_KEY_ID %s', (_what, value) => {
+    expect(messageOf(() => loadConfig({ ...validEnv, SECOND_STEP_KEY_ID: value }))).toContain(
+      'SECOND_STEP_KEY_ID',
+    );
+  });
+});
+
+describe('loadConfig, on the mail settings', () => {
+  it('reads an SMTP setup, without a login', () => {
+    expect(loadConfig(smtpEnv).mail).toEqual({
+      transport: 'smtp',
+      host: 'mail.example.nl',
+      port: 587,
+      secure: false,
+      requireTls: false,
+      from: 'noreply@example.nl',
+    });
+  });
+
+  it('reads an SMTP login', () => {
+    const config = loadConfig({ ...smtpEnv, SMTP_USER: 'coach', SMTP_PASSWORD: 'mail-secret' });
+
+    expect(config.mail).toMatchObject({ auth: { user: 'coach', password: 'mail-secret' } });
+  });
+
+  it('reads SMTP_SECURE "true" as a connection that starts with TLS', () => {
+    expect(loadConfig({ ...smtpEnv, SMTP_SECURE: 'true', SMTP_PORT: '465' }).mail).toMatchObject({
+      secure: true,
+      requireTls: false,
+      port: 465,
+    });
+  });
+
+  it.each([
+    ['MAIL_TRANSPORT is missing', { ...validEnv, MAIL_TRANSPORT: undefined }, ['MAIL_TRANSPORT']],
+    ['MAIL_TRANSPORT is unknown', { ...validEnv, MAIL_TRANSPORT: 'sendmail' }, ['MAIL_TRANSPORT']],
+    ['the file transport has no MAIL_OUTBOX', withoutMail, ['MAIL_OUTBOX']],
+    ['MAIL_OUTBOX is empty', { ...validEnv, MAIL_OUTBOX: '' }, ['MAIL_OUTBOX']],
+    ['SMTP_HOST is missing', { ...smtpEnv, SMTP_HOST: undefined }, ['SMTP_HOST']],
+    ['SMTP_PORT is missing', { ...smtpEnv, SMTP_PORT: undefined }, ['SMTP_PORT']],
+    ['SMTP_PORT is not a port', { ...smtpEnv, SMTP_PORT: '70000' }, ['SMTP_PORT']],
+    ['SMTP_SECURE is missing', { ...smtpEnv, SMTP_SECURE: undefined }, ['SMTP_SECURE']],
+    ['SMTP_SECURE is neither true nor false', { ...smtpEnv, SMTP_SECURE: 'yes' }, ['SMTP_SECURE']],
+    ['MAIL_FROM is missing', { ...smtpEnv, MAIL_FROM: undefined }, ['MAIL_FROM']],
+    ['MAIL_FROM is not an address', { ...smtpEnv, MAIL_FROM: 'herstelcoach' }, ['MAIL_FROM']],
+    [
+      'SMTP_USER has no SMTP_PASSWORD',
+      { ...smtpEnv, SMTP_USER: 'coach' },
+      ['SMTP_USER', 'SMTP_PASSWORD'],
+    ],
+    [
+      'SMTP_PASSWORD has no SMTP_USER',
+      { ...smtpEnv, SMTP_PASSWORD: 'mail-secret' },
+      ['SMTP_USER', 'SMTP_PASSWORD'],
+    ],
+  ])('throws naming the setting and no value when %s', (_what, env, names) => {
+    expectNamesOnly(
+      messageOf(() => loadConfig(env)),
+      env,
+      names,
+    );
   });
 });
 
 describe('loadConfig with a wrong environment', () => {
   it.each([
-    ['DATABASE_URL is missing', { PUBLIC_BASE_URL: validEnv.PUBLIC_BASE_URL }, 'DATABASE_URL'],
+    ['APP_ENV is missing', { ...validEnv, APP_ENV: undefined }, 'APP_ENV'],
+    ['APP_ENV is empty', { ...validEnv, APP_ENV: '' }, 'APP_ENV'],
+    ['APP_ENV is not one of the three', { ...validEnv, APP_ENV: 'staging' }, 'APP_ENV'],
+    ['APP_ENV is in capitals', { ...validEnv, APP_ENV: 'Production' }, 'APP_ENV'],
+    ['APP_ENV has spaces around it', { ...validEnv, APP_ENV: ' production ' }, 'APP_ENV'],
+    ['DATABASE_URL is missing', { ...validEnv, DATABASE_URL: undefined }, 'DATABASE_URL'],
     [
       'DATABASE_URL is not an address',
       { ...validEnv, DATABASE_URL: 'herstelcoach' },
@@ -60,7 +335,7 @@ describe('loadConfig with a wrong environment', () => {
       { ...validEnv, DATABASE_URL: 'https://db.internal/herstelcoach' },
       'DATABASE_URL',
     ],
-    ['PUBLIC_BASE_URL is missing', { DATABASE_URL: validEnv.DATABASE_URL }, 'PUBLIC_BASE_URL'],
+    ['PUBLIC_BASE_URL is missing', { ...validEnv, PUBLIC_BASE_URL: undefined }, 'PUBLIC_BASE_URL'],
     ['PUBLIC_BASE_URL is malformed', { ...validEnv, PUBLIC_BASE_URL: 'coach' }, 'PUBLIC_BASE_URL'],
     [
       'PUBLIC_BASE_URL is not http or https',
@@ -107,24 +382,27 @@ describe('loadConfig with a wrong environment', () => {
       'MIGRATION_DATABASE_URL',
     ],
   ])('throws naming the variable and no value when %s', (_name, env, variable) => {
-    const message = messageOf(() => loadConfig(env));
-
-    expect(message).toContain(variable);
-    for (const secret of ['host-secret', 'owner-secret', 'site-secret', 'db.internal']) {
-      expect(message).not.toContain(secret);
-    }
-    for (const value of Object.values(env)) {
-      if (value !== '') {
-        expect(message).not.toContain(value);
-      }
-    }
+    expectNamesOnly(
+      messageOf(() => loadConfig(env)),
+      env,
+      [variable],
+    );
   });
 
   it('names every wrong variable at once', () => {
     const message = messageOf(() => loadConfig({}));
 
-    expect(message).toContain('DATABASE_URL');
-    expect(message).toContain('PUBLIC_BASE_URL');
+    for (const name of [
+      'APP_ENV',
+      'DATABASE_URL',
+      'PUBLIC_BASE_URL',
+      'SECOND_STEP_KEY',
+      'SECOND_STEP_KEY_ID',
+      'ADDRESS_HASH_KEY',
+      'MAIL_TRANSPORT',
+    ]) {
+      expect(message).toContain(name);
+    }
   });
 
   it('never repeats a malformed database address or its password', () => {
@@ -140,61 +418,222 @@ describe('loadConfig with a wrong environment', () => {
 });
 
 describe('loadConfig in production', () => {
-  const production = { ...validEnv, NODE_ENV: 'production' };
+  it('accepts settings of its own, with https and SMTP', () => {
+    const config = loadConfig(productionEnv);
 
-  it('accepts a database address with another password', () => {
-    expect(loadConfig(production).databaseUrl).toBe(validEnv.DATABASE_URL);
+    expect(config.appEnv).toBe('production');
+    expect(config.databaseUrl).toBe(validEnv.DATABASE_URL);
   });
 
-  it('throws when the database address carries the local development password', () => {
-    const databaseUrl = `postgres://herstelcoach_app:${LOCAL_DEVELOPMENT_PASSWORD}@db.internal/herstelcoach`;
+  it('requires TLS on an SMTP connection that does not start with it', () => {
+    expect(loadConfig(productionEnv).mail).toMatchObject({ secure: false, requireTls: true });
+  });
 
-    const message = messageOf(() => loadConfig({ ...production, DATABASE_URL: databaseUrl }));
+  it('does not ask for an upgrade on a connection that starts with TLS', () => {
+    expect(loadConfig({ ...productionEnv, SMTP_SECURE: 'true' }).mail).toMatchObject({
+      secure: true,
+      requireTls: false,
+    });
+  });
 
-    expect(message).toContain('DATABASE_URL');
+  it.each([
+    [
+      'the development second-step key',
+      { SECOND_STEP_KEY: DEVELOPMENT_SECOND_STEP_KEY },
+      'SECOND_STEP_KEY',
+    ],
+    [
+      'the development address key',
+      { ADDRESS_HASH_KEY: DEVELOPMENT_ADDRESS_HASH_KEY },
+      'ADDRESS_HASH_KEY',
+    ],
+    [
+      "the address key's development value given as the second-step key",
+      { SECOND_STEP_KEY: DEVELOPMENT_ADDRESS_HASH_KEY },
+      'SECOND_STEP_KEY',
+    ],
+    [
+      "the second-step key's development value given as the address key",
+      { ADDRESS_HASH_KEY: DEVELOPMENT_SECOND_STEP_KEY },
+      'ADDRESS_HASH_KEY',
+    ],
+    [
+      'the file mail transport',
+      { MAIL_TRANSPORT: 'file', MAIL_OUTBOX: '/srv/outbox' },
+      'MAIL_TRANSPORT',
+    ],
+    [
+      'a public address without https',
+      { PUBLIC_BASE_URL: 'http://coach.example.nl' },
+      'PUBLIC_BASE_URL',
+    ],
+    [
+      'a database address carrying the local development password',
+      {
+        DATABASE_URL: `postgres://herstelcoach_app:${LOCAL_DEVELOPMENT_PASSWORD}@db.internal/herstelcoach`,
+      },
+      'DATABASE_URL',
+    ],
+    [
+      'the local development password given as a query parameter',
+      {
+        DATABASE_URL: `postgres://herstelcoach_app@db.internal/herstelcoach?password=${LOCAL_DEVELOPMENT_PASSWORD}`,
+      },
+      'DATABASE_URL',
+    ],
+    [
+      'the local development password written with a percent-escape',
+      {
+        DATABASE_URL: `postgres://herstelcoach_app:${LOCAL_DEVELOPMENT_PASSWORD.replace('-', '%2D')}@db.internal/herstelcoach`,
+      },
+      'DATABASE_URL',
+    ],
+  ])('refuses %s, naming the setting and not its value', (_what, change, variable) => {
+    const env = { ...productionEnv, ...change };
+
+    const message = messageOf(() => loadConfig(env));
+
+    expectNamesOnly(message, env, [variable]);
     expect(message).not.toContain(LOCAL_DEVELOPMENT_PASSWORD);
   });
 
-  it('throws when the local development password is given as a query parameter', () => {
-    const databaseUrl = `postgres://herstelcoach_app@db.internal/herstelcoach?password=${LOCAL_DEVELOPMENT_PASSWORD}`;
+  it('refuses a development key given as a file', () => {
+    const { SECOND_STEP_KEY: _key, ...env } = productionEnv;
+    const path = fileHolding('development-key', `${DEVELOPMENT_SECOND_STEP_KEY}\n`);
 
-    const message = messageOf(() => loadConfig({ ...production, DATABASE_URL: databaseUrl }));
+    const message = messageOf(() => loadConfig({ ...env, SECOND_STEP_KEY_FILE: path }));
 
-    expect(message).toContain('DATABASE_URL');
-    expect(message).not.toContain(LOCAL_DEVELOPMENT_PASSWORD);
+    expect(message).toContain('SECOND_STEP_KEY_FILE');
+    expect(message).not.toContain(DEVELOPMENT_SECOND_STEP_KEY);
   });
 
-  it('throws when the local development password is written with a percent-escape', () => {
-    const escaped = LOCAL_DEVELOPMENT_PASSWORD.replace('-', '%2D');
-    const databaseUrl = `postgres://herstelcoach_app:${escaped}@db.internal/herstelcoach`;
+  it.each(['development', 'test'])(
+    'accepts with APP_ENV "%s" what production refuses',
+    (appEnv) => {
+      const config = loadConfig({
+        ...validEnv,
+        APP_ENV: appEnv,
+        PUBLIC_BASE_URL: 'http://localhost:5173',
+        DATABASE_URL: `postgres://herstelcoach_app:${LOCAL_DEVELOPMENT_PASSWORD}@localhost:5432/herstelcoach_dev`,
+        SECOND_STEP_KEY: DEVELOPMENT_SECOND_STEP_KEY,
+        ADDRESS_HASH_KEY: DEVELOPMENT_ADDRESS_HASH_KEY,
+      });
 
-    const message = messageOf(() => loadConfig({ ...production, DATABASE_URL: databaseUrl }));
+      expect(config.appEnv).toBe(appEnv);
+    },
+  );
+});
 
-    expect(message).toContain('DATABASE_URL');
-    expect(message).not.toContain(escaped);
-  });
+describe('the development keys', () => {
+  it('are two different keys of 32 bytes in base64, not all zeros', () => {
+    const keys = [DEVELOPMENT_SECOND_STEP_KEY, DEVELOPMENT_ADDRESS_HASH_KEY].map((text) =>
+      Buffer.from(text, 'base64'),
+    );
 
-  it.each(['Production', 'PRODUCTION', ' production '])(
-    'treats NODE_ENV "%s" as production',
-    (nodeEnv) => {
-      const databaseUrl = `postgres://herstelcoach_app:${LOCAL_DEVELOPMENT_PASSWORD}@db.internal/herstelcoach`;
-
-      const message = messageOf(() =>
-        loadConfig({ ...validEnv, NODE_ENV: nodeEnv, DATABASE_URL: databaseUrl }),
+    for (const [index, key] of keys.entries()) {
+      expect(key).toHaveLength(32);
+      expect(key.toString('base64')).toBe(
+        [DEVELOPMENT_SECOND_STEP_KEY, DEVELOPMENT_ADDRESS_HASH_KEY][index],
       );
+      expect(key.some((byte) => byte !== 0)).toBe(true);
+    }
+    expect(keys[0]?.equals(keys[1] ?? Buffer.alloc(0))).toBe(false);
+  });
+});
 
-      expect(message).toContain('DATABASE_URL');
-    },
-  );
+describe('loadHostConfig', () => {
+  const ownerUrl = 'postgres://herstelcoach_owner:owner-secret@db.internal:5432/herstelcoach';
+  const {
+    DATABASE_URL: _url,
+    SECOND_STEP_KEY: _key,
+    SECOND_STEP_KEY_ID: _id,
+    ...shared
+  } = productionEnv;
+  const hostEnv: Env = { ...shared, MIGRATION_DATABASE_URL: ownerUrl };
 
-  it.each(['development', 'test', ''])(
-    'accepts the local development password with NODE_ENV "%s"',
-    (nodeEnv) => {
-      const databaseUrl = `postgres://herstelcoach_app:${LOCAL_DEVELOPMENT_PASSWORD}@localhost:5432/herstelcoach_dev`;
+  it("reads the commands' settings, without the second-step key or the server's database address", () => {
+    expect(loadHostConfig(hostEnv)).toEqual({
+      appEnv: 'production',
+      migrationDatabaseUrl: ownerUrl,
+      publicBaseUrl: 'https://coach.example.nl',
+      addressHashKey: Buffer.alloc(32, 0x22),
+      mail: {
+        transport: 'smtp',
+        host: 'mail.example.nl',
+        port: 587,
+        secure: false,
+        requireTls: true,
+        from: 'noreply@example.nl',
+      },
+    });
+  });
 
-      const config = loadConfig({ ...validEnv, NODE_ENV: nodeEnv, DATABASE_URL: databaseUrl });
+  it('reads the address key from a file', () => {
+    const { ADDRESS_HASH_KEY: _value, ...env } = hostEnv;
+    const path = fileHolding('host-address-key', `${keyOf(0x77)}\n`);
 
-      expect(config.databaseUrl).toBe(databaseUrl);
-    },
-  );
+    expect(loadHostConfig({ ...env, ADDRESS_HASH_KEY_FILE: path }).addressHashKey).toEqual(
+      Buffer.alloc(32, 0x77),
+    );
+  });
+
+  it('accepts the file outbox and the development address key outside production', () => {
+    const config = loadHostConfig({
+      ...hostEnv,
+      APP_ENV: 'test',
+      MAIL_TRANSPORT: 'file',
+      MAIL_OUTBOX: '/srv/outbox',
+      ADDRESS_HASH_KEY: DEVELOPMENT_ADDRESS_HASH_KEY,
+      PUBLIC_BASE_URL: 'http://localhost:4173',
+    });
+
+    expect(config.mail).toEqual({ transport: 'file', outbox: '/srv/outbox' });
+  });
+
+  it.each([
+    ['APP_ENV is missing', { APP_ENV: undefined }, 'APP_ENV'],
+    [
+      'MIGRATION_DATABASE_URL is missing',
+      { MIGRATION_DATABASE_URL: undefined },
+      'MIGRATION_DATABASE_URL',
+    ],
+    [
+      'MIGRATION_DATABASE_URL is not a PostgreSQL address',
+      { MIGRATION_DATABASE_URL: 'https://db.internal/x' },
+      'MIGRATION_DATABASE_URL',
+    ],
+    ['PUBLIC_BASE_URL is missing', { PUBLIC_BASE_URL: undefined }, 'PUBLIC_BASE_URL'],
+    ['ADDRESS_HASH_KEY is all zeros', { ADDRESS_HASH_KEY: keyOf(0) }, 'ADDRESS_HASH_KEY'],
+    ['ADDRESS_HASH_KEY is not 32 bytes', { ADDRESS_HASH_KEY: keyOf(0x22, 16) }, 'ADDRESS_HASH_KEY'],
+    ['MAIL_TRANSPORT is missing', { MAIL_TRANSPORT: undefined }, 'MAIL_TRANSPORT'],
+    [
+      'in production, the file mail transport',
+      { MAIL_TRANSPORT: 'file', MAIL_OUTBOX: '/srv/outbox' },
+      'MAIL_TRANSPORT',
+    ],
+    [
+      'in production, the development address key',
+      { ADDRESS_HASH_KEY: DEVELOPMENT_ADDRESS_HASH_KEY },
+      'ADDRESS_HASH_KEY',
+    ],
+    [
+      'in production, a public address without https',
+      { PUBLIC_BASE_URL: 'http://coach.example.nl' },
+      'PUBLIC_BASE_URL',
+    ],
+    [
+      'in production, the local development password in the owner address',
+      {
+        MIGRATION_DATABASE_URL: `postgres://herstelcoach_owner:${LOCAL_DEVELOPMENT_PASSWORD}@db.internal/herstelcoach`,
+      },
+      'MIGRATION_DATABASE_URL',
+    ],
+  ])('throws naming the setting and no value when %s', (_what, change, variable) => {
+    const env = { ...hostEnv, ...change };
+
+    const message = messageOf(() => loadHostConfig(env));
+
+    expectNamesOnly(message, env, [variable]);
+    expect(message).not.toContain(LOCAL_DEVELOPMENT_PASSWORD);
+  });
 });

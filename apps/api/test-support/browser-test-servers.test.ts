@@ -3,11 +3,14 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   APPLICATION_ROLE,
+  E2E_APP_ENV,
   E2E_DATABASE,
+  E2E_OUTBOX,
   e2eApiPort,
   LOCAL_HOST,
   localDatabasePort,
   localDatabaseUrl,
+  localServerSettings,
 } from './local-settings.ts';
 
 // Settings a developer's shell may hold, none of which a server of the browser tests may receive.
@@ -16,6 +19,11 @@ const POISONED = {
   HOST: 'poisoned-host.invalid',
   PUBLIC_BASE_URL: 'https://poisoned-public-base-url.invalid',
   MIGRATION_DATABASE_URL: 'postgres://poisoned-owner:poisoned-password@poisoned-host.invalid:1/x',
+  APP_ENV: 'poisoned-app-env',
+  SECOND_STEP_KEY: 'poisoned-second-step-key',
+  ADDRESS_HASH_KEY: 'poisoned-address-hash-key',
+  MAIL_TRANSPORT: 'poisoned-mail-transport',
+  MAIL_OUTBOX: '/poisoned-outbox',
 } as const;
 
 type WebServer = { name?: string; command: string; reuseExistingServer?: boolean };
@@ -141,10 +149,12 @@ describe('the servers of the browser tests', () => {
     expectGiven(prepare, { LOCAL_DATABASE_PORT: String(localDatabasePort(process.env)) });
     expect(serve?.program).toEqual(['../apps/api/src/server.ts']);
     expectGiven(serve, {
+      APP_ENV: E2E_APP_ENV,
       DATABASE_URL: localDatabaseUrl(APPLICATION_ROLE, E2E_DATABASE, process.env),
       PUBLIC_BASE_URL: 'http://localhost:4173',
       HOST: LOCAL_HOST,
       PORT: String(e2eApiPort(process.env)),
+      ...localServerSettings(E2E_OUTBOX),
     });
   });
 
