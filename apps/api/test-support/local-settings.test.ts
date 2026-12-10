@@ -7,6 +7,7 @@ import {
   APPLICATION_ROLE,
   DEV_DATABASE,
   E2E_DATABASE,
+  e2eApiPort,
   LOCAL_PASSWORD,
   localDatabasePort,
   localDatabaseUrl,
@@ -31,6 +32,29 @@ describe('localDatabasePort', () => {
       expect(() => localDatabasePort({ LOCAL_DATABASE_PORT: value })).toThrow(
         /LOCAL_DATABASE_PORT/,
       );
+    },
+  );
+});
+
+describe('e2eApiPort', () => {
+  it('is 3100 for an environment without LOCAL_E2E_API_PORT', () => {
+    expect(e2eApiPort({})).toBe(3100);
+  });
+
+  it('is the port LOCAL_E2E_API_PORT names', () => {
+    expect(e2eApiPort({ LOCAL_E2E_API_PORT: '3400' })).toBe(3400);
+    expect(e2eApiPort({ LOCAL_E2E_API_PORT: '1' })).toBe(1);
+    expect(e2eApiPort({ LOCAL_E2E_API_PORT: '65535' })).toBe(65535);
+  });
+
+  it('does not read the database port, nor the server port of local development', () => {
+    expect(e2eApiPort({ LOCAL_DATABASE_PORT: '5433', PORT: '3300' })).toBe(3100);
+  });
+
+  it.each(['', 'abc', '0', '65536', '34.00', '-3400', ' 3400', '3400x', '1e3'])(
+    'throws, naming the variable, for %j',
+    (value) => {
+      expect(() => e2eApiPort({ LOCAL_E2E_API_PORT: value })).toThrow(/LOCAL_E2E_API_PORT/);
     },
   );
 });
@@ -77,16 +101,21 @@ describe('the local names', () => {
     expect(LOCAL_PASSWORD).toBe(LOCAL_DEVELOPMENT_PASSWORD);
   });
 
-  it('are written in no other test-support source file', () => {
-    const others = readdirSync(import.meta.dirname).filter(
-      (name) => name.endsWith('.ts') && !name.endsWith('.test.ts') && name !== 'local-settings.ts',
-    );
+  it('are written in no other test-support source file, nor where the browser tests start their servers', () => {
+    const others = readdirSync(import.meta.dirname)
+      .filter(
+        (name) =>
+          name.endsWith('.ts') && !name.endsWith('.test.ts') && name !== 'local-settings.ts',
+      )
+      .map((name) => join(import.meta.dirname, name));
+    const browserTests = join(import.meta.dirname, '..', '..', '..', 'e2e');
+    others.push(join(browserTests, 'playwright.config.ts'), join(browserTests, 'start-api.ts'));
 
-    expect(others.length).toBeGreaterThan(0);
-    for (const name of others) {
-      const text = readFileSync(join(import.meta.dirname, name), 'utf8');
-      expect(text, name).not.toMatch(/herstelcoach_|5432|127\.0\.0\.1/);
-      expect(text, name).not.toContain(LOCAL_DEVELOPMENT_PASSWORD);
+    expect(others.length).toBeGreaterThan(2);
+    for (const path of others) {
+      const text = readFileSync(path, 'utf8');
+      expect(text, path).not.toMatch(/herstelcoach_|5432|3100|127\.0\.0\.1/);
+      expect(text, path).not.toContain(LOCAL_DEVELOPMENT_PASSWORD);
     }
   });
 });

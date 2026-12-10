@@ -9,6 +9,7 @@
     "test:coverage": "vitest run --coverage",
     "lint": "biome check .",
     "typecheck": "tsc -b",
+    "e2e": "pnpm --filter @herstelcoach/e2e e2e",
     "dev": "pnpm --parallel --filter @herstelcoach/api --filter @herstelcoach/web dev",
     "db:migrate": "node apps/api/src/cli/migrate.ts",
     "db:test:setup": "node apps/api/test-support/local-databases.ts test",
