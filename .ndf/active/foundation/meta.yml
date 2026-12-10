@@ -13,9 +13,9 @@ phases:
     depends_on: []
   - slug: sign-in
     title: "Accounts and sign-in: setup command, invitations, second step, sessions, password reset"
-    owner: null
-    branch: null
-    status: planned
+    owner: ghosty
+    branch: feature/foundation/phase-sign-in
+    status: in-progress
     depends_on: [skeleton]
   - slug: people-and-teams
     title: "People and teams: practitioners, clients, treatment teams, the owner's team overview"
