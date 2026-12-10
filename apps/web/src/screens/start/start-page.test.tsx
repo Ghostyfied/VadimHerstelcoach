@@ -11,7 +11,7 @@ import {
   malformedAnswer,
   noAnswer,
   pendingAnswer,
-} from '../../api/fake-api.ts';
+} from '../../../test-support/fake-api.ts';
 import { LanguageProvider } from '../../language/language-provider.tsx';
 import { routes } from '../../router.tsx';
 

@@ -1,7 +1,13 @@
 import { errorCodes, healthResponseSchema } from '@herstelcoach/shared';
 import { describe, expect, it } from 'vitest';
+import {
+  errorAnswer,
+  fakeApi,
+  healthAnswer,
+  malformedAnswer,
+  noAnswer,
+} from '../../test-support/fake-api.ts';
 import { ApiError, apiRequest } from './api-client.ts';
-import { errorAnswer, fakeApi, healthAnswer, malformedAnswer, noAnswer } from './fake-api.ts';
 
 async function failureOf(request: Promise<unknown>): Promise<ApiError> {
   try {
