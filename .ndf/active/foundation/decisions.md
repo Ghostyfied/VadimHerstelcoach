@@ -1,5 +1,17 @@
 <!-- Append new entries at top. Newest first. -->
 
+## [2026-12-10][i] — K1 correction: phase-skeleton tasks.md and spec.md — what Task 17 was left to settle when it opened [affects: phase-skeleton]
+
+**Author:** /implement (ghosty session)
+**Decision.** Three descriptions completed; nobody's intent changes.
+(1) Task 17's README criterion says that the README has a heading for each of the five step names the database setup's messages cite, word for word, with the superuser's password and `DATABASE_ADMIN_URL` as two steps and resetting the local roles as one.
+(2) The recipe the phase adds to `.ndf/project/testing.md` is named "fresh-checkout check". The spec's Verification line keeps its method, a real-system exercise, and names that recipe, so the method and the recipe of the same name are no longer confused.
+(3) The preamble of `tasks.md` names `LOCAL_DATABASE_PORT`, and Task 17's test plan points at the notes for the README that earlier reviews left.
+**Rationale.** (1) The setup stops with a message that names a README step by its heading (`readmeSteps` in `apps/api/test-support/local-databases.ts`, built by Task 5 and recorded in entry [2026-12-07][g]); a README whose headings differ would send a developer to a step that does not exist, and the criterion "every message names a step that exists here" could not be checked against anything. (2) planning-quality found at planning that the Verification line called the new recipe by the name of another one. (3) The owner's machine runs the project's PostgreSQL on another port, so every task that prepares databases needs that variable; the notes for the README sat in the account of a delta review where a task that opens does not look.
+**Alternatives considered.** Renaming the step names in the code to fit a README written freely: not taken, the messages and their test exist. Calling the recipe "real-system exercise (fresh checkout)", which keeps two recipes under one name.
+**Impact.** `phase-skeleton/tasks.md` (preamble; Task 17's first and third criteria and its test plan), `phase-skeleton/spec.md` (the Verification line). Five parked notes that named Task 17 are answered and taken off the list.
+**Open questions created.** none
+
 ## [2026-12-10][h] — K1 correction: phase-skeleton design.md and tasks.md, and testing.md — the browser tests as Task 16 built them, with /implement's choices and the owner's rulings [affects: phase-skeleton, phase-sign-in, phase-people-and-teams, phase-hosting]
 
 **Author:** /implement (ghosty session)
