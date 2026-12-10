@@ -1,30 +1,40 @@
 <!-- Append new entries at top. Newest first. -->
 
+## [OPEN] The merge of `skeleton` into the integration branch: two conflicts, and five decision labels used twice [affects: phase-skeleton, phase-sign-in, phase-people-and-teams]
+
+**Author:** /implement (ghosty session)
+Read on 2026-12-08 from the hunks of this branch and of `origin/feature/foundation/integration` since the commit they share, `[plan][tasks] foundation/skeleton`; no merge was run. `decisions.md` will conflict at its top and `open-questions.md` at the end of its parked list, because both branches added entries in the same place; in both the resolution is to keep both sides' entries. The other files both branches changed (`meta.yml`, `.ndf/project/conventions.md`, `.ndf/project/testing.md`) change in different places. Five labels of `decisions.md` are used on both branches for different entries: `[2026-12-07]`, `[2026-12-07][a]`, `[2026-12-07][b]`, `[2026-12-07][c]` and `[2026-12-08]`. The integration branch cites its own in `cross-phase.md` and in the specs and designs of `sign-in` and `people-and-teams`; this branch cites its own in `decisions.md` and `open-questions.md`. After the merge each such citation names two entries until one side's are relabelled. To settle with the owner at this phase's close, before the merge.
+
+## [OPEN] What the plans of `sign-in` and `people-and-teams` do not yet account for in the built skeleton [affects: phase-sign-in, phase-people-and-teams]
+
+**Author:** /implement (ghosty session)
+Both plans were written on the integration branch while the `skeleton` phase held only its first commit, so from its design and not from its code. A read of that branch against the skeleton as built, on 2026-12-08 after `[foundation/skeleton][task-11]`, found these; none contradicts a plan, each is a fact a task of those phases will meet. To settle when each phase's planning or first task reads this.
+- `createApp` puts five handlers on every path, and `routesHonoReports` in `apps/api/test-support/hono-routes.ts` counts them and requires each on every path. The `sign-in` design's order of handlers leaves out the guard between the request log and the body limit (`decisions.md`, entries [2026-12-08][e] and [2026-12-08][g]). A handler that phase adds raises that number; one put on `/api` only does not fit the helper.
+- `createDatabase` takes only `AppPool`, the type `createAppPool` returns, and the pool is made in `server.ts`, not in `app.ts` (entries [2026-12-08][a] and [2026-12-08][i]). The `sign-in` plan makes its dependencies "from the pool" in `app.ts` and names neither.
+- The context `inOrganisation` passes holds `tx` and nothing else, and an `OrganisationRef` has no public id; the id is read with `organisationIdOf` (entry [2026-12-08][a]). A service that writes `organisation_id` needs it from there or from a column default.
+- The schema checks have no place for a trigger: `ExpectedSchema` lists exceptions, grants and functions (entry [2026-12-08][c]). The trigger `people-and-teams` adds has a function in `public`, which the checks report unless it is on the list.
+- `apps/api/src/server.int.test.ts` and `apps/api/test-support/test-server.entry.ts` build the server's environment by hand, with four settings; a setting that becomes required breaks them, and the plans' file lists name neither. `env-example.test.ts` asserts that `.env.example` holds three settings and nothing else.
+- The value production must refuse is exported from `apps/api/src/config.ts` and imported by `local-settings.ts`, because the source may not import test support; development keys need the same direction.
+- An unhandled rejection ends the server process (entry [2026-12-08][i], point (5)); work the server does in the background must catch its own failures.
+- An error's class and short code are read with `errorClass` and `errorCode` of `log.ts`; test-only entry files are in `apps/api/test-support`; a test takes the owner connection from `workerOwnerPool()`, since source rule 2 holds for test files too.
+- `OrganisationRef`'s constructor refuses every caller but its mint at run time, because a private constructor alone was found forgeable (entry [2026-12-08][a], point (2)); the `sign-in` design's `HostContext` and `Actor` rely on a private constructor.
+- Two source rules the plans do not know (entry [2026-12-08][l]): `as AppPool` is refused outside `db/pool.ts` and the test files, and every argument of a `new` of a class `errors.ts` exports is a string literal or a bare name, in test files too. A phase that throws one of its new codes writes the message as a fixed text, and a class it adds to `errors.ts` is covered without a change to the rule.
+
 ## [OPEN] What the hosting phase must settle for the server process [affects: phase-hosting]
 
 **Author:** /implement (ghosty session)
 security-reviewer's notes on `[foundation/skeleton][task-11]` that belong to the phase that puts the server in a container behind a proxy; none is settled in the `skeleton` phase.
-- The check that refuses the local development password runs only with `NODE_ENV` set to `production` (`apps/api/src/config.ts`), so the container must set it, and a test should fail when it does not.
+- The check that refuses the local development password runs only when the server is told it is in production — today by `NODE_ENV` set to `production` (`apps/api/src/config.ts`); the `sign-in` plan on the integration branch replaces that by a required setting `APP_ENV` (its decision "Sign-in design review: what was added and changed"). The container must set whichever the code then reads, and a test should fail when it does not.
 - Node.js's limits on a request's headers and duration are at their defaults in `startServer`; the proxy needs its own limits on header size, on slow requests and on the number of connections, or the server sets them.
 - A client that stalls in the middle of a request holds a stop until Node.js's own time limit; a forced exit after a fixed time would match the container's grace period.
 - `HOST` is a common variable name; an unrelated `HOST` in the container's environment would change the address the server listens on.
 - The health check shares the pool with real work, so a pool that is full answers "unreachable"; whatever restarts containers on a failed health check must allow for that.
 - The image must not carry test files: `apps/api/test-support` and the `*.test.ts` files beside the source.
 
-## [OPEN] Nothing keeps a value out of an error's message, which the answer carries [affects: phase-skeleton, phase-sign-in, phase-people-and-teams]
-
-**Author:** /implement (ghosty session)
-`onError` answers a thrown `AppError` with its code, its status and its own `message` (`apps/api/src/http/create-app.ts`). `.ndf/project/conventions.md` (Error handling) says the message is for logs and developers and is never shown to a user; it does not say the message is a fixed text. A later route that builds a message from a name or another value of a record would put that value into the answer, past the allow-list of Key rule 2. security-reviewer raised this on `[foundation/skeleton][task-9]` and suggested a line in the conventions — an error's message is a fixed text — and, optionally, a source rule that refuses a template literal in a `new …Error(` call under `apps/api/src`. Neither is in the plan. Every message in the code today is a fixed text. To decide when Task 12 opens, with the other open question on the source rules; Task 12's test plan points here.
-
 ## [OPEN] A temporary table made by the application role stops every new connection [affects: phase-skeleton, phase-sign-in, phase-people-and-teams, phase-hosting]
 
 **Author:** /implement (ghosty session)
 The server's connection check (`isApplicationRole` in `apps/api/src/db/pool.ts`) refuses a role that owns an object, and it reads that from `pg_shdepend`, which covers every database of the server. A probe run while fixing `[foundation/skeleton][task-7]` showed: while one session of the application role holds a temporary table, that reading is true for the role from any database, and false again once the session ends. On the server a refused check stops the process. PostgreSQL lets every role create temporary tables in a database unless that right is taken away, and nothing in this repository takes it away (security-reviewer's reading on its re-check of task 7; it suggested revoking `TEMPORARY` on each database from `PUBLIC` and the application role, or having the check ignore temporary objects). Nothing in the plan carries either change: the local setup makes the test and development databases (`apps/api/test-support/local-databases.ts`), and the `hosting` phase makes the production one. Until the owner decides, the rule is by convention only: no code creates a temporary table as the application role; task 7's tests were changed to a table the owner role makes and drops.
-
-## [OPEN] Nothing stops a cast to the application pool's type outside the tests [affects: phase-skeleton]
-
-**Author:** /implement (ghosty session)
-`createDatabase` takes only `AppPool`, the type `createAppPool` returns, so the owner role's pool does not type-check there (`decisions.md`, entry [2026-12-08][a]). A cast (`as AppPool`) defeats that. Today the casts are the one in `createAppPool` itself, which is what makes the type, and those in test files, which need pools of other sizes. security-reviewer suggested, on its re-check of `[foundation/skeleton][task-7]`, that the source rules also refuse `as AppPool` outside `pool.ts` and the tests; the design's source rules do not name it. To decide when Task 12 opens; Task 12's test plan points here.
 
 ## [OPEN] Who runs the container check, and how?
 
@@ -127,3 +137,4 @@ The feature sends invitations and password resets through a mail server set in t
 - [2026-12-08] LOW — The Rationale says each measurement was made "by breaking the code and seeing the named test fail" and names what was broken, not the tests (decisions.md, entry [2026-12-08][c], Rationale)
 - [2026-12-08] LOW — The Rationale's first sentence credits (7) to security-reviewer's findings on the task's first commit, while its test came at the close-out gate; and Alternatives considered for (7) names a source rule on who may call `createDatabase` without linking the open question on casts (decisions.md, entry [2026-12-08][a], Rationale and Alternatives considered)
 - [2026-12-08] LOW — "the two workers' addresses" should read "the worker's two addresses": `workerOwnerUrl()` and `workerAppUrl()` are one worker's owner-role and application-role addresses (decisions.md, entry [2026-12-07][i], Decision (6))
+- [2026-12-10] LOW — Task 12 tests rule 8 on `AppError`'s second argument only; its first argument, the code, is covered by the design's "every argument" and by no case of the task (phase-skeleton/tasks.md, Task 12, acceptance criteria)

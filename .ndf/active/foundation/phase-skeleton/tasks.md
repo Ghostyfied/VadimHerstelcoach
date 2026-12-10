@@ -320,14 +320,15 @@ run browser tests.
 
 **Acceptance criteria:**
 - The check passes on every file under `apps/api/src` as built by Tasks 3 to 11.
-- Given example sources, the checker reports a violation for each of the six rules in `design.md` (Components and interfaces, Test support, `source-rules.ts`), in each form it reads: `import … from`, `import type … from`, a bare `import`, `export … from`, `export * from`, and a relative path that climbs into another module.
-- It reports a directory the table does not name; a non-test file that imports `test-support`; `mintOrganisationRef`, `new OrganisationRef` and `OrganisationRef as` outside their files, also when imported under another name; `set_config` and `app.organisation_id` outside theirs; and `import(` and `require(`.
-- A test file is not reported for breaking rules 1, 4, 5 or 6, and is reported for breaking rules 2 and 3.
+- Given example sources, the checker reports a violation for each of the eight rules in `design.md` (Components and interfaces, Test support, `source-rules.ts`), in each form it reads: `import … from`, `import type … from`, a bare `import`, `export … from`, `export * from`, and a relative path that climbs into another module.
+- It reports a directory the table does not name; a non-test file that imports `test-support`; `mintOrganisationRef`, `new OrganisationRef` and `OrganisationRef as` outside their files, also when imported under another name; `set_config` and `app.organisation_id` outside theirs; `import(` and `require(`; and `as AppPool` outside `db/pool.ts`, also with other whitespace between the two words.
+- Given an `errors.ts` text among the example files, it reports, for each class that text exports, `AppError` included, a `new` of it with an argument that is a template with a placeholder, strings joined with `+`, a call or a member of an object — also when the argument stands on the line after `new …(`, and for `AppError` also when the offending argument is the second. It does not report a string literal, a template without a placeholder or a bare name in that place, a `new Error(` with a template, or a `new` of a class that text does not export.
+- A test file is not reported for breaking rules 1, 4, 5, 6 or 7, and is reported for breaking rules 2, 3 and 8.
 
 **Test plan:**
 - Unit: reads the real files once; every other case is an example source given as text. If the check fails on the code as built, the code is corrected in this task and the task's files grow by the corrected file.
-- Open question to settle when this task opens: whether the rules also refuse a cast to the application pool's type (`open-questions.md`, "Nothing stops a cast to the application pool's type outside the tests").
-- Open question to settle when this task opens: whether the rules also refuse an error message built from a value (`open-questions.md`, "Nothing keeps a value out of an error's message, which the answer carries").
+- The case over the real files also asserts that the list of classes read from `apps/api/src/errors.ts` is not empty, so rule 8 cannot pass by finding no class to look for.
+- Rules 7 and 8 are the owner's answer to two open questions that waited for this task — "Nothing stops a cast to the application pool's type outside the tests" and "Nothing keeps a value out of an error's message, which the answer carries", both in `open-questions-resolved.md` — and to the question of how far rule 8 reaches (`decisions.md`, entry [2026-12-08][l]).
 
 ---
 
