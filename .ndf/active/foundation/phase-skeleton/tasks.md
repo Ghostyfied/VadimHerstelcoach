@@ -311,9 +311,10 @@ run browser tests.
 
 ## Task 12: The source rules
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
 **Class:** C1 +security
 **Reviewers (declared):** tqg, sr
+**Cost:** class=C1+security · reviewers=tqg,sr,pg,sc · promotions=2 · waivers=0 · dispatches=9 · runtime=n/a
 **Files affected:**
 - `apps/api/test-support/source-rules.ts` (new)
 - `apps/api/src/source-rules.test.ts` (new)

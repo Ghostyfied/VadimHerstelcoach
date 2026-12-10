@@ -21,7 +21,7 @@ The framework's write gate only covers the directories named in
 records the confirmed top-level directories there before any code is written.
 
 ### Naming
-- Files and directories: kebab-case (`client-list.tsx`, `session-report.ts`).
+- Files and directories: kebab-case (`client-list.tsx`, `session-report.ts`). In `apps/api`, a routes file is named `<name>.routes.ts` and a services file `<name>.service.ts`; the source rules tell them by these names.
 - React components and types: PascalCase. Functions and variables: camelCase. Constants: UPPER_SNAKE_CASE only for true constants.
 - Database tables and columns: snake_case, tables plural (`session_reports`). JSON in the API: camelCase.
 - API paths: kebab-case plural nouns (`/clients/:clientId/session-reports`).
