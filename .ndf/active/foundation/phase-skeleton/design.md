@@ -57,7 +57,7 @@ One pnpm workspace with four packages, all TypeScript run as source: nothing is 
 
 ## Description (every design)
 
-The pages are written at the feature's close, as `cross-phase.md` (Design, Description) says; these lines say what this phase contributes to them.
+The map and the pages `cross-phase.md` (Design, Description) declares are written at each phase's close, for that phase's part; these lines say what this phase contributes to them.
 
 - `architecture.md` (the map) — "Where state lives" gains the language chosen before sign-in, kept in the browser's own storage. The Server entry names the three files that belong to no module and `apps/api/test-support/`, and its line on how requests enter gains the request id, the request log and the body limit.
 - `architecture/data-isolation.md` (new) — the two roles with their full attributes, the policy helper, `inOrganisation` and `OrganisationRef`, the check the server makes on each new connection, the schema checks and their expected list, the source rules. The `sign-in` phase adds the identity lookups and the failed-attempt store to it.
