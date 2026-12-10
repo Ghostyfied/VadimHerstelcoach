@@ -411,12 +411,13 @@ and the phase's close also need `LOCAL_E2E_API_PORT` exported with a free port.
 
 ## Task 16: The browser tests and the look against the concept
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
 **Class:** C3
 **Reviewers (declared):** tqg, pg, sc
+**Cost:** class=C3 · reviewers=tqg,pg,sc,sr · promotions=1 · waivers=0 · dispatches=14 · runtime=n/a
 **Files affected:**
-- `e2e/package.json`, `e2e/tsconfig.json`, `e2e/playwright.config.ts`, `e2e/prepare-database.ts`, `e2e/fixtures.ts`, `e2e/start-page.spec.ts`, `e2e/language.spec.ts`, `e2e/look.spec.ts`, `e2e/built-files.spec.ts` (new)
-- `package.json` (`e2e`), `pnpm-workspace.yaml`, `tsconfig.json`, `apps/api/package.json` (`exports` for `test-support` and for `src/cli/migrate.ts`), `packages/shared/src/zod-settings.ts` (new) and `packages/shared/src/index.ts`, `apps/api/test-support/local-settings.ts` and its test (the browser tests' port), `.gitignore`, `pnpm-lock.yaml` (modified)
+- `e2e/package.json`, `e2e/tsconfig.json`, `e2e/playwright.config.ts`, `e2e/prepare-database.ts`, `e2e/build-markers.ts`, `e2e/fixtures.ts`, `e2e/start-page.spec.ts`, `e2e/language.spec.ts`, `e2e/look.spec.ts`, `e2e/built-files.spec.ts` (new)
+- `package.json` (`e2e`), `pnpm-workspace.yaml`, `tsconfig.json`, `apps/api/package.json` (`exports` for `test-support` and for `src/cli/migrate.ts`), `packages/shared/src/zod-settings.ts` (new) and `packages/shared/src/index.ts`, `apps/api/test-support/local-settings.ts` and its test (the browser tests' port), `apps/api/test-support/browser-test-servers.test.ts` (new), `.gitignore`, `pnpm-lock.yaml` (modified)
 - `.ndf/project/testing.md` (modified: the rendered-output recipe's marker)
 
 **Acceptance criteria:**
@@ -449,7 +450,7 @@ and the phase's close also need `LOCAL_E2E_API_PORT` exported with a free port.
 - `CLAUDE.project.md`, `.ndf/project/testing.md` (modified)
 
 **Acceptance criteria:**
-- The README gives, in order and as commands that can be copied: the tools and versions to install; `pnpm install --frozen-lockfile`; starting PostgreSQL; the hand-run step that gives the superuser a password the developer chooses, and setting `DATABASE_ADMIN_URL` with it; `pnpm db:test:setup`; the five verification commands, with `pnpm exec playwright install chromium` for a machine that has no browser; `pnpm db:dev:setup`; copying `.env.example` to `.env`; `pnpm dev`. It says what to do on a machine where another PostgreSQL holds port 5432: run the project's PostgreSQL 16 on another port, set `LOCAL_DATABASE_PORT` to it, and use that port in `DATABASE_ADMIN_URL` and in `.env`. It says what to do where another program holds port 3000 or 3100: write another `PORT` in `.env`, which moves the server and the web app's proxy together, and set `LOCAL_E2E_API_PORT` for the browser tests. It says where `MIGRATION_DATABASE_URL` comes from for `pnpm db:migrate`. Every message of the database setup names a step that exists here.
+- The README gives, in order and as commands that can be copied: the tools and versions to install; `pnpm install --frozen-lockfile`; starting PostgreSQL; the hand-run step that gives the superuser a password the developer chooses, and setting `DATABASE_ADMIN_URL` with it; `pnpm db:test:setup`; the five verification commands, with `pnpm exec playwright install chromium` for a machine that has no browser, and what to install as root where the browser lacks its system libraries (on Ubuntu 24.04: `libnspr4`, `libnss3` and `libasound2t64`, or everything Playwright names with `pnpm exec playwright install-deps chromium`); `pnpm db:dev:setup`; copying `.env.example` to `.env`; `pnpm dev`. It says what to do on a machine where another PostgreSQL holds port 5432: run the project's PostgreSQL 16 on another port, set `LOCAL_DATABASE_PORT` to it, and use that port in `DATABASE_ADMIN_URL` and in `.env`. It says what to do where another program holds port 3000 or 3100: write another `PORT` in `.env`, which moves the server and the web app's proxy together, and set `LOCAL_E2E_API_PORT` for the browser tests. It says where `MIGRATION_DATABASE_URL` comes from for `pnpm db:migrate`. Every message of the database setup names a step that exists here.
 - `CLAUDE.project.md`: the opening paragraph says the versions are pinned in `package.json` and the lockfile, and the note under Verification commands says the scripts exist; neither says that no code exists. No Key rule is touched.
 - `.ndf/project/testing.md`: the note on running chosen tests says that `vitest related` also runs the integration project unless projects are named; the note on Chromium says the project pins Playwright 1.63.0 to match the pre-installed build; the coverage command is named; and a fresh-checkout recipe is added under Verification recipes, marked `unproven`, with its method, reference, preconditions and cost.
 - The framework's write gate refuses a write to a file under `apps/` on a branch that is not a feature branch.
