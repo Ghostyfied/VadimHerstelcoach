@@ -615,14 +615,19 @@ describe('findSourceViolations, on SQL that reads the database clock (rule 9)', 
     ['now() over a line break', 'accounts/sessions.data.ts', 'set ended_at = now(\n)'],
     ['pg_catalog.now()', 'db/identity.ts', 'where expires_at > pg_catalog.now()'],
     [
-      'a default of now() in a migration',
+      'now() in a function a migration makes',
       'db/migrations/0002_example.sql',
-      'ALTER TABLE "x" ADD COLUMN "at" timestamp with time zone DEFAULT now() NOT NULL;',
+      'CREATE FUNCTION live() RETURNS SETOF sessions AS $$ SELECT * FROM sessions WHERE expires_at > now() $$ LANGUAGE sql;',
     ],
     [
-      'a default of now() in a snapshot',
-      'db/migrations/meta/0002_snapshot.json',
-      '{ "default": "now()" }',
+      'a default of current_timestamp in a migration',
+      'db/migrations/0002_example.sql',
+      'ALTER TABLE "x" ADD COLUMN "at" timestamp with time zone DEFAULT current_timestamp NOT NULL;',
+    ],
+    [
+      'a default of now() outside the migrations',
+      'db/identity.ts',
+      'sql`ALTER TABLE x ALTER COLUMN at SET DEFAULT now()`',
     ],
     ['current_timestamp', 'accounts/invitations.data.ts', 'and expires_at > current_timestamp'],
     ['CURRENT_TIMESTAMP in capitals', 'db/identity.ts', 'AND expires_at > CURRENT_TIMESTAMP'],
@@ -635,6 +640,9 @@ describe('findSourceViolations, on SQL that reads the database clock (rule 9)', 
     ['transaction_timestamp()', 'db/identity.ts', 'select transaction_timestamp()'],
     ['timeofday()', 'db/identity.ts', 'select timeofday()'],
     ["the input 'now'", 'db/identity.ts', "where expires_at > 'now'::timestamptz"],
+    ["the input 'today'", 'db/identity.ts', "where created_on = 'today'::date"],
+    ["the input 'tomorrow'", 'db/identity.ts', "where expires_at < 'tomorrow'::timestamptz"],
+    ["the input 'yesterday'", 'accounts/sessions.data.ts', "where failed_at > 'YESTERDAY'"],
   ])('reports %s in a file of db or accounts', (_what, path, text) => {
     expect(rulesBroken(file(path, text))).toEqual([9]);
   });
@@ -658,6 +666,34 @@ describe('findSourceViolations, on SQL that reads the database clock (rule 9)', 
   ])('reports nothing for %s', (_what, text) => {
     expect(rulesBroken(file('accounts/sessions.data.ts', text))).toEqual([]);
     expect(rulesBroken(file('db/identity.ts', text))).toEqual([]);
+  });
+
+  it.each([
+    [
+      'a migration',
+      'db/migrations/0002_example.sql',
+      'ALTER TABLE "x" ADD COLUMN "at" timestamp with time zone DEFAULT now() NOT NULL;',
+    ],
+    [
+      'a migration, in small letters',
+      'db/migrations/0002_example.sql',
+      '"at" timestamptz default now()',
+    ],
+    ['a snapshot', 'db/migrations/meta/0002_snapshot.json', '{ "default": "now()" }'],
+  ])('reports nothing for a column default of now() in %s', (_what, path, text) => {
+    expect(rulesBroken(file(path, text))).toEqual([]);
+  });
+
+  it('keeps the line of a clock word that follows a column default in a migration', () => {
+    const text = '"at" timestamptz DEFAULT\n  now() NOT NULL;\nSELECT clock_timestamp();';
+
+    expect(findSourceViolations([file('db/migrations/0002_example.sql', text)])).toEqual([
+      {
+        rule: 9,
+        path: 'apps/api/src/db/migrations/0002_example.sql',
+        detail: 'line 3: holds "clock_timestamp("',
+      },
+    ]);
   });
 
   it.each(['http/session.ts', 'cli/setup.ts', 'server.ts', 'mail/mailer.ts'])(

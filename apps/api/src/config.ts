@@ -88,6 +88,9 @@ const portSchema = z.coerce.number().int().min(1).max(65535);
 const textSchema = z.string().min(1);
 const keyIdSchema = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
 const transportSchema = z.enum(['smtp', 'file']);
+// A bare address: one `@`, no space or line break, no display name. A host without a dot, such
+// as a mail viewer's on the same machine, is an address too.
+const senderSchema = z.string().regex(/^[^\s@<>]+@[^\s@<>]+$/);
 const secureSchema = z.enum(['true', 'false']).transform((value) => value === 'true');
 
 function read<T>(env: Environment, name: string, schema: z.ZodType<T>, issues: Issues) {
@@ -158,7 +161,7 @@ function readMail(
   const host = read(env, 'SMTP_HOST', textSchema, issues);
   const port = read(env, 'SMTP_PORT', portSchema, issues);
   const secure = read(env, 'SMTP_SECURE', secureSchema, issues);
-  const from = read(env, 'MAIL_FROM', z.email(), issues);
+  const from = read(env, 'MAIL_FROM', senderSchema, issues);
   const user = read(env, 'SMTP_USER', textSchema.optional(), issues);
   const password = read(env, 'SMTP_PASSWORD', textSchema.optional(), issues);
   if ((user === undefined) !== (password === undefined)) {

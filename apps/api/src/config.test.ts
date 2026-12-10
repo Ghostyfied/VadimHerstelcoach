@@ -65,10 +65,15 @@ function messageOf(action: () => unknown): string {
   throw new Error('expected the settings to be refused');
 }
 
+/** The message names the setting `name` itself, not a longer setting that starts with it. */
+function expectNamed(message: string, name: string): void {
+  expect(message).toMatch(new RegExp(`(?<![A-Z0-9_])${name}(?![A-Z0-9_])`));
+}
+
 /** The message names each of `names` and holds none of the values in `env`. */
 function expectNamesOnly(message: string, env: Env, names: readonly string[]): void {
   for (const name of names) {
-    expect(message).toContain(name);
+    expectNamed(message, name);
   }
   for (const secret of ['host-secret', 'owner-secret', 'site-secret', 'db.internal']) {
     expect(message).not.toContain(secret);
@@ -184,7 +189,7 @@ describe('loadConfig, on the keys', () => {
 
       const message = messageOf(() => loadConfig(env));
 
-      expect(message).toContain(fileName);
+      expectNamed(message, fileName);
       expect(message).not.toContain(value);
     });
 
@@ -194,7 +199,7 @@ describe('loadConfig, on the keys', () => {
 
       const message = messageOf(() => loadConfig(env));
 
-      expect(message).toContain(name);
+      expectNamed(message, name);
       expect(message).not.toContain(marker);
       expect(message).not.toContain(keyOf(0x55));
     });
@@ -205,12 +210,15 @@ describe('loadConfig, on the keys', () => {
 
       const message = messageOf(() => loadConfig(env));
 
-      expect(message).toContain(fileName);
+      expectNamed(message, fileName);
       expect(message).not.toContain(marker);
     });
 
     it('refuses the key missing in both forms, naming the setting', () => {
-      expect(messageOf(() => loadConfig(withoutKey))).toContain(name);
+      expectNamed(
+        messageOf(() => loadConfig(withoutKey)),
+        name,
+      );
     });
 
     it('refuses the key given both as a value and as a file', () => {
@@ -218,14 +226,17 @@ describe('loadConfig, on the keys', () => {
 
       const message = messageOf(() => loadConfig(env));
 
-      expect(message).toContain(name);
-      expect(message).toContain(fileName);
+      expectNamed(message, name);
+      expectNamed(message, fileName);
     });
 
     it('refuses a file that cannot be read, naming the file setting', () => {
       const env = { ...withoutKey, [fileName]: join(folder, 'no-such-file') };
 
-      expect(messageOf(() => loadConfig(env))).toContain(fileName);
+      expectNamed(
+        messageOf(() => loadConfig(env)),
+        fileName,
+      );
     });
   });
 
@@ -245,8 +256,8 @@ describe('loadConfig, on the keys', () => {
 
     const message = messageOf(() => loadConfig({ ...env, ADDRESS_HASH_KEY_FILE: path }));
 
-    expect(message).toContain('SECOND_STEP_KEY');
-    expect(message).toContain('ADDRESS_HASH_KEY_FILE');
+    expectNamed(message, 'SECOND_STEP_KEY');
+    expectNamed(message, 'ADDRESS_HASH_KEY_FILE');
   });
 
   it.each([
@@ -270,6 +281,12 @@ describe('loadConfig, on the mail settings', () => {
       requireTls: false,
       from: 'noreply@example.nl',
     });
+  });
+
+  it('accepts a sender on a host without a dot', () => {
+    const config = loadConfig({ ...smtpEnv, MAIL_FROM: 'herstelcoach@localhost' });
+
+    expect(config.mail).toMatchObject({ from: 'herstelcoach@localhost' });
   });
 
   it('reads an SMTP login', () => {
@@ -298,6 +315,17 @@ describe('loadConfig, on the mail settings', () => {
     ['SMTP_SECURE is neither true nor false', { ...smtpEnv, SMTP_SECURE: 'yes' }, ['SMTP_SECURE']],
     ['MAIL_FROM is missing', { ...smtpEnv, MAIL_FROM: undefined }, ['MAIL_FROM']],
     ['MAIL_FROM is not an address', { ...smtpEnv, MAIL_FROM: 'herstelcoach' }, ['MAIL_FROM']],
+    [
+      'MAIL_FROM carries a display name',
+      { ...smtpEnv, MAIL_FROM: 'Herstelcoach <noreply@example.nl>' },
+      ['MAIL_FROM'],
+    ],
+    [
+      'MAIL_FROM carries a line break',
+      { ...smtpEnv, MAIL_FROM: 'noreply@example.nl\r\nBcc: other@example.nl' },
+      ['MAIL_FROM'],
+    ],
+    ['MAIL_FROM has two at signs', { ...smtpEnv, MAIL_FROM: 'a@b@example.nl' }, ['MAIL_FROM']],
     [
       'SMTP_USER has no SMTP_PASSWORD',
       { ...smtpEnv, SMTP_USER: 'coach' },
@@ -401,7 +429,7 @@ describe('loadConfig with a wrong environment', () => {
       'ADDRESS_HASH_KEY',
       'MAIL_TRANSPORT',
     ]) {
-      expect(message).toContain(name);
+      expectNamed(message, name);
     }
   });
 
@@ -411,7 +439,7 @@ describe('loadConfig with a wrong environment', () => {
 
     const message = messageOf(() => loadConfig({ ...validEnv, DATABASE_URL: databaseUrl }));
 
-    expect(message).toContain('DATABASE_URL');
+    expectNamed(message, 'DATABASE_URL');
     expect(message).not.toContain(marker);
     expect(message).not.toContain('db.internal');
   });
@@ -503,7 +531,7 @@ describe('loadConfig in production', () => {
 
     const message = messageOf(() => loadConfig({ ...env, SECOND_STEP_KEY_FILE: path }));
 
-    expect(message).toContain('SECOND_STEP_KEY_FILE');
+    expectNamed(message, 'SECOND_STEP_KEY_FILE');
     expect(message).not.toContain(DEVELOPMENT_SECOND_STEP_KEY);
   });
 

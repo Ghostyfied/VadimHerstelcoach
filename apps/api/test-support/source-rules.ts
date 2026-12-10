@@ -69,10 +69,13 @@ const databaseClockPattern = new RegExp(
     String.raw`(?<![\w$])(?<!\.\s*)now\s*\(`,
     String.raw`\b(?:current_timestamp|current_date|current_time|localtimestamp|localtime)\b`,
     String.raw`\b(?:clock_timestamp|statement_timestamp|transaction_timestamp|timeofday)\s*\(`,
-    "'now'",
+    "'(?:now|today|tomorrow|yesterday)'",
   ].join('|'),
   'gi',
 );
+// A column default in a migration, or in the snapshot beside it, sets a value and decides no rule.
+const columnDefaultOfNowPattern = /\bDEFAULT\s+now\s*\(\s*\)|"default"\s*:\s*"now\(\)"/gi;
+const migrations = ['db/migrations/'];
 
 // An argument of an error may be a string literal with no escape, a template with no placeholder
 // and no escape, or a bare name.
@@ -118,7 +121,11 @@ function violationsIn(file: SourceFile, errorClasses: readonly string[]): Source
     checkWords(file.text, unfollowablePattern, path, [], 6, report);
     checkWords(file.text, appPoolCastPattern, path, mayCastToAppPool, 7, report);
     if (isUnder(path, mayNotReadTheDatabaseClock)) {
-      for (const match of file.text.matchAll(databaseClockPattern)) {
+      // Blanked rather than removed, so that a later match keeps its line.
+      const judged = isUnder(path, migrations)
+        ? file.text.replace(columnDefaultOfNowPattern, (found) => found.replace(/[^\n]/g, ' '))
+        : file.text;
+      for (const match of judged.matchAll(databaseClockPattern)) {
         report(9, match.index, `holds "${match[0]}"`);
       }
     }
