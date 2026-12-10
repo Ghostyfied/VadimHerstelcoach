@@ -160,6 +160,7 @@ Existing files this phase changes (as built on the `skeleton` branch, or as the 
 
 - `apps/api/src/config.ts` and `loadHostConfig` — how the database passwords and the mail server's password are given as files, and the refusal of the example placeholders (H8, H11), to be settled in Design.
 - `apps/api/src/server.ts` — how the address and port are read in a container (H7) and how long a stop may take (H10), if Design changes either.
+- `apps/api/test-support/local-settings.ts` and `local-databases.ts` — the databases and roles the backup round-trip test (H17) uses, made by `pnpm db:test:setup`, to be settled in Design.
 - `apps/web/index.html` and the web app's static files — the manifest and icons (H15); `packages/shared/src/translations/*.json` — the app's name for the manifest.
 - `.env.example` — the settings of the containers (H11), or a separate example file in `deploy/`.
 - `.gitignore` — the secrets files and the backup directory.

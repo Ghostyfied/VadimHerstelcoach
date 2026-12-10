@@ -28,4 +28,4 @@ phases:
     owner: null
     branch: null
     status: planned
-    depends_on: []
+    depends_on: [skeleton, sign-in, people-and-teams]

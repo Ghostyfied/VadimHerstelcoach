@@ -13,7 +13,7 @@ mode "The owner role's credentials leak"; Host commands), and Key rule 1 in
 keeps the superuser to creating databases and roles. The reasons are in
 `decisions.md`, entry "[2026-12-10] — Hosting design: the planner's choices".
 
-The names below were read in the built code on the `skeleton` branch (`origin/feature/foundation/phase-skeleton` at `f83af32`); the `sign-in` and `people-and-teams` phases are planned, not built, so their names come from their designs. It consumes these contracts of the earlier phases (`phase-skeleton/design.md`,
+The names below were read in the built code on the `skeleton` branch (`origin/feature/foundation/phase-skeleton` at `f83af32`, and again at `e2b6fd7`, after its Task 15, before the task list was written); the `sign-in` and `people-and-teams` phases are planned, not built, so their names come from their designs. It consumes these contracts of the earlier phases (`phase-skeleton/design.md`,
 `phase-sign-in/design.md` and `phase-people-and-teams/design.md`, Components and
 interfaces) and changes the ones marked *changed*; the task that makes each
 change says so:
@@ -21,7 +21,7 @@ change says so:
 - `runMigrationCommand` in `apps/api/src/cli/migrate.ts` — *changed*: reads the owner role's password from a file when one is named.
 - `startServer` in `apps/api/src/server.ts` — *changed*: a stop that is still waiting after 20 seconds closes the connections left open.
 - `roleOptions` in `apps/api/test-support/local-databases.ts` — reused: the init script creates the two roles with the same attributes, and a test holds the two to each other.
-- `adminConnection` in `local-databases.ts` — reused: the backup test reaches the superuser exactly as `pnpm db:test:setup` does.
+- `runDatabaseSetup` in `apps/api/test-support/local-databases.ts` and the names in `local-settings.ts` — *changed*: `pnpm db:test:setup` also makes the backup test's two databases and three check roles, so the backup test needs no superuser (Tests that run without Docker, below).
 - The factories in `apps/api/test-support` — reused: the backup test fills a database with them.
 - The health route (`GET /api/health`), the host commands `setup` and `owner-recovery`, the migration runner, and the browser-test setup in `e2e/` — used as they are.
 - `apps/web/vite.config.ts` and `apps/web/index.html` — *changed*: the manifest and the icons (Installable, below).
@@ -93,6 +93,7 @@ computer.
     - `compose.test.ts`, `backup-restore.test.ts` and `tsconfig.json`.
   - `.dockerignore` (new, at the root) — what never enters an image.
   - `apps/api/src/config.ts`, `cli/migrate.ts` and `server.ts` (modified) — the settings, the migration's password and the stop deadline.
+  - `apps/api/test-support/local-settings.ts` and `local-databases.ts` (modified) — the backup test's two databases and three check roles, made by `pnpm db:test:setup`.
   - `apps/web/web-manifest.ts` (new), `vite.config.ts` and `index.html` (modified), `public/icons/` (new) — installability.
   - `e2e/installable.spec.ts` (new) — the browser test of H15.
   - Root `package.json`, `vitest.config.ts`, `tsconfig.json` and `.gitignore` (modified) — the two stack commands, the `deploy` test project, the `deploy` type check, the local secrets and backups folders.
@@ -245,6 +246,7 @@ The close writes them from the shipped files.
 - No `trusted_proxies`.
 - An unset `SITE_ADDRESS` fails validation, so the proxy will not start without one.
 - `/api` without a slash and a missing asset are answered with the entry page. This is accepted: the server's routes are all under `/api/`, and the entry page shows its not-found screen.
+- When the server is down, Caddy answers `/api/*` with its own error, a 502 with an empty body (?), which the web app reads as `unexpected`, so it does not tell the user that the server cannot be reached. This is the limit the owner kept for Vite's proxy (`skeleton` branch, `decisions.md`, entry [2026-12-10][e]), and it holds on the host too. No `handle_errors` block gives that answer the app's error shape: the web app reads a code it does not know as `unexpected` all the same, so saying "cannot be reached" there needs the web app and the shared error codes, which this phase does not change (`decisions.md`, entry "[2026-12-10] — Hosting design: the planner's choices", item 11). What the first screen then shows depends on the `sign-in` phase's screens, which read the session on load (`phase-sign-in/design.md`); the container check records what Caddy answers and what that screen shows.
 
 **Database init and rights** (H6), `deploy/db/init/10-roles-and-database.sh`, run by the image as `postgres` over the local socket, once, on an empty data volume:
 - Through `psql -v ON_ERROR_STOP=1`, it reads the two role passwords with `\set owner_password \`cat /run/secrets/owner_db_password\``, so a password never appears in a process's arguments. The application role's password is read the same way.
@@ -275,9 +277,11 @@ The close writes them from the shipped files.
 - `restore-check.sql` refuses, with a message naming the reason and before any change:
   - when the `public` schema holds any relation (Research findings' query);
   - when either role is missing;
-  - when either role's attributes differ from the init script's — can log in, and not a superuser, not able to create roles or databases, to replicate or to bypass row-level security;
   - when either role is a member of any role, so neither can hold, for example, the right to run programs on the database server;
-  - when either role has role-level settings (`pg_db_role_setting`).
+  - when either role has role-level settings (`pg_db_role_setting`);
+  - when either role's attributes differ from the init script's — can log in, and not a superuser, not able to create roles or databases, to replicate or to bypass row-level security.
+
+  The checks run in this order and the first that fails gives the message, so a test can show each reason with a role that differs in that one way.
 
   A refusal raises an error, which ends `psql` with a failure and rolls everything back.
 - `end-sessions-and-links.sql` sets `ended_at = now()` where it is null in `public.sessions`, `public.invitations`, `public.password_resets` and `public.second_step_links`.
@@ -348,14 +352,20 @@ The guide also has a section "The container check", which names every step of th
 
   The same file holds two text checks against drift between files that must agree: the init script uses `roleOptions`, and the server Dockerfile names the `.nvmrc` version. The proxy's limits are checked by `caddy validate` at build and by requests in the container check.
 - `deploy/backup-restore.test.ts` (H12, H13, H17):
-  - It reaches the superuser through `DATABASE_ADMIN_URL`, with `adminConnection`, and stops with the same README step as `pnpm db:test:setup` when that is not set.
-  - It creates its own databases, `herstelcoach_backup_<random>`, owned by the owner role, and drops them at the end. So it never touches the worker databases.
+  - It needs no superuser, so it runs on every `pnpm test`, where the superuser's address is not in the environment (the `skeleton` branch's decision [2026-12-07][d], and its setup test that runs again only where `DATABASE_ADMIN_URL` is exported). `pnpm db:test:setup`, which already runs as the superuser, also makes:
+    - two databases owned by the owner role, `herstelcoach_backup_source` and `herstelcoach_backup_target`, beside the worker databases, which the test never touches;
+    - three roles that cannot log in, for the refusals: `herstelcoach_check_member`, a member of `herstelcoach_check_nologin`; `herstelcoach_check_setting`, with a role-level setting (`ALTER ROLE … SET`); and `herstelcoach_check_nologin` itself, which differs from the init script's roles only in that it cannot log in.
+
+    When any of them is missing, the test stops with the README step of the setup, as a worker without its database does.
+  - It empties a database before each use, as the owner role, which owns the database: it first refuses unless `current_database()` is one of its two names, then drops the `public` schema and every other schema the owner role owns, and creates `public` again as a new database has it — owner `pg_database_owner`, `USAGE` for `PUBLIC` and its standard comment. A probe on 2026-12-10 against PostgreSQL 16.15 showed that the owner role, without the right to create databases, can drop and recreate `public` so, and that the schema's owner and rights then equal those of a new database. The `PG*` variables of every script it runs are set by the test, never taken from the developer's shell.
   - It migrates the source and fills every table with the factories, for two organisations, including open sessions and links.
-  - It runs `backup.sh`, then `restore.sh` into an empty second database, both as the owner role through the standard variables.
+  - It runs `backup.sh`, then `restore.sh` into the emptied target, both as the owner role through the standard variables.
   - It compares every row of every table, except the `ended_at` of the four tables the restore ends. It runs the schema checks' catalogue rules on the restored database. It asserts that every session and link is ended.
   - Refusals:
     - The restore into the restored database again, which holds tables, is refused and nothing changes.
-    - `restore-check.sql` is run on its own, with psql variables naming throwaway roles the test creates: one with `CREATEDB`, one a member of another role, one with a role-level setting (`ALTER ROLE … SET`), and a name that does not exist. Each is refused. The fixed names stay untouched for the other test workers.
+    - `restore-check.sql` is run on its own on a database emptied for it, with `app_role`, and then `owner_role`, naming each of the three check roles in turn, and a name that does not exist. Each is refused, and the message names its own reason: membership, the setting, the attributes, and the missing role. The two fixed role names stay untouched for the other test workers.
+    - A failure inside the load: the emptied target is given beforehand a schema outside `public` that the dump also creates (the migration runner's own), so the check passes and the load stops on it; afterwards the target holds no relation in `public` and its database-level rights are unchanged (#fm-restore-partial).
+    - The attribute check is held to `roleOptions` by a text check, as the init script is: `restore-check.sql` compares each of the six attributes `roleOptions` names, with the value it gives.
   - Fifteen backups leave the newest 14, each with mode `0600`.
   - It needs the PostgreSQL 16 client tools on `PATH`; the scripts' version check names the problem if they are not.
 - When the Docker client is missing, `compose.test.ts` fails with a message naming it; it does not skip.
@@ -391,6 +401,7 @@ No table changes. What the phase stores outside the database:
    - `GET /api/health` answers 200 with the database reachable.
    - The responses to `/` and to `/api/health` carry exactly one of each header of H9, and `/api/health` carries `Cache-Control: no-store`.
    - A request with a 20 KiB header is answered 431.
+   - With the server stopped (`docker compose stop server`), `/api/health` is answered by the proxy with a status, headers and body that are recorded (whether `X-Content-Type-Options` is there and `Server` is still removed among them), and what the app's first screen shows on a reload is recorded; `docker compose start server` brings the server back healthy.
 5. The production refusal: the server image is started on its own with `APP_ENV=production`, the example file's addresses, and generated keys and passwords. It exits with a message naming `PUBLIC_BASE_URL`.
 6. The guide's command `docker compose run --rm -T cli setup …`, as written, run in `deploy/`.
    - One email to the owner's address is in the mail viewer (its API).
@@ -436,7 +447,7 @@ What it cannot show, which `.ndf/project/testing.md` records under Known testing
 
 ## Open questions (linked from open-questions.md)
 
-See `.ndf/active/foundation/open-questions.md`: which email service the real host uses (deferred). On the `skeleton` branch: the owner's choice on temporary tables, which `database-rights.sql` follows. The impact analysis's items left for this design are settled above:
+See `.ndf/active/foundation/open-questions.md`: which email service the real host uses (deferred). On the `skeleton` branch: the owner's choice on temporary tables, which `database-rights.sql` follows; and, in the open question "What the hosting phase must settle for the server process", what the host's proxy answers for a server that is down, which Proxy (above) settles. The impact analysis's items left for this design are settled above:
 - `config.ts` and `loadHostConfig`: Settings.
 - `server.ts`: Stopping the server. `HOST` and `PORT` are unchanged and set explicitly.
 - `index.html` and the translations: Installable.
@@ -444,4 +455,4 @@ See `.ndf/active/foundation/open-questions.md`: which email service the real hos
 - `.gitignore`: `deploy/secrets.local/` and `deploy/backups.local/`.
 - `README.md`: the two stack commands, the ports and the local reset.
 
-The new test project's needs are recorded by the phase's record task (H19): `.ndf/project/testing.md` (the tier table and Test infrastructure setup) and `CLAUDE.project.md` (Required tooling) gain the Docker client and the PostgreSQL 16 client tools, 16.10 or later, for `pnpm test`, and `DATABASE_ADMIN_URL` for the backup test. `backup-restore.test.ts` needs a database without the `.int.test.ts` name; the project split is what keeps it out of `pnpm test:fast`.
+The new test project's needs are recorded by the phase's record task (H19): `.ndf/project/testing.md` (the tier table and Test infrastructure setup) and `CLAUDE.project.md` (Required tooling) gain the Docker client and the PostgreSQL 16 client tools, 16.10 or later, for `pnpm test`; the README says to run `pnpm db:test:setup` again once, for the backup test's databases and roles. `backup-restore.test.ts` needs a database without the `.int.test.ts` name; the project split is what keeps it out of `pnpm test:fast`.
