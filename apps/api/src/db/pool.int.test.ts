@@ -124,12 +124,13 @@ describe('the connection gate', () => {
     const relay = await databaseRelay('goes silent');
     try {
       const { pool, entries } = appPool(relay.url, stop);
-      const started = Date.now();
+      // Not Date.now(): the machine's clock can be set back while the test waits.
+      const started = performance.now();
 
-      await expect(pool.query('select 1')).rejects.toThrow();
+      await expect(pool.query('select 1')).rejects.toThrow('Query read timeout');
 
       // The limit is 2 seconds; the margin is for a loaded machine.
-      const waited = Date.now() - started;
+      const waited = performance.now() - started;
       expect(waited).toBeGreaterThanOrEqual(1950);
       expect(waited).toBeLessThan(6000);
       expect(stop).not.toHaveBeenCalled();
