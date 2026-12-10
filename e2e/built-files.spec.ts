@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { extname, join } from 'node:path';
+import { BUILD_ENVIRONMENT_MARKERS } from './build-markers.ts';
 import { expect, test, textIn } from './fixtures.ts';
-import { BUILD_ENVIRONMENT_MARKERS } from './playwright.config.ts';
 
 // Built by the Playwright configuration's web server before any test runs.
 const builtDirectory = join(import.meta.dirname, '..', 'apps', 'web', 'dist');
@@ -28,6 +28,11 @@ const DATA_IN_URL = /url\(\s*['"]?\s*data:/i;
 const SERVICE_WORKER_REGISTRATION = /serviceWorker\s*\.\s*register\b/;
 
 test.describe('the built files', () => {
+  test.skip(
+    ({ viewport }) => viewport?.width !== 1280,
+    'Reading the built files needs no second screen width; they are read in the desktop project.',
+  );
+
   test('are the page, a script, a style sheet and the font files', () => {
     const extensions = new Set(builtFiles().map((file) => extname(file.path)));
 
@@ -93,18 +98,6 @@ test.describe('the built files', () => {
     expect(inline.map((file) => file.path)).toEqual([]);
   });
 
-  test('register no service worker', async ({ page, text }) => {
-    const registering = builtFiles().filter((file) => SERVICE_WORKER_REGISTRATION.test(file.text));
-    expect(registering.map((file) => file.path)).toEqual([]);
-
-    await page.goto('/');
-    await expect(page.getByText(text('start.reachable'))).toBeVisible();
-    const registrations = await page.evaluate(async () => {
-      return (await navigator.serviceWorker.getRegistrations()).length;
-    });
-    expect(registrations).toBe(0);
-  });
-
   test("hold none of the server's settings the build was given", () => {
     const files = builtFiles();
     // The search reads the built texts: the app's heading is in them.
@@ -114,5 +107,19 @@ test.describe('the built files', () => {
       const holding = files.filter((file) => file.text.includes(value)).map((file) => file.path);
       expect(holding, name).toEqual([]);
     }
+  });
+});
+
+test.describe('the built app', () => {
+  test('registers no service worker', async ({ page, text }) => {
+    const registering = builtFiles().filter((file) => SERVICE_WORKER_REGISTRATION.test(file.text));
+    expect(registering.map((file) => file.path)).toEqual([]);
+
+    await page.goto('/');
+    await expect(page.getByText(text('start.reachable'))).toBeVisible();
+    const registrations = await page.evaluate(async () => {
+      return (await navigator.serviceWorker.getRegistrations()).length;
+    });
+    expect(registrations).toBe(0);
   });
 });

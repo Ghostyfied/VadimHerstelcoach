@@ -3,13 +3,7 @@
   "private": true,
   "type": "module",
   "exports": {
-    "./src/app.ts": "./src/app.ts",
     "./src/cli/migrate.ts": "./src/cli/migrate.ts",
-    "./src/config.ts": "./src/config.ts",
-    "./src/db/database.ts": "./src/db/database.ts",
-    "./src/db/pool.ts": "./src/db/pool.ts",
-    "./src/log.ts": "./src/log.ts",
-    "./src/server.ts": "./src/server.ts",
     "./test-support/*": "./test-support/*"
   },
   "scripts": {

@@ -109,7 +109,10 @@ describe('the local names', () => {
       )
       .map((name) => join(import.meta.dirname, name));
     const browserTests = join(import.meta.dirname, '..', '..', '..', 'e2e');
-    others.push(join(browserTests, 'playwright.config.ts'), join(browserTests, 'start-api.ts'));
+    others.push(
+      join(browserTests, 'playwright.config.ts'),
+      join(browserTests, 'prepare-database.ts'),
+    );
 
     expect(others.length).toBeGreaterThan(2);
     for (const path of others) {

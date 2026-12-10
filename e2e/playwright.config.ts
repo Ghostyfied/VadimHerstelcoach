@@ -7,19 +7,11 @@ import {
   localDatabaseUrl,
 } from '@herstelcoach/api/test-support/local-settings.ts';
 import { defineConfig } from '@playwright/test';
+import { BUILD_ENVIRONMENT_MARKERS } from './build-markers.ts';
 
 const apiPort = e2eApiPort(process.env);
 const webPort = 4173;
 const webOrigin = `http://localhost:${webPort}`;
-
-/**
- * Recognisable values of the server's settings, given to the web app's build, which the built
- * files must not contain.
- */
-export const BUILD_ENVIRONMENT_MARKERS = {
-  DATABASE_URL: 'postgres://marker-role:marker-password@marker-host.invalid:1/marker_database',
-  PUBLIC_BASE_URL: 'https://marker-public-base-url.invalid',
-} as const;
 
 function quoted(word: string): string {
   return `'${word.replaceAll("'", `'\\''`)}'`;
@@ -35,6 +27,8 @@ function withOnly(environment: Record<string, string>, program: readonly string[
 }
 
 const node = process.execPath;
+// Vite's entry file, run by this Node.js from the web app's folder: the emptied environment has
+// no PATH through which to find a `vite` command.
 const vite = 'node_modules/vite/bin/vite.js';
 
 export default defineConfig({
@@ -61,17 +55,21 @@ export default defineConfig({
   webServer: [
     {
       name: 'api',
-      command: withOnly(
-        {
-          DATABASE_URL: localDatabaseUrl(APPLICATION_ROLE, E2E_DATABASE, process.env),
-          PUBLIC_BASE_URL: webOrigin,
-          HOST: LOCAL_HOST,
-          PORT: String(apiPort),
-          // start-api.ts reaches the database as the owner role from the local settings too.
-          LOCAL_DATABASE_PORT: String(localDatabasePort(process.env)),
-        },
-        [node, 'start-api.ts'],
-      ),
+      command: [
+        withOnly({ LOCAL_DATABASE_PORT: String(localDatabasePort(process.env)) }, [
+          node,
+          'prepare-database.ts',
+        ]),
+        withOnly(
+          {
+            DATABASE_URL: localDatabaseUrl(APPLICATION_ROLE, E2E_DATABASE, process.env),
+            PUBLIC_BASE_URL: webOrigin,
+            HOST: LOCAL_HOST,
+            PORT: String(apiPort),
+          },
+          [node, '../apps/api/src/server.ts'],
+        ),
+      ].join(' && '),
       url: `http://${LOCAL_HOST}:${apiPort}/api/health`,
       reuseExistingServer: false,
       gracefulShutdown: { signal: 'SIGTERM', timeout: 5000 },

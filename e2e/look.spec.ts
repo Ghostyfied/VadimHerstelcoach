@@ -16,6 +16,11 @@ async function styleOf(locator: Locator, properties: readonly string[]): Promise
   }, properties);
 }
 
+/** Reads the computed style of `locator` for the properties `expected` names, and compares. */
+async function expectStyle(locator: Locator, expected: Style): Promise<void> {
+  expect(await styleOf(locator, Object.keys(expected))).toEqual(expected);
+}
+
 /** The colour `--colour-brand` gives, as the browser computes it for a property that reads it. */
 async function brandColour(page: Page): Promise<string> {
   return page.evaluate(() => {
@@ -64,25 +69,20 @@ test.describe('the look of the start page at 1280 pixels wide', () => {
     });
     expect(figtreeLoaded).toBe(true);
 
-    expect(await styleOf(page.locator('body'), ['font-size', 'line-height', 'color'])).toEqual({
+    await expectStyle(page.locator('body'), {
       'font-size': '15px',
       'line-height': '22.5px',
       color: INK,
+      'background-color': WHITE,
     });
     const family = await styleOf(page.locator('body'), ['font-family']);
     expect(family['font-family']?.split(',')[0]?.replaceAll('"', '').trim()).toBe('Figtree');
-    expect(await styleOf(page.locator('body'), ['background-color'])).toEqual({
-      'background-color': WHITE,
-    });
   });
 
   test('the top bar is in the brand colour and 60px tall', async ({ page }) => {
     const brand = await brandColour(page);
 
-    expect(await styleOf(page.locator('header'), ['background-color', 'height'])).toEqual({
-      'background-color': brand,
-      height: '60px',
-    });
+    await expectStyle(page.locator('header'), { 'background-color': brand, height: '60px' });
   });
 
   test('the primary button: brand background and border, white text, weight 600, 13px, radius 9px', async ({
@@ -92,18 +92,13 @@ test.describe('the look of the start page at 1280 pixels wide', () => {
     const brand = await brandColour(page);
     const button = page.getByRole('button', { name: text('start.checkAgain') });
 
-    const properties = ['background-color', 'color', 'font-weight', 'font-size'];
-    const radius = radiusOf('9px');
-    const border = borderOf('1px', 'solid', brand);
-    expect(
-      await styleOf(button, [...properties, ...Object.keys(radius), ...Object.keys(border)]),
-    ).toEqual({
+    await expectStyle(button, {
       'background-color': brand,
       color: WHITE,
       'font-weight': '600',
       'font-size': '13px',
-      ...radius,
-      ...border,
+      ...radiusOf('9px'),
+      ...borderOf('1px', 'solid', brand),
     });
   });
 
@@ -113,41 +108,33 @@ test.describe('the look of the start page at 1280 pixels wide', () => {
   }) => {
     const button = page.getByRole('button', { name: text('language.switch') });
 
-    const properties = ['background-color', 'color', 'font-weight', 'font-size'];
-    const radius = radiusOf('9px');
-    const border = borderOf('1px', 'solid', LINE);
-    expect(
-      await styleOf(button, [...properties, ...Object.keys(radius), ...Object.keys(border)]),
-    ).toEqual({
+    await expectStyle(button, {
       'background-color': WHITE,
       color: INK,
       'font-weight': '600',
       'font-size': '13px',
-      ...radius,
-      ...border,
+      ...radiusOf('9px'),
+      ...borderOf('1px', 'solid', LINE),
     });
   });
 
   test('the panel: radius 16px, padding 18px by 20px', async ({ page, text }) => {
     const panel = page.getByRole('button', { name: text('start.checkAgain') }).locator('..');
-    const radius = radiusOf('16px');
-    const padding = {
+
+    await expectStyle(panel, {
+      ...radiusOf('16px'),
       'padding-top': '18px',
       'padding-bottom': '18px',
       'padding-left': '20px',
       'padding-right': '20px',
-    };
-
-    expect(await styleOf(panel, [...Object.keys(radius), ...Object.keys(padding)])).toEqual({
-      ...radius,
-      ...padding,
     });
   });
 
   test('the page heading: 22px, weight 600', async ({ page }) => {
-    expect(
-      await styleOf(page.getByRole('heading', { level: 1 }), ['font-size', 'font-weight']),
-    ).toEqual({ 'font-size': '22px', 'font-weight': '600' });
+    await expectStyle(page.getByRole('heading', { level: 1 }), {
+      'font-size': '22px',
+      'font-weight': '600',
+    });
   });
 });
 
