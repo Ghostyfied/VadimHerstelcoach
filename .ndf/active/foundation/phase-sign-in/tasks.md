@@ -81,7 +81,7 @@ skeleton as it shipped.
 - `apps/api/src/clock.ts`, `apps/api/src/clock.test.ts` (new)
 - `apps/api/src/config.ts`, `apps/api/src/config.test.ts` (modified)
 - `apps/api/test-support/local-settings.ts`, `apps/api/test-support/local-settings.test.ts`, `apps/api/test-support/browser-test-servers.test.ts`, `apps/api/test-support/source-rules.ts`, `apps/api/src/source-rules.test.ts`, `apps/api/src/env-example.test.ts`, `apps/api/src/server.int.test.ts` (modified); `apps/api/src/app.int.test.ts`, `apps/api/src/http/create-app.test.ts`, `apps/api/src/http/cross-site-check.test.ts` (modified: their `Config` values); `apps/api/test-support/clock.ts` (new: the test clock)
-- `.env.example`, `e2e/playwright.config.ts` (modified: the step that starts `apps/api/src/server.ts` names the new settings)
+- `.env.example` (modified — written by the owner, not by the implementer, who names the lines it must hold; `decisions.md`, entry [2026-12-11][a]), `e2e/playwright.config.ts` (modified: the step that starts `apps/api/src/server.ts` names the new settings)
 
 **Acceptance criteria:**
 - `Clock` and `systemClock` exist; `testClock(start)` with `advance(ms)` exists for tests.
@@ -189,7 +189,6 @@ skeleton as it shipped.
 **Status:** NOT STARTED
 **Class:** C3 +security
 **Reviewers (declared):** tqg, pg, sc, sr
-**Before dispatch:** the owner has ruled how "cannot execute the functions under another role" (`spec.md`, A1–A3) is shown: the local databases have the owner role and the application role and no third to call as (`decisions.md`, entry [2026-12-10][p], Impact). The ruling removes this line.
 **Files affected:**
 - `apps/api/src/db/migrations/` — a hand-written migration for the five functions (new)
 - `apps/api/src/db/identity.ts`, `apps/api/src/db/identity.int.test.ts` (new)
@@ -202,7 +201,7 @@ skeleton as it shipped.
 - No lookup returns the second-step secret.
 
 **Test plan:**
-- Integration: the cases above for each function; a call under another role is refused.
+- Integration: the cases above for each function, called as the application role. For each function a query of its privileges shows that the application role may execute it and that it is not granted to everyone (`has_function_privilege` for the application role is true and for `public` false), and the schema checks' list names the application role alone; the local databases have no third role to call as (`decisions.md`, entry [2026-12-11]).
 
 ---
 
