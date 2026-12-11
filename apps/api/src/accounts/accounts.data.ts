@@ -43,7 +43,7 @@ export async function lockAccount(
 }
 
 export async function setAccountState(
-  ctx: OrganisationContext | HostContext,
+  ctx: OrganisationContext,
   accountId: string,
   state: AccountRow['state'],
 ): Promise<void> {
@@ -68,7 +68,7 @@ export async function insertInvitedAccount(
 
 /** Sets the password of an invited account and makes it active; false when it was not invited. */
 export async function activateInvitedAccount(
-  ctx: OrganisationContext | HostContext,
+  ctx: OrganisationContext,
   accountId: string,
   passwordHash: string,
 ): Promise<boolean> {

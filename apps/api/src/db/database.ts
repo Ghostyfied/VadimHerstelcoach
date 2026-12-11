@@ -9,7 +9,15 @@ export type Transaction = Parameters<Parameters<NodePgDatabase['transaction']>[0
 /** What names the organisation: the actor, or what an identity lookup returned. */
 export type OrganisationSource = { readonly organisation: OrganisationRef };
 
-export type OrganisationContext = { readonly tx: Transaction };
+// Set by `inOrganisation` alone. It makes the type the mark's own: an object that merely has a
+// `tx` — a host context, which runs as the owner role — is not an organisation context for the
+// compiler, so a function that takes only this one cannot be handed the other.
+const boundToOrganisation: unique symbol = Symbol('organisation context');
+
+export type OrganisationContext = {
+  readonly tx: Transaction;
+  readonly [boundToOrganisation]: true;
+};
 
 export type Database = {
   /**
@@ -59,13 +67,13 @@ async function answersWithinLimit(pool: Pool): Promise<boolean> {
   }
 }
 
-export const transactionEnded = 'The transaction has ended.';
+const transactionEnded = 'The transaction has ended.';
 
 /**
  * `client`, except that it runs no statement once `hasEnded()` says so. A `tx` someone kept
  * would otherwise still reach the connection after the pool has given it to another caller.
  */
-export function untilEnded(client: PoolClient, hasEnded: () => boolean): PoolClient {
+function untilEnded(client: PoolClient, hasEnded: () => boolean): PoolClient {
   return new Proxy(client, {
     get(target, property) {
       if (property !== 'query') {
@@ -79,52 +87,77 @@ export function untilEnded(client: PoolClient, hasEnded: () => boolean): PoolCli
   });
 }
 
+/**
+ * Runs `run` in one transaction on a connection of `pool`, after `start` has run its first
+ * statements: committed when `run` resolves, rolled back when it throws. `run` is handed a
+ * function that gives the transaction and throws once it has ended. The connection goes back to
+ * the pool only when the transaction was opened and ended as it should; otherwise its state is
+ * unknown and it is closed. Its two callers are `inOrganisation` and the host context's opener.
+ */
+export async function inTransaction<T>(
+  pool: Pool,
+  start: (tx: Transaction) => Promise<void>,
+  run: (tx: () => Transaction) => Promise<T>,
+): Promise<T> {
+  const client = await pool.connect();
+  let ended = false;
+  const thrownByRun: unknown[] = [];
+  // Whether the connection may go back to the pool: not when opening, committing or rolling
+  // back the transaction failed.
+  let usable = false;
+  try {
+    // On one connection, Drizzle opens the transaction, commits it when the function resolves
+    // and rolls it back when it throws.
+    const db = drizzle({ client: untilEnded(client, () => ended) });
+    const result = await db.transaction(async (tx) => {
+      await start(tx);
+      let open = true;
+      try {
+        return await run(() => {
+          if (!open) {
+            throw new Error(transactionEnded);
+          }
+          return tx;
+        });
+      } catch (error) {
+        thrownByRun.push(error);
+        throw error;
+      } finally {
+        open = false;
+      }
+    });
+    usable = true;
+    return result;
+  } catch (error) {
+    // The function's own error, rethrown after a rollback that worked.
+    usable = thrownByRun.includes(error);
+    throw error;
+  } finally {
+    ended = true;
+    client.release(usable ? undefined : true);
+  }
+}
+
 export function createDatabase(pool: AppPool): Database {
   let check: Promise<boolean> | undefined;
 
   return {
+    // async, so that a source that names no organisation rejects rather than throws.
     async inOrganisation(source, fn) {
       const organisationId = organisationIdOf(source.organisation);
-      const client = await pool.connect();
-      let ended = false;
-      const thrownByFn: unknown[] = [];
-      // Whether the connection may go back to the pool: not when opening, committing or
-      // rolling back the transaction failed, since its state is then unknown.
-      let usable = false;
-      try {
-        // On one connection, Drizzle opens the transaction, commits it when the function
-        // resolves and rolls it back when it throws.
-        const db = drizzle({ client: untilEnded(client, () => ended) });
-        const result = await db.transaction(async (tx) => {
+      return inTransaction(
+        pool,
+        async (tx) => {
           await tx.execute(sql`select set_config('app.organisation_id', ${organisationId}, true)`);
-          let open = true;
-          const ctx: OrganisationContext = {
+        },
+        (tx) =>
+          fn({
             get tx() {
-              if (!open) {
-                throw new Error(transactionEnded);
-              }
-              return tx;
+              return tx();
             },
-          };
-          try {
-            return await fn(ctx);
-          } catch (error) {
-            thrownByFn.push(error);
-            throw error;
-          } finally {
-            open = false;
-          }
-        });
-        usable = true;
-        return result;
-      } catch (error) {
-        // The function's own error, rethrown after a rollback that worked.
-        usable = thrownByFn.includes(error);
-        throw error;
-      } finally {
-        ended = true;
-        client.release(usable ? undefined : true);
-      }
+            [boundToOrganisation]: true,
+          }),
+      );
     },
 
     isReachable() {

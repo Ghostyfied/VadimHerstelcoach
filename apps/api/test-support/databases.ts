@@ -93,6 +93,23 @@ export function inHostContext<T>(fn: (ctx: HostContext) => Promise<T>): Promise<
 }
 
 /**
+ * Resolves once a statement on this worker's database waits for a lock another transaction
+ * holds — or once `settled()` is true, so that work which never waits fails its test's
+ * expectation instead of hanging here.
+ */
+export async function untilALockIsAwaited(settled: () => boolean): Promise<void> {
+  while (!settled()) {
+    const { rows } = await workerOwnerPool().query(
+      `select 1 from pg_locks l join pg_stat_activity a on a.pid = l.pid
+       where not l.granted and a.datname = current_database()`,
+    );
+    if (rows.length > 0) {
+      return;
+    }
+  }
+}
+
+/**
  * Every row of one organisation in a table, every column, read through the owner role: what a
  * test compares before and after to show that an organisation's rows were left as they were.
  */

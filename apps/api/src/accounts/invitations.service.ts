@@ -1,9 +1,10 @@
 import { isTokenText, newToken, tokenHash } from '../access/tokens.ts';
 import type { Clock } from '../clock.ts';
 import { bareAddressSchema } from '../config.ts';
-import type { Database, OrganisationContext } from '../db/database.ts';
+import type { Database, OrganisationContext, OrganisationSource } from '../db/database.ts';
 import { type HostContext, isHostContext } from '../db/host-context.ts';
 import type { Identity, InvitationLookup } from '../db/identity.ts';
+import { organisationIdOf } from '../db/organisation-ref.ts';
 import type { accounts } from '../db/schema.ts';
 import {
   ConflictError,
@@ -21,6 +22,7 @@ import {
 } from './accounts.data.ts';
 import { addressForm } from './hashing.ts';
 import { consumeInvitation, endOpenInvitations, insertInvitation } from './invitations.data.ts';
+import { isUsableLink } from './links.rules.ts';
 import { checkNewPassword } from './passwords.rules.ts';
 import { commonPasswords, hash } from './passwords.ts';
 import { createSession, type NewSession } from './sessions.service.ts';
@@ -57,32 +59,54 @@ const longestName = 100;
 // the direction of text: what the table's check on a name refuses, and NUL, which no text column
 // can hold.
 const refusedInName = /[\p{Cc}\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]/u;
+const letterOrDigit = /[\p{L}\p{N}]/u;
 const printableAscii = /^[\x21-\x7e]+$/;
+const hostLabel = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/;
+const digitsOnly = /^[0-9]+$/;
+
+/** Whether the part after the `@` is a host's name: labels of letters, digits and hyphens. */
+function isHostName(host: string): boolean {
+  const labels = host.split('.');
+  // A host of numbers alone is an address of a machine, not a name.
+  return labels.every((label) => hostLabel.test(label)) && !labels.every((l) => digitsOnly.test(l));
+}
 
 /**
  * The address in its one stored form, when that is one bare address of printable ASCII that a
  * mail server will take as a recipient; otherwise `invalid_input`. An address outside ASCII is
- * refused, so that the database's lower-casing and ours can never differ.
+ * refused, so that the database's lower-casing and ours can never differ. The part before the
+ * `@` neither starts nor ends with a dot nor has two in a row, and the part after it is a host's
+ * name — without a dot at its end, which would be the same mailbox under a second spelling.
  */
 function storedAddress(email: string): string {
   const form = addressForm(email);
+  const at = form.lastIndexOf('@');
+  const local = form.slice(0, at);
   if (
     form.length > longestAddress ||
     !printableAscii.test(form) ||
-    !bareAddressSchema.safeParse(form).success
+    !bareAddressSchema.safeParse(form).success ||
+    local.startsWith('.') ||
+    local.endsWith('.') ||
+    local.includes('..') ||
+    !isHostName(form.slice(at + 1))
   ) {
     throw new InvalidInputError('The address is not a valid email address.');
   }
   return form;
 }
 
-/** Refuses with `invalid_input` a name the table's checks would refuse with an error. */
+/**
+ * Refuses with `invalid_input` a name the table's checks would refuse with an error, and one
+ * without a single letter or digit, which would show as nothing.
+ */
 function checkName(name: string): void {
   if (
     !name.isWellFormed() ||
     [...name].length > longestName ||
     name.trim() === '' ||
-    refusedInName.test(name)
+    refusedInName.test(name) ||
+    !letterOrDigit.test(name)
   ) {
     throw new InvalidInputError('The name is not valid.');
   }
@@ -132,16 +156,19 @@ async function newInvitation(
 }
 
 /**
- * Makes an invited account of the organisation `organisationId` and its first link, valid for 7
- * days, and returns the account's id and the link's token, which the database holds only as its
- * hash. An address that any organisation's account already has is `email_unavailable`.
+ * Makes an invited account of the organisation `organisation` names and its first link, valid
+ * for 7 days, and returns the account's id and the link's token, which the database holds only
+ * as its hash. An address that any organisation's account already has is `email_unavailable`.
+ * Under an organisation context the organisation named must be the context's own: the table's
+ * policy refuses any other.
  */
 export async function createInvitedAccount(
   ctx: OrganisationContext | HostContext,
-  organisationId: string,
+  organisation: OrganisationSource,
   input: InvitedAccountInput,
   clock: Clock,
 ): Promise<{ accountId: string; token: string }> {
+  const organisationId = organisationIdOf(organisation.organisation);
   const email = storedAddress(input.email);
   checkName(input.name);
   const isOwner = input.role === 'practitioner' && input.isOwner === true;
@@ -162,21 +189,22 @@ export async function createInvitedAccount(
 }
 
 /**
- * Ends the open links of an invited account of the organisation `organisationId`, expired ones
- * too, changes its address when a corrected one is given, and makes a new link, valid for 7
- * days; returns its token. An account the organisation does not have is `not_found`, one that is
- * no longer invited a conflict, and a corrected address another account has `email_unavailable`.
+ * Ends the open links of an invited account, expired ones too, changes its address when a
+ * corrected one is given, and makes a new link in the account's own organisation, valid for 7
+ * days; returns its token. An account the context cannot read is `not_found`, one that is no
+ * longer invited a conflict, and a corrected address another account has `email_unavailable`.
+ * Under a host context every organisation's account can be read: the command that calls this
+ * finds the account itself, in the same transaction, and never takes its id from outside.
  */
 export async function issueNewInvitation(
   ctx: OrganisationContext | HostContext,
-  organisationId: string,
   accountId: string,
   { correctedEmail }: { readonly correctedEmail?: string },
   clock: Clock,
 ): Promise<{ token: string }> {
   const email = correctedEmail === undefined ? undefined : storedAddress(correctedEmail);
   const account = await lockAccount(ctx, accountId);
-  if (account === null || account.organisationId !== organisationId) {
+  if (account === null) {
     throw new NotFoundError('No such account.');
   }
   if (account.state !== 'invited') {
@@ -186,7 +214,7 @@ export async function issueNewInvitation(
   if (email !== undefined) {
     await addressMayBeTaken(setAccountEmail(ctx, accountId, email));
   }
-  return { token: await newInvitation(ctx, organisationId, accountId, clock) };
+  return { token: await newInvitation(ctx, account.organisationId, accountId, clock) };
 }
 
 /**
@@ -200,13 +228,7 @@ async function usableInvitation(
   now: Date,
 ): Promise<InvitationLookup> {
   const found = isTokenText(token) ? await identity.invitationByTokenHash(tokenHash(token)) : null;
-  if (
-    found === null ||
-    found.link.usedAt !== null ||
-    found.link.endedAt !== null ||
-    now.getTime() >= found.link.expiresAt.getTime() ||
-    found.account.state !== 'invited'
-  ) {
+  if (found === null || !isUsableLink(found.link, found.account, now, 'invited')) {
     throw new LinkInvalidError('The link is not valid.');
   }
   return found;

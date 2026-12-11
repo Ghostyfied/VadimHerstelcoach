@@ -1,7 +1,6 @@
 import { sql } from 'drizzle-orm';
-import { drizzle } from 'drizzle-orm/node-postgres';
 import type { Pool } from 'pg';
-import { type Transaction, transactionEnded, untilEnded } from './database.ts';
+import { inTransaction, type Transaction } from './database.ts';
 
 /**
  * The host commands' advisory lock, in the form of two 32-bit keys: `host` in ASCII, and 1.
@@ -14,20 +13,20 @@ export const HOST_LOCK_KEY = [0x686f7374, 1] as const;
 const openKey = Symbol('openHostContext');
 
 // The class has no public way in; these reach its private parts for the functions below.
-let make: (tx: Transaction) => HostContext;
-let close: (context: HostContext) => void;
+let make: (tx: () => Transaction) => HostContext;
 let hasTx: (value: unknown) => boolean;
 
 /**
  * What a host command works in: one transaction on the owner role, which no organisation's
  * policy binds. The private field is what `isHostContext` checks, so no object cast or copied
- * passes for one, and the constructor refuses every caller but `openHostContext`, also at run
- * time.
+ * passes for one; it also keeps the compiler from taking a host context for an organisation
+ * context, or the reverse. The constructor refuses every caller but `openHostContext`, also at
+ * run time.
  */
 export class HostContext {
-  #tx: Transaction | undefined;
+  readonly #tx: () => Transaction;
 
-  private constructor(key: symbol, tx: Transaction) {
+  private constructor(key: symbol, tx: () => Transaction) {
     if (key !== openKey) {
       throw new Error('Only openHostContext makes a host context.');
     }
@@ -36,17 +35,11 @@ export class HostContext {
 
   /** The transaction; throws once it has ended. */
   get tx(): Transaction {
-    if (this.#tx === undefined) {
-      throw new Error(transactionEnded);
-    }
-    return this.#tx;
+    return this.#tx();
   }
 
   static {
     make = (tx) => new HostContext(openKey, tx);
-    close = (context) => {
-      context.#tx = undefined;
-    };
     hasTx = (value) => typeof value === 'object' && value !== null && #tx in value;
   }
 }
@@ -61,40 +54,17 @@ export function isHostContext(value: unknown): value is HostContext {
  * rolled back when it throws. The transaction's first statement takes the host lock, so a second
  * host context waits until the first has ended.
  */
-export async function openHostContext<T>(
+export function openHostContext<T>(
   ownerPool: Pool,
   fn: (context: HostContext) => Promise<T>,
 ): Promise<T> {
-  const client = await ownerPool.connect();
-  let ended = false;
-  const thrownByFn: unknown[] = [];
-  // Whether the connection may go back to the pool: not when opening, committing or rolling
-  // back the transaction failed, since its state is then unknown.
-  let usable = false;
-  try {
-    const db = drizzle({ client: untilEnded(client, () => ended) });
-    const result = await db.transaction(async (tx) => {
+  return inTransaction(
+    ownerPool,
+    async (tx) => {
       await tx.execute(
         sql`select pg_advisory_xact_lock(${HOST_LOCK_KEY[0]}::int, ${HOST_LOCK_KEY[1]}::int)`,
       );
-      const context = make(tx);
-      try {
-        return await fn(context);
-      } catch (error) {
-        thrownByFn.push(error);
-        throw error;
-      } finally {
-        close(context);
-      }
-    });
-    usable = true;
-    return result;
-  } catch (error) {
-    // The function's own error, rethrown after a rollback that worked.
-    usable = thrownByFn.includes(error);
-    throw error;
-  } finally {
-    ended = true;
-    client.release(usable ? undefined : true);
-  }
+    },
+    (tx) => fn(make(tx)),
+  );
 }

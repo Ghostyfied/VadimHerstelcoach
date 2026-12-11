@@ -6,6 +6,7 @@ import {
   inOrganisation,
   organisationSource,
   ownerRows,
+  untilALockIsAwaited,
   workerAppPool,
   workerOwnerPool,
 } from '../../test-support/databases.ts';
@@ -17,6 +18,7 @@ import {
 } from '../../test-support/factories.ts';
 import { isUsable } from '../access/session.rules.ts';
 import { tokenHash } from '../access/tokens.ts';
+import type { HostContext } from '../db/host-context.ts';
 import { createIdentity } from '../db/identity.ts';
 import { ConflictError, NotFoundError, SignInFailedError } from '../errors.ts';
 import {
@@ -54,23 +56,6 @@ async function rowsOf(organisation: Row): Promise<Record<string, unknown[]>> {
     accounts: await ownerRows('accounts', organisation),
     sessions: await ownerRows('sessions', organisation),
   };
-}
-
-/**
- * Resolves once a statement on this worker's database waits for a lock another transaction
- * holds — or once `settled()` is true, so that work which never waits fails its test's
- * expectation instead of hanging here.
- */
-async function untilALockIsAwaited(settled: () => boolean): Promise<void> {
-  while (!settled()) {
-    const { rows } = await workerOwnerPool().query(
-      `select 1 from pg_locks l join pg_stat_activity a on a.pid = l.pid
-       where not l.granted and a.datname = current_database()`,
-    );
-    if (rows.length > 0) {
-      return;
-    }
-  }
 }
 
 describe('createSession', () => {
@@ -269,6 +254,22 @@ describe('createSession', () => {
       elsewhere.release();
     }
     expect((await rowsOf(first)).sessions).toEqual([]);
+  });
+});
+
+describe('a host context', () => {
+  it('is refused by the compiler where a service takes the organisation context alone', () => {
+    // Never run: under the owner role no policy would keep these inside one organisation.
+    const misuse = (host: HostContext, holder: SessionHolder) => [
+      // @ts-expect-error -- a host context is not an organisation context
+      () => createSession(host, holder, 'full', {}, testClock(moment)),
+      // @ts-expect-error -- a host context is not an organisation context
+      () => deactivateAccount(host, holder.account.id, testClock(moment)),
+      // @ts-expect-error -- a host context is not an organisation context
+      () => endSession(host, holder.account.id, testClock(moment)),
+    ];
+
+    expect(misuse).toBeTypeOf('function');
   });
 });
 

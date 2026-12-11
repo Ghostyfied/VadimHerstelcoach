@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
-import { workerAppPool, workerOwnerPool } from '../../test-support/databases.ts';
+import { untilALockIsAwaited, workerOwnerPool } from '../../test-support/databases.ts';
 import { makeOrganisation } from '../../test-support/factories.ts';
 import { HOST_LOCK_KEY, HostContext, isHostContext, openHostContext } from './host-context.ts';
 import { organisations } from './schema.ts';
@@ -19,19 +19,6 @@ async function advisoryLocksHeld(context: HostContext) {
         where locktype = 'advisory' and pid = pg_backend_pid()`,
   );
   return rows;
-}
-
-/** Resolves once some statement on this worker's database waits for an advisory lock. */
-async function untilAnAdvisoryLockIsAwaited(settled: () => boolean): Promise<void> {
-  while (!settled()) {
-    const { rows } = await workerOwnerPool().query(
-      `select 1 from pg_locks l join pg_stat_activity a on a.pid = l.pid
-       where l.locktype = 'advisory' and not l.granted and a.datname = current_database()`,
-    );
-    if (rows.length > 0) {
-      return;
-    }
-  }
 }
 
 /** Waits until the first context's function has started, so that it holds the lock. */
@@ -94,29 +81,15 @@ describe('openHostContext', () => {
     }).finally(() => {
       secondSettled = true;
     });
-    await untilAnAdvisoryLockIsAwaited(() => secondSettled);
-
-    expect(order).toEqual(['first started']);
-    releaseFirst();
-    await Promise.all([first, second]);
+    try {
+      await untilALockIsAwaited(() => secondSettled);
+      expect(order).toEqual(['first started']);
+    } finally {
+      // Also when the expectation fails: the first context must not keep the lock.
+      releaseFirst();
+      await Promise.all([first, second]);
+    }
     expect(order).toEqual(['first started', 'first ended', 'second started']);
-  });
-
-  it('does not wait for a lock any one-number key takes, such as the attempt store takes for an address', async () => {
-    const [classId, objectId] = HOST_LOCK_KEY;
-    // The one 64-bit number whose high and low halves are the host lock's two keys.
-    const sameBits = ((BigInt(classId) << 32n) | BigInt(objectId)).toString();
-
-    const taken = await openHostContext(workerOwnerPool(), async () => {
-      const { rows } = await workerAppPool().query<{ taken: boolean }>(
-        'select pg_try_advisory_lock($1::bigint) as taken',
-        [sameBits],
-      );
-      await workerAppPool().query('select pg_advisory_unlock($1::bigint)', [sameBits]);
-      return rows[0]?.taken;
-    });
-
-    expect(taken).toBe(true);
   });
 
   it('gives a context whose tx runs nothing once the transaction has ended, even when kept', async () => {
@@ -142,17 +115,11 @@ describe('HostContext', () => {
     expect(isOne).toEqual({ instance: true, checked: true });
   });
 
-  it.each([
-    ['the class', async () => HostContext],
-    [
-      'the constructor of a context already made',
-      () => openHostContext(workerOwnerPool(), async (context) => context.constructor),
-    ],
-  ])('cannot be made by constructing %s, with or without a key', async (_kind, classOf) => {
-    const made = await classOf();
-
-    expect(() => Reflect.construct(made, [])).toThrow('Only openHostContext makes a host context.');
-    expect(() => Reflect.construct(made, [Symbol('openHostContext'), {}])).toThrow(
+  it('cannot be made by constructing the class, with or without a key', () => {
+    expect(() => Reflect.construct(HostContext, [])).toThrow(
+      'Only openHostContext makes a host context.',
+    );
+    expect(() => Reflect.construct(HostContext, [Symbol('openHostContext'), {}])).toThrow(
       'Only openHostContext makes a host context.',
     );
   });

@@ -96,20 +96,6 @@ describe('setAccountState', () => {
       expect.objectContaining({ id: own.id, state: 'deactivated' }),
     ]);
   });
-
-  it('changes under a host context the one account named, and nothing of the other organisation', async () => {
-    const [first, second] = await twoOrganisations();
-    const own = await makeAccount(first);
-    await makeAccount(second);
-    const before = await ownerRows('accounts', second);
-
-    await inHostContext((ctx) => setAccountState(ctx, own.id, 'deactivated'));
-
-    expect(await ownerRows('accounts', second)).toEqual(before);
-    expect(await ownerRows('accounts', first)).toEqual([
-      expect.objectContaining({ id: own.id, state: 'deactivated' }),
-    ]);
-  });
 });
 
 describe('insertInvitedAccount', () => {

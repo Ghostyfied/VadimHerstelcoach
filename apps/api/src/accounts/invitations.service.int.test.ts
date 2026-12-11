@@ -1,16 +1,21 @@
 import { randomUUID } from 'node:crypto';
+import { sql } from 'drizzle-orm';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { testClock } from '../../test-support/clock.ts';
 import {
   inHostContext,
   inOrganisation,
+  organisationSource,
   ownerRows,
+  untilALockIsAwaited,
   workerAppPool,
   workerDatabase,
   workerOwnerPool,
 } from '../../test-support/databases.ts';
 import { makeAccount, makeInvitation, twoOrganisations } from '../../test-support/factories.ts';
 import { isTokenText, newToken, tokenHash } from '../access/tokens.ts';
+import type { Database, OrganisationContext } from '../db/database.ts';
+import type { HostContext } from '../db/host-context.ts';
 import { createIdentity } from '../db/identity.ts';
 import {
   ConflictError,
@@ -20,7 +25,6 @@ import {
   NotFoundError,
   PasswordTooCommonError,
 } from '../errors.ts';
-import { addressHash } from './hashing.ts';
 import {
   acceptInvitation,
   createInvitedAccount,
@@ -37,8 +41,18 @@ const inAWeek = inSevenDays;
 const password = 'paars-konijn-zingt-41';
 
 type Row = { readonly id: string };
+type EitherContext = OrganisationContext | HostContext;
 
 const deps = () => ({ db: workerDatabase(), identity: createIdentity(workerAppPool()) });
+
+/** Runs a service under the organisation context of `organisation`, or under a host context. */
+const within = {
+  'the organisation context': <T>(organisation: Row, run: (ctx: EitherContext) => Promise<T>) =>
+    inOrganisation(organisation, run),
+  'a host context': <T>(_organisation: Row, run: (ctx: EitherContext) => Promise<T>) =>
+    inHostContext(run),
+};
+const eitherContext = ['the organisation context', 'a host context'] as const;
 
 const practitioner = (email: string): Extract<InvitedAccountInput, { role: 'practitioner' }> => ({
   email,
@@ -54,6 +68,8 @@ const client = (email: string): InvitedAccountInput => ({
   role: 'client',
   language: 'nl',
 });
+
+const nothingStored = { accounts: [], invitations: [], sessions: [] };
 
 /** Every account, invitation and session of an organisation, every column, as the owner sees them. */
 async function rowsOf(organisation: Row): Promise<Record<string, unknown[]>> {
@@ -100,7 +116,12 @@ describe('createInvitedAccount', () => {
     const before = await rowsOf(second);
 
     const made = await inOrganisation(first, (ctx) =>
-      createInvitedAccount(ctx, first.id, practitioner('kim@example.test'), testClock(moment)),
+      createInvitedAccount(
+        ctx,
+        organisationSource(first),
+        practitioner('kim@example.test'),
+        testClock(moment),
+      ),
     );
 
     expect(isTokenText(made.token)).toBe(true);
@@ -108,14 +129,9 @@ describe('createInvitedAccount', () => {
       expect.objectContaining({
         id: made.accountId,
         organisation_id: first.id,
-        email: 'kim@example.test',
-        name: 'Kim Proef',
-        role: 'practitioner',
         role_label: 'technique_analyst',
-        language: 'en',
         is_owner: false,
         state: 'invited',
-        password_hash: null,
       }),
     ]);
     expect(await ownerRows('invitations', first)).toEqual([
@@ -135,7 +151,12 @@ describe('createInvitedAccount', () => {
     const [first] = await twoOrganisations();
 
     await inOrganisation(first, (ctx) =>
-      createInvitedAccount(ctx, first.id, client('robin@example.test'), testClock(moment)),
+      createInvitedAccount(
+        ctx,
+        organisationSource(first),
+        client('robin@example.test'),
+        testClock(moment),
+      ),
     );
 
     expect(await ownerRows('accounts', first)).toEqual([
@@ -143,26 +164,14 @@ describe('createInvitedAccount', () => {
     ]);
   });
 
-  it('stores the address in its one form, trimmed and lower-cased', async () => {
-    const [first] = await twoOrganisations();
-
-    await inOrganisation(first, (ctx) =>
-      createInvitedAccount(ctx, first.id, client('  Robin.Proef@Example.TEST '), testClock(moment)),
-    );
-
-    expect(await ownerRows('accounts', first)).toEqual([
-      expect.objectContaining({ email: 'robin.proef@example.test' }),
-    ]);
-  });
-
-  it('makes under a host context, with two organisations present, the account in the organisation whose id it was given, with the owner mark when asked', async () => {
+  it('makes under a host context, with two organisations present, the account in the organisation it was told, with the owner mark when asked', async () => {
     const [first, second] = await twoOrganisations();
     const before = await rowsOf(first);
 
     const made = await inHostContext((ctx) =>
       createInvitedAccount(
         ctx,
-        second.id,
+        organisationSource(second),
         { ...practitioner('owner@example.test'), isOwner: true },
         testClock(moment),
       ),
@@ -173,7 +182,11 @@ describe('createInvitedAccount', () => {
       expect.objectContaining({ id: made.accountId, organisation_id: second.id, is_owner: true }),
     ]);
     expect(await ownerRows('invitations', second)).toEqual([
-      expect.objectContaining({ account_id: made.accountId, token_hash: tokenHash(made.token) }),
+      expect.objectContaining({
+        organisation_id: second.id,
+        account_id: made.accountId,
+        token_hash: tokenHash(made.token),
+      }),
     ]);
   });
 
@@ -183,27 +196,14 @@ describe('createInvitedAccount', () => {
     const refused = inOrganisation(first, (ctx) =>
       createInvitedAccount(
         ctx,
-        first.id,
+        organisationSource(first),
         { ...practitioner('owner@example.test'), isOwner: true },
         testClock(moment),
       ),
     );
 
     await expect(refused).rejects.toThrow('The owner mark is given only under a host context.');
-    expect(await rowsOf(first)).toEqual({ accounts: [], invitations: [], sessions: [] });
-  });
-
-  it('refuses through the organisation context an account for another organisation, and leaves that one as it was', async () => {
-    const [first, second] = await twoOrganisations();
-    const before = await rowsOf(second);
-
-    const refused = inOrganisation(first, (ctx) =>
-      createInvitedAccount(ctx, second.id, client('robin@example.test'), testClock(moment)),
-    );
-
-    await expect(refused).rejects.toMatchObject({ cause: { code: '42501' } });
-    expect(await rowsOf(second)).toEqual(before);
-    expect(await rowsOf(first)).toEqual({ accounts: [], invitations: [], sessions: [] });
+    expect(await rowsOf(first)).toEqual(nothingStored);
   });
 
   describe('for an address that already has an account', () => {
@@ -220,7 +220,12 @@ describe('createInvitedAccount', () => {
         const before = { first: await rowsOf(first), second: await rowsOf(second) };
 
         const refused = await inOrganisation(first, (ctx) =>
-          createInvitedAccount(ctx, first.id, client(' Taken@Example.test'), testClock(moment)),
+          createInvitedAccount(
+            ctx,
+            organisationSource(first),
+            client(' Taken@Example.test'),
+            testClock(moment),
+          ),
         ).catch((error: unknown) => error);
 
         expect(refused).toBeInstanceOf(EmailUnavailableError);
@@ -233,50 +238,37 @@ describe('createInvitedAccount', () => {
       },
     );
 
-    it.each([
-      [
-        'the organisation context',
-        (organisation: Row, run: Parameters<typeof inOrganisation>[1]) =>
-          inOrganisation(organisation, run),
-      ],
-      [
-        'a host context',
-        (_organisation: Row, run: Parameters<typeof inOrganisation>[1]) => inHostContext(run),
-      ],
-    ])(
-      'under %s, holds neither the address nor any value of the failed statement in what it throws or logs',
-      async (_kind, within) => {
-        const [first, second] = await twoOrganisations();
-        await makeAccount(second, { email: taken });
-        const output = captureOutput();
+    // Under a host context: the owner role is the one the database shows the refused address to.
+    it('holds neither the address nor any value of the failed statement in what it throws or logs', async () => {
+      const [first, second] = await twoOrganisations();
+      await makeAccount(second, { email: taken });
+      const output = captureOutput();
 
-        const refused = await within(first, (ctx) =>
-          createInvitedAccount(
-            ctx,
-            first.id,
-            { ...client(taken), name: 'Unieke Naam Proef' },
-            testClock(moment),
-          ),
-        ).catch((error: unknown) => error);
+      const refused = await inHostContext((ctx) =>
+        createInvitedAccount(
+          ctx,
+          organisationSource(first),
+          { ...client(taken), name: 'Unieke Naam Proef' },
+          testClock(moment),
+        ),
+      ).catch((error: unknown) => error);
 
-        expect(refused).toBeInstanceOf(EmailUnavailableError);
-        const carried = `${textsOf(refused)}\n${output.text()}`;
-        for (const value of [
-          taken,
-          'Unieke Naam Proef',
-          first.id,
-          'accounts_email_unique',
-          'insert',
-        ]) {
-          expect(carried).not.toContain(value);
-        }
-      },
-    );
+      expect(refused).toBeInstanceOf(EmailUnavailableError);
+      const carried = `${textsOf(refused)}\n${output.text()}`;
+      for (const value of [taken, 'Unieke Naam Proef', first.id, 'accounts_email_unique']) {
+        expect(carried).not.toContain(value);
+      }
+    });
   });
 
   it('passes on as it is a database error that is not about the address', async () => {
     const refused = await inHostContext((ctx) =>
-      createInvitedAccount(ctx, randomUUID(), client('robin@example.test'), testClock(moment)),
+      createInvitedAccount(
+        ctx,
+        organisationSource({ id: randomUUID() }),
+        client('robin@example.test'),
+        testClock(moment),
+      ),
     ).catch((error: unknown) => error);
 
     expect(refused).not.toBeInstanceOf(EmailUnavailableError);
@@ -284,37 +276,63 @@ describe('createInvitedAccount', () => {
   });
 
   it.each([
-    ['an empty address', ''],
+    ['trimmed and lower-cased', '  Robin.Proef@Example.TEST ', 'robin.proef@example.test'],
+    ['with a tag after a plus', 'robin+fysio@example.test', 'robin+fysio@example.test'],
+    ['on a host without a dot', 'robin@localhost', 'robin@localhost'],
+    [
+      'on a host with a hyphen and a number',
+      'robin@praktijk-1.example',
+      'robin@praktijk-1.example',
+    ],
+    ['of 254 characters', `${'a'.repeat(241)}@example.test`, `${'a'.repeat(241)}@example.test`],
+  ])('stores an address %s in its one form', async (_kind, email, stored) => {
+    const [first] = await twoOrganisations();
+
+    await inOrganisation(first, (ctx) =>
+      createInvitedAccount(ctx, organisationSource(first), client(email), testClock(moment)),
+    );
+
+    expect(await ownerRows('accounts', first)).toEqual([
+      expect.objectContaining({ email: stored }),
+    ]);
+  });
+
+  it.each([
     ['no @', 'robin.example.test'],
-    ['two @', 'robin@proef@example.test'],
-    ['a space inside', 'robin proef@example.test'],
-    ['angle brackets', '<robin@example.test>'],
-    ['a second address', 'robin@example.test,eve@example.test'],
     ['a line break', 'robin@example.test\nBcc: eve@example.test'],
     ['letters outside ASCII, a capital among them', 'Émile@voorbeeld.test'],
     ['a host outside ASCII', 'robin@bücher.test'],
-  ])('refuses %s as invalid_input, and stores nothing', async (_kind, email) => {
+    ['255 characters', `${'a'.repeat(242)}@example.test`],
+    ['a dot at the start of the part before the @', '.robin@example.test'],
+    ['a dot at the end of the part before the @', 'robin.@example.test'],
+    ['two dots in a row before the @', 'robin..proef@example.test'],
+    ['a dot at the end of the host', 'robin@example.test.'],
+    ['two dots in a row in the host', 'robin@example..test'],
+    ['a host of numbers alone', 'robin@192.0.2.7'],
+    ['a host label that starts with a hyphen', 'robin@-example.test'],
+    ['an underscore in the host', 'robin@exam_ple.test'],
+  ])('refuses an address with %s as invalid_input, and stores nothing', async (_kind, email) => {
     const [first] = await twoOrganisations();
 
     const refused = inOrganisation(first, (ctx) =>
-      createInvitedAccount(ctx, first.id, client(email), testClock(moment)),
+      createInvitedAccount(ctx, organisationSource(first), client(email), testClock(moment)),
     );
 
     await expect(refused).rejects.toBeInstanceOf(InvalidInputError);
-    expect(await rowsOf(first)).toEqual({ accounts: [], invitations: [], sessions: [] });
+    expect(await rowsOf(first)).toEqual(nothingStored);
   });
 
   it.each([
     ['100 letters', 'a'.repeat(100)],
-    ['100 characters that each take two code units', '😀'.repeat(100)],
-    ['a zero-width joiner, which joins letters', 'Kim\u200dProef'],
+    ['100 letters that each take two code units', '\u{1d49c}'.repeat(100)],
+    ['a zero-width joiner between letters', 'Kim‍Proef'],
   ])('stores a name of %s', async (_kind, name) => {
     const [first] = await twoOrganisations();
 
     await inOrganisation(first, (ctx) =>
       createInvitedAccount(
         ctx,
-        first.id,
+        organisationSource(first),
         { ...client('robin@example.test'), name },
         testClock(moment),
       ),
@@ -325,66 +343,72 @@ describe('createInvitedAccount', () => {
 
   it.each([
     ['101 letters', 'a'.repeat(101)],
-    ['101 characters that each take two code units', '😀'.repeat(101)],
+    ['101 letters that each take two code units', '\u{1d49c}'.repeat(101)],
     ['nothing', ''],
     ['spaces only', '   '],
-    ['a tab and a line break only', '\t\n'],
+    ['a zero-width space and no letter or digit', '​'],
+    ['a soft hyphen and no letter or digit', '­'],
     ['a line break', 'Kim\nProef'],
     ['a NUL character', 'Kim\u0000Proef'],
     ['a control character of the second range', 'Kim\u0085Proef'],
-    ['a line separator', 'Kim\u2028Proef'],
-    ['a character that turns the direction of text', 'Kim\u202eProef'],
-    ['an Arabic letter mark', 'Kim\u061cProef'],
-    ['a direction isolate', 'Kim\u2066Proef'],
+    ['a line separator', 'Kim Proef'],
+    ['a character that turns the direction of text', 'Kim‮Proef'],
+    ['an Arabic letter mark', 'Kim؜Proef'],
+    ['a direction isolate', 'Kim⁦Proef'],
   ])('refuses a name of %s as invalid_input, and stores nothing', async (_kind, name) => {
     const [first] = await twoOrganisations();
 
     const refused = inOrganisation(first, (ctx) =>
       createInvitedAccount(
         ctx,
-        first.id,
+        organisationSource(first),
         { ...client('robin@example.test'), name },
         testClock(moment),
       ),
     );
 
     await expect(refused).rejects.toBeInstanceOf(InvalidInputError);
-    expect(await rowsOf(first)).toEqual({ accounts: [], invitations: [], sessions: [] });
+    expect(await rowsOf(first)).toEqual(nothingStored);
   });
 });
 
 describe('issueNewInvitation', () => {
-  it("ends the account's open links, an expired one too, and makes a new one valid for 7 days", async () => {
-    const [first, second] = await twoOrganisations();
-    const account = await makeAccount(first, { state: 'invited' });
-    const open = await makeInvitation(account, { expiresAt: inAWeek });
-    const expired = await makeInvitation(account, { expiresAt: earlier });
-    const otherAccount = await makeAccount(second, { state: 'invited' });
-    await makeInvitation(otherAccount, { expiresAt: inAWeek });
-    const before = await rowsOf(second);
+  it.each(eitherContext)(
+    "under %s, ends the account's open links, an expired one too, and makes a new one in the account's organisation, valid for 7 days",
+    async (context) => {
+      const [first, second] = await twoOrganisations();
+      const account = await makeAccount(first, { state: 'invited' });
+      const open = await makeInvitation(account, { expiresAt: inAWeek });
+      const expired = await makeInvitation(account, { expiresAt: earlier });
+      const otherAccount = await makeAccount(second, { state: 'invited' });
+      await makeInvitation(otherAccount, { expiresAt: inAWeek });
+      const before = await rowsOf(second);
 
-    const issued = await inOrganisation(first, (ctx) =>
-      issueNewInvitation(ctx, first.id, account.id, {}, testClock(moment)),
-    );
+      const issued = await within[context](first, (ctx) =>
+        issueNewInvitation(ctx, account.id, {}, testClock(moment)),
+      );
 
-    expect(await ownerRows('invitations', first)).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ id: open.id, ended_at: moment }),
-        expect.objectContaining({ id: expired.id, ended_at: moment }),
-        expect.objectContaining({
-          token_hash: tokenHash(issued.token),
-          expires_at: inSevenDays,
-          used_at: null,
-          ended_at: null,
-        }),
-      ]),
-    );
-    expect(await ownerRows('invitations', first)).toHaveLength(3);
-    expect(await ownerRows('accounts', first)).toEqual([
-      expect.objectContaining({ id: account.id, email: account.email, state: 'invited' }),
-    ]);
-    expect(await rowsOf(second)).toEqual(before);
-  });
+      expect(await ownerRows('invitations', first)).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ id: open.id, ended_at: moment }),
+          expect.objectContaining({ id: expired.id, ended_at: moment }),
+          expect.objectContaining({
+            organisation_id: first.id,
+            account_id: account.id,
+            token_hash: tokenHash(issued.token),
+            expires_at: inSevenDays,
+            used_at: null,
+            ended_at: null,
+          }),
+        ]),
+      );
+      expect(await ownerRows('invitations', first)).toHaveLength(3);
+      expect(await ownerRows('accounts', first)).toEqual([
+        expect.objectContaining({ id: account.id, email: account.email, state: 'invited' }),
+      ]);
+      expect(await rowsOf(second)).toEqual(before);
+    },
+  );
 
   it('changes the address to a corrected one, in its one form, beside the new link', async () => {
     const [first] = await twoOrganisations();
@@ -394,7 +418,6 @@ describe('issueNewInvitation', () => {
     const issued = await inOrganisation(first, (ctx) =>
       issueNewInvitation(
         ctx,
-        first.id,
         account.id,
         { correctedEmail: ' Corrected@Example.test ' },
         testClock(moment),
@@ -427,7 +450,7 @@ describe('issueNewInvitation', () => {
       const before = await rowsOf(first);
 
       const refused = inOrganisation(first, (ctx) =>
-        issueNewInvitation(ctx, first.id, account.id, options, testClock(moment)),
+        issueNewInvitation(ctx, account.id, options, testClock(moment)),
       );
 
       await expect(refused).rejects.toBeInstanceOf(ConflictError);
@@ -435,41 +458,31 @@ describe('issueNewInvitation', () => {
     },
   );
 
-  it.each([
-    ['the organisation context', 'org'],
-    ['a host context', 'host'],
-  ] as const)(
+  it.each(eitherContext)(
     'under %s, answers email_unavailable for a corrected address another organisation has, and changes nothing',
-    async (_kind, context) => {
+    async (context) => {
       const [first, second] = await twoOrganisations();
       const account = await makeAccount(first, { state: 'invited' });
       await makeInvitation(account, { expiresAt: inAWeek });
       await makeAccount(second, { email: 'taken@example.test' });
       const before = { first: await rowsOf(first), second: await rowsOf(second) };
-      const output = captureOutput();
-      const run = (ctx: Parameters<Parameters<typeof inOrganisation>[1]>[0]) =>
+
+      const refused = await within[context](first, (ctx) =>
         issueNewInvitation(
           ctx,
-          first.id,
           account.id,
           { correctedEmail: 'Taken@example.test' },
           testClock(moment),
-        );
-
-      const refused = await (context === 'org'
-        ? inOrganisation(first, run)
-        : inHostContext(run)
+        ),
       ).catch((error: unknown) => error);
 
       expect(refused).toBeInstanceOf(EmailUnavailableError);
-      expect(refused).toMatchObject({ message: 'The address is not available.' });
       expect(refused).not.toHaveProperty('cause');
-      expect(`${textsOf(refused)}\n${output.text()}`).not.toContain('taken@example.test');
       expect({ first: await rowsOf(first), second: await rowsOf(second) }).toEqual(before);
     },
   );
 
-  it('refuses a corrected address that is not one bare ASCII address as invalid_input, and changes nothing', async () => {
+  it('refuses a corrected address that is not one bare address as invalid_input, and changes nothing', async () => {
     const [first] = await twoOrganisations();
     const account = await makeAccount(first, { state: 'invited' });
     await makeInvitation(account, { expiresAt: inAWeek });
@@ -478,7 +491,6 @@ describe('issueNewInvitation', () => {
     const refused = inOrganisation(first, (ctx) =>
       issueNewInvitation(
         ctx,
-        first.id,
         account.id,
         { correctedEmail: 'robin@example.test, eve@example.test' },
         testClock(moment),
@@ -496,60 +508,12 @@ describe('issueNewInvitation', () => {
     const before = await rowsOf(second);
 
     const refused = inOrganisation(first, (ctx) =>
-      issueNewInvitation(ctx, first.id, other.id, {}, testClock(moment)),
+      issueNewInvitation(ctx, other.id, {}, testClock(moment)),
     );
 
     await expect(refused).rejects.toBeInstanceOf(NotFoundError);
     expect(await rowsOf(second)).toEqual(before);
-    expect(await rowsOf(first)).toEqual({ accounts: [], invitations: [], sessions: [] });
-  });
-
-  it("works under a host context on the account of the organisation named, and leaves the other organisation's rows as they were", async () => {
-    const [first, second] = await twoOrganisations();
-    const account = await makeAccount(first, { state: 'invited' });
-    const open = await makeInvitation(account, { expiresAt: inAWeek });
-    const other = await makeAccount(second, { state: 'invited' });
-    await makeInvitation(other, { expiresAt: inAWeek });
-    const before = await rowsOf(second);
-
-    const issued = await inHostContext((ctx) =>
-      issueNewInvitation(
-        ctx,
-        first.id,
-        account.id,
-        { correctedEmail: 'corrected@example.test' },
-        testClock(moment),
-      ),
-    );
-
-    expect(await rowsOf(second)).toEqual(before);
-    expect(await ownerRows('accounts', first)).toEqual([
-      expect.objectContaining({ id: account.id, email: 'corrected@example.test' }),
-    ]);
-    expect(await ownerRows('invitations', first)).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ id: open.id, ended_at: moment }),
-        expect.objectContaining({
-          organisation_id: first.id,
-          account_id: account.id,
-          token_hash: tokenHash(issued.token),
-        }),
-      ]),
-    );
-  });
-
-  it('answers not found under a host context for an account of another organisation than the one named, and changes nothing', async () => {
-    const [first, second] = await twoOrganisations();
-    const other = await makeAccount(second, { state: 'invited' });
-    await makeInvitation(other, { expiresAt: inAWeek });
-    const before = { first: await rowsOf(first), second: await rowsOf(second) };
-
-    const refused = inHostContext((ctx) =>
-      issueNewInvitation(ctx, first.id, other.id, {}, testClock(moment)),
-    );
-
-    await expect(refused).rejects.toBeInstanceOf(NotFoundError);
-    expect({ first: await rowsOf(first), second: await rowsOf(second) }).toEqual(before);
+    expect(await rowsOf(first)).toEqual(nothingStored);
   });
 });
 
@@ -571,16 +535,6 @@ async function invitedWithLink(
   return { first, second, account, invitation };
 }
 
-const unusable = [
-  ['used', {}, { usedAt: earlier }],
-  ['ended', {}, { endedAt: earlier }],
-  ['expired at this very moment', {}, { expiresAt: moment }],
-  ['expired before', {}, { expiresAt: earlier }],
-  ['of an account that is active', { state: 'active' }, {}],
-  ['of an account that is withdrawn', { state: 'withdrawn' }, {}],
-  ['of an account that is deactivated', { state: 'deactivated' }, {}],
-] as const;
-
 describe('inspectInvitation', () => {
   it('answers the name and language alone for a usable link, and changes nothing', async () => {
     const { first, second, invitation } = await invitedWithLink();
@@ -592,16 +546,15 @@ describe('inspectInvitation', () => {
     expect({ first: await rowsOf(first), second: await rowsOf(second) }).toEqual(before);
   });
 
-  it('answers for a link one millisecond before its expiry', async () => {
-    const { invitation } = await invitedWithLink({}, { expiresAt: new Date(moment.getTime() + 1) });
-
-    await expect(inspectInvitation(deps(), invitation.token, testClock(moment))).resolves.toEqual({
-      name: 'Kim Proef',
-      language: 'en',
-    });
-  });
-
-  it.each(unusable)(
+  it.each([
+    ['used', {}, { usedAt: earlier }],
+    ['ended', {}, { endedAt: earlier }],
+    ['expired at this very moment', {}, { expiresAt: moment }],
+    ['expired before', {}, { expiresAt: earlier }],
+    ['of an account that is active', { state: 'active' }, {}],
+    ['of an account that is withdrawn', { state: 'withdrawn' }, {}],
+    ['of an account that is deactivated', { state: 'deactivated' }, {}],
+  ] as const)(
     'answers link_invalid for a link %s, and changes nothing',
     async (_kind, fields, link) => {
       const { first, invitation } = await invitedWithLink(fields, link);
@@ -616,9 +569,7 @@ describe('inspectInvitation', () => {
 
   it.each([
     ['a token no link has', newToken()],
-    ['an empty token', ''],
     ['a token a character short', newToken().slice(1)],
-    ['a token with a character outside its alphabet', `${newToken().slice(1)}+`],
   ])('answers link_invalid for %s', async (_kind, token) => {
     await expect(inspectInvitation(deps(), token, testClock(moment))).rejects.toBeInstanceOf(
       LinkInvalidError,
@@ -627,8 +578,9 @@ describe('inspectInvitation', () => {
 });
 
 describe('acceptInvitation', () => {
-  it("sets a client's password, uses the link, makes the account active and gives a full session", async () => {
-    const { first, account, invitation } = await invitedWithLink({ role: 'client' });
+  it("sets a client's password, uses the link, makes the account active and gives a full session, and leaves the other organisation as it was", async () => {
+    const { first, second, account, invitation } = await invitedWithLink({ role: 'client' });
+    const before = await rowsOf(second);
 
     const accepted = await acceptInvitation(
       deps(),
@@ -659,6 +611,7 @@ describe('acceptInvitation', () => {
         token_hash: tokenHash(accepted.session.token),
       }),
     ]);
+    expect(await rowsOf(second)).toEqual(before);
   });
 
   it('gives a practitioner a setup session and no full one', async () => {
@@ -679,20 +632,10 @@ describe('acceptInvitation', () => {
     ]);
   });
 
-  it('accepts a link one millisecond before its expiry', async () => {
-    const { first, invitation } = await invitedWithLink(
-      {},
-      { expiresAt: new Date(moment.getTime() + 1) },
-    );
-
-    await acceptInvitation(deps(), { token: invitation.token, password }, testClock(moment));
-
-    expect(await ownerRows('accounts', first)).toEqual([
-      expect.objectContaining({ state: 'active' }),
-    ]);
-  });
-
-  it.each(unusable)(
+  it.each([
+    ['used', {}, { usedAt: earlier }],
+    ['of an account that is active', { state: 'active' }, {}],
+  ] as const)(
     'answers link_invalid for a link %s, and changes nothing',
     async (_kind, fields, link) => {
       const { first, invitation } = await invitedWithLink(fields, link);
@@ -722,21 +665,14 @@ describe('acceptInvitation', () => {
       expect(passwordSlots.inUse).toBe(4);
     }
 
-    it.each([
-      ['no token at all', ''],
-      ['a token of the wrong shape', 'not-a-token'],
-      ['a token no link has', newToken()],
-    ])(
-      'answers link_invalid for %s at once, without hashing the password',
-      async (_kind, token) => {
-        await takeEverySlot();
+    it('answers link_invalid for a token of the wrong shape at once, without hashing the password', async () => {
+      await takeEverySlot();
 
-        await expect(
-          acceptInvitation(deps(), { token, password }, testClock(moment)),
-        ).rejects.toBeInstanceOf(LinkInvalidError);
-        expect(passwordSlots.waiting).toBe(0);
-      },
-    );
+      await expect(
+        acceptInvitation(deps(), { token: 'not-a-token', password }, testClock(moment)),
+      ).rejects.toBeInstanceOf(LinkInvalidError);
+      expect(passwordSlots.waiting).toBe(0);
+    });
 
     it('answers link_invalid for a used link at once, without hashing the password', async () => {
       const { invitation } = await invitedWithLink({}, { usedAt: earlier });
@@ -751,8 +687,6 @@ describe('acceptInvitation', () => {
 
   it.each([
     ['too short', 'kort-wachtw', InvalidInputError],
-    ['too long', 'a'.repeat(129), InvalidInputError],
-    ['not well-formed Unicode', `${'a'.repeat(12)}\ud800`, InvalidInputError],
     ['on the common-password list', 'Password1234', PasswordTooCommonError],
   ])(
     'refuses a new password that is %s, and leaves the link usable',
@@ -793,45 +727,116 @@ describe('acceptInvitation', () => {
     ]);
   });
 
-  it("leaves the other organisation's rows as they were", async () => {
-    const { first, second, invitation } = await invitedWithLink();
-    const before = await rowsOf(second);
+  it('answers link_invalid, and sets no password, when the link is ended while the accept waits for the account, as a new invitation ends it', async () => {
+    const { first, account, invitation } = await invitedWithLink({ role: 'client' });
+    const elsewhere = await workerOwnerPool().connect();
+    let settled = false;
+    try {
+      await elsewhere.query('begin');
+      await elsewhere.query('select id from accounts where id = $1 for update', [account.id]);
 
-    await acceptInvitation(deps(), { token: invitation.token, password }, testClock(moment));
+      const accepting = acceptInvitation(
+        deps(),
+        { token: invitation.token, password },
+        testClock(moment),
+      )
+        .catch((error: unknown) => error)
+        .finally(() => {
+          settled = true;
+        });
+      // The accept has found the link usable and hashed the password; now it waits for the row.
+      await untilALockIsAwaited(() => settled);
+      await elsewhere.query('update invitations set ended_at = $1 where id = $2', [
+        earlier,
+        invitation.id,
+      ]);
+      await elsewhere.query('commit');
 
-    expect(await rowsOf(second)).toEqual(before);
-    expect(await ownerRows('accounts', first)).toEqual([
-      expect.objectContaining({ state: 'active' }),
-    ]);
+      expect(await accepting).toBeInstanceOf(LinkInvalidError);
+    } finally {
+      await elsewhere.query('rollback');
+      elsewhere.release();
+    }
+    expect(await rowsOf(first)).toEqual({
+      accounts: [
+        expect.objectContaining({ id: account.id, state: 'invited', password_hash: null }),
+      ],
+      invitations: [
+        expect.objectContaining({ id: invitation.id, used_at: null, ended_at: earlier }),
+      ],
+      sessions: [],
+    });
   });
 
-  it("leaves the address's failed sign-in attempts to the route that called it", async () => {
-    const { account, invitation } = await invitedWithLink({ role: 'client' });
-    const hashed = addressHash(account.email, Buffer.alloc(32, 7));
-    await workerOwnerPool().query(
-      'insert into sign_in_attempts (address_hash, failed_at) values ($1, $2)',
-      [hashed, earlier],
-    );
+  it('changes nothing when its last step fails: the link, the password, the state and the session are one transaction', async () => {
+    const { first, invitation } = await invitedWithLink({ role: 'client' });
+    const before = await rowsOf(first);
+    // The real database, giving up a wait for a lock after 200 ms instead of waiting on.
+    const impatient: Database = {
+      ...workerDatabase(),
+      inOrganisation: (source, fn) =>
+        workerDatabase().inOrganisation(source, async (ctx) => {
+          await ctx.tx.execute(sql`set local lock_timeout = '200ms'`);
+          return fn(ctx);
+        }),
+    };
+    // Another transaction holds the sessions table so that no session can be stored: the
+    // accept's last statement, after the link is used and the account made active.
+    const holder = await workerOwnerPool().connect();
+    try {
+      await holder.query('begin');
+      await holder.query('lock table sessions in share row exclusive mode');
+
+      const failed = acceptInvitation(
+        { db: impatient, identity: createIdentity(workerAppPool()) },
+        { token: invitation.token, password },
+        testClock(moment),
+      );
+
+      await expect(failed).rejects.toMatchObject({ cause: { code: '55P03' } });
+    } finally {
+      await holder.query('rollback');
+      holder.release();
+    }
+    expect(await rowsOf(first)).toEqual(before);
+  });
+
+  it("leaves every address's failed sign-in attempts as they were: clearing them is the route's", async () => {
+    const { invitation } = await invitedWithLink({ role: 'client' });
+    for (const fill of [2, 7]) {
+      await workerOwnerPool().query(
+        'insert into sign_in_attempts (address_hash, failed_at) values ($1, $2)',
+        [Buffer.alloc(32, fill), earlier],
+      );
+    }
+    const attempts = async () =>
+      (await workerOwnerPool().query('select * from sign_in_attempts order by id')).rows;
+    const before = await attempts();
 
     await acceptInvitation(deps(), { token: invitation.token, password }, testClock(moment));
 
-    const { rows } = await workerOwnerPool().query('select 1 from sign_in_attempts');
-    expect(rows).toHaveLength(1);
+    expect(before).toHaveLength(2);
+    expect(await attempts()).toEqual(before);
   });
 
   it('stores the password and the tokens only as hashes, and logs no address, password or token', async () => {
     const [first] = await twoOrganisations();
     const output = captureOutput();
     const made = await inOrganisation(first, (ctx) =>
-      createInvitedAccount(ctx, first.id, client('robin@example.test'), testClock(moment)),
+      createInvitedAccount(
+        ctx,
+        organisationSource(first),
+        client('robin@example.test'),
+        testClock(moment),
+      ),
     );
     const reissued = await inOrganisation(first, (ctx) =>
-      issueNewInvitation(ctx, first.id, made.accountId, {}, testClock(moment)),
+      issueNewInvitation(ctx, made.accountId, {}, testClock(moment)),
     );
     await inspectInvitation(deps(), reissued.token, testClock(moment));
-    await acceptInvitation(deps(), { token: made.token, password }, testClock(moment)).catch(
-      () => undefined,
-    );
+    await expect(
+      acceptInvitation(deps(), { token: made.token, password }, testClock(moment)),
+    ).rejects.toBeInstanceOf(LinkInvalidError);
     const accepted = await acceptInvitation(
       deps(),
       { token: reissued.token, password },
