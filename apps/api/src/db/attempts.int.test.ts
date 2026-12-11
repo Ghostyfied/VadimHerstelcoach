@@ -315,6 +315,12 @@ describe('recordFirst', () => {
     expect(checkedOut(pool)).toBe(0);
   });
 
+  // A stand-in for pg's pool and connection, under the testing guide's one exception to "the
+  // database is never mocked": a rollback that fails on a connection still open is a failure the
+  // real database cannot be made to produce, no data is faked here, and the case above shows the
+  // outcome against the real database. What it stands in for is `release(destroy)` of a pooled
+  // client: pg-pool removes the connection from the pool when the argument is truthy (pg-pool
+  // 3.14.0, `index.js`, `_release`; https://node-postgres.com/apis/pool).
   it.each([
     ['gives the connection back when the rollback worked', true, undefined],
     ['has the connection closed when the rollback failed too', false, true],

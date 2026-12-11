@@ -214,20 +214,22 @@ skeleton as it shipped.
 
 ## Task 8: The failed-attempt store
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
 **Class:** C3 +security
 **Reviewers (declared):** tqg, pg, sc, sr
+**Cost:** class=C3+security · reviewers=tqg,pg,sc,sr · promotions=0 · waivers=0 · dispatches=12 · runtime=n/a
 **Files affected:**
 - `apps/api/src/db/attempts.ts`, `apps/api/src/db/attempts.int.test.ts` (new)
-- `apps/api/src/db/schema.ts` (modified: an index on `sign_in_attempts`), `apps/api/src/db/migrations/` — one generated migration with drizzle-kit's `meta` files (new), `apps/api/src/db/migrations.test.ts` (modified)
+- `apps/api/src/db/schema.ts` (modified: two indexes on `sign_in_attempts`), `apps/api/src/db/migrations/` — one generated migration with drizzle-kit's `meta` files (new), `apps/api/src/db/migrations.test.ts` (modified)
+- `apps/api/src/db/pool.ts`, `apps/api/src/db/pool.int.test.ts` (modified: the application pool gives up on a query the database has not answered after 12 seconds)
 
 **Acceptance criteria:**
 - `createAttemptStore(pool)` gives `recordFirst`, `forget` and `clear` as `design.md` (Database) sets: the lock as a statement of its own, on one client in one transaction, with the key passed as a decimal string.
-- `sign_in_attempts` has an index on (`address_hash`, `failed_at`), made in the schema with a generated migration; `recordFirst` removes the rows older than 15 minutes, so the table does not grow without bound (`decisions.md`, entry [2026-12-11][g]). Running `drizzle-kit generate` after the migration leaves the migrations folder unchanged.
+- `sign_in_attempts` has an index on (`address_hash`, `failed_at`) for the count and one on (`failed_at`) for the removal, made in the schema with a generated migration; every `recordFirst` removes every address's rows that are 15 minutes old or older, so the table does not grow without bound (`decisions.md`, entries [2026-12-11][g] and [2026-12-11][i]). Running `drizzle-kit generate` after the migration leaves the migrations folder unchanged.
   - Verification: state assertion — `git status --porcelain apps/api/src/db/migrations/` prints nothing after the command.
 - Five attempts within 15 minutes are allowed and the sixth refused without being recorded; attempts made while refused do not lengthen the block; at 15 minutes after the oldest, an attempt is allowed again — all with the clock moved, no sleeping.
-- Twenty calls for one address at the same moment, run five times, record exactly five each time.
-- The table holds only the address hash and a time.
+- Twenty calls for one address at the same moment, run five times, record exactly five each time; the count is read only once the address's lock is granted.
+- The table holds only an id, the address hash and a time, and nothing that names a person or an organisation.
 
 **Test plan:**
 - Integration: the cases above.
@@ -316,7 +318,7 @@ skeleton as it shipped.
 - `createInvitedAccount` makes an `invited` account and a 7-day link, returning the token; an address that already has an account, in this organisation or another, is refused `email_unavailable` with the same response; neither the thrown error nor the captured log holds the address or any value from the failed statement.
 - `issueNewInvitation` ends the account's open links — also an expired one — and makes a new one; with a corrected address it changes the address; both are refused once the account is `active`.
 - `acceptInvitation` checks the token before hashing the password; one conditional update consumes the link, sets the password and activates the account in one transaction; a used, expired, ended or unknown link, or an account no longer `invited`, gives `link_invalid`; two accepts at once succeed once. `inspectInvitation` returns name and language without using the link.
-- A practitioner's accept gives a setup session; a client's gives a full session and clears the address's failed attempts.
+- A practitioner's accept gives a setup session; a client's gives a full session; the address's failed attempts are cleared by the accept route of Task 15, after the transaction, not by the service (`decisions.md`, entry [2026-12-11][i], point (5)).
 - `linkTo` builds `PUBLIC_BASE_URL` + `/` + the page + `#` + the token, and the token appears nowhere before the `#`.
 - The database holds the invitation token and the password only as hashes, and the captured log holds no address, password or token.
 - The services work under `inOrganisation` and under a host context; a second organisation's rows are neither read nor changed through the organisation context. Under a host context, with two organisations present, a row a service inserts lands in the organisation whose id the caller passed.
