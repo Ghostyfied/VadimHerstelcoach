@@ -1,5 +1,24 @@
 <!-- Append new entries at top. Newest first. -->
 
+## [2026-12-11][e] — Research and Design: the planner's choices [affects: feature-foundation]
+
+**Author:** /planning (ghosty session)
+**Decision.** Choices made in Research and in `design.md`, for the owner's review of the plan.
+(1) The owner changing a colleague's exercise is asked for a fresh authenticator code, through a new check in the `access` module, `authorise.exerciseChange`; a practitioner changing their own exercise is not.
+(2) An upload is at most 500 megabytes.
+(3) Every upload is converted to MP4 with H.264 video and AAC sound, the picture's shorter side at most 720 pixels, at most 30 frames a second and about 3 megabits a second.
+(4) The conversion runs after the upload is answered, one at a time, inside the server; a video still being prepared 15 minutes after its upload is shown as one that could not be used.
+(5) The file travels as the request's whole body, not as a form.
+(6) Video files are kept in a directory on the host. The tests of the store use a temporary directory, not an in-memory stand-in; the converter has a stand-in.
+(7) A copy points at the same uploaded video as its original; the file is deleted when no exercise points at it.
+(8) Three error codes are added: `video_too_long`, `video_too_large`, `not_a_video`.
+(9) ffmpeg comes from Debian's package in the server's image.
+(10) An exercise is "archived" and "unarchived"; "restore" stays the backup's word. `.ndf/project/conventions.md` (Naming) gains: exercise library, measure, favourite, instruction video, video link, unarchive.
+**Rationale.** (1) Foundation's design has a stolen owner session change nothing without a fresh code (`.ndf/active/foundation/phase-people-and-teams/design.md`, Failure modes, "A stolen owner session"), and its source rules keep the owner check inside `access`; an edit has no history to undo it from. (2) to (5) rest on measurements: `spec.md`, Research findings, "What phones record", "The format", "How long a conversion takes, and what it produces", "Receiving a large file". (6) `.ndf/project/testing.md` (Mocking conventions) asks an in-memory stand-in for file storage; ffprobe and ffmpeg read a file by its path, so the store's files must be real ones. (8) Requirement 14 has a refusal say which limit was passed; `.ndf/project/conventions.md` (Error handling) adds a code only for a case the user must be told apart. (9) The distribution's package gets its security fixes with the image's other packages; it adds 467 MB to the image, measured.
+**Alternatives considered.** For (1): a rule beside the library's service that reads the owner mark and asks no code. For (2): 200 megabytes, which refuses 60 seconds of 4K in several of the forms phones record. For (4): converting inside the upload request; a second container taking conversions from a table. For (5): a multipart form; a resumable upload protocol. For (6): files inside PostgreSQL; an object-storage service. For (7): one file per exercise, duplicated by a copy. For (9): a single prebuilt ffmpeg program copied into the image, which is far smaller and comes from a third party.
+**Impact.** `spec.md`, requirements 3, 14, 15, 16 and 20; `design.md`, throughout. (1) adds a function to foundation's `access` module and uses its `useOwnerChange`. (6) departs from the Mocking conventions for this one adapter.
+**Open questions created.** none
+
 ## [2026-12-11][d] — Clarify: the planner's choices for what the library does
 
 **Author:** /planning (ghosty session)
