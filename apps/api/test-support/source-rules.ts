@@ -45,6 +45,8 @@ export const mayCastToAppPool = ['db/pool.ts'];
 export const mayNotReadTheDatabaseClock = ['db/', 'accounts/'];
 export const actorFile = 'access/actor.ts';
 export const mayNameMakeActor = ['access/actor.ts', 'http/session.ts'];
+export const hostContextFile = 'db/host-context.ts';
+export const mayNameOpenHostContext = ['db/host-context.ts', 'cli/'];
 export const errorsFile = 'errors.ts';
 
 // An import by this name, followed by a path, names a file under apps/api.
@@ -64,6 +66,8 @@ const routesOrServicesPattern = /\.(?:routes|service)\./;
 const appPoolCastPattern = /\bas\s+AppPool(?![\w$])/g;
 const makeActorPattern = /\bmakeActor\b/g;
 const actorCastPattern = /\bas\s+Actor(?![\w$])/g;
+const openHostContextPattern = /\bopenHostContext\b/g;
+const hostContextCastPattern = /\bas\s+HostContext(?![\w$])/g;
 const errorClassPattern = /\bexport\s+class\s+([A-Za-z_$][\w$]*)/g;
 // SQL that reads the database's own clock. A `now(` after a dot is a call on an object, such as
 // the injected clock or Date, unless the object is PostgreSQL's catalogue.
@@ -123,6 +127,8 @@ function violationsIn(file: SourceFile, errorClasses: readonly string[]): Source
     checkWords(file.text, appPoolCastPattern, path, mayCastToAppPool, 7, report);
     checkWords(file.text, makeActorPattern, path, mayNameMakeActor, 10, report);
     checkWords(file.text, actorCastPattern, path, [], 10, report);
+    checkWords(file.text, openHostContextPattern, path, mayNameOpenHostContext, 11, report);
+    checkWords(file.text, hostContextCastPattern, path, [], 11, report);
     if (isUnder(path, mayNotReadTheDatabaseClock)) {
       for (const match of file.text.matchAll(databaseClockPattern)) {
         report(9, match.index, `holds "${match[0]}"`);

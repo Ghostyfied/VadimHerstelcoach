@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { inOrganisation, ownerRows } from '../../test-support/databases.ts';
+import { inHostContext, inOrganisation, ownerRows } from '../../test-support/databases.ts';
 import { makeAccount, makeSession, twoOrganisations } from '../../test-support/factories.ts';
 import { newToken, tokenHash } from '../access/tokens.ts';
 import { endOpenSession, endOpenSessionsOfAccount, insertSession } from './sessions.data.ts';
@@ -86,6 +86,22 @@ describe('endOpenSessionsOfAccount', () => {
     }));
 
     expect(ended).toEqual({ other: 0, own: 1 });
+    expect(await ownerRows('sessions', second)).toEqual(before);
+    expect(await endsOf(first)).toEqual({ [own.id]: moment });
+  });
+
+  it("ends under a host context the sessions of the one account named, and nothing of the other organisation's", async () => {
+    const [first, second] = await twoOrganisations();
+    const ownAccount = await makeAccount(first);
+    const own = await makeSession(ownAccount, { expiresAt: inAWeek });
+    await makeSession(await makeAccount(second), { expiresAt: inAWeek });
+    const before = await ownerRows('sessions', second);
+
+    const count = await inHostContext((ctx) =>
+      endOpenSessionsOfAccount(ctx, ownAccount.id, moment),
+    );
+
+    expect(count).toBe(1);
     expect(await ownerRows('sessions', second)).toEqual(before);
     expect(await endsOf(first)).toEqual({ [own.id]: moment });
   });

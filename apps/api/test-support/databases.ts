@@ -5,6 +5,7 @@ import {
   type OrganisationContext,
   type OrganisationSource,
 } from '../src/db/database.ts';
+import { type HostContext, openHostContext } from '../src/db/host-context.ts';
 import { mintOrganisationRef } from '../src/db/organisation-ref.ts';
 import { createOwnerPool } from '../src/db/owner-pool.ts';
 import { type AppPool, createAppPool } from '../src/db/pool.ts';
@@ -86,12 +87,17 @@ export function inOrganisation<T>(
   return workerDatabase().inOrganisation(organisationSource(organisation), fn);
 }
 
+/** Runs `fn` in a host context on this worker's database, as the owner role. */
+export function inHostContext<T>(fn: (ctx: HostContext) => Promise<T>): Promise<T> {
+  return openHostContext(workerOwnerPool(), fn);
+}
+
 /**
  * Every row of one organisation in a table, every column, read through the owner role: what a
  * test compares before and after to show that an organisation's rows were left as they were.
  */
 export async function ownerRows(
-  table: 'accounts' | 'sessions',
+  table: 'accounts' | 'invitations' | 'sessions',
   organisation: { readonly id: string },
 ): Promise<Record<string, unknown>[]> {
   const { rows } = await workerOwnerPool().query(

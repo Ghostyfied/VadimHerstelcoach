@@ -59,13 +59,13 @@ async function answersWithinLimit(pool: Pool): Promise<boolean> {
   }
 }
 
-const transactionEnded = 'The transaction has ended.';
+export const transactionEnded = 'The transaction has ended.';
 
 /**
  * `client`, except that it runs no statement once `hasEnded()` says so. A `tx` someone kept
  * would otherwise still reach the connection after the pool has given it to another caller.
  */
-function untilEnded(client: PoolClient, hasEnded: () => boolean): PoolClient {
+export function untilEnded(client: PoolClient, hasEnded: () => boolean): PoolClient {
   return new Proxy(client, {
     get(target, property) {
       if (property !== 'query') {

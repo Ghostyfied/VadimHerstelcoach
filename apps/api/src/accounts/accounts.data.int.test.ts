@@ -1,10 +1,31 @@
 import { describe, expect, it } from 'vitest';
-import { inOrganisation, ownerRows, workerOwnerPool } from '../../test-support/databases.ts';
+import {
+  inHostContext,
+  inOrganisation,
+  ownerRows,
+  workerOwnerPool,
+} from '../../test-support/databases.ts';
 import { makeAccount, twoOrganisations } from '../../test-support/factories.ts';
-import { lockAccount, setAccountState } from './accounts.data.ts';
+import {
+  activateInvitedAccount,
+  insertInvitedAccount,
+  lockAccount,
+  type NewAccountRow,
+  setAccountEmail,
+  setAccountState,
+} from './accounts.data.ts';
+
+const newAccount = (email: string): NewAccountRow => ({
+  email,
+  name: 'Kim Proef',
+  role: 'practitioner',
+  roleLabel: 'strength_trainer',
+  language: 'en',
+  isOwner: false,
+});
 
 describe('lockAccount', () => {
-  it("reads the state, role and owner mark of its own organisation's account and nothing of the other's", async () => {
+  it("reads the organisation, state, role and owner mark of its own organisation's account and nothing of the other's", async () => {
     const [first, second] = await twoOrganisations();
     const own = await makeAccount(first, { role: 'practitioner', isOwner: true, state: 'active' });
     const other = await makeAccount(second, { role: 'practitioner' });
@@ -16,8 +37,24 @@ describe('lockAccount', () => {
 
     expect(read).toEqual({
       other: null,
-      own: { state: 'active', role: 'practitioner', isOwner: true },
+      own: { organisationId: first.id, state: 'active', role: 'practitioner', isOwner: true },
     });
+  });
+
+  it("reads under a host context the account of the id given, with its own organisation's id", async () => {
+    const [first, second] = await twoOrganisations();
+    const own = await makeAccount(first, { state: 'invited' });
+    const other = await makeAccount(second);
+
+    const read = await inHostContext(async (ctx) => [
+      await lockAccount(ctx, own.id),
+      await lockAccount(ctx, other.id),
+    ]);
+
+    expect(read).toEqual([
+      { organisationId: first.id, state: 'invited', role: 'client', isOwner: false },
+      { organisationId: second.id, state: 'active', role: 'client', isOwner: false },
+    ]);
   });
 
   it('holds the row until its transaction ends, so a change from elsewhere waits', async () => {
@@ -57,6 +94,139 @@ describe('setAccountState', () => {
     expect(await ownerRows('accounts', second)).toEqual(before);
     expect(await ownerRows('accounts', first)).toEqual([
       expect.objectContaining({ id: own.id, state: 'deactivated' }),
+    ]);
+  });
+
+  it('changes under a host context the one account named, and nothing of the other organisation', async () => {
+    const [first, second] = await twoOrganisations();
+    const own = await makeAccount(first);
+    await makeAccount(second);
+    const before = await ownerRows('accounts', second);
+
+    await inHostContext((ctx) => setAccountState(ctx, own.id, 'deactivated'));
+
+    expect(await ownerRows('accounts', second)).toEqual(before);
+    expect(await ownerRows('accounts', first)).toEqual([
+      expect.objectContaining({ id: own.id, state: 'deactivated' }),
+    ]);
+  });
+});
+
+describe('insertInvitedAccount', () => {
+  it("stores an invited account in the context's organisation and refuses one for the other organisation", async () => {
+    const [first, second] = await twoOrganisations();
+
+    const inserted = await inOrganisation(first, (ctx) =>
+      insertInvitedAccount(ctx, first.id, newAccount('kim@example.test')),
+    );
+    const refused = inOrganisation(first, (ctx) =>
+      insertInvitedAccount(ctx, second.id, newAccount('other@example.test')),
+    );
+
+    await expect(refused).rejects.toMatchObject({ cause: { code: '42501' } });
+    expect(await ownerRows('accounts', second)).toEqual([]);
+    expect(await ownerRows('accounts', first)).toEqual([
+      expect.objectContaining({
+        id: inserted.id,
+        organisation_id: first.id,
+        email: 'kim@example.test',
+        name: 'Kim Proef',
+        role: 'practitioner',
+        role_label: 'strength_trainer',
+        language: 'en',
+        is_owner: false,
+        state: 'invited',
+        password_hash: null,
+        second_step_secret: null,
+      }),
+    ]);
+  });
+
+  it('stores under a host context, with two organisations present, in the organisation whose id it was given', async () => {
+    const [first, second] = await twoOrganisations();
+    const before = await ownerRows('accounts', first);
+
+    const inserted = await inHostContext((ctx) =>
+      insertInvitedAccount(ctx, second.id, { ...newAccount('owner@example.test'), isOwner: true }),
+    );
+
+    expect(await ownerRows('accounts', first)).toEqual(before);
+    expect(await ownerRows('accounts', second)).toEqual([
+      expect.objectContaining({
+        id: inserted.id,
+        organisation_id: second.id,
+        is_owner: true,
+        state: 'invited',
+      }),
+    ]);
+  });
+});
+
+describe('activateInvitedAccount', () => {
+  it("sets the password and makes an invited account active, and changes nothing of the other organisation's", async () => {
+    const [first, second] = await twoOrganisations();
+    const own = await makeAccount(first, { state: 'invited' });
+    const other = await makeAccount(second, { state: 'invited' });
+    const before = await ownerRows('accounts', second);
+
+    const activated = await inOrganisation(first, async (ctx) => [
+      await activateInvitedAccount(ctx, other.id, '$argon2id$stand-in'),
+      await activateInvitedAccount(ctx, own.id, '$argon2id$stand-in'),
+    ]);
+
+    expect(activated).toEqual([false, true]);
+    expect(await ownerRows('accounts', second)).toEqual(before);
+    expect(await ownerRows('accounts', first)).toEqual([
+      expect.objectContaining({ id: own.id, state: 'active', password_hash: '$argon2id$stand-in' }),
+    ]);
+  });
+
+  it.each(['active', 'withdrawn', 'deactivated'] as const)(
+    'changes nothing of an account that is %s',
+    async (state) => {
+      const [first] = await twoOrganisations();
+      const account = await makeAccount(first, { state, passwordHash: '$argon2id$earlier' });
+      const before = await ownerRows('accounts', first);
+
+      const activated = await inOrganisation(first, (ctx) =>
+        activateInvitedAccount(ctx, account.id, '$argon2id$stand-in'),
+      );
+
+      expect(activated).toBe(false);
+      expect(await ownerRows('accounts', first)).toEqual(before);
+    },
+  );
+});
+
+describe('setAccountEmail', () => {
+  it("changes the address of its own organisation's account and nothing of the other's", async () => {
+    const [first, second] = await twoOrganisations();
+    const own = await makeAccount(first, { state: 'invited' });
+    const other = await makeAccount(second, { state: 'invited' });
+    const before = await ownerRows('accounts', second);
+
+    await inOrganisation(first, async (ctx) => {
+      await setAccountEmail(ctx, other.id, 'taken-over@example.test');
+      await setAccountEmail(ctx, own.id, 'corrected@example.test');
+    });
+
+    expect(await ownerRows('accounts', second)).toEqual(before);
+    expect(await ownerRows('accounts', first)).toEqual([
+      expect.objectContaining({ id: own.id, email: 'corrected@example.test' }),
+    ]);
+  });
+
+  it('changes under a host context the one account named, and nothing of the other organisation', async () => {
+    const [first, second] = await twoOrganisations();
+    const own = await makeAccount(first, { state: 'invited' });
+    await makeAccount(second, { state: 'invited' });
+    const before = await ownerRows('accounts', second);
+
+    await inHostContext((ctx) => setAccountEmail(ctx, own.id, 'corrected@example.test'));
+
+    expect(await ownerRows('accounts', second)).toEqual(before);
+    expect(await ownerRows('accounts', first)).toEqual([
+      expect.objectContaining({ id: own.id, email: 'corrected@example.test' }),
     ]);
   });
 });

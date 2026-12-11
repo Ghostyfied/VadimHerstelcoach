@@ -2,6 +2,7 @@ import { sql } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import { testClock } from '../../test-support/clock.ts';
 import {
+  inHostContext,
   inOrganisation,
   organisationSource,
   ownerRows,
@@ -317,6 +318,22 @@ describe('endAllSessions', () => {
     expect(count).toBe(1);
     expect(await ownerSession(current.id)).toMatchObject({ ended_at: null });
     expect(await ownerSession(elsewhere.id)).toMatchObject({ ended_at: moment });
+  });
+
+  it("ends under a host context the one account's sessions, and nothing of the other organisation", async () => {
+    const [first, second] = await twoOrganisations();
+    const account = await makeAccount(first);
+    const own = await makeSession(account, { expiresAt: inAWeek });
+    await makeSession(await makeAccount(second), { expiresAt: inAWeek });
+    const before = await rowsOf(second);
+
+    const count = await inHostContext((ctx) =>
+      endAllSessions(ctx, account.id, {}, testClock(moment)),
+    );
+
+    expect(count).toBe(1);
+    expect(await ownerSession(own.id)).toMatchObject({ ended_at: moment });
+    expect(await rowsOf(second)).toEqual(before);
   });
 });
 

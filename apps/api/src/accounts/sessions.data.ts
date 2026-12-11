@@ -1,5 +1,6 @@
 import { and, eq, isNull, ne } from 'drizzle-orm';
 import type { OrganisationContext } from '../db/database.ts';
+import type { HostContext } from '../db/host-context.ts';
 import { sessions } from '../db/schema.ts';
 
 type SessionRow = typeof sessions.$inferSelect;
@@ -51,7 +52,7 @@ export async function endOpenSession(
  * missing one can only end more sessions, never fewer.
  */
 export async function endOpenSessionsOfAccount(
-  ctx: OrganisationContext,
+  ctx: OrganisationContext | HostContext,
   accountId: string,
   at: Date,
   except?: string,

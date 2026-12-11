@@ -8,10 +8,12 @@ import {
   errorClassesIn,
   errorsFile,
   findSourceViolations,
+  hostContextFile,
   mayCastToAppPool,
   mayHoldOrganisationSetting,
   mayNameMakeActor,
   mayNameMintOrganisationRef,
+  mayNameOpenHostContext,
   mayNotReadTheDatabaseClock,
   organisationRefFile,
   ownerPool,
@@ -140,6 +142,8 @@ describe('the source rules, on the files under apps/api/src', () => {
     ...mayCastToAppPool,
     actorFile,
     ...mayNameMakeActor,
+    hostContextFile,
+    ...mayNameOpenHostContext,
   ];
 
   it.each(pathsNamed)('reads %s, which a rule names', (path) => {
@@ -156,10 +160,11 @@ describe('the source rules, on the files under apps/api/src', () => {
     [applicationPool, 'createAppPool'],
     [organisationRefFile, 'mintOrganisationRef'],
     [actorFile, 'makeActor'],
+    [hostContextFile, 'openHostContext'],
   ])('finds %s exporting %s, which its rule is about', (path, name) => {
     const text = files.find((source) => source.path === `apps/api/src/${path}`)?.text ?? '';
 
-    expect(text).toMatch(new RegExp(`\\bexport function ${name}\\(`));
+    expect(text).toMatch(new RegExp(`\\bexport (?:async )?function ${name}[<(]`));
   });
 
   it.each(mayNotReadTheDatabaseClock)(
@@ -797,6 +802,76 @@ describe('findSourceViolations, on making an Actor (rule 10)', () => {
   });
 });
 
+describe('findSourceViolations, on opening a host context (rule 11)', () => {
+  it('lets db/host-context.ts and the files under cli name openHostContext, and no other file', () => {
+    expect(mayNameOpenHostContext).toEqual(['db/host-context.ts', 'cli/']);
+  });
+
+  it.each([
+    ['the name openHostContext', 'await openHostContext(ownerPool, run);'],
+    [
+      'openHostContext imported',
+      "import { HostContext, openHostContext } from '../db/host-context.ts';",
+    ],
+    [
+      'openHostContext imported under another name',
+      "import { openHostContext as open } from '../db/host-context.ts';",
+    ],
+    ['openHostContext reached through a namespace', 'await host.openHostContext(pool, run);'],
+  ])('reports %s outside those files', (_what, text) => {
+    for (const path of [
+      'accounts/host.service.ts',
+      'accounts/invitations.service.ts',
+      'db/database.ts',
+      'server.ts',
+    ]) {
+      expect(rulesBroken(file(path, text)), path).toEqual([11]);
+    }
+  });
+
+  it.each(['db/host-context.ts', 'cli/setup.ts', 'cli/owner-recovery.ts'])(
+    'reports nothing for openHostContext in %s',
+    (path) => {
+      const text = [
+        "import { openHostContext } from '../db/host-context.ts';",
+        'export async function openHostContext<T>(ownerPool: Pool, fn: Run<T>): Promise<T> {',
+        'await openHostContext(ownerPool, (context) => createOrganisationWithOwner(context, input));',
+      ].join('\n');
+
+      expect(rulesBroken(file(path, text))).toEqual([]);
+    },
+  );
+
+  it.each([
+    ['one space', 'return value as HostContext;'],
+    ['a line break', 'return value as\n    HostContext;'],
+    ['a cast through unknown', 'return value as unknown as HostContext;'],
+  ])(
+    'reports a cast to HostContext with %s, in every file, those that may open one included',
+    (_what, text) => {
+      for (const path of [
+        'accounts/invitations.service.ts',
+        'db/host-context.ts',
+        'cli/setup.ts',
+      ]) {
+        expect(rulesBroken(file(path, text)), path).toEqual([11]);
+      }
+    },
+  );
+
+  it('reports nothing for the type named without a cast, a longer name, or isHostContext', () => {
+    const text = [
+      "import { type HostContext, isHostContext } from '../db/host-context.ts';",
+      'function run(ctx: OrganisationContext | HostContext) {}',
+      'const fields = input as HostContextFields;',
+      'if (isHostContext(ctx)) {',
+      'function openHostContexts() {}',
+    ].join('\n');
+
+    expect(rulesBroken(file('accounts/invitations.service.ts', text))).toEqual([]);
+  });
+});
+
 describe('findSourceViolations, on test files', () => {
   const errors = file('errors.ts', 'export class NotFoundError extends Error {}');
 
@@ -822,6 +897,8 @@ describe('findSourceViolations, on test files', () => {
     ['as AppPool (rule 7)', 'return pool as AppPool;'],
     ['makeActor (rule 10)', 'const actor = makeActor(fields);'],
     ['as Actor (rule 10)', 'return value as Actor;'],
+    ['openHostContext (rule 11)', 'await openHostContext(workerOwnerPool(), run);'],
+    ['as HostContext (rule 11)', 'return value as HostContext;'],
   ])('reports nothing for %s', (_what, text) => {
     expect(rulesBroken(file('http/routes.test.ts', text))).toEqual([]);
     expect(rulesBroken(file('http/routes.int.test.ts', text))).toEqual([]);

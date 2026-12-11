@@ -2,6 +2,7 @@ import { lifetimeOf, type SessionKind } from '../access/session.rules.ts';
 import { newToken, tokenHash } from '../access/tokens.ts';
 import type { Clock } from '../clock.ts';
 import type { OrganisationContext, OrganisationSource } from '../db/database.ts';
+import type { HostContext } from '../db/host-context.ts';
 import { organisationIdOf } from '../db/organisation-ref.ts';
 import { ConflictError, NotFoundError, SignInFailedError } from '../errors.ts';
 import { lockAccount, setAccountState } from './accounts.data.ts';
@@ -72,10 +73,11 @@ export function endSession(
 
 /**
  * Ends every session of the account that has not ended, at the clock's time, except the one
- * `except` names; answers how many it ended.
+ * `except` names; answers how many it ended. Under a host context the account's id alone bounds
+ * it: the sessions of that one account, in whichever organisation it is.
  */
 export function endAllSessions(
-  ctx: OrganisationContext,
+  ctx: OrganisationContext | HostContext,
   accountId: string,
   { except }: { readonly except?: string },
   clock: Clock,
