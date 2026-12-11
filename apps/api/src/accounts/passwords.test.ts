@@ -352,6 +352,7 @@ describe('verify, on a stored hash with other cost settings', () => {
     ['more passes', { timeCost: 3 }],
     ['more lanes', { parallelism: 2 }],
     ['less memory', { memoryCost: 8192 }],
+    ['a number of lanes that begins like the right one', { parallelism: 16 }],
   ])('does not accept a hash made with %s, even for the right password', async (_what, options) => {
     const stored = await argon2Hash(password, options);
 
