@@ -166,20 +166,21 @@ skeleton as it shipped.
 
 ## Task 6: The sign-in tables, their policies and grants
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
 **Class:** C3 +security
 **Reviewers (declared):** tqg, pg, sc, sr
+**Cost:** class=C3+security · reviewers=tqg,pg,sc,sr · promotions=0 · waivers=0 · dispatches=9 · runtime=25m
 **Files affected:**
 - `apps/api/src/db/schema.ts` (modified)
 - `apps/api/src/db/migrations/` — one generated migration and one hand-written grants migration, with drizzle-kit's `meta` files (new)
 - `apps/api/src/db/schema-checks.expected.ts`, `apps/api/src/db/migrations.test.ts` (modified)
 - `apps/api/src/db/schema-checks.int.test.ts` (modified: its cases add to the lists of `expectedSchema` instead of replacing them)
-- `apps/api/test-support/factories.ts` (modified: `makeAccount`, `makeInvitation`, `makePasswordReset`, `makeSecondStepLink`, `makeSession`; every factory takes its owner pool from one function in that file, the worker's pool by default, so that a later task can point them at another database in one place)
+- `apps/api/test-support/factories.ts` (modified: `makeAccount`, `makeInvitation`, `makePasswordReset`, `makeSecondStepLink`, `makeSession`, `makeRecoveryCode`; every factory takes its owner pool from one function in that file, the worker's pool by default, so that a later task can point them at another database in one place)
 - `apps/api/src/db/sign-in-tables.int.test.ts` (new)
 
 **Acceptance criteria:**
 - The seven tables of `cross-phase.md` (Design, Data model), `second_step_links` included, exist with their columns, checks, unique indexes and composite foreign keys including `organisation_id`; each but `sign_in_attempts` carries the isolation policy written with the skeleton's helper on `organisation_id`.
-- The application role's grants on them are exactly those of `cross-phase.md` (Grants to the application role); the schema checks pass with the extended description, `sign_in_attempts` as the one exception.
+- The application role's grants on them are exactly those of `cross-phase.md` (Grants to the application role) — on `accounts` no `UPDATE` of `id`, `organisation_id`, `role` or `is_owner` (`decisions.md`, entry [2026-12-11][g]); the schema checks pass with the extended description, `sign_in_attempts` as the one exception.
 - With two organisations made by the factories, the application role outside `inOrganisation` reads no row of the six organisation tables, and inside it for one organisation neither reads nor changes the other's rows; an account cannot reference another organisation's row.
 - Running `drizzle-kit generate` after the migrations leaves the migrations folder unchanged.
   - Verification: state assertion — `git status --porcelain apps/api/src/db/migrations/` prints nothing after the command.
@@ -217,9 +218,12 @@ skeleton as it shipped.
 **Reviewers (declared):** tqg, pg, sc, sr
 **Files affected:**
 - `apps/api/src/db/attempts.ts`, `apps/api/src/db/attempts.int.test.ts` (new)
+- `apps/api/src/db/schema.ts` (modified: an index on `sign_in_attempts`), `apps/api/src/db/migrations/` — one generated migration with drizzle-kit's `meta` files (new), `apps/api/src/db/migrations.test.ts` (modified)
 
 **Acceptance criteria:**
 - `createAttemptStore(pool)` gives `recordFirst`, `forget` and `clear` as `design.md` (Database) sets: the lock as a statement of its own, on one client in one transaction, with the key passed as a decimal string.
+- `sign_in_attempts` has an index on (`address_hash`, `failed_at`), made in the schema with a generated migration; `recordFirst` removes the rows older than 15 minutes, so the table does not grow without bound (`decisions.md`, entry [2026-12-11][g]). Running `drizzle-kit generate` after the migration leaves the migrations folder unchanged.
+  - Verification: state assertion — `git status --porcelain apps/api/src/db/migrations/` prints nothing after the command.
 - Five attempts within 15 minutes are allowed and the sixth refused without being recorded; attempts made while refused do not lengthen the block; at 15 minutes after the oldest, an attempt is allowed again — all with the clock moved, no sleeping.
 - Twenty calls for one address at the same moment, run five times, record exactly five each time.
 - The table holds only the address hash and a time.
