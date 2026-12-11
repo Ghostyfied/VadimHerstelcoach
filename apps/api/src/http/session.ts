@@ -90,10 +90,14 @@ async function resolve(
     return null;
   }
   const { kind } = found.session;
-  if (kind === 'full') {
-    return actorFromSession(found);
+  // Every kind is named: one added to the column does not compile here until it is given a case.
+  switch (kind) {
+    case 'full':
+      return actorFromSession(found);
+    case 'second_step':
+    case 'setup':
+      return pendingFromSession(found, kind);
   }
-  return kind === 'second_step' || kind === 'setup' ? pendingFromSession(found, kind) : null;
 }
 
 /**
@@ -134,10 +138,7 @@ export function pendingSession(c: Context<AppEnv>, kind: PendingKind): PendingSe
 /** The gate of a route for any session: the request's `Actor` or pending session. */
 export function anySession(c: Context<AppEnv>): Actor | PendingSession {
   const session = c.get('session');
-  if (isActor(session)) {
-    return session;
-  }
-  if (!session || (session.session.kind !== 'second_step' && session.session.kind !== 'setup')) {
+  if (!session) {
     throw new NotSignedInError(notSignedInMessage);
   }
   return session;

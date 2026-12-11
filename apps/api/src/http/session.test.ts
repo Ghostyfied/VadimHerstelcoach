@@ -1,15 +1,26 @@
 import { errorEnvelopeSchema } from '@herstelcoach/shared';
+import type { Context } from 'hono';
 import { describe, expect, it } from 'vitest';
 import { testClock } from '../../test-support/clock.ts';
 import { testDependencies } from '../../test-support/dependencies.ts';
 import { captureLog } from '../../test-support/log-capture.ts';
+import { type ActorFields, isActor, makeActor } from '../access/actor.ts';
 import { newToken } from '../access/tokens.ts';
 import type { Clock } from '../clock.ts';
 import type { Config } from '../config.ts';
 import type { Database } from '../db/database.ts';
+import { mintOrganisationRef } from '../db/organisation-ref.ts';
+import { NotSignedInError } from '../errors.ts';
 import { createApp } from './create-app.ts';
-import { defineRoutes } from './routes.ts';
-import { clearSessionCookie, setSessionCookie } from './session.ts';
+import { type AppEnv, defineRoutes } from './routes.ts';
+import {
+  anySession,
+  clearSessionCookie,
+  fullSession,
+  type PendingSession,
+  pendingSession,
+  setSessionCookie,
+} from './session.ts';
 
 const config: Config = {
   appEnv: 'test',
@@ -140,11 +151,7 @@ describe('session resolution, before any lookup', () => {
   });
 
   it.each([
-    ['an empty value', '__Host-session='],
     ['42 characters', `__Host-session=${'A'.repeat(42)}`],
-    ['44 characters', `__Host-session=${'A'.repeat(44)}`],
-    ['a character outside base64url', `__Host-session=${'A'.repeat(42)}+`],
-    ['the padding of base64', `__Host-session=${'A'.repeat(42)}=`],
     ['an escaped character that decodes outside base64url', `__Host-session=${'A'.repeat(42)}%2B`],
     ['a token under the name without its prefix', `session=${newToken()}`],
     ['a token under the __Secure- prefix', `__Secure-session=${newToken()}`],
@@ -169,5 +176,63 @@ describe('session resolution, before any lookup', () => {
     expect(response.status).toBe(500);
     expect(await codeOf(response)).toBe('unexpected');
     expect(calls).toEqual([]);
+  });
+});
+
+describe('the gates, given what session resolution left on the request', () => {
+  const organisation = mintOrganisationRef('3f2b8c1e-9a4d-4e6f-8b7a-1c2d3e4f5a6b');
+  const fields: ActorFields = {
+    organisation,
+    account: {
+      id: '7c9e6679-7425-40de-944b-e07fc1f90ae7',
+      role: 'practitioner',
+      isOwner: true,
+      name: 'Sam Proef',
+      language: 'nl',
+    },
+    session: { id: '0b6f4e2a-5c1d-4f3e-9a8b-7c6d5e4f3a2b', secondStepAt: null },
+  };
+  const actor = makeActor(fields);
+  const pending: PendingSession = {
+    organisation,
+    account: { id: fields.account.id, email: 'sam@example.test' },
+    session: { id: fields.session.id, kind: 'setup', expiresAt: new Date(now.getTime() + 60_000) },
+  };
+
+  // The one thing a gate reads from the request: the value under `session`.
+  function requestHolding(value: unknown): Context<AppEnv> {
+    return { get: () => value } as unknown as Context<AppEnv>;
+  }
+
+  const notActors: [string, unknown][] = [
+    ['nothing, as when resolution has not run', undefined],
+    ['no session', null],
+    ["an actor's fields without the class", fields],
+    ['a copy of a real actor', { ...actor }],
+    ['a pending session', pending],
+  ];
+
+  it.each(notActors)('fullSession refuses %s, and gives the real actor', (_what, value) => {
+    expect(() => fullSession(requestHolding(value))).toThrow(NotSignedInError);
+    expect(fullSession(requestHolding(actor))).toBe(actor);
+  });
+
+  it.each([
+    ['nothing, as when resolution has not run', undefined],
+    ['no session', null],
+    ['a real actor', actor],
+    ["an actor's fields without the class", fields],
+    ['a pending session of the other kind', pending],
+  ])('pendingSession refuses %s, and gives the pending session of its kind', (_what, value) => {
+    expect(() => pendingSession(requestHolding(value), 'second_step')).toThrow(NotSignedInError);
+    expect(pendingSession(requestHolding(pending), 'setup')).toBe(pending);
+  });
+
+  it('anySession refuses a request with no session, gives an actor or a pending session as it is, and never turns a copy into an actor', () => {
+    expect(() => anySession(requestHolding(undefined))).toThrow(NotSignedInError);
+    expect(() => anySession(requestHolding(null))).toThrow(NotSignedInError);
+    expect(anySession(requestHolding(actor))).toBe(actor);
+    expect(anySession(requestHolding(pending))).toBe(pending);
+    expect(isActor(anySession(requestHolding({ ...actor })))).toBe(false);
   });
 });

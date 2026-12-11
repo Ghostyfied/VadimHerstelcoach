@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { mintOrganisationRef, organisationIdOf } from '../db/organisation-ref.ts';
 import { NotAllowedError } from '../errors.ts';
 import { type Actor, type ActorFields, makeActor } from './actor.ts';
-import { authorise, OwnerScope } from './authorise.ts';
+import { authorise, isOwnerScope, OwnerScope } from './authorise.ts';
 
 const organisationId = '3f2b8c1e-9a4d-4e6f-8b7a-1c2d3e4f5a6b';
 
@@ -59,5 +59,25 @@ describe('OwnerScope', () => {
     expect(() => Reflect.construct(OwnerScope, [Symbol('owner'), owner])).toThrow(
       'Only authorise makes an owner scope.',
     );
+  });
+
+  it('is told from a copy and from an object with its fields: only the one authorise gave passes isOwnerScope', () => {
+    const scope = authorise.owner(makeActor(fieldsOf({ isOwner: true })));
+    const { organisation, account } = scope;
+
+    expect(isOwnerScope(scope)).toBe(true);
+    expect(isOwnerScope({ ...scope })).toBe(false);
+    expect(isOwnerScope({ organisation, account })).toBe(false);
+    expect(isOwnerScope(Object.create(OwnerScope.prototype))).toBe(false);
+    expect(isOwnerScope(null)).toBe(false);
+  });
+
+  it('is a type no written-out object has: the compiler refuses one with the same fields', () => {
+    const { organisation, account } = authorise.owner(makeActor(fieldsOf({ isOwner: true })));
+
+    // @ts-expect-error -- an object with an owner scope's fields is not an OwnerScope
+    const written: OwnerScope = { organisation, account };
+
+    expect(isOwnerScope(written)).toBe(false);
   });
 });

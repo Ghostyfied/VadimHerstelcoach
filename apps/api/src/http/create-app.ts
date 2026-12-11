@@ -69,12 +69,22 @@ function gated(
   route: RouteDefinition,
   deps: RouteDependencies,
 ): (c: Context<AppEnv>) => Response | Promise<Response> {
-  const { db, identity, attempts, clock, mailer, background, config, log } = deps;
-  const signedIn: SignedInDependencies = { db, clock, mailer, background, config, log };
-  const pending: PendingDependencies = { ...signedIn, attempts };
+  const { db, identity, attempts, clock, mailer, background, log } = deps;
+  // Every request of a kind is handed the same object, so each is frozen, with the settings: a
+  // handler that wrote to one would change it for every later request.
+  const config = Object.freeze({ ...deps.config });
+  const signedIn: SignedInDependencies = Object.freeze({
+    db,
+    clock,
+    mailer,
+    background,
+    config,
+    log,
+  });
+  const pending: PendingDependencies = Object.freeze({ ...signedIn, attempts });
   switch (route.kind) {
     case 'public': {
-      const all: RouteDependencies = { ...pending, identity };
+      const all: RouteDependencies = Object.freeze({ ...pending, identity });
       return (c) => route.handler(c, all);
     }
     case 'full':

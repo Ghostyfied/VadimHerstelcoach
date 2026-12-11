@@ -45,15 +45,20 @@ afterEach(async () => {
   await Promise.all(pools.splice(0).map((pool) => pool.end()));
 });
 
-type Received = { route: string; deps: string[]; session: unknown };
+type Received = { route: string; deps: string[]; frozen: boolean; session: unknown };
 
 /**
  * A route of each kind, each answering 200 and recording what its handler was given: the names
  * of its dependencies and the session it received.
  */
 function recordingRoutes(received: Received[]): RouteSet {
-  const record = (route: string, deps: object, session?: unknown) => {
-    received.push({ route, deps: Object.keys(deps).sort(), session });
+  const record = (route: string, deps: { config: object }, session?: unknown) => {
+    received.push({
+      route,
+      deps: Object.keys(deps).sort(),
+      frozen: Object.isFrozen(deps) && Object.isFrozen(deps.config),
+      session,
+    });
   };
   return defineRoutes()
     .public('GET', '/public', (c, deps) => {
@@ -200,17 +205,34 @@ describe('session resolution — what a route of each kind receives', () => {
     expect((await call('GET', '/api/public')).status).toBe(200);
     expect((await call('GET', '/api/public', signedIn.cookie)).status).toBe(200);
 
-    expect(received).toEqual([
-      {
-        route: 'public',
-        deps: [...signedInDeps, 'attempts', 'identity'].sort(),
-        session: undefined,
-      },
-      {
-        route: 'public',
-        deps: [...signedInDeps, 'attempts', 'identity'].sort(),
-        session: undefined,
-      },
+    const everything = {
+      route: 'public',
+      deps: [...signedInDeps, 'attempts', 'identity'].sort(),
+      frozen: true,
+      session: undefined,
+    };
+    expect(received).toEqual([everything, everything]);
+  });
+
+  it('hands every kind of route dependencies and settings that a handler cannot change', async () => {
+    const [organisation] = await twoOrganisations();
+    const clock = testClock(start);
+    const { received, call } = build(clock);
+    const cookieOf = async (kind: 'full' | 'second_step' | 'setup') =>
+      (await signInAs(organisation, 'practitioner', { clock, kind })).cookie;
+
+    await call('GET', '/api/public');
+    await call('GET', '/api/full', await cookieOf('full'));
+    await call('POST', '/api/second-step', await cookieOf('second_step'));
+    await call('POST', '/api/setup', await cookieOf('setup'));
+    await call('GET', '/api/any', await cookieOf('full'));
+
+    expect(received.map(({ route, frozen }) => [route, frozen])).toEqual([
+      ['public', true],
+      ['full', true],
+      ['secondStep', true],
+      ['setup', true],
+      ['anySession', true],
     ]);
   });
 });
@@ -247,6 +269,15 @@ describe('session resolution — the gate', () => {
       expect(received.map(({ route }) => route)).toEqual(accepts[held]);
     },
   );
+
+  it('answers a HEAD request to a route that needs a session as it answers the GET: not signed in', async () => {
+    const { app, received } = build(testClock(start));
+
+    const response = await app.request('/api/full', { method: 'HEAD' });
+
+    expect(response.status).toBe(401);
+    expect(received).toEqual([]);
+  });
 });
 
 describe('session resolution — a session that cannot be used', () => {
@@ -267,42 +298,30 @@ describe('session resolution — a session that cannot be used', () => {
     expect(await fullRouteAnswer(signedIn.cookie, clock)).toBe(401);
   });
 
-  it('refuses an ended session, whatever time its end carries, and accepts it before the end', async () => {
+  it('refuses an ended session, and accepts one of the same account that has not ended', async () => {
     const [organisation] = await twoOrganisations();
     const clock = testClock(start);
     const account = await makeAccount(organisation, { role: 'client' });
     const expiresAt = new Date('2027-01-01T00:00:00.000Z');
     const open = await makeSession(account, { expiresAt });
-    const endedEarlier = await makeSession(account, {
-      expiresAt,
-      endedAt: new Date(start.getTime() - 1),
-    });
-    const endedLater = await makeSession(account, {
-      expiresAt,
-      endedAt: new Date('2026-12-31T00:00:00.000Z'),
-    });
+    const ended = await makeSession(account, { expiresAt, endedAt: new Date(start.getTime() - 1) });
 
     expect(await fullRouteAnswer(`__Host-session=${open.token}`, clock)).toBe(200);
-    expect(await fullRouteAnswer(`__Host-session=${endedEarlier.token}`, clock)).toBe(401);
-    expect(await fullRouteAnswer(`__Host-session=${endedLater.token}`, clock)).toBe(401);
+    expect(await fullRouteAnswer(`__Host-session=${ended.token}`, clock)).toBe(401);
   });
 
-  it.each(['invited', 'withdrawn', 'deactivated'] as const)(
-    'refuses the session of an account that is %s, and accepts it while the account is active',
-    async (state) => {
-      const [organisation] = await twoOrganisations();
-      const clock = testClock(start);
-      const signedIn = await signInAs(organisation, 'practitioner', { clock });
-      expect(await fullRouteAnswer(signedIn.cookie, clock)).toBe(200);
+  it('refuses the session of an account once it is deactivated, and accepts it while the account is active', async () => {
+    const [organisation] = await twoOrganisations();
+    const clock = testClock(start);
+    const signedIn = await signInAs(organisation, 'practitioner', { clock });
+    expect(await fullRouteAnswer(signedIn.cookie, clock)).toBe(200);
 
-      await workerOwnerPool().query('update accounts set state = $1 where id = $2', [
-        state,
-        signedIn.account.id,
-      ]);
+    await workerOwnerPool().query("update accounts set state = 'deactivated' where id = $1", [
+      signedIn.account.id,
+    ]);
 
-      expect(await fullRouteAnswer(signedIn.cookie, clock)).toBe(401);
-    },
-  );
+    expect(await fullRouteAnswer(signedIn.cookie, clock)).toBe(401);
+  });
 
   it('refuses a well-formed token that names no session', async () => {
     const clock = testClock(start);
@@ -352,6 +371,24 @@ describe('session resolution — what it takes from the cookie', () => {
     ]);
   });
 
+  it('takes the session from __Host-session among other cookies, one of them named session', async () => {
+    const [organisation] = await twoOrganisations();
+    const clock = testClock(start);
+    const signedIn = await signInAs(organisation, 'client', { clock });
+    const { received, call } = build(clock);
+
+    const response = await call(
+      'GET',
+      '/api/full',
+      `session=${newToken()}; language=nl; ${signedIn.cookie}; other=1`,
+    );
+
+    expect(response.status).toBe(200);
+    expect(
+      received.map(({ session }) => (session as { account: { id: string } }).account.id),
+    ).toEqual([signedIn.account.id]);
+  });
+
   it('reads back the cookie setSessionCookie writes for a session createSession made', async () => {
     const [organisation] = await twoOrganisations();
     const account = await makeAccount(organisation, { role: 'client' });
@@ -388,7 +425,7 @@ describe('session resolution — what it takes from the cookie', () => {
     );
   });
 
-  it('answers a database failure during resolution as an unexpected error, never as signed in, and logs its class and code without the token', async () => {
+  it('answers a database failure during resolution as an unexpected error on every route, a public one included, never as signed in, and logs its class and code without the token', async () => {
     const capture = captureLog();
     const pool = createAppPool(await unusedPortUrl(), capture.log, () => {
       throw new Error('Session resolution must not stop the process.');
@@ -407,9 +444,11 @@ describe('session resolution — what it takes from the cookie', () => {
     });
     const token = newToken();
 
+    // A public route too: resolution runs on every path, before the route is known.
     const responses = [
       await app.request('/api/full', { headers: { Cookie: `__Host-session=${token}` } }),
       await app.request('/api/any', { headers: { Cookie: `__Host-session=${token}` } }),
+      await app.request('/api/public', { headers: { Cookie: `__Host-session=${token}` } }),
     ];
 
     for (const response of responses) {

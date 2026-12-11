@@ -502,7 +502,7 @@ describe('createApp — registered routes', () => {
     expect((await app.request('/things')).status).toBe(404);
   });
 
-  it('gives a handler the dependencies it was made with, each part the same object, and no route sets', async () => {
+  it('gives a handler the dependencies it was made with — each part the same object, the settings a frozen copy — and no route sets', async () => {
     let received: RouteDependencies | undefined;
     const routes = defineRoutes().public('GET', '/things', (c, deps) => {
       received = deps;
@@ -517,8 +517,13 @@ describe('createApp — registered routes', () => {
       ['attempts', 'background', 'clock', 'config', 'db', 'identity', 'log', 'mailer'].sort(),
     );
     for (const [part, value] of Object.entries(deps)) {
-      expect(received?.[part as keyof RouteDependencies], part).toBe(value);
+      if (part !== 'config') {
+        expect(received?.[part as keyof RouteDependencies], part).toBe(value);
+      }
     }
+    expect(received?.config).toEqual(deps.config);
+    expect(Object.isFrozen(received?.config)).toBe(true);
+    expect(Object.isFrozen(deps.config)).toBe(false);
   });
 
   it('lists exactly what Hono reports as registered', () => {

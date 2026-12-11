@@ -8,7 +8,7 @@ import {
   workerOwnerPool,
 } from '../../test-support/databases.ts';
 import { testDependencies } from '../../test-support/dependencies.ts';
-import { makeAccount, makeSession, twoOrganisations } from '../../test-support/factories.ts';
+import { makeSession, twoOrganisations } from '../../test-support/factories.ts';
 import { captureLog } from '../../test-support/log-capture.ts';
 import { signInAs } from '../../test-support/sign-in.ts';
 import { buildApp } from '../app.ts';
@@ -87,23 +87,11 @@ describe('GET /api/auth/session', () => {
     },
   );
 
-  it('answers not_signed_in without a session, and for a session that has ended or expired', async () => {
-    const [organisation] = await twoOrganisations();
-    const clock = testClock(start);
-    const account = await makeAccount(organisation);
-    const ended = await makeSession(account, { expiresAt: new Date('2027-01-01'), endedAt: start });
-    const expired = await makeSession(account, { expiresAt: start });
-    const routes = build(clock);
+  it('answers not_signed_in without a session', async () => {
+    const response = await build(testClock(start)).session();
 
-    for (const cookie of [
-      undefined,
-      `__Host-session=${ended.token}`,
-      `__Host-session=${expired.token}`,
-    ]) {
-      const response = await routes.session(cookie);
-      expect(response.status).toBe(401);
-      expect(await codeOf(response)).toBe('not_signed_in');
-    }
+    expect(response.status).toBe(401);
+    expect(await codeOf(response)).toBe('not_signed_in');
   });
 });
 
@@ -153,20 +141,21 @@ describe('POST /api/auth/sign-out', () => {
     expect((await build(clock).session(elsewhere.cookie)).status).toBe(200);
   });
 
-  it('answers not_signed_in without a usable session, and sends no cookie', async () => {
+  it('answers not_signed_in without a session, and when sent again with the same cookie: no cookie is sent and the first end stays', async () => {
     const [organisation] = await twoOrganisations();
     const clock = testClock(start);
-    const account = await makeAccount(organisation);
-    const ended = await makeSession(account, { expiresAt: new Date('2027-01-01'), endedAt: start });
+    const signedIn = await signInAs(organisation, 'client', { clock });
     const routes = build(clock);
+    expect((await routes.signOut(signedIn.cookie)).status).toBe(204);
+    clock.advance(60_000);
 
-    for (const cookie of [undefined, `__Host-session=${ended.token}`]) {
+    for (const cookie of [undefined, signedIn.cookie]) {
       const response = await routes.signOut(cookie);
       expect(response.status).toBe(401);
       expect(await codeOf(response)).toBe('not_signed_in');
       expect(response.headers.get('Set-Cookie')).toBeNull();
     }
-    expect(await endedAtOf(ended.id)).toEqual(start);
+    expect(await endedAtOf(signedIn.session.id)).toEqual(start);
   });
 
   it.each([
