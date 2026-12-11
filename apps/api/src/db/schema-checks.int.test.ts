@@ -571,6 +571,86 @@ describe('the schema checks, on a function the list names', () => {
   });
 });
 
+describe('the schema checks, on the five identity functions', () => {
+  const accountByEmail = 'account_by_email(text)';
+  const sessionByTokenHash = 'session_by_token_hash(bytea)';
+
+  it('are what the list names', () => {
+    expect(expectedSchema.functions.map((listed) => listed.signature)).toEqual([
+      accountByEmail,
+      sessionByTokenHash,
+      'invitation_by_token_hash(bytea)',
+      'password_reset_by_token_hash(bytea)',
+      'second_step_link_by_token_hash(bytea)',
+    ]);
+  });
+
+  it('report a sixth SECURITY DEFINER function, made as they are, that is not on the list', async () => {
+    const violations = violationsAfter((client) =>
+      run(
+        client,
+        `create function schema_check_function(text) returns integer language sql stable strict
+           security definer set search_path = pg_catalog, pg_temp as 'select 1'`,
+        'revoke execute on function schema_check_function(text) from public',
+        `grant execute on function schema_check_function(text) to ${app}`,
+      ),
+    );
+
+    await expect(violations).resolves.toEqual([
+      'public.schema_check_function(text) is a function not on the list',
+    ]);
+  });
+
+  it('report an identity function that everyone may execute', async () => {
+    const violations = violationsAfter((client) =>
+      run(client, `grant execute on function public.${accountByEmail} to public`),
+    );
+
+    await expect(violations).resolves.toEqual([
+      expect.stringMatching(
+        new RegExp(
+          `^public\\.account_by_email\\(text\\) may be executed by (PUBLIC, ${APPLICATION_ROLE}|${APPLICATION_ROLE}, PUBLIC), where the list says ${APPLICATION_ROLE}$`,
+        ),
+      ),
+    ]);
+  });
+
+  it('report an identity function the application role may not execute', async () => {
+    const violations = violationsAfter((client) =>
+      run(client, `revoke execute on function public.${sessionByTokenHash} from ${app}`),
+    );
+
+    await expect(violations).resolves.toEqual([
+      `public.${sessionByTokenHash} may be executed by its owner alone, where the list says ${APPLICATION_ROLE}`,
+    ]);
+  });
+
+  it('report an identity function that is missing', async () => {
+    const violations = violationsAfter((client) =>
+      run(client, `drop function public.${sessionByTokenHash}`),
+    );
+
+    await expect(violations).resolves.toEqual([
+      `public.${sessionByTokenHash} is on the list and does not exist`,
+    ]);
+  });
+
+  it('report an identity function that runs with its caller rights, or without the fixed search path', async () => {
+    const violations = violationsAfter((client) =>
+      run(
+        client,
+        `alter function public.${accountByEmail} security invoker`,
+        `alter function public.${sessionByTokenHash} reset search_path`,
+      ),
+    );
+
+    await expect(violations).resolves.toEqual([
+      `public.${accountByEmail} is not SECURITY DEFINER, where the list says it is`,
+      `public.${sessionByTokenHash} is SECURITY DEFINER without the fixed search path "pg_catalog, pg_temp"`,
+    ]);
+  });
+});
+
 describe('readRole', () => {
   const none = {
     superuser: false,

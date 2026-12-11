@@ -62,5 +62,15 @@ export const expectedSchema: ExpectedSchema = {
     sessions: updatable('ended_at', 'second_step_at', 'failed_checks'),
     recovery_codes: updatable('used_at'),
   },
-  functions: [],
+  functions: [
+    'account_by_email(text)',
+    'session_by_token_hash(bytea)',
+    'invitation_by_token_hash(bytea)',
+    'password_reset_by_token_hash(bytea)',
+    'second_step_link_by_token_hash(bytea)',
+  ].map((signature) => ({
+    signature,
+    securityDefiner: true,
+    executableBy: ['herstelcoach_app'],
+  })),
 };

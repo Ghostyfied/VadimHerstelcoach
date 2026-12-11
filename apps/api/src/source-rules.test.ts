@@ -401,6 +401,20 @@ describe('findSourceViolations, on making an OrganisationRef (rule 4)', () => {
     expect(rulesBroken(file('db/organisation-ref.ts', text))).toEqual([]);
   });
 
+  it('lets db/identity.ts, the identity lookups, name mintOrganisationRef, and nothing else of organisation-ref.ts', () => {
+    const minting = [
+      "import { mintOrganisationRef } from './organisation-ref.ts';",
+      'const organisation = mintOrganisationRef(row.organisation_id);',
+    ].join('\n');
+
+    expect(mayNameMintOrganisationRef).toEqual(['db/organisation-ref.ts', 'db/identity.ts']);
+    expect(rulesBroken(file('db/identity.ts', minting))).toEqual([]);
+    expect(
+      rulesBroken(file('db/identity.ts', 'const ref = new OrganisationRef(key, id);')),
+    ).toEqual([4]);
+    expect(rulesBroken(file('db/attempts.ts', minting))).toEqual([4, 4]);
+  });
+
   it('reports nothing for the type and the other names imported from organisation-ref.ts', () => {
     const text = "import { type OrganisationRef, organisationIdOf } from './organisation-ref.ts';";
 
