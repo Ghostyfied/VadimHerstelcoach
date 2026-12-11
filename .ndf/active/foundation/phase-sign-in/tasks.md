@@ -262,16 +262,18 @@ skeleton as it shipped.
 
 ## Task 10: Sessions — data and services
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
+**Cost:** class=C3+security · reviewers=tqg,pg,sc,sr · promotions=0 · waivers=0 · dispatches=9 · runtime=n/a
 **Class:** C3 +security
 **Reviewers (declared):** tqg, pg, sc, sr
 **Files affected:**
 - `apps/api/src/accounts/sessions.data.ts`, `accounts.data.ts`, `sessions.service.ts` and their integration tests (new); `endAllSessions` takes the organisation context here, and Task 12 widens it to the host context
 - `apps/api/src/access/session.rules.ts` and its test (new)
+- `apps/api/test-support/databases.ts`, `factories.ts` (modified: `inOrganisation`, `ownerRows` and `twoOrganisations`, shared by the tests with two organisations), `apps/api/src/db/sign-in-tables.int.test.ts` (modified: uses the shared `twoOrganisations`)
 
 **Acceptance criteria:**
-- `createSession` stores only the token's hash and sets the expiry from `lifetimeOf(kind, role)`: 90 days for a client, 30 for a practitioner, 10 minutes for a second-step session, 30 for a setup session; `second_step_at` only when given.
-- `isUsable` is false for an ended session, one past its expiry, and one whose account is not active — tested on both sides of each boundary with the clock.
+- `createSession` stores only the token's hash and sets the expiry from `lifetimeOf(kind, role)`: 90 days for a client, 30 days for a practitioner, 10 minutes for a second-step session, 30 minutes for a setup session; `second_step_at` only when given, and then only on a practitioner's full session and never later than the clock's time. It locks the account's row, reads the role from it, and refuses an account that is not active as a failed sign-in — also one that a deactivation under way elsewhere is about to commit.
+- `isUsable` is false for an ended session, one at or past its expiry, and one whose account is not active — tested on both sides of each boundary with the clock.
 - `endSession`, `endAllSessions` (with and without `except`) and `deactivateAccount` (state and sessions in one transaction) work; a second organisation's sessions and accounts are neither read nor changed.
 
 **Test plan:**
@@ -338,6 +340,7 @@ skeleton as it shipped.
 **Reviewers (declared):** tqg, pg, sc, sr
 **Files affected:**
 - `apps/api/src/accounts/sign-in.service.ts`, `second-step-links.data.ts` and their tests (new)
+- `apps/api/src/accounts/accounts.data.ts` and its test (modified: the stored password hash read with the account's row locked)
 - `apps/api/src/accounts/auth.routes.ts` (modified: `POST /auth/sign-in`), `links.routes.ts` (new: `POST /links/setup/open`)
 - `apps/api/src/accounts/second-step.service.ts` (new: `sendSetupLink`, `openSetupLink`)
 - `apps/api/src/accounts/passwords.ts` (modified: `withSlot(fn)`, the slot `signIn` holds for record-first, lookup and check; inside it `signIn` calls `check`, which Task 3 built as `verify` without a slot of its own, and a test runs four sign-ins at once and sees all four answered)
@@ -346,7 +349,8 @@ skeleton as it shipped.
 
 **Acceptance criteria:**
 - A wrong address, a wrong password, and an account that is invited, withdrawn or deactivated all get `sign_in_failed`, and the dummy hash is checked for them.
-- A correct password: removes its own attempt row; ends the session the request's cookie names; for a client makes a full session and clears the address; for a practitioner with a confirmed second step makes a second-step session; for one without, makes no session, queues a setup link email and answers `setup-link-sent`.
+- A correct password: removes its own attempt row; with the account's row locked first, ends the session the request's cookie names; for a client makes a full session and clears the address; for a practitioner with a confirmed second step makes a second-step session; for one without, makes no session, queues a setup link email and answers `setup-link-sent`.
+- A password changed after it was checked and before the session is made gives `sign_in_failed` and no session: with the account's row locked, the stored hash is read again and must be the one that was checked (`decisions.md`, entry [2026-12-11][m]).
 - One password slot is taken once per sign-in, before the attempt is recorded; when none frees within 2 seconds the request is `too_many_attempts` and nothing is recorded. Four sign-ins sent at once are all answered: inside its slot `signIn` checks the password with `check`, which takes no slot of its own, and the source rules let only `accounts/passwords.ts` and `accounts/sign-in.service.ts` name `check` outside test files (`decisions.md`, entry [2026-12-11][d]).
 - The sixth attempt within 15 minutes is `too_many_attempts` for a known and an unknown address; a correct password alone does not clear a practitioner's earlier failures.
 - A setup link lasts one hour; a second sign-in within 5 minutes sends none; opening it consumes it once, gives a setup session, ends the account's other setup links, and gives `link_invalid` for a confirmed second step or an inactive account. The sign-in that sent it leaves earlier failures unchanged. The setup link is stored only as a hash, its email holds it after `#` in a `linkTo` address, and a failed send leaves the link stored and is logged by class.
@@ -369,8 +373,8 @@ skeleton as it shipped.
 
 **Acceptance criteria:**
 - `startSetup` is refused for a confirmed second step; it stores the secret encrypted, replacing an unconfirmed one, and returns the `otpauth://` address and the key text.
-- `confirmSetup` with a correct code confirms by one conditional update, stores ten new recovery codes as hashes (the earlier ones stop working), ends the account's other setup sessions and this one, and makes a full session that records the code's time; the ten codes are in the answer once and never again.
-- On the second screen: an authenticator code within one step is accepted once — also when two requests send it at once — and gives a full session with the code's time; a recovery code works once and gives a full session with no time; a wrong code is `code_not_accepted` and counts toward the address's five; the pending session is ended by a conditional update before the full one is made; success clears the address.
+- `confirmSetup` with a correct code confirms by one conditional update of the account's row — which locks that row before any session row is touched —, stores ten new recovery codes as hashes (the earlier ones stop working), ends the account's other setup sessions and this one, and makes a full session that records the code's time; the ten codes are in the answer once and never again.
+- On the second screen: an authenticator code within one step is accepted once — also when two requests send it at once — and gives a full session with the code's time; a recovery code works once and gives a full session with no time; a wrong code is `code_not_accepted` and counts toward the address's five; the pending session is ended by a conditional update, after the account's row is locked and before the full one is made; success clears the address.
 - `resetSecondStep` leaves no secret, no working recovery code and no session; the next correct password sends a setup link.
 - The captured log holds no code, recovery code, secret or address.
 
@@ -425,7 +429,7 @@ skeleton as it shipped.
 **Reviewers (declared):** tqg, pg, sc, sr
 **Files affected:**
 - `apps/api/src/accounts/account.service.ts`, `account.routes.ts` and their tests (new)
-- `apps/api/src/accounts/second-step.service.ts` (modified: `reconfirm`), `sessions.data.ts` (modified: the row lock and the atomic count), `accounts.data.ts` (modified: language and password)
+- `apps/api/src/accounts/second-step.service.ts` (modified: `reconfirm`), `sessions.data.ts` (modified: the session-row lock, taken after the account's row is locked with `lockAccount`, and the atomic count), `accounts.data.ts` (modified: language and password)
 - `apps/api/src/app.ts`, `apps/api/src/app.int.test.ts` (modified: `account.routes.ts` mounted)
 
 **Acceptance criteria:**

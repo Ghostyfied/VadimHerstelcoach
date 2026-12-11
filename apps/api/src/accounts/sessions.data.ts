@@ -47,8 +47,8 @@ export async function endOpenSession(
 
 /**
  * Ends at `at` every session of the account that has not ended, except the session `except`
- * names; answers how many it ended. Anything but a session's id excepts nothing, so that a
- * missing value can only end more sessions, never fewer.
+ * names; answers how many it ended. A value that is not a string excepts nothing, so that a
+ * missing one can only end more sessions, never fewer.
  */
 export async function endOpenSessionsOfAccount(
   ctx: OrganisationContext,
