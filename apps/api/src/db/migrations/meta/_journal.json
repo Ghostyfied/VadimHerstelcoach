@@ -36,6 +36,13 @@
       "when": 1797002528165,
       "tag": "0004_identity_functions",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797003871180,
+      "tag": "0005_sign_in_attempts_indexes",
+      "breakpoints": true
     }
   ]
 }

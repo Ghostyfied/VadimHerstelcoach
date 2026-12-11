@@ -197,6 +197,17 @@ describe('the sign-in migrations', () => {
   });
 });
 
+describe('the migration of the sign-in attempt indexes', () => {
+  it('creates the index for the count and the one for the removal of old rows, and nothing else', () => {
+    const tag = journalEntries()[5]?.tag ?? '';
+
+    expect(statementsOf(migrationText(tag))).toEqual([
+      'CREATE INDEX "sign_in_attempts_address_hash_failed_at_idx" ON "sign_in_attempts" USING btree ("address_hash","failed_at");',
+      'CREATE INDEX "sign_in_attempts_failed_at_idx" ON "sign_in_attempts" USING btree ("failed_at");',
+    ]);
+  });
+});
+
 describe('drizzle-kit generate, run after the last migration', () => {
   function snapshotOf(tag: string): DrizzleSnapshotJSON {
     const number = tag.split('_')[0] ?? '';

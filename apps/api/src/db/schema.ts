@@ -5,6 +5,7 @@ import {
   check,
   customType,
   foreignKey,
+  index,
   integer,
   type PgPolicy,
   pgPolicy,
@@ -241,5 +242,9 @@ export const signInAttempts = pgTable(
     addressHash: bytea('address_hash').notNull(),
     failedAt: time('failed_at').notNull(),
   },
-  (table) => [check('sign_in_attempts_address_hash_length', isHash(table.addressHash))],
+  (table) => [
+    check('sign_in_attempts_address_hash_length', isHash(table.addressHash)),
+    index('sign_in_attempts_address_hash_failed_at_idx').on(table.addressHash, table.failedAt),
+    index('sign_in_attempts_failed_at_idx').on(table.failedAt),
+  ],
 );
