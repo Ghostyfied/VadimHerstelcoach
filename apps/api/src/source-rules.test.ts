@@ -415,6 +415,19 @@ describe('findSourceViolations, on making an OrganisationRef (rule 4)', () => {
     expect(rulesBroken(file('db/attempts.ts', minting))).toEqual([4, 4]);
   });
 
+  it("finds the minter in the real db/identity.ts only where it is imported and where a row's own organisation is handed to it", () => {
+    const text = readFileSync(join(import.meta.dirname, 'db', 'identity.ts'), 'utf8');
+    const lines = text.split('\n').filter((line) => /\bmintOrganisationRef\b/.test(line));
+    const allowed = (line: string) =>
+      /^import \{[^}]*\} from '\.\/organisation-ref\.ts';$/.test(line) ||
+      /^\s*organisation: mintOrganisationRef\(row\.organisation_id\),$/.test(line);
+
+    // An export, an alias or a call with another value would let a caller make a reference for
+    // an organisation of its choosing.
+    expect(lines.length).toBeGreaterThan(1);
+    expect(lines.filter((line) => !allowed(line))).toEqual([]);
+  });
+
   it('reports nothing for the type and the other names imported from organisation-ref.ts', () => {
     const text = "import { type OrganisationRef, organisationIdOf } from './organisation-ref.ts';";
 

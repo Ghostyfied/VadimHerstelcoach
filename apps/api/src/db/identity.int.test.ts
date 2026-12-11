@@ -22,6 +22,8 @@ const usedAt = new Date('2026-12-11T08:10:00.000Z');
 const endedAt = new Date('2026-12-11T08:20:00.000Z');
 const secondStepAt = new Date('2026-12-11T08:30:00.000Z');
 const expiresAt = new Date('2026-12-18T08:00:00.000Z');
+// Long past on any day the tests run: a lookup returns a row whether or not it has expired.
+const expiredAt = new Date('2020-01-01T08:00:00.000Z');
 const secret = 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP';
 
 /** One organisation with one account and one row of each table an identity function reads. */
@@ -39,22 +41,27 @@ async function makeSide(variant: 'first' | 'second') {
     passwordHash: first ? '$argon2id$stored-hash-of-the-first' : null,
     ...(first ? { secondStep: { secret, confirmedAt, lastStep: 7 } } : {}),
   });
+  const expires = first ? expiresAt : expiredAt;
   const session = await makeSession(account, {
     kind: first ? 'full' : 'setup',
-    expiresAt,
+    expiresAt: expires,
     endedAt: first ? null : endedAt,
     secondStepAt: first ? secondStepAt : null,
     failedChecks: 3,
   });
-  const invitation = await makeInvitation(account, { expiresAt, usedAt, endedAt: null });
+  const invitation = await makeInvitation(account, {
+    expiresAt: expires,
+    usedAt,
+    endedAt: null,
+  });
   const passwordReset = await makePasswordReset(account, {
     createdAt: madeAt,
-    expiresAt,
+    expiresAt: expires,
     endedAt,
   });
   const secondStepLink = await makeSecondStepLink(account, {
     createdAt: madeAt,
-    expiresAt,
+    expiresAt: expires,
     usedAt: first ? null : usedAt,
   });
   return { organisation, account, session, invitation, passwordReset, secondStepLink };
@@ -145,6 +152,8 @@ const lookups: Record<string, Lookup> = {
       ['the address with a space around it', ` ${account.email} `],
       ['a string that looks like a hash', tokenHash(account.email).toString('hex')],
       ["the account's id", account.id],
+      ['the address with a NUL character in it', account.email.replace('@', '\u0000@')],
+      ['the address followed by a NUL character', `${account.email}\u0000`],
     ],
   },
   sessionByTokenHash: {
@@ -327,11 +336,29 @@ describe.each(cases)('identity.%s', (_name, lookup) => {
       },
     } as unknown as AppPool;
     const wrongKind = lookup.keyKind === 'text' ? Buffer.from('a@example.test') : 'a@example.test';
+    // A text the database cannot hold; it is of no use as a key of bytes either.
+    const withNul = 'a\u0000@example.test';
 
-    for (const key of [null, undefined, 42, {}, [], wrongKind, new Uint8Array(32)]) {
+    for (const key of [null, undefined, 42, {}, [], wrongKind, new Uint8Array(32), withNul]) {
       await expect(lookup.call(createIdentity(counting), key)).resolves.toBeNull();
     }
     expect(queries).toBe(0);
+  });
+
+  it('passes a failure of the database on as it is, and does not answer null for it', async () => {
+    const first = await makeSide('first');
+    const failure = new Error('The database could not be reached.');
+    const failing = { query: () => Promise.reject(failure) } as unknown as AppPool;
+
+    await expect(lookup.call(createIdentity(failing), lookup.key(first))).rejects.toBe(failure);
+  });
+});
+
+describe('a text with a NUL character', () => {
+  it('is refused by the database itself, which is why the address lookup does not ask it', async () => {
+    await expect(
+      workerAppPool().query('select $1::text', ['a\u0000@example.test']),
+    ).rejects.toMatchObject({ code: '22021' });
   });
 });
 
