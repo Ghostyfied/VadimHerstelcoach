@@ -45,7 +45,6 @@ export const expectedSchema: ExpectedSchema = {
   },
   columnGrants: {
     accounts: updatable(
-      'id',
       'email',
       'name',
       'role_label',

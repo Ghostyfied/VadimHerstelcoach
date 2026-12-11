@@ -82,8 +82,12 @@ export const accounts = pgTable(
     check('accounts_email_lower_case', sql`${table.email} = lower(${table.email})`),
     check('accounts_name_length', sql`char_length(${table.name}) <= 100`),
     check('accounts_name_not_blank', sql`btrim(${table.name}) <> ''`),
-    // Unicode's control characters: U+0001 to U+001F and U+007F to U+009F.
-    check('accounts_name_no_control', sql`${table.name} !~ '[\\x01-\\x1f\\x7f-\\x9f]'`),
+    // Unicode's control characters (U+0001 to U+001F, U+007F to U+009F), the line and paragraph
+    // separators, and the characters that turn the direction of text.
+    check(
+      'accounts_name_no_control',
+      sql`${table.name} !~ '[\\x01-\\x1f\\x7f-\\x9f\\u061c\\u200e\\u200f\\u2028-\\u202e\\u2066-\\u2069]'`,
+    ),
     check('accounts_role_values', sql`${table.role} in ('practitioner', 'client')`),
     check(
       'accounts_owner_practitioner',
@@ -109,6 +113,11 @@ export const accounts = pgTable(
     check(
       'accounts_second_step_confirmed',
       sql`${table.secondStepConfirmedAt} is null or ${table.secondStepSecret} is not null`,
+    ),
+    // The last accepted step belongs to a secret: clearing the secret clears it too.
+    check(
+      'accounts_second_step_counter',
+      sql`${table.secondStepLastCounter} is null or (${table.secondStepSecret} is not null and ${table.secondStepLastCounter} >= 0)`,
     ),
     isolationPolicy('accounts_isolation', table.organisationId),
   ],

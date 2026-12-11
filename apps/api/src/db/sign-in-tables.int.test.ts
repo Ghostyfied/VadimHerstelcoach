@@ -284,8 +284,46 @@ describe.each(tablesReferringToAnAccount)('$table, referring to an account', (sp
   });
 });
 
+describe('accounts, inserted by the application role', () => {
+  const invitedClient = (organisationId: string) => ({
+    organisationId,
+    email: uniqueEmail(),
+    name: 'Nieuwe Cliënt',
+    role: 'client' as const,
+    language: 'nl' as const,
+    state: 'invited' as const,
+  });
+
+  it("accepts an account for the context's own organisation", async () => {
+    const [first] = await twoOrganisations();
+
+    await inOrganisation(first, (tx) => tx.insert(accounts).values(invitedClient(first.id)));
+
+    await expect(inOrganisation(first, (tx) => idsOf(tx, 'accounts'))).resolves.toHaveLength(1);
+  });
+
+  it('cannot make an owner in an organisation that has one', async () => {
+    const [first] = await twoOrganisations();
+    await makeAccount(first, { role: 'practitioner', isOwner: true });
+
+    const refused = await refusal(
+      inOrganisation(first, (tx) =>
+        tx.insert(accounts).values({
+          ...invitedClient(first.id),
+          role: 'practitioner',
+          roleLabel: 'physio',
+          isOwner: true,
+        }),
+      ),
+    );
+
+    expect(refused).toEqual({ code: '23505', constraint: 'accounts_one_owner' });
+  });
+});
+
 describe('the application role, on the columns and rows its grants leave out', () => {
   it.each([
+    ['id', '11111111-1111-4111-8111-111111111111'],
     ['role', 'client'],
     ['is_owner', true],
     ['organisation_id', null],
@@ -440,9 +478,21 @@ describe('the checks and unique indexes of the sign-in tables', () => {
     ['a carriage return', 'Anna\rKlik hier'],
     ['a tab', 'Anna\tde Vries'],
     ['a bell', 'Anna\u0007'],
+    ['the first control character', 'Anna\u0001'],
+    ['the last C0 control character', 'Anna\u001f'],
     ['a delete', 'Anna\u007f'],
+    ['the first C1 control character', 'Anna\u0080'],
     ['a next-line control character', 'Anna\u0085Klik hier'],
     ['the last C1 control character', 'Anna\u009f'],
+    ['a line separator', 'Anna\u2028Klik hier'],
+    ['a paragraph separator', 'Anna\u2029Klik hier'],
+    ['a left-to-right embedding', 'Anna\u202a'],
+    ['a right-to-left override', 'Anna\u202e'],
+    ['a direction isolate', 'Anna\u2066'],
+    ['the end of a direction isolate', 'Anna\u2069'],
+    ['a left-to-right mark', 'Anna\u200e'],
+    ['a right-to-left mark', 'Anna\u200f'],
+    ['an Arabic letter mark', 'Anna\u061c'],
   ])('refuses a name with %s', async (_what, name) => {
     const [first] = await twoOrganisations();
 
@@ -464,13 +514,51 @@ describe('the checks and unique indexes of the sign-in tables', () => {
     });
   });
 
-  it('accepts a name with letters beyond ASCII and a character just past the control characters', async () => {
+  it.each([
+    ['letters beyond ASCII', 'Zoë Ølstad-Çelik Jr.'],
+    ['a space, the first character past the C0 control characters', 'Anna de Vries'],
+    ['a tilde, the last character before the delete', 'Anna~'],
+    ['a no-break space, the first character past the C1 control characters', 'Anna\u00a0de Vries'],
+    ['a zero-width joiner', 'Anna\u200dB'],
+    ['the character before the line separator', 'Anna\u2027B'],
+    ['the character past the right-to-left override', 'Anna\u202fB'],
+  ])('accepts a name with %s', async (_what, name) => {
     const [first] = await twoOrganisations();
 
-    const account = await makeAccount(first, { name: 'Zoë Ølstad-Çelik Jr.' });
+    const account = await makeAccount(first, { name });
 
-    expect(account.name).toBe('Zoë Ølstad-Çelik Jr.');
+    expect(account.name).toBe(name);
   });
+
+  it.each([
+    ['a client', { role: 'client' }],
+    ['a physio', { role: 'practitioner', roleLabel: 'physio' }],
+    ['a strength trainer', { role: 'practitioner', roleLabel: 'strength_trainer' }],
+    ['a technique analyst', { role: 'practitioner', roleLabel: 'technique_analyst' }],
+    ['Dutch', { language: 'nl' }],
+    ['English', { language: 'en' }],
+    ['the state invited', { state: 'invited' }],
+    ['the state active', { state: 'active' }],
+    ['the state withdrawn', { state: 'withdrawn' }],
+    ['the state deactivated', { state: 'deactivated' }],
+  ] as const)('accepts an account that is %s', async (_what, fields) => {
+    const [first] = await twoOrganisations();
+
+    const account = await makeAccount(first, fields);
+
+    expect(account).toMatchObject(fields);
+  });
+
+  it.each(['full', 'second_step', 'setup'] as const)(
+    'accepts a session of the kind %s',
+    async (kind) => {
+      const [first] = await twoOrganisations();
+
+      const session = await makeSession(await makeAccount(first), { expiresAt: inAWeek, kind });
+
+      expect(session.kind).toBe(kind);
+    },
+  );
 
   it.each([
     ['role', { role: 'admin' }, 'accounts_role_values'],
@@ -520,15 +608,70 @@ describe('the checks and unique indexes of the sign-in tables', () => {
     });
   });
 
-  it('refuses a second-step secret without its key id, and a confirmation without a secret', async () => {
+  const stored = { secondStepSecret: Buffer.alloc(60, 1), secondStepKeyId: 'local-1' };
+
+  it.each([
+    ['a secret without its key id', { secondStepSecret: stored.secondStepSecret }, 'key'],
+    ['a key id without a secret', { secondStepKeyId: stored.secondStepKeyId }, 'key'],
+    ['a confirmation without a secret', { secondStepConfirmedAt: moment }, 'confirmed'],
+    ['a last accepted step without a secret', { secondStepLastCounter: 58_846_667 }, 'counter'],
+    ['a last accepted step below zero', { ...stored, secondStepLastCounter: -1 }, 'counter'],
+  ])('refuses %s', async (_what, fields, check) => {
     const [first] = await twoOrganisations();
 
+    await expect(accountIn(first, { role: 'practitioner', ...fields })).resolves.toEqual({
+      code: '23514',
+      constraint: `accounts_second_step_${check}`,
+    });
+  });
+
+  it.each([
+    ['a secret with its key id, not yet confirmed', stored],
+    ['a confirmed secret', { ...stored, secondStepConfirmedAt: moment }],
+    [
+      'a confirmed secret with the step zero',
+      { ...stored, secondStepConfirmedAt: moment, secondStepLastCounter: 0 },
+    ],
+    [
+      'a confirmed secret with a later step',
+      { ...stored, secondStepConfirmedAt: moment, secondStepLastCounter: 58_846_667 },
+    ],
+  ])('accepts %s', async (_what, fields) => {
+    const [first] = await twoOrganisations();
+
+    const account = await makeAccount(first, { role: 'practitioner', ...fields });
+
+    expect(account).toMatchObject(fields);
+  });
+
+  it('takes the last accepted step away with the secret, in one statement', async () => {
+    const [first] = await twoOrganisations();
+    const account = await makeAccount(first, {
+      role: 'practitioner',
+      ...stored,
+      secondStepConfirmedAt: moment,
+      secondStepLastCounter: 58_846_667,
+    });
+    const clear = (columns: SQL) =>
+      inOrganisation(first, (tx) =>
+        tx.execute(sql`update accounts set ${columns} where id = ${account.id}`),
+      );
+
     await expect(
-      accountIn(first, { role: 'practitioner', secondStepSecret: Buffer.alloc(60, 1) }),
-    ).resolves.toEqual({ code: '23514', constraint: 'accounts_second_step_key' });
-    await expect(
-      accountIn(first, { role: 'practitioner', secondStepConfirmedAt: moment }),
-    ).resolves.toEqual({ code: '23514', constraint: 'accounts_second_step_confirmed' });
+      refusal(
+        clear(
+          sql`second_step_secret = null, second_step_key_id = null, second_step_confirmed_at = null`,
+        ),
+      ),
+    ).resolves.toEqual({ code: '23514', constraint: 'accounts_second_step_counter' });
+    await clear(
+      sql`second_step_secret = null, second_step_key_id = null, second_step_confirmed_at = null, second_step_last_counter = null`,
+    );
+
+    expect(await ownerRow('accounts', account.id)).toMatchObject({
+      second_step_secret: null,
+      second_step_last_counter: null,
+    });
   });
 
   it.each(['invitations', 'password_resets', 'second_step_links', 'sessions'])(

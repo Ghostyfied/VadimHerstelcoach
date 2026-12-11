@@ -18,7 +18,7 @@ CREATE TABLE "accounts" (
 	CONSTRAINT "accounts_email_lower_case" CHECK ("accounts"."email" = lower("accounts"."email")),
 	CONSTRAINT "accounts_name_length" CHECK (char_length("accounts"."name") <= 100),
 	CONSTRAINT "accounts_name_not_blank" CHECK (btrim("accounts"."name") <> ''),
-	CONSTRAINT "accounts_name_no_control" CHECK ("accounts"."name" !~ '[\x01-\x1f\x7f-\x9f]'),
+	CONSTRAINT "accounts_name_no_control" CHECK ("accounts"."name" !~ '[\x01-\x1f\x7f-\x9f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]'),
 	CONSTRAINT "accounts_role_values" CHECK ("accounts"."role" in ('practitioner', 'client')),
 	CONSTRAINT "accounts_owner_practitioner" CHECK (not "accounts"."is_owner" or "accounts"."role" = 'practitioner'),
 	CONSTRAINT "accounts_role_label_values" CHECK ("accounts"."role_label" in ('physio', 'strength_trainer', 'technique_analyst')),
@@ -26,7 +26,8 @@ CREATE TABLE "accounts" (
 	CONSTRAINT "accounts_language_values" CHECK ("accounts"."language" in ('nl', 'en')),
 	CONSTRAINT "accounts_state_values" CHECK ("accounts"."state" in ('invited', 'active', 'withdrawn', 'deactivated')),
 	CONSTRAINT "accounts_second_step_key" CHECK (("accounts"."second_step_secret" is null) = ("accounts"."second_step_key_id" is null)),
-	CONSTRAINT "accounts_second_step_confirmed" CHECK ("accounts"."second_step_confirmed_at" is null or "accounts"."second_step_secret" is not null)
+	CONSTRAINT "accounts_second_step_confirmed" CHECK ("accounts"."second_step_confirmed_at" is null or "accounts"."second_step_secret" is not null),
+	CONSTRAINT "accounts_second_step_counter" CHECK ("accounts"."second_step_last_counter" is null or ("accounts"."second_step_secret" is not null and "accounts"."second_step_last_counter" >= 0))
 );
 --> statement-breakpoint
 ALTER TABLE "accounts" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint

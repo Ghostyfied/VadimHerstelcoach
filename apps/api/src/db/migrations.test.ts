@@ -181,7 +181,7 @@ describe('the sign-in migrations', () => {
   it('grant the application role exactly its rights on the sign-in tables, every UPDATE per column', () => {
     expect(statementsOf(signInMigrations().grants)).toEqual([
       'GRANT SELECT, INSERT ON "accounts" TO "herstelcoach_app";',
-      'GRANT UPDATE ("id", "email", "name", "role_label", "language", "state", "password_hash", "second_step_secret", "second_step_key_id", "second_step_confirmed_at", "second_step_last_counter") ON "accounts" TO "herstelcoach_app";',
+      'GRANT UPDATE ("email", "name", "role_label", "language", "state", "password_hash", "second_step_secret", "second_step_key_id", "second_step_confirmed_at", "second_step_last_counter") ON "accounts" TO "herstelcoach_app";',
       'GRANT SELECT, INSERT ON "invitations" TO "herstelcoach_app";',
       'GRANT UPDATE ("used_at", "ended_at") ON "invitations" TO "herstelcoach_app";',
       'GRANT SELECT, INSERT ON "password_resets" TO "herstelcoach_app";',

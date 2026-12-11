@@ -1,5 +1,5 @@
 {
-  "id": "4af0e2cd-4cee-4781-a6e6-86b6b96b3353",
+  "id": "16d4623b-817c-4cf4-9eeb-aef3aeafd0f3",
   "prevId": "2dc8f56a-188e-48e9-817e-c1f684c6bebf",
   "version": "7",
   "dialect": "postgresql",
@@ -190,7 +190,7 @@
         },
         "accounts_name_no_control": {
           "name": "accounts_name_no_control",
-          "value": "\"accounts\".\"name\" !~ '[\\x01-\\x1f\\x7f-\\x9f]'"
+          "value": "\"accounts\".\"name\" !~ '[\\x01-\\x1f\\x7f-\\x9f\\u061c\\u200e\\u200f\\u2028-\\u202e\\u2066-\\u2069]'"
         },
         "accounts_role_values": {
           "name": "accounts_role_values",
@@ -223,6 +223,10 @@
         "accounts_second_step_confirmed": {
           "name": "accounts_second_step_confirmed",
           "value": "\"accounts\".\"second_step_confirmed_at\" is null or \"accounts\".\"second_step_secret\" is not null"
+        },
+        "accounts_second_step_counter": {
+          "name": "accounts_second_step_counter",
+          "value": "\"accounts\".\"second_step_last_counter\" is null or (\"accounts\".\"second_step_secret\" is not null and \"accounts\".\"second_step_last_counter\" >= 0)"
         }
       },
       "isRLSEnabled": true
