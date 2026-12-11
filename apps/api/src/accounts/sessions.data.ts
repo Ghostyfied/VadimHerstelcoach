@@ -1,0 +1,70 @@
+import { and, eq, isNull, ne } from 'drizzle-orm';
+import type { OrganisationContext } from '../db/database.ts';
+import { sessions } from '../db/schema.ts';
+
+type SessionRow = typeof sessions.$inferSelect;
+
+export type NewSessionRow = {
+  readonly accountId: string;
+  readonly tokenHash: Buffer;
+  readonly kind: SessionRow['kind'];
+  readonly expiresAt: Date;
+  readonly secondStepAt: Date | null;
+};
+
+/** Inserts a session of the organisation `organisationId` and returns its id. */
+export async function insertSession(
+  ctx: OrganisationContext,
+  organisationId: string,
+  session: NewSessionRow,
+): Promise<{ id: string }> {
+  const [row] = await ctx.tx
+    .insert(sessions)
+    .values({ organisationId, ...session })
+    .returning({ id: sessions.id });
+  if (row === undefined) {
+    throw new Error('The session was not stored.');
+  }
+  return row;
+}
+
+/**
+ * Ends the session at `at` unless it has already ended; true when this call ended it. A session
+ * that had ended keeps its first end.
+ */
+export async function endOpenSession(
+  ctx: OrganisationContext,
+  sessionId: string,
+  at: Date,
+): Promise<boolean> {
+  const rows = await ctx.tx
+    .update(sessions)
+    .set({ endedAt: at })
+    .where(and(eq(sessions.id, sessionId), isNull(sessions.endedAt)))
+    .returning({ id: sessions.id });
+  return rows.length === 1;
+}
+
+/**
+ * Ends at `at` every session of the account that has not ended, except the session `except`
+ * names; answers how many it ended.
+ */
+export async function endOpenSessionsOfAccount(
+  ctx: OrganisationContext,
+  accountId: string,
+  at: Date,
+  except?: string,
+): Promise<number> {
+  const rows = await ctx.tx
+    .update(sessions)
+    .set({ endedAt: at })
+    .where(
+      and(
+        eq(sessions.accountId, accountId),
+        isNull(sessions.endedAt),
+        except === undefined ? undefined : ne(sessions.id, except),
+      ),
+    )
+    .returning({ id: sessions.id });
+  return rows.length;
+}
