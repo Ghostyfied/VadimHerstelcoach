@@ -143,18 +143,20 @@ skeleton as it shipped.
 
 ## Task 5: The mailer and the three emails
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
 **Class:** C3 +security
 **Reviewers (declared):** tqg, pg, sc, sr
+**Cost:** class=C3+security · reviewers=tqg,pg,sc,sr · promotions=0 · waivers=0 · dispatches=9 · runtime=21m
 **Files affected:**
 - `apps/api/src/mail/mailer.ts`, `templates.ts` and their tests (new)
+- `apps/api/src/config.ts` (modified: the check on a bare address is exported, for the mailer's check on a recipient)
 - `packages/shared/src/translations/nl.json`, `en.json` (modified: email texts)
 - `apps/api/test-support/outbox.ts` (new: `readOutbox`); `apps/api/package.json`, `pnpm-lock.yaml` (modified: `nodemailer`, `smtp-server` as a development dependency)
 
 **Acceptance criteria:**
-- Each of the three templates is produced in Dutch and English and contains only its fixed text, the recipient's name and the link, as plain text.
+- Each of the three templates is produced in Dutch and English and contains only its fixed text, the recipient's name and the link, as plain text; the name is put in on one line, and the recipient's address stands in for a name that shows nothing (`decisions.md`, entry [2026-12-11][f]).
 - `fileMailer` appends one JSON object per email to `outbox.jsonl`; `readOutbox` reads them back.
-- `smtpMailer` sends a single-part plain-text message to an in-process SMTP server; with nothing listening it returns `false` and logs the error's class only; its timeouts are 10 seconds and, in production settings, it requires TLS unless `SMTP_SECURE` is set.
+- `smtpMailer` sends a single-part plain-text message to an in-process SMTP server; with nothing listening it returns `false` and logs the error's class and nodemailer's short code only; its timeouts are 10 seconds, a whole send has a deadline of 30 seconds and, in production settings, it requires TLS unless `SMTP_SECURE` is set. Neither mailer throws, and neither sends to a `to` that is not one bare address.
   - Verification: none — the contract source is nodemailer's SMTP documentation and the observed values in `spec.md` (Research findings, Email); the in-process server stands in for a real one.
 
 **Test plan:**

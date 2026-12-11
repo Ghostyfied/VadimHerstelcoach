@@ -76,7 +76,7 @@ should not.
 
 **Email**
 
-35. Invitation, password-reset and second-step setup emails are built from fixed Dutch and English templates in the recipient's language. They contain the recipient's name, the link and fixed text only. Locally they are delivered to the mail viewer; the mail server is set through the environment file.
+35. Invitation, password-reset and second-step setup emails are built from fixed Dutch and English templates in the recipient's language. They contain the recipient's name (or the recipient's address, where the name shows nothing), the link and fixed text only. Locally they are delivered to the mail viewer; the mail server is set through the environment file.
 
 **Owner actions**
 
