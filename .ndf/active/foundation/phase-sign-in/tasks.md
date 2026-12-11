@@ -98,9 +98,10 @@ skeleton as it shipped.
 
 ## Task 3: Passwords — rules, list, hashing
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
 **Class:** C3 +security
 **Reviewers (declared):** tqg, pg, sc, sr
+**Cost:** class=C3+security · reviewers=tqg,pg,sc,sr · promotions=0 · waivers=0 · dispatches=10 · runtime=18m
 **Files affected:**
 - `apps/api/src/accounts/passwords.rules.ts`, `passwords.ts`, `common-passwords.txt` and the tests of the first two (new)
 - `THIRD-PARTY-NOTICES.md` (new); `apps/api/package.json`, `pnpm-lock.yaml` (modified: `@node-rs/argon2`)
@@ -327,13 +328,14 @@ skeleton as it shipped.
 - `apps/api/src/accounts/sign-in.service.ts`, `second-step-links.data.ts` and their tests (new)
 - `apps/api/src/accounts/auth.routes.ts` (modified: `POST /auth/sign-in`), `links.routes.ts` (new: `POST /links/setup/open`)
 - `apps/api/src/accounts/second-step.service.ts` (new: `sendSetupLink`, `openSetupLink`)
-- `apps/api/src/accounts/passwords.ts` (modified: `withSlot(fn)`, the slot `signIn` holds for record-first, lookup and check)
+- `apps/api/src/accounts/passwords.ts` (modified: `withSlot(fn)`, the slot `signIn` holds for record-first, lookup and check; inside it `signIn` calls `check`, which Task 3 built as `verify` without a slot of its own, and a test runs four sign-ins at once and sees all four answered)
 - `apps/api/src/app.ts`, `apps/api/src/app.int.test.ts` (modified: `links.routes.ts` mounted)
+- `apps/api/test-support/source-rules.ts`, `apps/api/src/source-rules.test.ts` (modified: `check` of `accounts/passwords.ts` named only there and in `accounts/sign-in.service.ts`, with an example)
 
 **Acceptance criteria:**
 - A wrong address, a wrong password, and an account that is invited, withdrawn or deactivated all get `sign_in_failed`, and the dummy hash is checked for them.
 - A correct password: removes its own attempt row; ends the session the request's cookie names; for a client makes a full session and clears the address; for a practitioner with a confirmed second step makes a second-step session; for one without, makes no session, queues a setup link email and answers `setup-link-sent`.
-- One password slot is taken once per sign-in, before the attempt is recorded; when none frees within 2 seconds the request is `too_many_attempts` and nothing is recorded.
+- One password slot is taken once per sign-in, before the attempt is recorded; when none frees within 2 seconds the request is `too_many_attempts` and nothing is recorded. Four sign-ins sent at once are all answered: inside its slot `signIn` checks the password with `check`, which takes no slot of its own, and the source rules let only `accounts/passwords.ts` and `accounts/sign-in.service.ts` name `check` outside test files (`decisions.md`, entry [2026-12-11][d]).
 - The sixth attempt within 15 minutes is `too_many_attempts` for a known and an unknown address; a correct password alone does not clear a practitioner's earlier failures.
 - A setup link lasts one hour; a second sign-in within 5 minutes sends none; opening it consumes it once, gives a setup session, ends the account's other setup links, and gives `link_invalid` for a confirmed second step or an inactive account. The sign-in that sent it leaves earlier failures unchanged. The setup link is stored only as a hash, its email holds it after `#` in a `linkTo` address, and a failed send leaves the link stored and is logged by class.
 - The routes take tokens and addresses only in the body; the captured log holds no address, password or token.
@@ -376,7 +378,7 @@ skeleton as it shipped.
 
 **Acceptance criteria:**
 - Inspect answers name and language for a valid token and `link_invalid` otherwise, using nothing up.
-- Accept checks the new password's rules (`invalid_input`, `password_too_common`), sets the cookie of the session the service made, and answers `next: home` for a client and `next: setup` for a practitioner.
+- Accept checks the new password's rules (`invalid_input` — also for a text that is not well-formed Unicode, such as a lone surrogate — and `password_too_common`), sets the cookie of the session the service made, and answers `next: home` for a client and `next: setup` for a practitioner.
 - Both are public, pass the cross-site check, and take the token only in the body; the captured log holds no token or password.
 
 **Test plan:**
@@ -396,7 +398,7 @@ skeleton as it shipped.
 
 **Acceptance criteria:**
 - The request answers 202 with no body for a known and an unknown address, at the same speed; its work runs on the queue: for an active account with no link in the last 5 minutes it makes a 1-hour link and sends the email; two requests at once send one.
-- Completing checks the token before hashing; refuses a new password that is too short, too long or common; consumes the link once; sets the password; ends the account's other links and all its sessions; clears the address's failed attempts — also while the address is blocked; does nothing for an invited, withdrawn or deactivated account. A new request leaves an earlier link working.
+- Completing checks the token before hashing; refuses a new password that is too short, too long, not well-formed Unicode (all three `invalid_input`) or common; consumes the link once; sets the password; ends the account's other links and all its sessions; clears the address's failed attempts — also while the address is blocked; does nothing for an invited, withdrawn or deactivated account. A new request leaves an earlier link working.
 - A second organisation's links are neither read nor changed; the reset token is stored only as a hash and its email holds it after `#`; a failed send leaves the link stored and is logged by class; the captured log holds no address, password or token.
 
 **Test plan:**
@@ -416,7 +418,7 @@ skeleton as it shipped.
 
 **Acceptance criteria:**
 - `GET /me` gives name, role, owner mark and language for a full session and `not_signed_in` without one; `PUT /me/language` changes the language of the next answer and the next email.
-- `POST /me/password` refuses a new password that is too short, too long or common; with the right current password it sets a valid new one, ends the other sessions and the open reset links, and leaves the wrong-answer count as it is; a wrong current password is `current_password_wrong`.
+- `POST /me/password` refuses a new password that is too short, too long, not well-formed Unicode (all three `invalid_input`) or common; with the right current password it sets a valid new one, ends the other sessions and the open reset links, and leaves the wrong-answer count as it is; a wrong current password is `current_password_wrong`.
 - `POST /me/reconfirm` for the owner: a correct code sets `second_step_at`, is refused when sent again, and sets the count to zero; a recovery code or a wrong code counts; a caller who is not the owner is `not_allowed`.
 - Wrong answers from both routes share one count on the session; the fifth ends the session and is answered `not_signed_in`; ten wrong answers sent at once check at most five before the session ends. The captured log holds no password or code.
 

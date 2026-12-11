@@ -89,7 +89,8 @@ export async function hash(password: string): Promise<string> {
 /**
  * Whether `password` matches `stored`, checked in a slot of its own. With no stored hash the
  * dummy hash is checked and the answer is false. A stored string that is not a hash this server
- * makes is a wrong password. Rejects with `TooManyAttemptsError` only when no slot frees in time.
+ * makes is a wrong password. Rejects with `TooManyAttemptsError` when no slot frees in time, and
+ * with the library's own error when it fails for another reason than a malformed stored string.
  */
 export function verify(stored: string | null, password: string): Promise<boolean> {
   return passwordSlots.run(() => check(stored, password));
