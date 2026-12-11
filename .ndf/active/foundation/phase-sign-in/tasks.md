@@ -283,7 +283,8 @@ skeleton as it shipped.
 
 ## Task 11: Session resolution, the gate and the signed-in person
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
+**Cost:** class=C3+security · reviewers=tqg,pg,sc,sr · promotions=0 · waivers=0 · dispatches=10 · runtime=n/a
 **Class:** C3 +security
 **Reviewers (declared):** tqg, pg, sc, sr
 **Files affected:**
@@ -292,14 +293,16 @@ skeleton as it shipped.
 - `apps/api/test-support/hono-routes.ts` (modified: the number of handlers on every path)
 - `apps/api/src/accounts/auth.routes.ts` (new: `GET /auth/session`, `POST /auth/sign-out`)
 - `apps/api/test-support/sign-in.ts` (new: `signInAs`), `apps/api/test-support/source-rules.ts` and `apps/api/src/source-rules.test.ts` (modified: `makeActor` named only in `access/actor.ts`, `http/session.ts` and test files, and no cast to `Actor`, with examples)
-- `apps/api/src/app.ts`, `apps/api/src/app.int.test.ts` (modified: the account routes mounted; the registry test lists them)
+- `apps/api/src/app.ts`, `apps/api/src/app.int.test.ts` (modified: the account routes mounted, and `appRouteSets` exported for the test over every route's kind; the registry test lists them)
 - `apps/api/src/http/session-kinds.int.test.ts` (new)
+- `apps/api/src/access/tokens.ts` and its test (new: `newToken` and `tokenHash`, moved from `accounts/hashing.ts`, and `isTokenText`); `apps/api/src/accounts/hashing.ts` and its test, `sessions.service.ts`, `apps/api/test-support/factories.ts` and four test files (modified: the import of the moved functions)
+- `apps/api/src/http/session.int.test.ts`, `apps/api/src/accounts/auth.routes.int.test.ts` (new), `apps/api/src/http/create-app.test.ts`, `routes.test.ts` (modified)
 
 **Acceptance criteria:**
-- The cookie is written as `__Host-session` with `HttpOnly`, `Secure`, `SameSite=Lax`, `Path=/` and a `Max-Age` equal to the session's remaining life; sign-out ends the session and sends the cleared cookie under the same name.
-- A route registered with `full`, `secondStep`, `setup` or `anySession` receives what `design.md` (Session resolution and the gate) says, and is answered `not_signed_in` before its handler runs for any other session or none.
+- The cookie is written as `__Host-session` with `HttpOnly`, `Secure`, `SameSite=Lax`, `Path=/` and a `Max-Age` equal to the session's remaining life in whole seconds, rounded down, and 0 when nothing is left; sign-out ends the session and sends the cleared cookie under the same name.
+- A route registered with `full`, `secondStep`, `setup` or `anySession` receives what `design.md` (Session resolution and the gate) says — the session of its kind, and the dependencies of its kind, frozen: none but a public route is handed `identity`, and a `full` or `anySession` route is not handed `attempts` — and is answered `not_signed_in` before its handler runs for any other session or none.
 - A test lists every registered route that is not public, calls each with a second-step and a setup session, and expects a refusal except for the routes registered for that kind.
-- `GET /auth/session` gives the kind for each session; `authorise.owner` gives an `OwnerScope` for the owner and `not_allowed` for anyone else; an `Actor` is made only by `makeActor` of `access/actor.ts` — its constructor refuses every other caller at run time — and `isActor`, which tests for the class's `#` private field with `in`, refuses an object cast to the type where `authorise` and the gate use it; outside test files, the source rules let only `access/actor.ts` and `http/session.ts` name `makeActor`, and fail a cast to `Actor`.
+- `GET /auth/session` gives the kind for each session; `authorise.owner` gives an `OwnerScope` for the owner and `not_allowed` for anyone else, and `isOwnerScope` tells the scope it gave from a copy or an object written out with its fields, which the compiler refuses as well; an `Actor` is made only by `makeActor` of `access/actor.ts` — its constructor refuses every other caller at run time — and `isActor`, which tests for the class's `#` private field with `in`, refuses an object cast to the type where `authorise` and the gate use it; outside test files, the source rules let only `access/actor.ts` and `http/session.ts` name `makeActor`, and fail a cast to `Actor`.
 
 **Test plan:**
 - Integration: sessions made by the factory, through the in-process app.
