@@ -32,5 +32,19 @@
     "password_too_common": "This password is used too often. Choose a different password.",
     "unexpected": "Something went wrong. Please try again.",
     "unreachable": "The server cannot be reached. Check your connection and try again."
+  },
+  "emails": {
+    "invitation": {
+      "subject": "Your invitation to Herstelcoach",
+      "body": "Hello {{name}},\n\nYou have been invited to Herstelcoach. Open this link to choose your password:\n\n{{link}}\n\nThe link works once, for 7 days. If you did not expect this email, you can ignore it.\n"
+    },
+    "password-reset": {
+      "subject": "Reset your Herstelcoach password",
+      "body": "Hello {{name}},\n\nSomeone asked to reset the password of your Herstelcoach account. Open this link to choose a new password:\n\n{{link}}\n\nThe link works once, for one hour. If you did not ask for this, you can ignore this email; your password stays as it is.\n"
+    },
+    "second-step-setup": {
+      "subject": "Set up the second step for Herstelcoach",
+      "body": "Hello {{name}},\n\nYou signed in to Herstelcoach with your password. Before you can continue, set up the second step with an authenticator app. Open this link to do so:\n\n{{link}}\n\nThe link works once, for one hour. If you did not just sign in, someone else knows your password: reset it from the sign-in page.\n"
+    }
   }
 }

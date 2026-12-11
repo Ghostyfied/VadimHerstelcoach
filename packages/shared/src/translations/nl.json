@@ -32,5 +32,19 @@
     "password_too_common": "Dit wachtwoord wordt te vaak gebruikt. Kies een ander wachtwoord.",
     "unexpected": "Er ging iets mis. Probeer het opnieuw.",
     "unreachable": "De server is niet bereikbaar. Controleer je verbinding en probeer het opnieuw."
+  },
+  "emails": {
+    "invitation": {
+      "subject": "Je uitnodiging voor Herstelcoach",
+      "body": "Hallo {{name}},\n\nJe bent uitgenodigd voor Herstelcoach. Open deze link om je wachtwoord te kiezen:\n\n{{link}}\n\nDe link werkt één keer, 7 dagen lang. Had je deze e-mail niet verwacht? Dan kun je hem negeren.\n"
+    },
+    "password-reset": {
+      "subject": "Je wachtwoord voor Herstelcoach opnieuw instellen",
+      "body": "Hallo {{name}},\n\nIemand heeft gevraagd het wachtwoord van je Herstelcoach-account opnieuw in te stellen. Open deze link om een nieuw wachtwoord te kiezen:\n\n{{link}}\n\nDe link werkt één keer, een uur lang. Heb je dit niet gevraagd? Dan kun je deze e-mail negeren; je wachtwoord blijft zoals het is.\n"
+    },
+    "second-step-setup": {
+      "subject": "Stel de tweede stap in voor Herstelcoach",
+      "body": "Hallo {{name}},\n\nJe hebt met je wachtwoord ingelogd bij Herstelcoach. Voordat je verder kunt, stel je de tweede stap in met een authenticator-app. Open deze link om dat te doen:\n\n{{link}}\n\nDe link werkt één keer, een uur lang. Heb je net niet ingelogd? Dan kent iemand anders je wachtwoord: stel het opnieuw in vanaf de inlogpagina.\n"
+    }
   }
 }
