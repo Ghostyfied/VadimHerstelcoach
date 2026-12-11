@@ -1,4 +1,4 @@
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import type { OrganisationContext } from '../db/database.ts';
 import type { HostContext } from '../db/host-context.ts';
 import { accounts } from '../db/schema.ts';
@@ -15,26 +15,35 @@ export type NewAccountRow = {
   readonly isOwner: boolean;
 };
 
+/** An account as it stands with its row locked. */
+export type LockedAccount = {
+  readonly organisationId: string;
+  readonly state: AccountRow['state'];
+  readonly role: AccountRow['role'];
+  readonly isOwner: boolean;
+  readonly secondStepConfirmed: boolean;
+  /** The stored password hash, for a caller that must see it unchanged since it was checked. */
+  readonly passwordHash: string | null;
+};
+
 /**
- * The account's organisation, state, role and owner mark, with its row locked until the
- * transaction ends; null when there is no account with this id that the context may read. Under
- * a host context that is any organisation's account: the caller compares the organisation.
+ * The account's organisation, state, role, owner mark, whether its second step is confirmed, and
+ * its stored password hash, with its row locked until the transaction ends; null when there is no
+ * account with this id that the context may read. Under a host context that is any
+ * organisation's account: the caller compares the organisation.
  */
 export async function lockAccount(
   ctx: OrganisationContext | HostContext,
   accountId: string,
-): Promise<{
-  organisationId: string;
-  state: AccountRow['state'];
-  role: AccountRow['role'];
-  isOwner: boolean;
-} | null> {
+): Promise<LockedAccount | null> {
   const [row] = await ctx.tx
     .select({
       organisationId: accounts.organisationId,
       state: accounts.state,
       role: accounts.role,
       isOwner: accounts.isOwner,
+      secondStepConfirmed: sql<boolean>`${accounts.secondStepConfirmedAt} is not null`,
+      passwordHash: accounts.passwordHash,
     })
     .from(accounts)
     .where(eq(accounts.id, accountId))

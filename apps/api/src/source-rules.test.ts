@@ -11,12 +11,14 @@ import {
   hostContextFile,
   mayCastToAppPool,
   mayHoldOrganisationSetting,
+  mayNameCheck,
   mayNameMakeActor,
   mayNameMintOrganisationRef,
   mayNameOpenHostContext,
   mayNotReadTheDatabaseClock,
   organisationRefFile,
   ownerPool,
+  passwordsFile,
   type SourceFile,
 } from '../test-support/source-rules.ts';
 
@@ -144,6 +146,8 @@ describe('the source rules, on the files under apps/api/src', () => {
     ...mayNameMakeActor,
     hostContextFile,
     ...mayNameOpenHostContext,
+    passwordsFile,
+    ...mayNameCheck,
   ];
 
   it.each(pathsNamed)('reads %s, which a rule names', (path) => {
@@ -161,6 +165,7 @@ describe('the source rules, on the files under apps/api/src', () => {
     [organisationRefFile, 'mintOrganisationRef'],
     [actorFile, 'makeActor'],
     [hostContextFile, 'openHostContext'],
+    [passwordsFile, 'check'],
   ])('finds %s exporting %s, which its rule is about', (path, name) => {
     const text = files.find((source) => source.path === `apps/api/src/${path}`)?.text ?? '';
 
@@ -872,6 +877,64 @@ describe('findSourceViolations, on opening a host context (rule 11)', () => {
   });
 });
 
+describe('findSourceViolations, on checking a password without a slot (rule 12)', () => {
+  it('lets accounts/passwords.ts and accounts/sign-in.service.ts name check of passwords.ts, and no other file', () => {
+    expect(passwordsFile).toBe('accounts/passwords.ts');
+    expect(mayNameCheck).toEqual(['accounts/passwords.ts', 'accounts/sign-in.service.ts']);
+  });
+
+  it.each([
+    ['check imported', "import { check } from './passwords.ts';"],
+    ['check imported beside other names', "import { hash, check, verify } from './passwords.ts';"],
+    ['check imported under another name', "import { check as quietly } from './passwords.ts';"],
+    [
+      'check imported over several lines',
+      "import {\n  commonPasswords,\n  check,\n} from './passwords.ts';",
+    ],
+    ['check imported as a type', "import { type check } from './passwords.ts';"],
+    ['check passed on', "export { check } from './passwords.ts';"],
+    ['check passed on under another name', "export { check as quietly } from './passwords.ts';"],
+    ['passwords.ts taken as a whole', "import * as passwords from './passwords.ts';"],
+    ['passwords.ts passed on as a whole', "export * from './passwords.ts';"],
+  ])('reports %s outside those two files', (_what, text) => {
+    expect(rulesBroken(file('accounts/account.service.ts', text))).toEqual([12]);
+  });
+
+  it.each([
+    ['cli/setup.ts', '../accounts/passwords.ts'],
+    ['accounts/inner/reset.service.ts', '../../accounts/passwords.ts'],
+    ['accounts/inner/reset.service.ts', '../passwords'],
+  ])('reports check imported into %s from %s', (path, module) => {
+    expect(rulesBroken(file(path, `import { check } from '${module}';`))).toEqual([12]);
+  });
+
+  it.each(['accounts/passwords.ts', 'accounts/sign-in.service.ts'])(
+    'reports nothing for check of passwords.ts in %s',
+    (path) => {
+      const text = [
+        "import { check, withSlot } from './passwords.ts';",
+        'export async function check(stored: string | null, password: string): Promise<boolean> {',
+        'const correct = await check(stored, password);',
+      ].join('\n');
+
+      expect(rulesBroken(file(path, text))).toEqual([]);
+    },
+  );
+
+  it.each([
+    [
+      'other names of passwords.ts',
+      "import { commonPasswords, hash, verify } from './passwords.ts';",
+    ],
+    ['a name that starts with check', "import { checkNewPassword } from './passwords.rules.ts';"],
+    ['a check of another module', "import { check } from './codes.rules.ts';"],
+    ['the word check in code', 'const check = (value: string) => value.length > 0;\ncheck(text);'],
+    ['the word check in a comment', '// check the address before it is stored'],
+  ])('reports nothing for %s', (_what, text) => {
+    expect(rulesBroken(file('accounts/account.service.ts', text))).toEqual([]);
+  });
+});
+
 describe('findSourceViolations, on test files', () => {
   const errors = file('errors.ts', 'export class NotFoundError extends Error {}');
 
@@ -899,6 +962,7 @@ describe('findSourceViolations, on test files', () => {
     ['as Actor (rule 10)', 'return value as Actor;'],
     ['openHostContext (rule 11)', 'await openHostContext(workerOwnerPool(), run);'],
     ['as HostContext (rule 11)', 'return value as HostContext;'],
+    ['check of passwords.ts (rule 12)', "import { check } from '../accounts/passwords.ts';"],
   ])('reports nothing for %s', (_what, text) => {
     expect(rulesBroken(file('http/routes.test.ts', text))).toEqual([]);
     expect(rulesBroken(file('http/routes.int.test.ts', text))).toEqual([]);

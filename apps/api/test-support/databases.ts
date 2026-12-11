@@ -114,7 +114,7 @@ export async function untilALockIsAwaited(settled: () => boolean): Promise<void>
  * test compares before and after to show that an organisation's rows were left as they were.
  */
 export async function ownerRows(
-  table: 'accounts' | 'invitations' | 'sessions',
+  table: 'accounts' | 'invitations' | 'second_step_links' | 'sessions',
   organisation: { readonly id: string },
 ): Promise<Record<string, unknown>[]> {
   const { rows } = await workerOwnerPool().query(

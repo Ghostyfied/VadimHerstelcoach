@@ -1,0 +1,832 @@
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { errorEnvelopeSchema, signInResponseSchema } from '@herstelcoach/shared';
+import { verify as argon2Verify } from '@node-rs/argon2';
+import { sql } from 'drizzle-orm';
+import { Pool } from 'pg';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { type TestClock, testClock } from '../../test-support/clock.ts';
+import {
+  ownerRows,
+  untilALockIsAwaited,
+  workerAppPool,
+  workerAppUrl,
+  workerDatabase,
+  workerOwnerPool,
+} from '../../test-support/databases.ts';
+import { testDependencies } from '../../test-support/dependencies.ts';
+import {
+  type AccountOptions,
+  makeAccount,
+  type Organisation,
+  twoOrganisations,
+} from '../../test-support/factories.ts';
+import { captureLog } from '../../test-support/log-capture.ts';
+import { readOutbox } from '../../test-support/outbox.ts';
+import { signInAs } from '../../test-support/sign-in.ts';
+import { tokenHash } from '../access/tokens.ts';
+import { buildApp } from '../app.ts';
+import { type Background, createBackground } from '../background.ts';
+import { createAttemptStore } from '../db/attempts.ts';
+import type { Database } from '../db/database.ts';
+import { createIdentity } from '../db/identity.ts';
+import type { HandlerSettings, RouteDependencies } from '../http/routes.ts';
+import type { Log } from '../log.ts';
+import { fileMailer } from '../mail/mailer.ts';
+import { addressHash } from './hashing.ts';
+import { passwordSlots } from './passwords.ts';
+
+// The library's own check, counted: which stored hash each sign-in checked, and how often.
+vi.mock('@node-rs/argon2', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@node-rs/argon2')>();
+  return { ...actual, verify: vi.fn(actual.verify) };
+});
+
+const config: HandlerSettings = {
+  appEnv: 'test',
+  publicBaseUrl: 'http://localhost:5173',
+  secondStepKey: { id: 'not-used', key: Buffer.alloc(32, 1) },
+  addressHashKey: Buffer.alloc(32, 2),
+};
+
+const moment = new Date('2026-12-11T09:00:00.000Z');
+const minute = 60_000;
+const password = 'paars-konijn-zingt-41';
+const wrongPassword = 'groen-paard-danst-17';
+const fromOwnApp = { 'Content-Type': 'application/json', Origin: config.publicBaseUrl };
+const confirmedSecondStep = {
+  secret: 'JBSWY3DPEHPK3PXP',
+  confirmedAt: new Date('2026-12-01T09:00:00.000Z'),
+};
+
+const directories: string[] = [];
+const pools: Pool[] = [];
+
+beforeEach(() => {
+  vi.mocked(argon2Verify).mockClear();
+});
+
+afterEach(async () => {
+  await Promise.all(pools.splice(0).map((pool) => pool.end()));
+  await Promise.all(directories.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
+});
+
+async function temporaryDirectory(): Promise<string> {
+  const dir = await mkdtemp(join(tmpdir(), 'sign-in-test-'));
+  directories.push(dir);
+  return dir;
+}
+
+/** A real attempt store on the application role, whose statements give up a lock wait after 200 ms. */
+function impatientAttemptStore() {
+  const pool = new Pool({ connectionString: workerAppUrl(), options: '-c lock_timeout=200' });
+  pools.push(pool);
+  return createAttemptStore(pool);
+}
+
+/** The real database, giving up a wait for a lock after 200 ms instead of waiting on. */
+const impatientDatabase: Database = {
+  ...workerDatabase(),
+  inOrganisation: (source, fn) =>
+    workerDatabase().inOrganisation(source, async (ctx) => {
+      await ctx.tx.execute(sql`set local lock_timeout = '200ms'`);
+      return fn(ctx);
+    }),
+};
+
+type Parts = Partial<Pick<RouteDependencies, 'db' | 'identity' | 'attempts' | 'mailer'>> & {
+  readonly background?: (log: Log) => Background;
+};
+
+/** The app on this worker's database, with a real attempt store, file mailer and queue. */
+async function setUp(clock: TestClock, parts: Parts = {}) {
+  const capture = captureLog();
+  const outbox = await temporaryDirectory();
+  const { background, ...rest } = parts;
+  const deps = testDependencies({
+    config,
+    db: workerDatabase(),
+    log: capture.log,
+    clock,
+    identity: createIdentity(workerAppPool()),
+    attempts: createAttemptStore(workerAppPool()),
+    mailer: fileMailer(outbox, capture.log),
+    ...(background === undefined ? {} : { background: background(capture.log) }),
+    ...rest,
+  });
+  const { app } = buildApp(deps);
+  return {
+    capture,
+    deps,
+    outbox,
+    signIn: async (body: unknown, cookie?: string, headers: Record<string, string> = fromOwnApp) =>
+      app.request('/api/auth/sign-in', {
+        method: 'POST',
+        headers: { ...headers, ...(cookie === undefined ? {} : { Cookie: cookie }) },
+        body: typeof body === 'string' ? body : JSON.stringify(body),
+      }),
+    session: (cookie: string) => app.request('/api/auth/session', { headers: { Cookie: cookie } }),
+  };
+}
+
+async function codeOf(response: Response): Promise<string> {
+  return errorEnvelopeSchema.parse(await response.json()).error.code;
+}
+
+async function nextOf(response: Response): Promise<string> {
+  return signInResponseSchema.parse(await response.json()).next;
+}
+
+/** The session token a response's cookie carries. */
+function cookieTokenOf(response: Response): string {
+  const match = /^__Host-session=([^;]+);/.exec(response.headers.get('Set-Cookie') ?? '');
+  if (match?.[1] === undefined) {
+    throw new Error('The response sets no session cookie.');
+  }
+  return match[1];
+}
+
+/** The failed attempts counted for `email`, in whatever spelling. */
+async function attemptsFor(email: string): Promise<{ id: string; failed_at: Date }[]> {
+  const { rows } = await workerOwnerPool().query<{ id: string; failed_at: Date }>(
+    'select id, failed_at from sign_in_attempts where address_hash = $1 order by failed_at',
+    [addressHash(email, config.addressHashKey)],
+  );
+  return rows;
+}
+
+/** Signs in with a wrong password `times` times, the clock a millisecond on after each. */
+async function failTimes(
+  routes: Awaited<ReturnType<typeof setUp>>,
+  clock: TestClock,
+  email: string,
+  times: number,
+) {
+  for (let attempt = 0; attempt < times; attempt += 1) {
+    const response = await routes.signIn({ email, password: wrongPassword });
+    expect(await codeOf(response)).toBe('sign_in_failed');
+    clock.advance(1);
+  }
+}
+
+/** Every session and setup link of an organisation, as the owner sees them. */
+async function rowsOf(organisation: Organisation) {
+  return {
+    second_step_links: await ownerRows('second_step_links', organisation),
+    sessions: await ownerRows('sessions', organisation),
+  };
+}
+
+/** An active account of the first of two organisations, with the test's password. */
+async function personWith(fields: AccountOptions = {}) {
+  const [first, second] = await twoOrganisations();
+  const account = await makeAccount(first, {
+    email: 'kim@example.test',
+    name: 'Kim Proef',
+    language: 'en',
+    password,
+    ...fields,
+  });
+  return { first, second, account };
+}
+
+describe('POST /api/auth/sign-in, with a correct password', () => {
+  it("gives a client a full session and its cookie, and removes the address's failed attempts", async () => {
+    const { first, second, account } = await personWith({ role: 'client' });
+    await signInAs(second, 'client', { clock: testClock(moment) });
+    const before = await rowsOf(second);
+    const clock = testClock(moment);
+    const routes = await setUp(clock);
+    await failTimes(routes, clock, account.email, 2);
+    expect(await attemptsFor(account.email)).toHaveLength(2);
+
+    const response = await routes.signIn({ email: account.email, password });
+
+    expect(response.status).toBe(200);
+    expect(await nextOf(response)).toBe('home');
+    const token = cookieTokenOf(response);
+    expect(response.headers.get('Set-Cookie')).toBe(
+      `__Host-session=${token}; Max-Age=7776000; Path=/; HttpOnly; Secure; SameSite=Lax`,
+    );
+    expect(await ownerRows('sessions', first)).toEqual([
+      expect.objectContaining({
+        account_id: account.id,
+        kind: 'full',
+        token_hash: tokenHash(token),
+        expires_at: new Date('2027-03-11T09:00:00.002Z'),
+        second_step_at: null,
+      }),
+    ]);
+    expect(await attemptsFor(account.email)).toEqual([]);
+    expect(await rowsOf(second)).toEqual(before);
+    expect(await (await routes.session(`__Host-session=${token}`)).json()).toEqual({
+      kind: 'full',
+    });
+  });
+
+  it('gives a practitioner with a confirmed second step a second-step session of 10 minutes, and keeps the earlier failures', async () => {
+    const { first, account } = await personWith({
+      role: 'practitioner',
+      secondStep: confirmedSecondStep,
+    });
+    const clock = testClock(moment);
+    const routes = await setUp(clock);
+    await failTimes(routes, clock, account.email, 2);
+    const failures = await attemptsFor(account.email);
+
+    const response = await routes.signIn({ email: account.email, password });
+
+    expect(response.status).toBe(200);
+    expect(await nextOf(response)).toBe('second-step');
+    const token = cookieTokenOf(response);
+    expect(await ownerRows('sessions', first)).toEqual([
+      expect.objectContaining({
+        account_id: account.id,
+        kind: 'second_step',
+        token_hash: tokenHash(token),
+        expires_at: new Date(moment.getTime() + 2 + 10 * minute),
+      }),
+    ]);
+    expect(await attemptsFor(account.email)).toEqual(failures);
+  });
+
+  it('gives a practitioner without a confirmed second step no session, stores a link of one hour, and queues its email', async () => {
+    const { first, account } = await personWith({ role: 'practitioner' });
+    const clock = testClock(moment);
+    const routes = await setUp(clock);
+    await failTimes(routes, clock, account.email, 2);
+    const failures = await attemptsFor(account.email);
+
+    const response = await routes.signIn({ email: account.email, password });
+    await routes.deps.background.drain();
+
+    expect(response.status).toBe(200);
+    expect(await nextOf(response)).toBe('setup-link-sent');
+    expect(response.headers.get('Set-Cookie')).toBeNull();
+    expect(await ownerRows('sessions', first)).toEqual([]);
+    const sentAt = new Date(moment.getTime() + 2);
+    const [link, ...more] = await ownerRows('second_step_links', first);
+    expect(more).toEqual([]);
+    expect(link).toMatchObject({
+      account_id: account.id,
+      created_at: sentAt,
+      expires_at: new Date(sentAt.getTime() + 60 * minute),
+      used_at: null,
+      ended_at: null,
+    });
+    const emails = await readOutbox(routes.outbox);
+    expect(emails).toEqual([
+      expect.objectContaining({
+        to: 'kim@example.test',
+        toName: 'Kim Proef',
+        template: 'second-step-setup',
+        language: 'en',
+      }),
+    ]);
+    const [email] = emails;
+    const linkMatch = /^http:\/\/localhost:5173\/setup-link#([A-Za-z0-9_-]{43})$/.exec(
+      email?.link ?? '',
+    );
+    expect(tokenHash(linkMatch?.[1] ?? '')).toEqual(link?.token_hash);
+    expect(email?.text).toContain(email?.link);
+    expect(email?.text).toContain('The link works once, for one hour.');
+    expect(await attemptsFor(account.email)).toEqual(failures);
+    expect(routes.capture.entries.map((entry) => entry.event)).not.toContain(
+      'background job failed',
+    );
+  });
+
+  it('sends no second link for a sign-in 5 minutes less a millisecond after the first, and one at 5 minutes', async () => {
+    const { first, account } = await personWith({ role: 'practitioner' });
+    const clock = testClock(moment);
+    const routes = await setUp(clock);
+    await routes.signIn({ email: account.email, password });
+
+    clock.advance(5 * minute - 1);
+    const tooSoon = await routes.signIn({ email: account.email, password });
+    await routes.deps.background.drain();
+
+    expect(await nextOf(tooSoon)).toBe('setup-link-sent');
+    expect(await ownerRows('second_step_links', first)).toHaveLength(1);
+    expect(await readOutbox(routes.outbox)).toHaveLength(1);
+
+    clock.advance(1);
+    const again = await routes.signIn({ email: account.email, password });
+    await routes.deps.background.drain();
+
+    expect(await nextOf(again)).toBe('setup-link-sent');
+    expect(await ownerRows('second_step_links', first)).toEqual([
+      expect.objectContaining({ ended_at: null }),
+      expect.objectContaining({ ended_at: null }),
+    ]);
+    expect(await readOutbox(routes.outbox)).toHaveLength(2);
+  });
+
+  it('reaches the same account for the address in capitals with spaces around it', async () => {
+    const { account } = await personWith({ role: 'client' });
+    const routes = await setUp(testClock(moment));
+
+    const response = await routes.signIn({ email: '  KIM@Example.TEST ', password });
+
+    expect(await nextOf(response)).toBe('home');
+    expect(account.email).toBe('kim@example.test');
+  });
+
+  it('answers sign_in_failed and makes no session when the password changes after it was checked and before the account is locked', async () => {
+    const { first, account } = await personWith({ role: 'client' });
+    const routes = await setUp(testClock(moment));
+    const elsewhere = await workerOwnerPool().connect();
+    let settled = false;
+    try {
+      await elsewhere.query('begin');
+      await elsewhere.query('select id from accounts where id = $1 for update', [account.id]);
+
+      const signingIn = routes.signIn({ email: account.email, password }).finally(() => {
+        settled = true;
+      });
+      // The password was checked; the sign-in now waits for the account's row.
+      await untilALockIsAwaited(() => settled);
+      await elsewhere.query(
+        "update accounts set password_hash = '$argon2id$changed' where id = $1",
+        [account.id],
+      );
+      await elsewhere.query('commit');
+
+      const response = await signingIn;
+      expect(response.status).toBe(401);
+      expect(await codeOf(response)).toBe('sign_in_failed');
+      expect(response.headers.get('Set-Cookie')).toBeNull();
+    } finally {
+      await elsewhere.query('rollback');
+      elsewhere.release();
+    }
+    expect(await ownerRows('sessions', first)).toEqual([]);
+  });
+});
+
+describe("POST /api/auth/sign-in, and the session the request's cookie names", () => {
+  it("ends that session — another account's, in another organisation — in its own organisation, and gives the new one", async () => {
+    const { first, second, account } = await personWith({ role: 'client' });
+    const clock = testClock(moment);
+    const earlier = await signInAs(second, 'practitioner', { clock });
+    clock.advance(minute);
+    const routes = await setUp(clock);
+
+    const response = await routes.signIn({ email: account.email, password }, earlier.cookie);
+
+    expect(await nextOf(response)).toBe('home');
+    expect(await ownerRows('sessions', second)).toEqual([
+      expect.objectContaining({
+        id: earlier.session.id,
+        ended_at: new Date(moment.getTime() + minute),
+      }),
+    ]);
+    expect(await ownerRows('sessions', first)).toEqual([
+      expect.objectContaining({ token_hash: tokenHash(cookieTokenOf(response)), ended_at: null }),
+    ]);
+  });
+
+  it.each([
+    ['a wrong password', { email: 'kim@example.test', password: wrongPassword }],
+    ['an unknown address', { email: 'nobody@example.test', password }],
+  ])('ends nothing for %s', async (_what, body) => {
+    const { second } = await personWith({ role: 'client' });
+    const clock = testClock(moment);
+    const earlier = await signInAs(second, 'client', { clock });
+    const routes = await setUp(clock);
+
+    const response = await routes.signIn(body, earlier.cookie);
+
+    expect(await codeOf(response)).toBe('sign_in_failed');
+    expect(response.headers.get('Set-Cookie')).toBeNull();
+    expect(await ownerRows('sessions', second)).toEqual([
+      expect.objectContaining({ id: earlier.session.id, ended_at: null }),
+    ]);
+  });
+
+  it('answers a general error, sets no cookie, makes no session and leaves the old one when ending it fails', async () => {
+    const { first, second, account } = await personWith({ role: 'client' });
+    const clock = testClock(moment);
+    const earlier = await signInAs(second, 'client', { clock });
+    const routes = await setUp(clock, { db: impatientDatabase });
+    // Another transaction holds the old session's account, so ending that session gives up.
+    const holder = await workerOwnerPool().connect();
+    try {
+      await holder.query('begin');
+      await holder.query('select id from accounts where id = $1 for update', [earlier.account.id]);
+
+      const response = await routes.signIn({ email: account.email, password }, earlier.cookie);
+
+      expect(response.status).toBe(500);
+      expect(await codeOf(response)).toBe('unexpected');
+      expect(response.headers.get('Set-Cookie')).toBeNull();
+    } finally {
+      await holder.query('rollback');
+      holder.release();
+    }
+    expect(await ownerRows('sessions', first)).toEqual([]);
+    expect((await routes.session(earlier.cookie)).status).toBe(200);
+    expect(routes.capture.entries).toContainEqual(
+      expect.objectContaining({ error: 'DrizzleQueryError', code: '55P03' }),
+    );
+  });
+
+  it('sets no cookie and keeps no session when something fails after the session was made', async () => {
+    const { first, account } = await personWith({ role: 'client' });
+    // The real database, failing a statement inside the transaction after the session's insert.
+    const failingLast: Database = {
+      ...workerDatabase(),
+      inOrganisation: (source, fn) =>
+        workerDatabase().inOrganisation(source, async (ctx) => {
+          const result = await fn(ctx);
+          await ctx.tx.execute(sql`select 1 / 0`);
+          return result;
+        }),
+    };
+    const routes = await setUp(testClock(moment), { db: failingLast });
+
+    const response = await routes.signIn({ email: account.email, password });
+
+    expect(response.status).toBe(500);
+    expect(response.headers.get('Set-Cookie')).toBeNull();
+    expect(await ownerRows('sessions', first)).toEqual([]);
+  });
+});
+
+describe('POST /api/auth/sign-in, answered the same way', () => {
+  const cases = [
+    ['an unknown address', {}, 'nobody@example.test', password],
+    ['an address that is not a possible one', {}, 'not an address at all', password],
+    ['an invited account', { state: 'invited' }, 'kim@example.test', password],
+    ['a withdrawn account', { state: 'withdrawn' }, 'kim@example.test', password],
+    ['a deactivated account', { state: 'deactivated' }, 'kim@example.test', password],
+  ] as const;
+
+  /** What a client sees of an answer: status, body and every header but the request id. */
+  async function seen(response: Response) {
+    const headers = [...response.headers].filter(([name]) => name !== 'x-request-id');
+    return { status: response.status, body: await response.text(), headers };
+  }
+
+  it.each(cases)(
+    'answers %s as a wrong password, counts one attempt against the address typed, and checks the dummy hash',
+    async (_what, fields, email, given) => {
+      const { first, account } = await personWith({ role: 'practitioner', ...fields });
+      await makeAccount(first, { email: 'other@example.test', password });
+      const routes = await setUp(testClock(moment));
+      const wrong = await routes.signIn({ email: 'other@example.test', password: wrongPassword });
+      vi.mocked(argon2Verify).mockClear();
+
+      const response = await routes.signIn({ email, password: given });
+
+      expect(await seen(response)).toEqual(await seen(wrong));
+      expect(response.headers.get('Set-Cookie')).toBeNull();
+      expect(await attemptsFor(email)).toHaveLength(1);
+      const checked = vi.mocked(argon2Verify).mock.calls;
+      expect(checked).toHaveLength(1);
+      expect(checked[0]?.[0]).toMatch(/^\$argon2id\$v=19\$m=19456,t=2,p=1\$/);
+      expect(checked[0]?.[0]).not.toBe(account.passwordHash);
+    },
+  );
+
+  it('checks the stored hash once for a wrong password', async () => {
+    const { account } = await personWith({ role: 'client' });
+    const routes = await setUp(testClock(moment));
+
+    const response = await routes.signIn({ email: account.email, password: wrongPassword });
+
+    expect(response.status).toBe(401);
+    expect(await codeOf(response)).toBe('sign_in_failed');
+    expect(vi.mocked(argon2Verify).mock.calls.map((call) => call[0])).toEqual([
+      account.passwordHash,
+    ]);
+  });
+});
+
+describe('POST /api/auth/sign-in, and the limit of five failed attempts in 15 minutes', () => {
+  it.each([
+    ['a known address', true],
+    ['an unknown address', false],
+  ])(
+    'refuses the sixth attempt for %s as too_many_attempts, before any lookup or check, and records nothing for it',
+    async (_what, known) => {
+      if (known) {
+        await personWith({ role: 'client' });
+      }
+      const clock = testClock(moment);
+      const routes = await setUp(clock);
+      const lookups = vi.spyOn(routes.deps.identity, 'accountByEmail');
+      // Five failures in several spellings of one address, all counted as one.
+      await failTimes(routes, clock, 'kim@example.test', 3);
+      await failTimes(routes, clock, 'KIM@example.test', 1);
+      await failTimes(routes, clock, ' kim@Example.test ', 1);
+      expect(await attemptsFor('kim@example.test')).toHaveLength(5);
+      lookups.mockClear();
+      vi.mocked(argon2Verify).mockClear();
+
+      const sixth = await routes.signIn({ email: 'kim@example.test', password });
+
+      expect(sixth.status).toBe(429);
+      expect(await codeOf(sixth)).toBe('too_many_attempts');
+      expect(lookups).not.toHaveBeenCalled();
+      expect(argon2Verify).not.toHaveBeenCalled();
+      expect(await attemptsFor('kim@example.test')).toHaveLength(5);
+    },
+  );
+
+  it('counts an attempt until it is 15 minutes old: refused 15 minutes less a millisecond after the first, answered at 15 minutes', async () => {
+    const clock = testClock(moment);
+    const routes = await setUp(clock);
+    await failTimes(routes, clock, 'kim@example.test', 5);
+
+    clock.advance(15 * minute - 1 - 5);
+    expect(
+      await codeOf(await routes.signIn({ email: 'kim@example.test', password: wrongPassword })),
+    ).toBe('too_many_attempts');
+
+    clock.advance(1);
+    expect(
+      await codeOf(await routes.signIn({ email: 'kim@example.test', password: wrongPassword })),
+    ).toBe('sign_in_failed');
+  });
+});
+
+describe('POST /api/auth/sign-in, and the password slots', () => {
+  it('answers four sign-ins sent at once: each checks its password inside the one slot it holds', async () => {
+    const { account } = await personWith({ role: 'client' });
+    const routes = await setUp(testClock(moment));
+
+    const responses = await Promise.all([
+      routes.signIn({ email: account.email, password }),
+      routes.signIn({ email: account.email, password: wrongPassword }),
+      routes.signIn({ email: 'nobody@example.test', password }),
+      routes.signIn({ email: account.email, password }),
+    ]);
+
+    expect(responses.map((response) => response.status)).toEqual([200, 401, 401, 200]);
+    expect(passwordSlots.inUse).toBe(0);
+  });
+
+  it('answers too_many_attempts and records nothing when no slot frees within 2 seconds', async () => {
+    const { account } = await personWith({ role: 'client' });
+    const routes = await setUp(testClock(moment));
+    const lookups = vi.spyOn(routes.deps.identity, 'accountByEmail');
+    let free = (): void => {};
+    const held = new Promise<void>((resolve) => {
+      free = resolve;
+    });
+    const holders = Array.from({ length: 4 }, () => passwordSlots.run(() => held));
+    try {
+      const response = await routes.signIn({ email: account.email, password });
+
+      expect(response.status).toBe(429);
+      expect(await codeOf(response)).toBe('too_many_attempts');
+      expect(await attemptsFor(account.email)).toEqual([]);
+      expect(lookups).not.toHaveBeenCalled();
+    } finally {
+      free();
+      await Promise.all(holders);
+    }
+  });
+});
+
+describe('POST /api/auth/sign-in, when the attempt store fails', () => {
+  /** Holds the attempts table until the returned function is called. */
+  async function holdAttemptsTable(): Promise<() => Promise<void>> {
+    const holder = await workerOwnerPool().connect();
+    await holder.query('begin');
+    await holder.query('lock table sign_in_attempts in access exclusive mode');
+    return async () => {
+      await holder.query('rollback');
+      holder.release();
+    };
+  }
+
+  it('refuses the sign-in as a general error when recording the attempt fails: no lookup, no check, no session', async () => {
+    const { first, account } = await personWith({ role: 'client' });
+    const routes = await setUp(testClock(moment), { attempts: impatientAttemptStore() });
+    const lookups = vi.spyOn(routes.deps.identity, 'accountByEmail');
+    const release = await holdAttemptsTable();
+    try {
+      const response = await routes.signIn({ email: account.email, password });
+
+      expect(response.status).toBe(500);
+      expect(await codeOf(response)).toBe('unexpected');
+      expect(response.headers.get('Set-Cookie')).toBeNull();
+    } finally {
+      await release();
+    }
+    expect(lookups).not.toHaveBeenCalled();
+    expect(argon2Verify).not.toHaveBeenCalled();
+    expect(await ownerRows('sessions', first)).toEqual([]);
+    expect(routes.capture.entries).toContainEqual(
+      expect.objectContaining({ error: 'DatabaseError', code: '55P03' }),
+    );
+  });
+
+  it("logs a failed removal of the attempt's own row by class and code, and still signs the client in", async () => {
+    const { account } = await personWith({ role: 'client' });
+    const routes = await setUp(testClock(moment), { attempts: impatientAttemptStore() });
+    let release = async (): Promise<void> => {};
+    // The password check takes the attempts table for the test before it checks; the removal of
+    // the attempt's row, which comes next, then gives up waiting for it.
+    const realCheck = vi.mocked(argon2Verify).getMockImplementation();
+    vi.mocked(argon2Verify).mockImplementationOnce(async (...args) => {
+      release = await holdAttemptsTable();
+      return realCheck === undefined ? false : realCheck(...args);
+    });
+    let response: Response;
+    try {
+      response = await routes.signIn({ email: account.email, password });
+    } finally {
+      await release();
+    }
+
+    expect(await nextOf(response)).toBe('home');
+    cookieTokenOf(response);
+    expect(routes.capture.entries).toContainEqual({
+      event: 'sign-in attempt not forgotten',
+      error: 'DatabaseError',
+      code: '55P03',
+    });
+    expect(await attemptsFor(account.email)).toHaveLength(1);
+  });
+
+  it("logs a failed clearing of a client's address by class and code, and still signs the client in", async () => {
+    const { account } = await personWith({ role: 'client' });
+    const routes = await setUp(testClock(moment), { attempts: impatientAttemptStore() });
+    const elsewhere = await workerOwnerPool().connect();
+    let release = async (): Promise<void> => {};
+    let settled = false;
+    try {
+      await elsewhere.query('begin');
+      await elsewhere.query('select id from accounts where id = $1 for update', [account.id]);
+      const signingIn = routes
+        .signIn({ email: account.email, password: wrongPassword })
+        .then(() => routes.signIn({ email: account.email, password }))
+        .finally(() => {
+          settled = true;
+        });
+      // The session waits for the account's row; the attempts table is taken before it may go on.
+      await untilALockIsAwaited(() => settled);
+      release = await holdAttemptsTable();
+      await elsewhere.query('commit');
+
+      const response = await signingIn;
+      expect(await nextOf(response)).toBe('home');
+      cookieTokenOf(response);
+    } finally {
+      await release();
+      await elsewhere.query('rollback');
+      elsewhere.release();
+    }
+    expect(routes.capture.entries).toContainEqual({
+      event: 'sign-in attempts not cleared',
+      error: 'DatabaseError',
+      code: '55P03',
+    });
+    expect(await attemptsFor(account.email)).toHaveLength(1);
+  });
+});
+
+describe('POST /api/auth/sign-in, on the request', () => {
+  it.each([
+    ['without a password', { email: 'kim@example.test' }],
+    ['with a field too many', { email: 'kim@example.test', password, remember: true }],
+    [
+      'with a password longer than 128 characters',
+      { email: 'kim@example.test', password: 'a'.repeat(129) },
+    ],
+    ['with an address that is not a text', { email: 7, password }],
+    ['with a body that is not JSON', 'email=kim@example.test'],
+  ])('answers invalid_input %s, before any slot or attempt', async (_what, body) => {
+    await personWith({ role: 'client' });
+    const routes = await setUp(testClock(moment));
+
+    const response = await routes.signIn(body);
+
+    expect(response.status).toBe(400);
+    expect(await codeOf(response)).toBe('invalid_input');
+    expect(await attemptsFor('kim@example.test')).toEqual([]);
+    expect(argon2Verify).not.toHaveBeenCalled();
+  });
+
+  it('takes the address and password from the body only', async () => {
+    await personWith({ role: 'client' });
+    const { app } = buildApp(
+      testDependencies({ config, db: workerDatabase(), log: captureLog().log }),
+    );
+
+    const response = await app.request(
+      `/api/auth/sign-in?email=kim%40example.test&password=${password}`,
+      { method: 'POST', headers: fromOwnApp },
+    );
+
+    expect(response.status).toBe(400);
+    expect(await codeOf(response)).toBe('invalid_input');
+  });
+
+  it('is refused from another site, and records nothing', async () => {
+    const { account } = await personWith({ role: 'client' });
+    const routes = await setUp(testClock(moment));
+
+    const response = await routes.signIn({ email: account.email, password }, undefined, {
+      'Content-Type': 'application/json',
+      Origin: 'https://elsewhere.example',
+    });
+
+    expect(response.status).toBe(403);
+    expect(await attemptsFor(account.email)).toEqual([]);
+  });
+
+  it('writes no address, password, name or token to the log, and the queue reports no failure', async () => {
+    const [first] = await twoOrganisations();
+    await makeAccount(first, { role: 'client', email: 'robin@example.test', password });
+    await makeAccount(first, {
+      role: 'practitioner',
+      email: 'kim@example.test',
+      name: 'Kim Proef',
+      password,
+    });
+    const clock = testClock(moment);
+    const routes = await setUp(clock);
+
+    const responses = [
+      await routes.signIn({ email: 'robin@example.test', password: wrongPassword }),
+      await routes.signIn({ email: 'robin@example.test', password }),
+      await routes.signIn({ email: 'kim@example.test', password }),
+      await routes.signIn({ email: 'nobody@example.test', password }),
+    ];
+    await routes.deps.background.drain();
+
+    const [link] = await ownerRows('second_step_links', first);
+    const emailed = (await readOutbox(routes.outbox))[0]?.link ?? '';
+    expect(tokenHash(emailed.split('#')[1] ?? '')).toEqual(link?.token_hash);
+    const logged = JSON.stringify(routes.capture.entries);
+    for (const value of [
+      'robin@example.test',
+      'kim@example.test',
+      'nobody@example.test',
+      'Kim Proef',
+      password,
+      wrongPassword,
+      cookieTokenOf(responses[1] as Response),
+      emailed.split('#')[1] ?? 'no link was sent',
+    ]) {
+      expect(logged).not.toContain(value);
+    }
+    const events = routes.capture.entries.map((entry) => entry.event);
+    expect(events).not.toContain('background job failed');
+    expect(events).not.toContain('background job dropped');
+  });
+});
+
+describe('POST /api/auth/sign-in, when the setup link email is not sent', () => {
+  it('keeps the link stored when the send fails, and the mailer logs it by class', async () => {
+    const { first, account } = await personWith({ role: 'practitioner' });
+    const notADirectory = join(await temporaryDirectory(), 'a-file');
+    await writeFile(notADirectory, '');
+    const capture = captureLog();
+    const routes = await setUp(testClock(moment), {
+      mailer: fileMailer(join(notADirectory, 'outbox'), capture.log),
+    });
+
+    const response = await routes.signIn({ email: account.email, password });
+    await routes.deps.background.drain();
+
+    expect(await nextOf(response)).toBe('setup-link-sent');
+    expect(await ownerRows('second_step_links', first)).toHaveLength(1);
+    expect(capture.entries).toEqual([
+      { event: 'email not sent', template: 'second-step-setup', error: 'Error', code: 'ENOTDIR' },
+    ]);
+    expect(routes.capture.entries.map((entry) => entry.event)).not.toContain(
+      'background job failed',
+    );
+  });
+
+  it('drops the email of a full queue and logs it by kind; the link is stored, and a sign-in 5 minutes on sends a new one', async () => {
+    const { first, account } = await personWith({ role: 'practitioner' });
+    const clock = testClock(moment);
+    const full = await setUp(clock, {
+      background: (log) => createBackground({ concurrency: 0, maxQueued: 0, log }),
+    });
+
+    const response = await full.signIn({ email: account.email, password });
+
+    expect(await nextOf(response)).toBe('setup-link-sent');
+    expect(full.capture.entries).toContainEqual({
+      event: 'background job dropped',
+      kind: 'second-step-setup-link',
+    });
+    expect(await ownerRows('second_step_links', first)).toHaveLength(1);
+    expect(await readOutbox(full.outbox)).toEqual([]);
+
+    clock.advance(5 * minute);
+    const routes = await setUp(clock);
+    await routes.signIn({ email: account.email, password });
+    await routes.deps.background.drain();
+
+    expect(await readOutbox(routes.outbox)).toHaveLength(1);
+  });
+});

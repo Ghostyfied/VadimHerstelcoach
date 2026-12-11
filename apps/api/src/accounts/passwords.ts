@@ -67,6 +67,15 @@ export function createSlots({ size, waitMs }: SlotOptions): Slots {
 /** Every password hash and check runs in one of these slots. */
 export const passwordSlots = createSlots({ size: 4, waitMs: 2000 });
 
+/**
+ * Runs `fn` in one password slot, held for as long as `fn` runs, after waiting at most 2 seconds
+ * for one; otherwise rejects with `TooManyAttemptsError` without running it. Work inside `fn`
+ * checks a password with `check`, never with `verify`, which would wait for a second slot.
+ */
+export function withSlot<T>(fn: () => Promise<T>): Promise<T> {
+  return passwordSlots.run(fn);
+}
+
 /** The common-password list, lower-cased. */
 export const commonPasswords: ReadonlySet<string> = new Set(
   readFileSync(new URL('./common-passwords.txt', import.meta.url), 'utf8')

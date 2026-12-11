@@ -13,6 +13,7 @@ import {
   passwordSlots,
   type Slots,
   verify,
+  withSlot,
 } from './passwords.ts';
 
 const repositoryRoot = join(import.meta.dirname, '..', '..', '..', '..');
@@ -327,6 +328,59 @@ describe('hash, on the form of a password', () => {
     expect(fullWidth).not.toBe(password);
 
     expect(await verify(await hash(fullWidth), password)).toBe(true);
+  });
+});
+
+describe('withSlot', () => {
+  it('runs its work in one password slot, frees it when the work ends, and answers what the work answered', async () => {
+    const hold = held();
+    const running = withSlot(async () => {
+      await hold.promise;
+      return 'done';
+    });
+    await settle();
+
+    expect(passwordSlots.inUse).toBe(1);
+    hold.release();
+    expect(await running).toBe('done');
+    expect(passwordSlots.inUse).toBe(0);
+  });
+
+  it('refuses its work after 2 seconds when every slot is taken, and never runs it', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const releaseAll = fill(passwordSlots, 4);
+    try {
+      await settle();
+      let ran = false;
+      const refused = withSlot(async () => {
+        ran = true;
+      }).catch((error: unknown) => error);
+
+      await vi.advanceTimersByTimeAsync(1999);
+      expect(passwordSlots.waiting).toBe(1);
+      await vi.advanceTimersByTimeAsync(1);
+
+      expect(await refused).toBeInstanceOf(TooManyAttemptsError);
+      expect(ran).toBe(false);
+    } finally {
+      await releaseAll();
+    }
+  });
+
+  it('lets four pieces of work at once each check a password with check inside it, and answers all four', async () => {
+    const stored = await hash(password);
+    const started = performance.now();
+
+    const answers = await Promise.all(
+      [password, password, 'een-ander-wachtwoord', password].map((given) =>
+        withSlot(() => check(stored, given)),
+      ),
+    );
+
+    expect(answers).toEqual([true, true, false, true]);
+    // A slot taken inside the slot would have left all four waiting until each was refused.
+    expect(performance.now() - started).toBeLessThan(2000);
+    expect(passwordSlots.inUse).toBe(0);
   });
 });
 

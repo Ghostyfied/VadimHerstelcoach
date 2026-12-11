@@ -25,9 +25,14 @@ const newAccount = (email: string): NewAccountRow => ({
 });
 
 describe('lockAccount', () => {
-  it("reads the organisation, state, role and owner mark of its own organisation's account and nothing of the other's", async () => {
+  it("reads the organisation, state, role, owner mark, second step and stored password hash of its own organisation's account and nothing of the other's", async () => {
     const [first, second] = await twoOrganisations();
-    const own = await makeAccount(first, { role: 'practitioner', isOwner: true, state: 'active' });
+    const own = await makeAccount(first, {
+      role: 'practitioner',
+      isOwner: true,
+      state: 'active',
+      passwordHash: '$argon2id$stand-in',
+    });
     const other = await makeAccount(second, { role: 'practitioner' });
 
     const read = await inOrganisation(first, async (ctx) => ({
@@ -37,8 +42,27 @@ describe('lockAccount', () => {
 
     expect(read).toEqual({
       other: null,
-      own: { organisationId: first.id, state: 'active', role: 'practitioner', isOwner: true },
+      own: {
+        organisationId: first.id,
+        state: 'active',
+        role: 'practitioner',
+        isOwner: true,
+        secondStepConfirmed: false,
+        passwordHash: '$argon2id$stand-in',
+      },
     });
+  });
+
+  it('reads a confirmed second step as confirmed', async () => {
+    const [first] = await twoOrganisations();
+    const account = await makeAccount(first, {
+      role: 'practitioner',
+      secondStep: { secret: 'JBSWY3DPEHPK3PXP', confirmedAt: new Date('2026-12-01T09:00:00Z') },
+    });
+
+    const read = await inOrganisation(first, (ctx) => lockAccount(ctx, account.id));
+
+    expect(read).toMatchObject({ secondStepConfirmed: true, passwordHash: null });
   });
 
   it("reads under a host context the account of the id given, with its own organisation's id", async () => {
@@ -51,9 +75,10 @@ describe('lockAccount', () => {
       await lockAccount(ctx, other.id),
     ]);
 
+    const unset = { isOwner: false, secondStepConfirmed: false, passwordHash: null };
     expect(read).toEqual([
-      { organisationId: first.id, state: 'invited', role: 'client', isOwner: false },
-      { organisationId: second.id, state: 'active', role: 'client', isOwner: false },
+      { organisationId: first.id, state: 'invited', role: 'client', ...unset },
+      { organisationId: second.id, state: 'active', role: 'client', ...unset },
     ]);
   });
 
