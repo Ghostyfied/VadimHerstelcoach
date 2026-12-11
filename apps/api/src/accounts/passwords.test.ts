@@ -1,0 +1,312 @@
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { InvalidInputError, TooManyAttemptsError } from '../errors.ts';
+import { checkNewPassword } from './passwords.rules.ts';
+import {
+  commonPasswords,
+  createSlots,
+  hash,
+  passwordSlots,
+  type Slots,
+  verify,
+} from './passwords.ts';
+
+const repositoryRoot = join(import.meta.dirname, '..', '..', '..', '..');
+const listPath = join(import.meta.dirname, 'common-passwords.txt');
+
+const password = 'Paarse-olifant-op-de-fiets';
+const phcFormat = /^\$argon2id\$v=19\$m=19456,t=2,p=1\$[A-Za-z0-9+/]{22}\$[A-Za-z0-9+/]{43}$/;
+
+/** A promise and the function that settles it, for work a test holds open. */
+function held(): { promise: Promise<void>; release: () => void } {
+  let release = (): void => {};
+  const promise = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return { promise, release };
+}
+
+/** Takes every slot of `slots` with work that runs until the returned function is called. */
+function fill(slots: Slots, count: number): () => Promise<void> {
+  const holds = Array.from({ length: count }, () => held());
+  const runs = holds.map((hold) => slots.run(() => hold.promise));
+  return async () => {
+    for (const hold of holds) {
+      hold.release();
+    }
+    await Promise.all(runs);
+  };
+}
+
+/** Lets promise callbacks that are already due run. */
+async function settle(): Promise<void> {
+  for (let round = 0; round < 10; round += 1) {
+    await Promise.resolve();
+  }
+}
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe('hash', () => {
+  it('stores Argon2id with 19456 KiB, 2 passes and parallelism 1', async () => {
+    expect(await hash(password)).toMatch(phcFormat);
+  });
+
+  it('gives two hashes of one password different salts', async () => {
+    expect(await hash(password)).not.toBe(await hash(password));
+  });
+
+  it('refuses a password that is not well-formed, without naming it', async () => {
+    const text = 'geheim-wachtwoord\uD800';
+
+    const refusal = await hash(text).then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+
+    expect(refusal).toBeInstanceOf(InvalidInputError);
+    expect((refusal as Error).message).not.toContain('geheim');
+  });
+});
+
+describe('verify', () => {
+  it('accepts the password a hash was made from', async () => {
+    expect(await verify(await hash(password), password)).toBe(true);
+  });
+
+  it('refuses another password', async () => {
+    expect(await verify(await hash(password), 'Paarse-olifant-op-de-fietz')).toBe(false);
+  });
+
+  it('refuses the same password in other capitals', async () => {
+    expect(await verify(await hash(password), password.toUpperCase())).toBe(false);
+  });
+
+  it('accepts a password typed in another Unicode form than the one it was set in', async () => {
+    const stored = await hash('Koffie-café-ochtend');
+
+    expect(await verify(stored, 'Koffie-café-ochtend')).toBe(true);
+    expect(await verify(stored, 'Ｋｏｆｆｉｅ－ｃａｆé－ｏｃｈｔｅｎｄ')).toBe(true);
+  });
+
+  it('refuses a given password that is not well-formed, even against a hash of its replacement character', async () => {
+    const stored = await hash('geheim-wachtwoord�');
+
+    await expect(verify(stored, 'geheim-wachtwoord\uD800')).resolves.toBe(false);
+    await expect(verify(stored, 'geheim-wachtwoord�')).resolves.toBe(true);
+  });
+
+  it('refuses a password against no stored hash, the path for an unknown or inactive account', async () => {
+    await expect(verify(null, password)).resolves.toBe(false);
+  });
+
+  it.each([
+    ['an empty string', ''],
+    ['text that is no hash', 'geen hash'],
+    ['a hash without its digest', '$argon2id$v=19$m=19456,t=2,p=1$c2FsdHNhbHRzYWx0c2FsdA'],
+    ['a digest that is not base64', '$argon2id$v=19$m=19456,t=2,p=1$c2FsdHNhbHRzYWx0c2FsdA$!!!!'],
+    ['a memory cost below the minimum', '$argon2id$v=19$m=1,t=2,p=1$c2FsdHNhbHRzYWx0c2FsdA$aGFzaA'],
+    ['an unknown version', '$argon2id$v=99$m=19456,t=2,p=1$c2FsdHNhbHRzYWx0c2FsdA$aGFzaA'],
+  ])(
+    'answers a stored string that is %s as a wrong password, without throwing',
+    async (_what, stored) => {
+      await expect(verify(stored, password)).resolves.toBe(false);
+    },
+  );
+
+  it('spends as long on the path without a hash as on a wrong password against a real hash', async () => {
+    // The margin: the medians of 15 runs of each path, taken in turn, differ by no more than 30%
+    // of the real path's median. A path that checked nothing, or a cheaper dummy, falls far outside.
+    const stored = await hash(password);
+    const real: number[] = [];
+    const dummy: number[] = [];
+    const timed = async (run: () => Promise<boolean>): Promise<number> => {
+      const start = performance.now();
+      await run();
+      return performance.now() - start;
+    };
+    for (let run = 0; run < 15; run += 1) {
+      real.push(await timed(() => verify(stored, 'Een-ander-wachtwoord')));
+      dummy.push(await timed(() => verify(null, 'Een-ander-wachtwoord')));
+    }
+    const median = (times: number[]): number => times.sort((a, b) => a - b)[7] ?? 0;
+
+    expect(median(real)).toBeGreaterThan(1);
+    expect(Math.abs(median(dummy) - median(real))).toBeLessThanOrEqual(median(real) * 0.3);
+  });
+});
+
+describe('createSlots', () => {
+  it('runs as many pieces of work at once as it has slots, and the next when one frees', async () => {
+    const slots = createSlots({ size: 4, waitMs: 1000 });
+    const holds = Array.from({ length: 6 }, () => held());
+    let running = 0;
+    let most = 0;
+    const runs = holds.map((hold) =>
+      slots.run(async () => {
+        running += 1;
+        most = Math.max(most, running);
+        await hold.promise;
+        running -= 1;
+      }),
+    );
+    await settle();
+
+    expect(running).toBe(4);
+    expect(slots.inUse).toBe(4);
+    expect(slots.waiting).toBe(2);
+
+    holds[0]?.release();
+    await settle();
+
+    expect(running).toBe(4);
+    expect(slots.waiting).toBe(1);
+
+    for (const hold of holds) {
+      hold.release();
+    }
+    await Promise.all(runs);
+
+    expect(most).toBe(4);
+    expect(slots.inUse).toBe(0);
+  });
+
+  it('refuses work that found no free slot within its wait, and never runs it', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const slots = createSlots({ size: 4, waitMs: 100 });
+    const releaseAll = fill(slots, 4);
+    const fifth = vi.fn(async () => 'ran');
+    const outcome = slots.run(fifth).then(
+      () => 'ran',
+      (error: unknown) => error,
+    );
+
+    await vi.advanceTimersByTimeAsync(99);
+    expect(slots.waiting).toBe(1);
+
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await outcome).toBeInstanceOf(TooManyAttemptsError);
+    expect(fifth).not.toHaveBeenCalled();
+    expect(slots.waiting).toBe(0);
+
+    await releaseAll();
+    expect(slots.inUse).toBe(0);
+    expect(fifth).not.toHaveBeenCalled();
+  });
+
+  it('runs waiting work that gets a slot before its wait ends, and does not refuse it later', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const slots = createSlots({ size: 1, waitMs: 100 });
+    const first = held();
+    const firstRun = slots.run(() => first.promise);
+    const second = slots.run(async () => 'second ran');
+
+    await vi.advanceTimersByTimeAsync(50);
+    first.release();
+    await firstRun;
+
+    expect(await second).toBe('second ran');
+    await vi.advanceTimersByTimeAsync(100);
+    expect(slots.inUse).toBe(0);
+  });
+
+  it('frees the slot of work that throws', async () => {
+    const slots = createSlots({ size: 1, waitMs: 100 });
+
+    await expect(
+      slots.run(async () => {
+        throw new Error('work failed');
+      }),
+    ).rejects.toThrow('work failed');
+    expect(slots.inUse).toBe(0);
+    expect(await slots.run(async () => 'next')).toBe('next');
+  });
+});
+
+describe('the password slots', () => {
+  it('hold every hash and every check, the check without a hash included', async () => {
+    const stored = await hash(password);
+    const releaseAll = fill(passwordSlots, 4);
+    await settle();
+    const checks = [hash(password), verify(stored, password), verify(null, password)];
+    await settle();
+
+    expect(passwordSlots.waiting).toBe(3);
+
+    await releaseAll();
+    const [newHash, right, none] = await Promise.all(checks);
+
+    expect(newHash).toMatch(phcFormat);
+    expect(right).toBe(true);
+    expect(none).toBe(false);
+    expect(passwordSlots.inUse).toBe(0);
+  });
+
+  it('let no more than four checks run at once and refuse a fifth after 2 seconds', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const stored = await hash(password);
+    const releaseAll = fill(passwordSlots, 4);
+    await settle();
+    const fifth = verify(stored, password).then(
+      () => 'checked',
+      (error: unknown) => error,
+    );
+
+    await vi.advanceTimersByTimeAsync(1999);
+    expect(passwordSlots.waiting).toBe(1);
+
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await fifth).toBeInstanceOf(TooManyAttemptsError);
+
+    await releaseAll();
+    expect(passwordSlots.inUse).toBe(0);
+  });
+});
+
+describe('the common-password list', () => {
+  const text = readFileSync(listPath, 'utf8');
+  const lines = text.split('\n').slice(0, -1);
+
+  it('holds the 46,146 entries, one per line, each line ending in a line feed', () => {
+    expect(text.endsWith('\n')).toBe(true);
+    expect(text).not.toContain('\r');
+    expect(lines).toHaveLength(46146);
+  });
+
+  it('holds each entry once, lower-cased, of 12 or more characters', () => {
+    expect(new Set(lines).size).toBe(lines.length);
+    expect(lines.filter((line) => line !== line.toLowerCase())).toEqual([]);
+    expect(lines.filter((line) => [...line].length < 12)).toEqual([]);
+  });
+
+  it('is the file built from the pinned source, unchanged', () => {
+    expect(createHash('sha256').update(text).digest('hex')).toBe(
+      '463363d6be260dec0b2bb9cbad7a808811cfadc55436afb245312f3c336528a1',
+    );
+  });
+
+  it('is loaded into the set the server checks new passwords against', () => {
+    expect(commonPasswords.size).toBe(46146);
+    expect(commonPasswords.has(lines[0] ?? '')).toBe(true);
+  });
+
+  it('makes a listed password in capitals too common', () => {
+    expect(checkNewPassword('123QWEASDZXC', commonPasswords)).toBe('too_common');
+  });
+
+  it('names its origin, commit and licence in THIRD-PARTY-NOTICES.md', () => {
+    const notices = readFileSync(join(repositoryRoot, 'THIRD-PARTY-NOTICES.md'), 'utf8');
+
+    expect(notices).toContain('apps/api/src/accounts/common-passwords.txt');
+    expect(notices).toContain(
+      'Passwords/Common-Credentials/xato-net-10-million-passwords-1000000.txt',
+    );
+    expect(notices).toContain('ceb2223e60b15733ce9c91f05338f934cc73ded2');
+    expect(notices).toContain('Copyright (c) 2018 Daniel Miessler');
+    expect(notices).toContain('Permission is hereby granted, free of charge');
+  });
+});
