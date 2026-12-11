@@ -192,18 +192,19 @@ skeleton as it shipped.
 
 ## Task 7: The identity lookups
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
 **Class:** C3 +security
 **Reviewers (declared):** tqg, pg, sc, sr
+**Cost:** class=C3+security · reviewers=tqg,pg,sc,sr · promotions=0 · waivers=0 · dispatches=10 · runtime=19m
 **Files affected:**
-- `apps/api/src/db/migrations/` — a hand-written migration for the five functions (new)
+- `apps/api/src/db/migrations/` — a hand-written migration for the five functions, with drizzle-kit's `meta` files (new)
 - `apps/api/src/db/identity.ts`, `apps/api/src/db/identity.int.test.ts` (new)
-- `apps/api/src/db/schema-checks.expected.ts`, `apps/api/test-support/source-rules.ts` (modified: `identity.ts` allowed to make an `OrganisationRef`)
-- `apps/api/src/db/schema-checks.int.test.ts` (modified: `listing()` keeps the five functions)
+- `apps/api/src/db/schema-checks.expected.ts`, `apps/api/test-support/source-rules.ts`, `apps/api/src/source-rules.test.ts` (modified: `identity.ts` allowed to make an `OrganisationRef`, and shown to make one only from a row's own organisation)
+- `apps/api/test-support/schema-catalogue.ts`, `apps/api/test-support/schema-catalogue.test.ts`, `apps/api/src/db/schema-checks.int.test.ts` (modified: the schema checks also report a `SECURITY DEFINER` function with a setting beyond its search path, and a right to execute that a role may pass on)
 
 **Acceptance criteria:**
 - The five `SECURITY DEFINER` functions of `design.md` (Data model) exist, owned by the owner role, with the fixed search path, executable only by the application role; the schema checks list exactly these five.
-- `createIdentity(pool)` returns the five lookups; each returns, for its exact key, one object with an `organisation` holding an `OrganisationRef` and only the columns `design.md` (Database) names; for another key, `%`, an empty value or null it returns `null` — tested as the application role with no organisation set, from either of two organisations.
+- `createIdentity(pool)` returns the five lookups; each returns, for its exact key, one object with an `organisation` holding an `OrganisationRef` and only the columns `design.md` (Database) names; for another key, `%`, an empty value, a text with a NUL character or null it returns `null` — tested as the application role with no organisation set, from either of two organisations. A row is returned whatever its state — expired, ended or used — and a failure of the database is passed on, never answered `null` (`decisions.md`, entry [2026-12-11][h]).
 - No lookup returns the second-step secret.
 
 **Test plan:**
