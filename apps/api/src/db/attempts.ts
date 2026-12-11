@@ -19,10 +19,6 @@ export type AttemptStore = {
 const maxAttempts = 5;
 const windowMs = 15 * 60_000;
 
-// The two-number advisory lock held by whatever removes the rows of more than one attempt. Two
-// numbers are a key space apart from the one-number keys derived from an address hash.
-const removalLock = '1, 1';
-
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function checkAddressHash(addressHash: unknown): asserts addressHash is Buffer {
@@ -80,14 +76,8 @@ async function recordOn(
   // Statements of their own: a lock taken inside a statement does not hold back that
   // statement's own reading of the table.
   await client.query('select pg_advisory_xact_lock($1::bigint)', [lockKeyOf(addressHash)]);
-  // One call at a time removes the old rows of every address, so two removals never wait on
-  // each other's rows; a call that finds the lock taken leaves them to the call holding it.
-  const removal = await client.query<{ locked: boolean }>(
-    `select pg_try_advisory_xact_lock(${removalLock}) as locked`,
-  );
-  if (removal.rows[0]?.locked === true) {
-    await client.query('delete from public.sign_in_attempts where failed_at <= $1', [cutOff]);
-  }
+  // The old rows of every address go, so the table holds no more than the last 15 minutes.
+  await client.query('delete from public.sign_in_attempts where failed_at <= $1', [cutOff]);
   // Rows as old as the cut-off are not counted, also when another call is still removing them.
   const counted = await client.query<{ count: number }>(
     `select count(*)::int as count from public.sign_in_attempts
@@ -110,9 +100,11 @@ async function recordOn(
 
 /**
  * The store of failed sign-in attempts, counted per keyed hash of an address. It runs on the
- * pool it is given, in short transactions of its own, never inside an organisation's. An
- * argument of the wrong shape is refused before any connection is taken. Nothing is logged,
- * and a database error is passed on as it is.
+ * pool it is given, in short transactions of its own, never inside an organisation's. The server
+ * gives it the application pool, whose statement and query timeouts bound every wait here; a
+ * host command gives it the owner pool for its one `clear`. An argument of the wrong shape is
+ * refused before any connection is taken. Nothing is logged, and a database error is passed on
+ * as it is: a caller treats a `recordFirst` that throws as an attempt refused.
  */
 export function createAttemptStore(pool: Pool): AttemptStore {
   return {
@@ -129,12 +121,9 @@ export function createAttemptStore(pool: Pool): AttemptStore {
 
     async clear(addressHash) {
       checkAddressHash(addressHash);
-      await inTransaction(pool, async (client) => {
-        await client.query(`select pg_advisory_xact_lock(${removalLock})`);
-        await client.query('delete from public.sign_in_attempts where address_hash = $1', [
-          addressHash,
-        ]);
-      });
+      await pool.query('delete from public.sign_in_attempts where address_hash = $1', [
+        addressHash,
+      ]);
     },
   };
 }

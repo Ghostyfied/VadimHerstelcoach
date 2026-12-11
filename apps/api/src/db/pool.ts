@@ -92,6 +92,9 @@ export function createAppPool(
     connectionTimeoutMillis: 2000,
     statement_timeout: 10_000,
     idle_in_transaction_session_timeout: 10_000,
+    // The two above are kept by the database. This one is kept here, for a connection that has
+    // gone silent: without it a query on one would never end, and its connection never come back.
+    query_timeout: 12_000,
     onConnect: async (client: ClientBase) => {
       // A query that fails here rejects this connection only; the stop is for a wrong role.
       const { rows } = await client.query<ConnectedRole>(roleCheck);

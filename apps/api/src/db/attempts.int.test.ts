@@ -58,6 +58,8 @@ function ownPool(options: { statementTimeoutMs?: number } = {}): Pool {
       : { statement_timeout: options.statementTimeoutMs }),
   });
   pool.on('error', () => {});
+  // A connection that is ended while a caller holds it reports that on the connection itself.
+  pool.on('connect', (client) => client.on('error', () => {}));
   ownPools.push(pool);
   return pool;
 }
@@ -66,15 +68,35 @@ afterEach(async () => {
   await Promise.all(ownPools.splice(0).map((pool) => pool.end()));
 });
 
-// The two-number advisory lock that every removal of several attempts holds.
-const removalLock = [1, 1] as const;
+/** The key of the address's advisory lock, worked out apart from the store. */
+function lockKeyOf(addressHash: Buffer): string {
+  return BigInt.asIntN(64, BigInt(`0x${addressHash.subarray(0, 8).toString('hex')}`)).toString();
+}
 
-/** Runs `fn` while a transaction on the owner pool holds the two-number advisory lock `key`. */
-async function withLockHeld<T>(key: readonly [number, number], fn: () => Promise<T>): Promise<T> {
+/**
+ * The backend that waits for an advisory lock in this worker's database, once there is one. It
+ * looks a bounded number of times and never sleeps: each look is a query of its own.
+ */
+async function backendWaitingForALock(): Promise<number> {
+  for (let look = 0; look < 5000; look += 1) {
+    const { rows } = await workerOwnerPool().query<{ pid: number }>(
+      `select l.pid from pg_locks l
+         join pg_database d on d.oid = l.database
+        where l.locktype = 'advisory' and not l.granted and d.datname = current_database()`,
+    );
+    if (rows[0] !== undefined) {
+      return rows[0].pid;
+    }
+  }
+  throw new Error('No session came to wait for an advisory lock.');
+}
+
+/** Runs `fn` while a transaction on the owner pool holds the address's advisory lock. */
+async function whileItsLockIsHeld<T>(addressHash: Buffer, fn: () => Promise<T>): Promise<T> {
   const holder = await workerOwnerPool().connect();
   try {
     await holder.query('begin');
-    await holder.query('select pg_advisory_xact_lock($1::int, $2::int)', [...key]);
+    await holder.query('select pg_advisory_xact_lock($1::bigint)', [lockKeyOf(addressHash)]);
     return await fn();
   } finally {
     await holder.query('rollback');
@@ -254,20 +276,68 @@ describe('recordFirst', () => {
     expect(pool.idleCount).toBeGreaterThan(0);
   });
 
-  it('leaves the old rows to the call removing them, and does not count them, while another holds the removal lock', async () => {
-    const store = createAttemptStore(workerAppPool());
+  it('counts only once its lock is granted: attempts recorded while it waited are counted', async () => {
+    const store = createAttemptStore(ownPool());
     const address = hash();
-    for (let attempt = 0; attempt < 5; attempt += 1) {
-      await insertAttempt(address, start);
-    }
-    const now = new Date(start.getTime() + window);
 
-    const outcome = await withLockHeld(removalLock, () => store.recordFirst(address, now));
+    // The call is handed back unawaited: it can answer only once the lock is let go.
+    const { call } = await whileItsLockIsHeld(address, async () => {
+      const call = store.recordFirst(address, start);
+      await backendWaitingForALock();
+      for (let attempt = 0; attempt < 5; attempt += 1) {
+        await insertAttempt(address, start);
+      }
+      return { call };
+    });
 
-    expect(outcome).toEqual(allowed);
-    expect(await countOf(address)).toBe(6);
-    expect(await store.recordFirst(address, now)).toEqual(allowed);
-    expect(await countOf(address)).toBe(2);
+    // A count read before the wait, or with it, would have seen no row and recorded a sixth.
+    expect(await call).toEqual(refused);
+    expect(await countOf(address)).toBe(5);
+  });
+
+  it('keeps no connection whose transaction could not be ended, and works again after it', async () => {
+    const pool = ownPool();
+    const store = createAttemptStore(pool);
+    const address = hash();
+
+    await whileItsLockIsHeld(address, async () => {
+      const failing = expect(store.recordFirst(address, start)).rejects.toThrow();
+      const backend = await backendWaitingForALock();
+      // The application role may end a session of its own.
+      await workerAppPool().query('select pg_terminate_backend($1)', [backend]);
+      await failing;
+    });
+
+    expect(checkedOut(pool)).toBe(0);
+    expect(pool.totalCount).toBe(0);
+    expect(await store.recordFirst(address, start)).toEqual(allowed);
+    expect(await countOf(address)).toBe(1);
+    expect(checkedOut(pool)).toBe(0);
+  });
+
+  it.each([
+    ['gives the connection back when the rollback worked', true, undefined],
+    ['has the connection closed when the rollback failed too', false, true],
+  ])('after a statement that fails, %s', async (_case, rollbackWorks, releasedWith) => {
+    const failure = new Error('The statement failed.');
+    const released: unknown[] = [];
+    // A connection whose every statement but `begin` fails, and whose rollback fails or not.
+    const client = {
+      query: (text: string) => {
+        if (text.startsWith('begin') || (text === 'rollback' && rollbackWorks)) {
+          return Promise.resolve({ rows: [] });
+        }
+        return Promise.reject(text === 'rollback' ? new Error('The rollback failed.') : failure);
+      },
+      release: (destroy?: unknown) => {
+        released.push(destroy);
+      },
+    };
+    const pool = { connect: () => Promise.resolve(client) } as unknown as Pool;
+
+    await expect(createAttemptStore(pool).recordFirst(hash(), start)).rejects.toBe(failure);
+
+    expect(released).toEqual([releasedWith]);
   });
 
   it('refuses an address hash that is not a 32-byte Buffer, and a time that is not a valid Date, without taking a connection', async () => {
@@ -356,22 +426,6 @@ describe('clear', () => {
       again.push(await store.recordFirst(address, start));
     }
     expect(again).toEqual([allowed, allowed, allowed, allowed, allowed, refused]);
-  });
-
-  it('waits for the removal lock, so that it never removes rows at the same time as the removal of old ones', async () => {
-    const pool = ownPool({ statementTimeoutMs: 300 });
-    const store = createAttemptStore(pool);
-    const address = hash();
-    await insertAttempt(address, start);
-
-    await withLockHeld(removalLock, () =>
-      expect(store.clear(address)).rejects.toMatchObject({ code: '57014' }),
-    );
-    expect(await countOf(address)).toBe(1);
-    expect(checkedOut(pool)).toBe(0);
-
-    await store.clear(address);
-    expect(await countOf(address)).toBe(0);
   });
 
   it('refuses an address hash that is not a 32-byte Buffer, without taking a connection', async () => {

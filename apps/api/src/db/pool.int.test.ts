@@ -61,6 +61,12 @@ describe('createAppPool', () => {
     expect(idleTransaction.rows).toEqual([{ idle_in_transaction_session_timeout: '10s' }]);
   });
 
+  it('gives up on a query that the database has not answered after 12 seconds', () => {
+    const { pool } = appPool(workerAppUrl());
+
+    expect(pool.options.query_timeout).toBe(12_000);
+  });
+
   it('hands out at most 10 connections, and refuses an 11th caller after 2 seconds', async () => {
     const { pool } = appPool(workerAppUrl());
     const held = await Promise.all(Array.from({ length: 10 }, () => pool.connect()));
