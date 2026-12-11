@@ -55,7 +55,13 @@ export function createDependencies(
       clock: systemClock,
       mailer,
       background: createBackground({ concurrency: 2, maxQueued: 50, log }),
-      config,
+      // Named one by one: a handler is not given the database's address or the mail password.
+      config: {
+        appEnv: config.appEnv,
+        publicBaseUrl: config.publicBaseUrl,
+        secondStepKey: config.secondStepKey,
+        addressHashKey: config.addressHashKey,
+      },
       log,
     },
   };
@@ -113,14 +119,37 @@ export function startServer(
     });
   });
   const stop = () => {
+    // A second signal changes nothing: the stop it asks for is under way.
+    if (stopping) {
+      return;
+    }
     stopping = true;
     server.close(() => {
-      void onClosed();
+      onClosed().catch((error: unknown) => {
+        try {
+          log({ event: 'stop failed', error: errorClass(error) });
+        } finally {
+          process.exit(1);
+        }
+      });
     });
   };
   process.once('SIGTERM', stop);
   process.once('SIGINT', stop);
   return server;
+}
+
+/**
+ * Serves `app` with the dependencies made for it: on a stop, once the server has closed, the
+ * queued work is waited for and then the pool closed.
+ */
+export function serveApp(
+  app: Hono<AppEnv>,
+  config: Pick<Config, 'host' | 'port'>,
+  log: Log,
+  made: { readonly deps: Pick<RouteDependencies, 'background'>; readonly pool: Pool },
+): Server {
+  return startServer(app, config, log, () => drainThenClose(made.deps.background, made.pool));
 }
 
 function main(env: NodeJS.ProcessEnv): void {
@@ -136,9 +165,8 @@ function main(env: NodeJS.ProcessEnv): void {
     process.exitCode = 1;
     return;
   }
-  const { deps, pool } = createDependencies(config, writeLog);
-  const { app } = buildApp(deps);
-  startServer(app, config, writeLog, () => drainThenClose(deps.background, pool));
+  const made = createDependencies(config, writeLog);
+  serveApp(buildApp(made.deps).app, config, writeLog, made);
 }
 
 if (import.meta.main) {

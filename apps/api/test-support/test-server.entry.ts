@@ -6,11 +6,17 @@ import { loadConfig } from '../src/config.ts';
 import { createApp } from '../src/http/create-app.ts';
 import { defineRoutes } from '../src/http/routes.ts';
 import { type Log, writeLog } from '../src/log.ts';
-import { createDependencies, drainThenClose, exitOnUncaught, startServer } from '../src/server.ts';
+import { createDependencies, exitOnUncaught, serveApp } from '../src/server.ts';
 
 class MarkerCarryingError extends Error {}
 
 exitOnUncaught(writeLog);
+
+// These routes are for tests alone: this file serves nothing where real people's data is.
+if (process.env.APP_ENV === 'production') {
+  process.stderr.write('The test server does not start in production.\n');
+  process.exit(1);
+}
 
 const config = loadConfig(process.env);
 const { deps, pool } = createDependencies(config, writeLog);
@@ -77,7 +83,7 @@ const routes = defineRoutes()
 
 const { app } = createApp({ ...deps, log: appLog, routeSets: [routes] });
 
-server = startServer(app, config, writeLog, () => drainThenClose(deps.background, pool));
+server = serveApp(app, config, writeLog, { deps, pool });
 
 // Whether the pool was closed by the time the process ends.
 process.on('exit', () => {

@@ -426,6 +426,16 @@ describe('createApp — Cache-Control: no-store', () => {
     .public('GET', '/throws-value', () => {
       throw 'not an error';
     })
+    .public('GET', '/stream', () => {
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode('first part, '));
+          controller.enqueue(new TextEncoder().encode('second part'));
+          controller.close();
+        },
+      });
+      return new Response(body);
+    })
     .public('POST', '/things', (c) => c.json({}, 201));
 
   const over = { method: 'POST', headers: fromOwnApp, body: 'x'.repeat(100 * 1024 + 1) };
@@ -454,6 +464,14 @@ describe('createApp — Cache-Control: no-store', () => {
       404,
     ],
     ['a path outside /api, which is answered not found', '/index.html', {}, 404],
+    ['an answer whose body is a stream', '/api/stream', {}, 200],
+    ['the answer to HEAD for a path that takes GET', '/api/json', { method: 'HEAD' }, 200],
+    [
+      'the refusal of OPTIONS, which no route takes',
+      '/api/json',
+      { method: 'OPTIONS', headers: { Origin: 'https://elsewhere.example' } },
+      403,
+    ],
   ])('is on %s', async (_answer, path, init, status) => {
     const { app } = build([routes]);
 

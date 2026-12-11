@@ -14,6 +14,15 @@ export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
 export type RouteKind = 'public';
 
+/**
+ * The settings a handler is given: what a rule or a link needs. Not the database's address or
+ * the mail server's password, which only `server.ts` uses.
+ */
+export type HandlerSettings = Pick<
+  Config,
+  'appEnv' | 'publicBaseUrl' | 'secondStepKey' | 'addressHashKey'
+>;
+
 /** What every handler is given: made once, in `server.ts`, and passed through `buildApp`. */
 export type RouteDependencies = {
   readonly db: Database;
@@ -22,7 +31,7 @@ export type RouteDependencies = {
   readonly clock: Clock;
   readonly mailer: Mailer;
   readonly background: Background;
-  readonly config: Config;
+  readonly config: HandlerSettings;
   readonly log: Log;
 };
 

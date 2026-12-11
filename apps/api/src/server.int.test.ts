@@ -328,23 +328,8 @@ describe('a started server stopped while its queue has work', { timeout: 30_000 
     ]);
   });
 
-  it('closes the pool and exits as a clean stop does when a job fails during the drain, logging its class and not its message', async () => {
+  it('closes the pool and exits as a clean stop does when a job fails during the drain, and writes neither its message nor a key or password of the settings', async () => {
     const marker = 'MARKER-JOB-FAILS-6b2e';
-    const server = await startServing(testServerEntry, workerAppUrl(), {
-      env: { JOB_FAILS_WITH: marker },
-    });
-
-    expect(await stopWhileQueued(server, '/api/queue-failing-work')).toBe(0);
-
-    expect(events(server)).toEqual([
-      { event: 'test job started' },
-      { event: 'background job failed', kind: 'password-reset', error: 'MarkerCarryingError' },
-      { event: 'process exit', poolEnded: 'yes' },
-    ]);
-    expect(server.stdout() + server.stderr()).not.toContain(marker);
-  });
-
-  it('writes neither key nor the mail password to its output, across a start, a request, a failing job and a stop', async () => {
     const password = 'MARKER-SMTP-PASSWORD-1f7a';
     const { port } = new URL(await unusedPortUrl());
     const server = await startServing(testServerEntry, workerAppUrl(), {
@@ -356,21 +341,68 @@ describe('a started server stopped while its queue has work', { timeout: 30_000 
         MAIL_FROM: 'herstelcoach@localhost',
         SMTP_USER: 'herstelcoach',
         SMTP_PASSWORD: password,
-        JOB_FAILS_WITH: 'job failed',
+        JOB_FAILS_WITH: marker,
       },
     });
 
     expect(await stopWhileQueued(server, '/api/queue-failing-work')).toBe(0);
 
+    expect(events(server)).toEqual([
+      { event: 'test job started' },
+      { event: 'background job failed', kind: 'password-reset', error: 'MarkerCarryingError' },
+      { event: 'process exit', poolEnded: 'yes' },
+    ]);
+    // The whole output of a start, a request, a failing job and a stop.
     const output = server.stdout() + server.stderr();
-    expect(output).toContain('background job failed');
+    expect(output).not.toContain(marker);
+    expect(output).not.toContain(password);
+    expect(output).not.toContain(new URL(workerAppUrl()).password);
     for (const key of [LOCAL_SECOND_STEP_KEY, LOCAL_ADDRESS_HASH_KEY]) {
       const bytes = Buffer.from(key, 'base64');
-      for (const form of [key, bytes.toString('hex'), JSON.stringify(bytes)]) {
+      const hex = bytes.toString('hex');
+      for (const form of [
+        key,
+        bytes.toString('base64url'),
+        hex,
+        // As a Buffer is shown when it is inspected, and when it is written as JSON.
+        (hex.match(/../g) ?? []).join(' '),
+        JSON.stringify(bytes),
+      ]) {
         expect(output).not.toContain(form);
       }
     }
-    expect(output).not.toContain(password);
+  });
+
+  it('stops once, and as cleanly, when a second stop signal follows the first', async () => {
+    const server = await startServing(testServerEntry, workerAppUrl());
+    const response = await fetch(`${server.base}/api/queue-work`, {
+      method: 'POST',
+      headers: fromOwnApp,
+    });
+    expect(response.status).toBe(202);
+    await untilLogged(server, 'test job started');
+
+    server.child.kill('SIGTERM');
+    server.child.kill('SIGINT');
+
+    expect(await server.exited).toBe(0);
+    expect(events(server)).toEqual([
+      { event: 'test job started' },
+      { event: 'test job finished', answered: 1 },
+      { event: 'process exit', poolEnded: 'yes' },
+    ]);
+  });
+});
+
+describe('the test server entry', { timeout: 30_000 }, () => {
+  it('does not start in production', async () => {
+    const { env } = await serverSettings(workerAppUrl());
+
+    const started = startEntry(testServerEntry, { ...env, APP_ENV: 'production' });
+
+    expect(await started.exited).toBe(1);
+    expect(started.stderr()).toBe('The test server does not start in production.\n');
+    expect(started.stdout()).toBe('');
   });
 });
 
@@ -406,12 +438,58 @@ describe('createDependencies and drainThenClose, in this process', () => {
     link: `${publicBaseUrl}/invitation#token`,
   };
 
-  it('hands handlers the settings, the log and the system clock it was given', () => {
-    const { deps, config, capture } = made();
+  it('hands handlers the log, the system clock, and of the settings only what a rule or a link needs', () => {
+    const { deps, config, capture } = made({
+      transport: 'smtp',
+      host: '127.0.0.1',
+      port: 2525,
+      secure: false,
+      requireTls: false,
+      from: 'herstelcoach@localhost',
+      auth: { user: 'herstelcoach', password: 'MARKER-SMTP-PASSWORD-9c3d' },
+    });
 
-    expect(deps.config).toBe(config);
+    expect(deps.config).toEqual({
+      appEnv: config.appEnv,
+      publicBaseUrl: config.publicBaseUrl,
+      secondStepKey: config.secondStepKey,
+      addressHashKey: config.addressHashKey,
+    });
+    // Neither the database's address, which holds its password, nor the mail server's.
+    expect(Object.keys(deps.config).sort()).toEqual([
+      'addressHashKey',
+      'appEnv',
+      'publicBaseUrl',
+      'secondStepKey',
+    ]);
     expect(deps.log).toBe(capture.log);
     expect(deps.clock).toBe(systemClock);
+  });
+
+  it('makes the queue with two workers and fifty places, on the log it was given', async () => {
+    const { deps, capture } = made();
+    let release = () => {};
+    const released = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let started = 0;
+    for (let job = 0; job < 53; job += 1) {
+      deps.background.run('password-reset', async () => {
+        started += 1;
+        await released;
+      });
+    }
+    for (let round = 0; round < 5; round += 1) {
+      await settled();
+    }
+
+    // Two running, fifty waiting, and the fifty-third dropped.
+    expect(started).toBe(2);
+    expect(capture.entries).toEqual([{ event: 'background job dropped', kind: 'password-reset' }]);
+
+    release();
+    await deps.background.drain();
+    expect(started).toBe(52);
   });
 
   it('makes the database, the identity lookups and the attempt store on the one pool it returns, which drainThenClose closes', async () => {

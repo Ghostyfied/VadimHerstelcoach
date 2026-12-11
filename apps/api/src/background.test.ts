@@ -265,6 +265,25 @@ describe('createBackground — a job that fails', () => {
     },
   );
 
+  it('is logged as unknown when what it throws fails on being asked its class, and the next job still runs', async () => {
+    const capture = captureLog();
+    const queue = background(capture.log);
+    const next = heldJob();
+    // An error whose constructor is gone: reading its class throws.
+    const classless = Object.assign(new Error(marker), { constructor: undefined });
+
+    queue.run('password-reset', () => Promise.reject(classless));
+    queue.run('password-reset', heldJob().job);
+    queue.run('password-reset', next.job);
+    await settle();
+
+    expect(capture.entries).toEqual([
+      { event: 'background job failed', kind: 'password-reset', error: 'unknown' },
+    ]);
+    expect(next.started()).toBe(true);
+    expect(unhandled).toEqual([]);
+  });
+
   it('lets drain resolve, and leaves no rejection unhandled', async () => {
     const queue = background();
     const held = heldJob();

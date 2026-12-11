@@ -45,13 +45,22 @@ export function createBackground({
     } catch {}
   };
 
+  // What was thrown may be anything, an object that fails when asked for its class included.
+  const classOf = (error: unknown): string => {
+    try {
+      return errorClass(error);
+    } catch {
+      return 'unknown';
+    }
+  };
+
   const start = (kind: JobKind, job: Job): void => {
     running += 1;
     // Started inside a promise, so that a job that throws before it returns one is caught too.
     void Promise.resolve()
       .then(job)
       .catch((error: unknown) => {
-        report({ event: 'background job failed', kind, error: errorClass(error) });
+        report({ event: 'background job failed', kind, error: classOf(error) });
       })
       .finally(() => {
         running -= 1;
