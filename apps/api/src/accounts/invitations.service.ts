@@ -29,19 +29,18 @@ import { createSession, type NewSession } from './sessions.service.ts';
 
 type AccountRow = typeof accounts.$inferSelect;
 
-/** Whom to invite. The owner mark is given only under a host context, by the setup command. */
+/** Whom to invite. */
 export type InvitedAccountInput = {
   readonly email: string;
   readonly name: string;
   readonly language: AccountRow['language'];
 } & (
   | { readonly role: 'client' }
-  | {
-      readonly role: 'practitioner';
-      readonly roleLabel: NonNullable<AccountRow['roleLabel']>;
-      readonly isOwner?: boolean;
-    }
+  | { readonly role: 'practitioner'; readonly roleLabel: NonNullable<AccountRow['roleLabel']> }
 );
+
+/** Whom the setup command makes the owner: a practitioner. */
+export type InvitedOwnerInput = Extract<InvitedAccountInput, { role: 'practitioner' }>;
 
 /** An accepted invitation: the session made, its kind, and the address whose attempts may go. */
 export type AcceptedInvitation = {
@@ -155,26 +154,16 @@ async function newInvitation(
   return token;
 }
 
-/**
- * Makes an invited account of the organisation `organisation` names and its first link, valid
- * for 7 days, and returns the account's id and the link's token, which the database holds only
- * as its hash. An address that any organisation's account already has is `email_unavailable`.
- * Under an organisation context the organisation named must be the context's own: the table's
- * policy refuses any other.
- */
-export async function createInvitedAccount(
+async function createInvited(
   ctx: OrganisationContext | HostContext,
   organisation: OrganisationSource,
   input: InvitedAccountInput,
+  isOwner: boolean,
   clock: Clock,
 ): Promise<{ accountId: string; token: string }> {
   const organisationId = organisationIdOf(organisation.organisation);
   const email = storedAddress(input.email);
   checkName(input.name);
-  const isOwner = input.role === 'practitioner' && input.isOwner === true;
-  if (isOwner && !isHostContext(ctx)) {
-    throw new Error('The owner mark is given only under a host context.');
-  }
   const { id } = await addressMayBeTaken(
     insertInvitedAccount(ctx, organisationId, {
       email,
@@ -186,6 +175,39 @@ export async function createInvitedAccount(
     }),
   );
   return { accountId: id, token: await newInvitation(ctx, organisationId, id, clock) };
+}
+
+/**
+ * Makes an invited account of the organisation `organisation` names and its first link, valid
+ * for 7 days, and returns the account's id and the link's token, which the database holds only
+ * as its hash. An address that any organisation's account already has is `email_unavailable`.
+ * Under an organisation context the organisation named must be the context's own: the table's
+ * policy refuses any other. The account is never the owner: `createInvitedOwner` makes that one.
+ */
+export function createInvitedAccount(
+  ctx: OrganisationContext | HostContext,
+  organisation: OrganisationSource,
+  input: InvitedAccountInput,
+  clock: Clock,
+): Promise<{ accountId: string; token: string }> {
+  return createInvited(ctx, organisation, input, false, clock);
+}
+
+/**
+ * Makes the organisation's owner, invited like any practitioner. It takes a host context and
+ * nothing else — for the compiler, and again when it runs — so only the setup command, which
+ * alone may open one, can make an owner.
+ */
+export function createInvitedOwner(
+  ctx: HostContext,
+  organisation: OrganisationSource,
+  input: InvitedOwnerInput,
+  clock: Clock,
+): Promise<{ accountId: string; token: string }> {
+  if (!isHostContext(ctx)) {
+    throw new Error('An owner is made only under a host context.');
+  }
+  return createInvited(ctx, organisation, input, true, clock);
 }
 
 /**

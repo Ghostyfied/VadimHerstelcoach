@@ -28,6 +28,7 @@ import {
 import {
   acceptInvitation,
   createInvitedAccount,
+  createInvitedOwner,
   type InvitedAccountInput,
   inspectInvitation,
   issueNewInvitation,
@@ -164,7 +165,7 @@ describe('createInvitedAccount', () => {
     ]);
   });
 
-  it('makes under a host context, with two organisations present, the account in the organisation it was told, with the owner mark when asked', async () => {
+  it('makes under a host context, with two organisations present, the account in the organisation it was told, and never an owner', async () => {
     const [first, second] = await twoOrganisations();
     const before = await rowsOf(first);
 
@@ -172,14 +173,14 @@ describe('createInvitedAccount', () => {
       createInvitedAccount(
         ctx,
         organisationSource(second),
-        { ...practitioner('owner@example.test'), isOwner: true },
+        practitioner('kim@example.test'),
         testClock(moment),
       ),
     );
 
     expect(await rowsOf(first)).toEqual(before);
     expect(await ownerRows('accounts', second)).toEqual([
-      expect.objectContaining({ id: made.accountId, organisation_id: second.id, is_owner: true }),
+      expect.objectContaining({ id: made.accountId, organisation_id: second.id, is_owner: false }),
     ]);
     expect(await ownerRows('invitations', second)).toEqual([
       expect.objectContaining({
@@ -188,22 +189,6 @@ describe('createInvitedAccount', () => {
         token_hash: tokenHash(made.token),
       }),
     ]);
-  });
-
-  it('refuses the owner mark under the organisation context, and stores nothing', async () => {
-    const [first] = await twoOrganisations();
-
-    const refused = inOrganisation(first, (ctx) =>
-      createInvitedAccount(
-        ctx,
-        organisationSource(first),
-        { ...practitioner('owner@example.test'), isOwner: true },
-        testClock(moment),
-      ),
-    );
-
-    await expect(refused).rejects.toThrow('The owner mark is given only under a host context.');
-    expect(await rowsOf(first)).toEqual(nothingStored);
   });
 
   describe('for an address that already has an account', () => {
@@ -368,6 +353,57 @@ describe('createInvitedAccount', () => {
     );
 
     await expect(refused).rejects.toBeInstanceOf(InvalidInputError);
+    expect(await rowsOf(first)).toEqual(nothingStored);
+  });
+});
+
+describe('createInvitedOwner', () => {
+  it('makes under a host context an invited practitioner with the owner mark, and its first link', async () => {
+    const [first, second] = await twoOrganisations();
+    const before = await rowsOf(first);
+
+    const made = await inHostContext((ctx) =>
+      createInvitedOwner(
+        ctx,
+        organisationSource(second),
+        practitioner('owner@example.test'),
+        testClock(moment),
+      ),
+    );
+
+    expect(await rowsOf(first)).toEqual(before);
+    expect(await ownerRows('accounts', second)).toEqual([
+      expect.objectContaining({
+        id: made.accountId,
+        organisation_id: second.id,
+        role: 'practitioner',
+        is_owner: true,
+        state: 'invited',
+      }),
+    ]);
+    expect(await ownerRows('invitations', second)).toEqual([
+      expect.objectContaining({ account_id: made.accountId, token_hash: tokenHash(made.token) }),
+    ]);
+  });
+
+  it('is refused by the compiler for an organisation context, and at run time for one cast to a host context: nothing is stored', async () => {
+    const [first] = await twoOrganisations();
+    const input = practitioner('owner@example.test');
+
+    const refused = inOrganisation(first, async (ctx) => {
+      const clock = testClock(moment);
+      // @ts-expect-error -- an organisation context is not a host context
+      const misuse = () => createInvitedOwner(ctx, organisationSource(first), input, clock);
+      expect(misuse).toBeTypeOf('function');
+      return createInvitedOwner(
+        ctx as unknown as HostContext,
+        organisationSource(first),
+        input,
+        clock,
+      );
+    });
+
+    await expect(refused).rejects.toThrow('An owner is made only under a host context.');
     expect(await rowsOf(first)).toEqual(nothingStored);
   });
 });
