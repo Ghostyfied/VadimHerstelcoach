@@ -74,9 +74,10 @@ skeleton as it shipped.
 
 ## Task 2: The clock and the settings
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
 **Class:** C3 +security
 **Reviewers (declared):** tqg, pg, sc, sr
+**Cost:** class=C3+security · reviewers=tqg,pg,sc,sr · promotions=0 · waivers=0 · dispatches=12 · runtime=n/a
 **Files affected:**
 - `apps/api/src/clock.ts`, `apps/api/src/clock.test.ts` (new)
 - `apps/api/src/config.ts`, `apps/api/src/config.test.ts` (modified)
@@ -86,9 +87,9 @@ skeleton as it shipped.
 **Acceptance criteria:**
 - `Clock` and `systemClock` exist; `testClock(start)` with `advance(ms)` exists for tests.
 - `loadConfig` requires `APP_ENV` (`development`, `test` or `production`) in place of `NODE_ENV`, and reads the keys and mail settings of `design.md` (Settings), each key from a value or a `_FILE` path; it refuses a key that is not 32 bytes, that is all zeros, or two equal keys, naming the setting and never its value.
-- With `APP_ENV=production` it refuses the database password and keys of `.env.example`, the file mail transport, an SMTP setup without `SMTP_SECURE` where TLS cannot be required, and a `PUBLIC_BASE_URL` without `https`. `loadHostConfig` reads the commands' settings (no `SECOND_STEP_KEY`) with the same refusals, through one shared helper.
+- With `APP_ENV=production` it refuses the database password and keys of `.env.example`, the file mail transport, and a `PUBLIC_BASE_URL` without `https`; an SMTP connection is never left without TLS there — `SMTP_SECURE` is required for SMTP in every mode, and where it is `false` the production settings carry `requireTls` (`decisions.md`, entry [2026-12-11][b]). `loadHostConfig` reads the commands' settings (no `SECOND_STEP_KEY`) with the same refusals, through one shared helper.
 - `.env.example` and the server's step in `e2e/playwright.config.ts` carry the new local settings, each taken from `local-settings.ts`; the development keys are constants exported from `config.ts`, as the local password is, and `local-settings.ts` imports them; `env-example.test.ts`, `local-settings.test.ts` and `browser-test-servers.test.ts` hold the agreement.
-- The source rules name `clock.ts` and `background.ts` in `directions` and in `freeFiles`, in `source-rules.ts` and in the copy of both in `apps/api/src/source-rules.test.ts`; `background.ts`'s line names `log.ts`, the one file under `apps/api/src` it may import. A new rule fails a file under `apps/api/src/db` or `apps/api/src/accounts` whose SQL text calls `now()`.
+- The source rules name `clock.ts` and `background.ts` in `directions` and in `freeFiles`, in `source-rules.ts` and in the copy of both in `apps/api/src/source-rules.test.ts`; `background.ts`'s line names `log.ts`, the one file under `apps/api/src` it may import. A new rule, rule 9, fails a file under `apps/api/src/db` or `apps/api/src/accounts` whose text reads the database's clock: `now()` and PostgreSQL's other ways of asking the time, in a migration and its snapshot as in any other file there, a column default included (`decisions.md`, entries [2026-12-11][b] and [2026-12-11][c]).
 
 **Test plan:**
 - Unit: one case per bullet; a malformed key holding a marker value does not appear in the error message; the skeleton's `NODE_ENV` cases rewritten for `APP_ENV`.
