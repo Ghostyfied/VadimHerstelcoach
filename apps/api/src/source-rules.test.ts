@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
+  actorFile,
   apiPackageName,
   applicationPool,
   errorClassesIn,
@@ -9,6 +10,7 @@ import {
   findSourceViolations,
   mayCastToAppPool,
   mayHoldOrganisationSetting,
+  mayNameMakeActor,
   mayNameMintOrganisationRef,
   mayNotReadTheDatabaseClock,
   organisationRefFile,
@@ -136,6 +138,8 @@ describe('the source rules, on the files under apps/api/src', () => {
     ...mayNameMintOrganisationRef,
     ...mayHoldOrganisationSetting,
     ...mayCastToAppPool,
+    actorFile,
+    ...mayNameMakeActor,
   ];
 
   it.each(pathsNamed)('reads %s, which a rule names', (path) => {
@@ -151,6 +155,7 @@ describe('the source rules, on the files under apps/api/src', () => {
     [ownerPool, 'createOwnerPool'],
     [applicationPool, 'createAppPool'],
     [organisationRefFile, 'mintOrganisationRef'],
+    [actorFile, 'makeActor'],
   ])('finds %s exporting %s, which its rule is about', (path, name) => {
     const text = files.find((source) => source.path === `apps/api/src/${path}`)?.text ?? '';
 
@@ -736,6 +741,62 @@ describe('findSourceViolations, on SQL that reads the database clock (rule 9)', 
   );
 });
 
+describe('findSourceViolations, on making an Actor (rule 10)', () => {
+  it('lets access/actor.ts and http/session.ts name makeActor, and no other file', () => {
+    expect(mayNameMakeActor).toEqual(['access/actor.ts', 'http/session.ts']);
+  });
+
+  it.each([
+    ['the name makeActor', 'const actor = makeActor(fields);'],
+    ['makeActor imported', "import { isActor, makeActor } from '../access/actor.ts';"],
+    [
+      'makeActor imported under another name',
+      "import { makeActor as make } from '../access/actor.ts';",
+    ],
+    ['makeActor reached through a namespace', 'const actor = access.makeActor(fields);'],
+  ])('reports %s outside those two files', (_what, text) => {
+    for (const path of [
+      'http/create-app.ts',
+      'access/authorise.ts',
+      'accounts/sign-in.service.ts',
+    ]) {
+      expect(rulesBroken(file(path, text)), path).toEqual([10]);
+    }
+  });
+
+  it.each(['access/actor.ts', 'http/session.ts'])('reports nothing for makeActor in %s', (path) => {
+    const text = [
+      "import { makeActor } from '../access/actor.ts';",
+      'export function makeActor(fields: ActorFields): Actor {',
+      'return makeActor({ organisation, account, session });',
+    ].join('\n');
+
+    expect(rulesBroken(file(path, text))).toEqual([]);
+  });
+
+  it.each([
+    ['one space', 'return value as Actor;'],
+    ['a line break', 'return value as\n    Actor;'],
+    ['a cast through unknown', 'return value as unknown as Actor;'],
+    ['a cast to a list of actors', 'return values as Actor[];'],
+  ])('reports a cast to Actor with %s, in every file, those two included', (_what, text) => {
+    for (const path of ['http/routes.ts', 'access/actor.ts', 'http/session.ts']) {
+      expect(rulesBroken(file(path, text)), path).toEqual([10]);
+    }
+  });
+
+  it('reports nothing for the type named without a cast, a longer name, or isActor', () => {
+    const text = [
+      'const actor: Actor = resolved;',
+      'const fields = input as ActorFields;',
+      'if (isActor(value)) {',
+      'function makeActors() {}',
+    ].join('\n');
+
+    expect(rulesBroken(file('http/routes.ts', text))).toEqual([]);
+  });
+});
+
 describe('findSourceViolations, on test files', () => {
   const errors = file('errors.ts', 'export class NotFoundError extends Error {}');
 
@@ -759,6 +820,8 @@ describe('findSourceViolations, on test files', () => {
     ['the organisation setting (rule 5)', "select current_setting('app.organisation_id', true)"],
     ['import( (rule 6)', "const routes = await import('./routes.ts');"],
     ['as AppPool (rule 7)', 'return pool as AppPool;'],
+    ['makeActor (rule 10)', 'const actor = makeActor(fields);'],
+    ['as Actor (rule 10)', 'return value as Actor;'],
   ])('reports nothing for %s', (_what, text) => {
     expect(rulesBroken(file('http/routes.test.ts', text))).toEqual([]);
     expect(rulesBroken(file('http/routes.int.test.ts', text))).toEqual([]);

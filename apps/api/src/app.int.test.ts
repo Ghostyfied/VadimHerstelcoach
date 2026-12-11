@@ -74,12 +74,16 @@ describe('GET /api/health', () => {
 });
 
 describe('buildApp — registered routes', () => {
-  it('registers the health check alone, as a public route', () => {
+  it('registers the health check as a public route, and the two account routes for any session', () => {
     const { routes } = buildApp(
       testDependencies({ config, db: workerDatabase(), log: captureLog().log }),
     );
 
-    expect(routes).toEqual([{ method: 'GET', path: '/api/health', kind: 'public' }]);
+    expect(routes).toEqual([
+      { method: 'GET', path: '/api/health', kind: 'public' },
+      { method: 'GET', path: '/api/auth/session', kind: 'anySession' },
+      { method: 'POST', path: '/api/auth/sign-out', kind: 'anySession' },
+    ]);
   });
 
   it('lists exactly what Hono reports as registered', () => {

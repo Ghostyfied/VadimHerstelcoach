@@ -23,7 +23,8 @@ import {
   LOCAL_SECOND_STEP_KEY,
   LOCAL_SECOND_STEP_KEY_ID,
 } from '../../test-support/local-settings.ts';
-import { newToken, recoveryCodeHash, tokenHash } from '../accounts/hashing.ts';
+import { newToken, tokenHash } from '../access/tokens.ts';
+import { recoveryCodeHash } from '../accounts/hashing.ts';
 import { verify } from '../accounts/passwords.ts';
 import { decryptSecret } from '../accounts/second-step-secret.ts';
 import type { Transaction } from './database.ts';

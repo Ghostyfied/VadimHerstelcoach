@@ -15,9 +15,9 @@ import {
   twoOrganisations,
 } from '../../test-support/factories.ts';
 import { isUsable } from '../access/session.rules.ts';
+import { tokenHash } from '../access/tokens.ts';
 import { createIdentity } from '../db/identity.ts';
 import { ConflictError, NotFoundError, SignInFailedError } from '../errors.ts';
-import { tokenHash } from './hashing.ts';
 import {
   createSession,
   deactivateAccount,

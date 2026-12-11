@@ -9,7 +9,7 @@ import {
   makeSession,
 } from '../../test-support/factories.ts';
 import { APPLICATION_ROLE, OWNER_ROLE } from '../../test-support/local-settings.ts';
-import { newToken, tokenHash } from '../accounts/hashing.ts';
+import { newToken, tokenHash } from '../access/tokens.ts';
 import { createIdentity, type Identity } from './identity.ts';
 import { OrganisationRef, organisationIdOf } from './organisation-ref.ts';
 import type { AppPool } from './pool.ts';

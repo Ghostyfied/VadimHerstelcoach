@@ -1,18 +1,8 @@
-import { createHash, createHmac, randomBytes, randomInt } from 'node:crypto';
+import { createHash, createHmac, randomInt } from 'node:crypto';
 import { recoveryCodeForm } from './codes.rules.ts';
 
 const base32Alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
 const recoveryCodeLength = 16;
-
-/** A new link or session token: 32 random bytes in base64url. */
-export function newToken(): string {
-  return randomBytes(32).toString('base64url');
-}
-
-/** The stored form of a link or session token: the SHA-256 of its text. */
-export function tokenHash(token: string): Buffer {
-  return createHash('sha256').update(token, 'utf8').digest();
-}
 
 /** A new recovery code: 16 random characters of the base32 alphabet. */
 export function newRecoveryCode(): string {

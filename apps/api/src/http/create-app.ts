@@ -1,5 +1,5 @@
 import type { ErrorEnvelope } from '@herstelcoach/shared';
-import { Hono, type MiddlewareHandler } from 'hono';
+import { type Context, Hono, type MiddlewareHandler } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { AppError, InvalidInputError, statusOf } from '../errors.ts';
 import { errorClass, errorCode } from '../log.ts';
@@ -8,11 +8,14 @@ import { requestId } from './request-id.ts';
 import { requestLog } from './request-log.ts';
 import type {
   AppEnv,
+  PendingDependencies,
   RegisteredRoute,
   RouteDefinition,
   RouteDependencies,
   RouteSet,
+  SignedInDependencies,
 } from './routes.ts';
+import { anySession, fullSession, pendingSession, sessionResolution } from './session.ts';
 
 export type AppDependencies = RouteDependencies & { readonly routeSets: readonly RouteSet[] };
 
@@ -59,9 +62,37 @@ function envelope(code: ErrorEnvelope['error']['code'], message: string): ErrorE
 }
 
 /**
+ * The route's own handler behind its gate: a route that is not public runs only for a session of
+ * its kind, and is given the part of the dependencies its kind may hold, named one by one.
+ */
+function gated(
+  route: RouteDefinition,
+  deps: RouteDependencies,
+): (c: Context<AppEnv>) => Response | Promise<Response> {
+  const { db, identity, attempts, clock, mailer, background, config, log } = deps;
+  const signedIn: SignedInDependencies = { db, clock, mailer, background, config, log };
+  const pending: PendingDependencies = { ...signedIn, attempts };
+  switch (route.kind) {
+    case 'public': {
+      const all: RouteDependencies = { ...pending, identity };
+      return (c) => route.handler(c, all);
+    }
+    case 'full':
+      return (c) => route.handler(c, signedIn, fullSession(c));
+    case 'secondStep':
+      return (c) => route.handler(c, pending, pendingSession(c, 'second_step'));
+    case 'setup':
+      return (c) => route.handler(c, pending, pendingSession(c, 'setup'));
+    case 'anySession':
+      return (c) => route.handler(c, signedIn, anySession(c));
+  }
+}
+
+/**
  * The Hono app with the request id, `no-store` on every answer, the request log, the body limit,
- * the cross-site request check, every route set mounted under `/api`, and the one place errors and unmatched requests
- * are answered; and the list of registered routes.
+ * the cross-site request check, session resolution, every route set mounted under `/api` behind
+ * its gate, and the one place errors and unmatched requests are answered; and the list of
+ * registered routes.
  */
 export function createApp(deps: AppDependencies): {
   app: Hono<AppEnv>;
@@ -91,9 +122,10 @@ export function createApp(deps: AppDependencies): {
     }),
   );
   app.use(crossSiteCheck(config.publicBaseUrl));
+  app.use(sessionResolution(routeDeps.identity, routeDeps.clock));
 
-  for (const { method, path, handler } of definitions) {
-    app.on(method, `${apiPrefix}${path}`, (c) => handler(c, routeDeps));
+  for (const route of definitions) {
+    app.on(route.method, `${apiPrefix}${route.path}`, gated(route, routeDeps));
   }
 
   app.onError((error, c) => {

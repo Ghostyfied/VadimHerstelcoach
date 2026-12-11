@@ -1,45 +1,8 @@
 import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import {
-  addressForm,
-  addressHash,
-  newRecoveryCode,
-  newToken,
-  recoveryCodeHash,
-  tokenHash,
-} from './hashing.ts';
+import { addressForm, addressHash, newRecoveryCode, recoveryCodeHash } from './hashing.ts';
 
-const base64url = /^[A-Za-z0-9_-]+$/;
 const base32 = /^[A-Z2-7]{16}$/;
-
-describe('newToken', () => {
-  it('is 32 random bytes written in base64url', () => {
-    const token = newToken();
-
-    expect(token).toMatch(base64url);
-    expect(Buffer.from(token, 'base64url')).toHaveLength(32);
-    expect(Buffer.from(token, 'base64url').toString('base64url')).toBe(token);
-  });
-
-  it('is new each time', () => {
-    const tokens = new Set(Array.from({ length: 50 }, () => newToken()));
-
-    expect(tokens.size).toBe(50);
-  });
-});
-
-describe('tokenHash', () => {
-  it('is the SHA-256 of the token as written, 32 bytes', () => {
-    const token = newToken();
-
-    expect(tokenHash(token)).toHaveLength(32);
-    expect(tokenHash(token)).toEqual(createHash('sha256').update(token, 'utf8').digest());
-  });
-
-  it('gives another hash for another token', () => {
-    expect(tokenHash(newToken()).equals(tokenHash(newToken()))).toBe(false);
-  });
-});
 
 describe('newRecoveryCode', () => {
   it('is 16 characters of the base32 alphabet', () => {

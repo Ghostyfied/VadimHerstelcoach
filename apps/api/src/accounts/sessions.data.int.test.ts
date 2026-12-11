@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { inOrganisation, ownerRows } from '../../test-support/databases.ts';
 import { makeAccount, makeSession, twoOrganisations } from '../../test-support/factories.ts';
-import { newToken, tokenHash } from './hashing.ts';
+import { newToken, tokenHash } from '../access/tokens.ts';
 import { endOpenSession, endOpenSessionsOfAccount, insertSession } from './sessions.data.ts';
 
 const earlier = new Date('2026-12-11T08:00:00.000Z');

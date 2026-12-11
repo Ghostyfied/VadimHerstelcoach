@@ -1,10 +1,10 @@
 import { lifetimeOf, type SessionKind } from '../access/session.rules.ts';
+import { newToken, tokenHash } from '../access/tokens.ts';
 import type { Clock } from '../clock.ts';
 import type { OrganisationContext, OrganisationSource } from '../db/database.ts';
 import { organisationIdOf } from '../db/organisation-ref.ts';
 import { ConflictError, NotFoundError, SignInFailedError } from '../errors.ts';
 import { lockAccount, setAccountState } from './accounts.data.ts';
-import { newToken, tokenHash } from './hashing.ts';
 import { endOpenSession, endOpenSessionsOfAccount, insertSession } from './sessions.data.ts';
 
 /**

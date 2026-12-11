@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import type { Pool } from 'pg';
-import { newRecoveryCode, newToken, recoveryCodeHash, tokenHash } from '../src/accounts/hashing.ts';
+import { newToken, tokenHash } from '../src/access/tokens.ts';
+import { newRecoveryCode, recoveryCodeHash } from '../src/accounts/hashing.ts';
 import { hash } from '../src/accounts/passwords.ts';
 import { encryptSecret } from '../src/accounts/second-step-secret.ts';
 import {

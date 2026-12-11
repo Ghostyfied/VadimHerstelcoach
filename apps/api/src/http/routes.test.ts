@@ -16,6 +16,24 @@ describe('defineRoutes', () => {
     ]);
   });
 
+  it('records the kind of session each other method accepts', () => {
+    const handler = (): Response => new Response('');
+
+    const set = defineRoutes()
+      .full('GET', '/me', handler)
+      .secondStep('POST', '/auth/second-step', handler)
+      .setup('POST', '/auth/setup/start', handler)
+      .anySession('POST', '/auth/sign-out', handler);
+
+    expect(set.routes.map(({ method, path, kind }) => ({ method, path, kind }))).toEqual([
+      { method: 'GET', path: '/me', kind: 'full' },
+      { method: 'POST', path: '/auth/second-step', kind: 'secondStep' },
+      { method: 'POST', path: '/auth/setup/start', kind: 'setup' },
+      { method: 'POST', path: '/auth/sign-out', kind: 'anySession' },
+    ]);
+    expect(set.routes.every((route) => route.handler === handler)).toBe(true);
+  });
+
   it('starts every set empty, so two sets never share a route', () => {
     const first = defineRoutes().public('GET', '/first', () => new Response('first'));
     const second = defineRoutes();
