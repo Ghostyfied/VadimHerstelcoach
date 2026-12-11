@@ -2,6 +2,7 @@ import { errorEnvelopeSchema } from '@herstelcoach/shared';
 import { DrizzleQueryError } from 'drizzle-orm';
 import { DatabaseError } from 'pg';
 import { describe, expect, it } from 'vitest';
+import { testDependencies } from '../../test-support/dependencies.ts';
 import { routesHonoReports } from '../../test-support/hono-routes.ts';
 import { captureLog } from '../../test-support/log-capture.ts';
 import type { Config } from '../config.ts';
@@ -15,7 +16,7 @@ import {
 } from '../errors.ts';
 import type { Log } from '../log.ts';
 import { createApp } from './create-app.ts';
-import { defineRoutes, type RouteSet } from './routes.ts';
+import { defineRoutes, type RouteDependencies, type RouteSet } from './routes.ts';
 
 const config: Config = {
   appEnv: 'test',
@@ -37,7 +38,7 @@ const db: Database = {
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
 function build(routeSets: readonly RouteSet[], log: Log = captureLog().log) {
-  return createApp({ config, db, log, routeSets });
+  return createApp({ ...testDependencies({ config, db, log }), routeSets });
 }
 
 async function envelopeOf(response: Response) {
@@ -404,6 +405,65 @@ describe('createApp — body limit', () => {
   });
 });
 
+describe('createApp — Cache-Control: no-store', () => {
+  const routes = defineRoutes()
+    .public('GET', '/json', (c) => c.json({ things: [] }))
+    .public('POST', '/empty', (c) => c.body(null, 204))
+    .public('GET', '/own-response', () => new Response('contents'))
+    .public('GET', '/cacheable', (c) => {
+      c.header('Cache-Control', 'public, max-age=3600');
+      return c.json({});
+    })
+    .public('GET', '/own-cacheable-response', () =>
+      Response.json({}, { headers: { 'Cache-Control': 'max-age=3600' } }),
+    )
+    .public('GET', '/conflict', () => {
+      throw new ConflictError('Changed in the meantime.');
+    })
+    .public('GET', '/broken', () => {
+      throw new Error('broken');
+    })
+    .public('GET', '/throws-value', () => {
+      throw 'not an error';
+    })
+    .public('POST', '/things', (c) => c.json({}, 201));
+
+  const over = { method: 'POST', headers: fromOwnApp, body: 'x'.repeat(100 * 1024 + 1) };
+  const crossSite = {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Origin: 'https://elsewhere.example' },
+    body: '{}',
+  };
+
+  it.each<[string, string, RequestInit, number]>([
+    ['a 200 with a body', '/api/json', {}, 200],
+    ['a 204', '/api/empty', { method: 'POST', headers: fromOwnApp }, 204],
+    ['a response the handler made itself', '/api/own-response', {}, 200],
+    ['a handler that set another Cache-Control', '/api/cacheable', {}, 200],
+    ['a response of its own with another Cache-Control', '/api/own-cacheable-response', {}, 200],
+    ['a thrown application error', '/api/conflict', {}, 409],
+    ['an unexpected error', '/api/broken', {}, 500],
+    ['a thrown value that is not an error', '/api/throws-value', {}, 500],
+    ['a body over the limit', '/api/things', over, 400],
+    ['a refused cross-site request', '/api/things', crossSite, 403],
+    ['a path no route matches', '/api/nothing-here', {}, 404],
+    [
+      'a method the path does not take',
+      '/api/json',
+      { method: 'DELETE', headers: fromOwnApp },
+      404,
+    ],
+    ['a path outside /api, which is answered not found', '/index.html', {}, 404],
+  ])('is on %s', async (_answer, path, init, status) => {
+    const { app } = build([routes]);
+
+    const response = await app.request(path, init);
+
+    expect(response.status).toBe(status);
+    expect(response.headers.get('Cache-Control')).toBe('no-store');
+  });
+});
+
 describe('createApp — registered routes', () => {
   it('mounts every route set under /api and lists each route with method, full path and kind', async () => {
     const first = defineRoutes()
@@ -424,17 +484,23 @@ describe('createApp — registered routes', () => {
     expect((await app.request('/things')).status).toBe(404);
   });
 
-  it("gives a handler the app's database", async () => {
-    let received: Database | undefined;
+  it('gives a handler the dependencies it was made with, each part the same object, and no route sets', async () => {
+    let received: RouteDependencies | undefined;
     const routes = defineRoutes().public('GET', '/things', (c, deps) => {
-      received = deps.db;
+      received = deps;
       return c.json({});
     });
-    const { app } = build([routes]);
+    const deps = testDependencies({ config, db, log: captureLog().log });
+    const { app } = createApp({ ...deps, routeSets: [routes] });
 
     await app.request('/api/things');
 
-    expect(received).toBe(db);
+    expect(Object.keys(received ?? {}).sort()).toEqual(
+      ['attempts', 'background', 'clock', 'config', 'db', 'identity', 'log', 'mailer'].sort(),
+    );
+    for (const [part, value] of Object.entries(deps)) {
+      expect(received?.[part as keyof RouteDependencies], part).toBe(value);
+    }
   });
 
   it('lists exactly what Hono reports as registered', () => {

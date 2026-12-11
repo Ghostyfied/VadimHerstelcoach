@@ -1,5 +1,12 @@
 import type { Context } from 'hono';
+import type { Background } from '../background.ts';
+import type { Clock } from '../clock.ts';
+import type { Config } from '../config.ts';
+import type { AttemptStore } from '../db/attempts.ts';
 import type { Database } from '../db/database.ts';
+import type { Identity } from '../db/identity.ts';
+import type { Log } from '../log.ts';
+import type { Mailer } from '../mail/mailer.ts';
 
 export type AppEnv = { Variables: { requestId: string } };
 
@@ -7,7 +14,17 @@ export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
 export type RouteKind = 'public';
 
-export type RouteDependencies = { readonly db: Database };
+/** What every handler is given: made once, in `server.ts`, and passed through `buildApp`. */
+export type RouteDependencies = {
+  readonly db: Database;
+  readonly identity: Identity;
+  readonly attempts: AttemptStore;
+  readonly clock: Clock;
+  readonly mailer: Mailer;
+  readonly background: Background;
+  readonly config: Config;
+  readonly log: Log;
+};
 
 export type RouteHandler = (
   c: Context<AppEnv>,

@@ -1,5 +1,6 @@
 import { errorEnvelopeSchema } from '@herstelcoach/shared';
 import { describe, expect, it } from 'vitest';
+import { testDependencies } from '../../test-support/dependencies.ts';
 import { captureLog } from '../../test-support/log-capture.ts';
 import type { Config } from '../config.ts';
 import type { Database } from '../db/database.ts';
@@ -38,7 +39,10 @@ function build() {
       return c.json({ ran: method });
     });
   }
-  const { app } = createApp({ config, db, log: capture.log, routeSets: [routes] });
+  const { app } = createApp({
+    ...testDependencies({ config, db, log: capture.log }),
+    routeSets: [routes],
+  });
   return { app, ran, capture };
 }
 

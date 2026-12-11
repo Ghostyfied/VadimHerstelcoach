@@ -3,17 +3,29 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { connect, createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { setTimeout as sleep } from 'node:timers/promises';
+import { setImmediate as settled, setTimeout as sleep } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { healthResponseSchema } from '@herstelcoach/shared';
+import type { Pool } from 'pg';
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
 import { workerAppUrl } from '../test-support/databases.ts';
-import { E2E_APP_ENV, localServerSettings } from '../test-support/local-settings.ts';
+import {
+  E2E_APP_ENV,
+  LOCAL_ADDRESS_HASH_KEY,
+  LOCAL_SECOND_STEP_KEY,
+  localServerSettings,
+} from '../test-support/local-settings.ts';
+import { captureLog } from '../test-support/log-capture.ts';
+import { readOutbox } from '../test-support/outbox.ts';
 import {
   neverAnsweringListener,
   type TestServer,
   unusedPortUrl,
 } from '../test-support/test-servers.ts';
+import { systemClock } from './clock.ts';
+import type { Config, MailConfig } from './config.ts';
+import type { EmailRequest } from './mail/mailer.ts';
+import { createDependencies, drainThenClose } from './server.ts';
 
 const publicBaseUrl = 'http://localhost:5173';
 const limit = 100 * 1024;
@@ -28,6 +40,7 @@ type Started = {
 
 const running: Started[] = [];
 const listeners: TestServer[] = [];
+const pools: Pool[] = [];
 // The file outbox of the started servers.
 const outbox = mkdtempSync(join(tmpdir(), 'server-test-outbox-'));
 
@@ -43,6 +56,12 @@ afterEach(async () => {
     await started.exited;
   }
   await Promise.all(listeners.splice(0).map((listener) => listener.close()));
+  await Promise.all(
+    pools
+      .splice(0)
+      .filter((pool) => !pool.ending)
+      .map((pool) => pool.end()),
+  );
 });
 
 // The real entry file, and the two test-only files in test support that start or disturb it.
@@ -136,6 +155,24 @@ function logLines(started: Started): unknown[] {
     .split('\n')
     .filter((line) => line !== '')
     .map((line) => JSON.parse(line));
+}
+
+/** The lines of the process's log that name an event, in the order written. */
+function events(started: Started): unknown[] {
+  return logLines(started).filter(
+    (line) => typeof line === 'object' && line !== null && 'event' in line,
+  );
+}
+
+/** Waits until the process has logged `event`; fails if it ends or takes 15 seconds. */
+async function untilLogged(started: Started, event: string): Promise<void> {
+  const deadline = Date.now() + 15_000;
+  while (!started.stdout().includes(`"event":"${event}"`)) {
+    if (started.child.exitCode !== null || Date.now() > deadline) {
+      throw new Error(`The server did not log ${event}. Its output: ${started.stdout()}`);
+    }
+    await sleep(20);
+  }
 }
 
 describe('server.ts, started with node', { timeout: 30_000 }, () => {
@@ -256,11 +293,197 @@ describe('a started server whose app fails to answer an error', { timeout: 30_00
 
     expect(response.status).toBe(500);
     expect(body).toBe('');
+    expect(response.headers.get('Cache-Control')).toBe('no-store');
     expect(logLines(server)).toContainEqual({
       event: 'unhandled fetch error',
       error: 'MarkerCarryingError',
     });
     expect(server.stdout() + server.stderr()).not.toContain(marker);
+  });
+});
+
+// What the cross-site request check asks of a POST.
+const fromOwnApp = { 'Content-Type': 'application/json', Origin: publicBaseUrl };
+
+describe('a started server stopped while its queue has work', { timeout: 30_000 }, () => {
+  // The test entry's routes queue a job that logs that it started, waits until the server has
+  // closed, and then queries the pool: on a pool already closed that query fails.
+  async function stopWhileQueued(server: Awaited<ReturnType<typeof startServing>>, path: string) {
+    const response = await fetch(`${server.base}${path}`, { method: 'POST', headers: fromOwnApp });
+    expect(response.status).toBe(202);
+    await untilLogged(server, 'test job started');
+    server.child.kill('SIGTERM');
+    return server.exited;
+  }
+
+  it('lets the running job finish, closes the pool after it, and exits successfully', async () => {
+    const server = await startServing(testServerEntry, workerAppUrl());
+
+    expect(await stopWhileQueued(server, '/api/queue-work')).toBe(0);
+
+    expect(events(server)).toEqual([
+      { event: 'test job started' },
+      { event: 'test job finished', answered: 1 },
+      { event: 'process exit', poolEnded: 'yes' },
+    ]);
+  });
+
+  it('closes the pool and exits as a clean stop does when a job fails during the drain, logging its class and not its message', async () => {
+    const marker = 'MARKER-JOB-FAILS-6b2e';
+    const server = await startServing(testServerEntry, workerAppUrl(), {
+      env: { JOB_FAILS_WITH: marker },
+    });
+
+    expect(await stopWhileQueued(server, '/api/queue-failing-work')).toBe(0);
+
+    expect(events(server)).toEqual([
+      { event: 'test job started' },
+      { event: 'background job failed', kind: 'password-reset', error: 'MarkerCarryingError' },
+      { event: 'process exit', poolEnded: 'yes' },
+    ]);
+    expect(server.stdout() + server.stderr()).not.toContain(marker);
+  });
+
+  it('writes neither key nor the mail password to its output, across a start, a request, a failing job and a stop', async () => {
+    const password = 'MARKER-SMTP-PASSWORD-1f7a';
+    const { port } = new URL(await unusedPortUrl());
+    const server = await startServing(testServerEntry, workerAppUrl(), {
+      env: {
+        MAIL_TRANSPORT: 'smtp',
+        SMTP_HOST: '127.0.0.1',
+        SMTP_PORT: port,
+        SMTP_SECURE: 'false',
+        MAIL_FROM: 'herstelcoach@localhost',
+        SMTP_USER: 'herstelcoach',
+        SMTP_PASSWORD: password,
+        JOB_FAILS_WITH: 'job failed',
+      },
+    });
+
+    expect(await stopWhileQueued(server, '/api/queue-failing-work')).toBe(0);
+
+    const output = server.stdout() + server.stderr();
+    expect(output).toContain('background job failed');
+    for (const key of [LOCAL_SECOND_STEP_KEY, LOCAL_ADDRESS_HASH_KEY]) {
+      const bytes = Buffer.from(key, 'base64');
+      for (const form of [key, bytes.toString('hex'), JSON.stringify(bytes)]) {
+        expect(output).not.toContain(form);
+      }
+    }
+    expect(output).not.toContain(password);
+  });
+});
+
+describe('createDependencies and drainThenClose, in this process', () => {
+  const fileMail: MailConfig = { transport: 'file', outbox };
+
+  function configWith(mail: MailConfig): Config {
+    return {
+      appEnv: 'test',
+      databaseUrl: workerAppUrl(),
+      publicBaseUrl,
+      port: 1,
+      host: '127.0.0.1',
+      secondStepKey: { id: 'local-1', key: Buffer.alloc(32, 1) },
+      addressHashKey: Buffer.alloc(32, 2),
+      mail,
+    };
+  }
+
+  function made(mail: MailConfig = fileMail) {
+    const capture = captureLog();
+    const config = configWith(mail);
+    const { deps, pool } = createDependencies(config, capture.log);
+    pools.push(pool);
+    return { deps, pool, config, capture };
+  }
+
+  const email: EmailRequest = {
+    to: 'ana@example.test',
+    toName: 'Ana',
+    template: 'invitation',
+    language: 'en',
+    link: `${publicBaseUrl}/invitation#token`,
+  };
+
+  it('hands handlers the settings, the log and the system clock it was given', () => {
+    const { deps, config, capture } = made();
+
+    expect(deps.config).toBe(config);
+    expect(deps.log).toBe(capture.log);
+    expect(deps.clock).toBe(systemClock);
+  });
+
+  it('makes the database, the identity lookups and the attempt store on the one pool it returns, which drainThenClose closes', async () => {
+    const { deps, pool } = made();
+    const addressHash = Buffer.alloc(32, 7);
+
+    expect(await deps.db.isReachable()).toBe(true);
+    expect(await deps.identity.accountByEmail('nobody@example.test')).toBeNull();
+    await deps.attempts.clear(addressHash);
+
+    await drainThenClose(deps.background, pool);
+
+    expect(pool.ended).toBe(true);
+    expect(await deps.db.isReachable()).toBe(false);
+    await expect(deps.identity.accountByEmail('nobody@example.test')).rejects.toThrow();
+    await expect(deps.attempts.clear(addressHash)).rejects.toThrow();
+  });
+
+  it('closes the pool only after the queued and running work has ended', async () => {
+    const { deps, pool } = made();
+    let release = () => {};
+    const released = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const answered: number[] = [];
+    for (let job = 0; job < 3; job += 1) {
+      deps.background.run('password-reset', async () => {
+        await released;
+        answered.push((await pool.query('select 1')).rowCount ?? 0);
+      });
+    }
+
+    const stopped = drainThenClose(deps.background, pool);
+    for (let round = 0; round < 5; round += 1) {
+      await settled();
+    }
+
+    expect(pool.ending).toBe(false);
+
+    release();
+    await stopped;
+
+    expect(answered).toEqual([1, 1, 1]);
+    expect(pool.ended).toBe(true);
+  });
+
+  it('writes emails to the outbox when the transport is file', async () => {
+    const dir = mkdtempSync(join(outbox, 'file-transport-'));
+    const { deps } = made({ transport: 'file', outbox: dir });
+
+    expect(await deps.mailer.send(email)).toBe(true);
+
+    expect(await readOutbox(dir)).toEqual([expect.objectContaining({ to: email.to })]);
+  });
+
+  it('sends emails over SMTP to the configured server when the transport is smtp', async () => {
+    const { port } = new URL(await unusedPortUrl());
+    const { deps, capture } = made({
+      transport: 'smtp',
+      host: '127.0.0.1',
+      port: Number(port),
+      secure: false,
+      requireTls: false,
+      from: 'herstelcoach@localhost',
+    });
+
+    // Nothing listens there: the SMTP mailer's connection is refused, which it logs by its code.
+    expect(await deps.mailer.send(email)).toBe(false);
+
+    expect(capture.entries).toEqual([
+      { event: 'email not sent', template: 'invitation', error: 'Error', code: 'ESOCKET' },
+    ]);
   });
 });
 

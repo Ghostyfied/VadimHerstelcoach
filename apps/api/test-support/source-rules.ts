@@ -16,7 +16,7 @@ const testSupportRoot = 'apps/api/test-support/';
 const directions: Readonly<Record<string, readonly string[]>> = {
   db: [],
   access: ['db'],
-  http: ['db', 'access'],
+  http: ['db', 'access', 'mail'],
   audit: ['db', 'access'],
   mail: [],
   accounts: ['db', 'access', 'mail', 'http'],

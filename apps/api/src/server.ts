@@ -1,12 +1,18 @@
 import type { Server } from 'node:http';
 import { serve } from '@hono/node-server';
 import type { Hono } from 'hono';
+import type { Pool } from 'pg';
 import { buildApp } from './app.ts';
+import { type Background, createBackground } from './background.ts';
+import { systemClock } from './clock.ts';
 import { type Config, loadConfig } from './config.ts';
+import { createAttemptStore } from './db/attempts.ts';
 import { createDatabase } from './db/database.ts';
-import { createAppPool } from './db/pool.ts';
-import type { AppEnv } from './http/routes.ts';
+import { createIdentity } from './db/identity.ts';
+import { type AppPool, createAppPool } from './db/pool.ts';
+import type { AppEnv, RouteDependencies } from './http/routes.ts';
 import { errorClass, errorCode, type Log, writeLog } from './log.ts';
+import { fileMailer, smtpMailer } from './mail/mailer.ts';
 
 /**
  * Logs an error nothing caught, or a rejection nothing handled, by its class only, and ends the
@@ -26,6 +32,42 @@ export function exitOnUncaught(log: Log): void {
 }
 
 /**
+ * What every handler is given, each part made once: the application pool, the database context,
+ * the identity lookups and the attempt store on it, the clock, the mailer the settings choose and
+ * the queue. Nothing here touches the database; the pool connects on first use. Returns the pool
+ * too, for `drainThenClose`.
+ */
+export function createDependencies(
+  config: Config,
+  log: Log,
+): { deps: RouteDependencies; pool: AppPool } {
+  const pool = createAppPool(config.databaseUrl, log);
+  const mailer =
+    config.mail.transport === 'smtp'
+      ? smtpMailer(config.mail, log)
+      : fileMailer(config.mail.outbox, log);
+  return {
+    pool,
+    deps: {
+      db: createDatabase(pool),
+      identity: createIdentity(pool),
+      attempts: createAttemptStore(pool),
+      clock: systemClock,
+      mailer,
+      background: createBackground({ concurrency: 2, maxQueued: 50, log }),
+      config,
+      log,
+    },
+  };
+}
+
+/** Waits for the queued and running work to end, then closes the pool: the server's last steps. */
+export async function drainThenClose(background: Background, pool: Pool): Promise<void> {
+  await background.drain();
+  await pool.end();
+}
+
+/**
  * Serves `app` at the configured host and port. On the first stop signal the server takes no new
  * connection, finishes the requests in flight, and then calls `onClosed`.
  */
@@ -42,7 +84,7 @@ export function startServer(
       return await app.fetch(request, env);
     } catch (error) {
       log({ event: 'unhandled fetch error', error: errorClass(error) });
-      return new Response(null, { status: 500 });
+      return new Response(null, { status: 500, headers: { 'Cache-Control': 'no-store' } });
     }
   };
   // `serve` makes an HTTP/1 server when it is given no server of another kind.
@@ -94,9 +136,9 @@ function main(env: NodeJS.ProcessEnv): void {
     process.exitCode = 1;
     return;
   }
-  const pool = createAppPool(config.databaseUrl, writeLog);
-  const { app } = buildApp({ config, db: createDatabase(pool), log: writeLog });
-  startServer(app, config, writeLog, () => pool.end());
+  const { deps, pool } = createDependencies(config, writeLog);
+  const { app } = buildApp(deps);
+  startServer(app, config, writeLog, () => drainThenClose(deps.background, pool));
 }
 
 if (import.meta.main) {

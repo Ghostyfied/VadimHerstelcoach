@@ -64,7 +64,7 @@ const modulesButCli = designModules.filter((module) => module !== 'cli');
 const designDirections: Record<string, readonly string[]> = {
   db: [],
   access: ['db'],
-  http: ['db', 'access'],
+  http: ['db', 'access', 'mail'],
   audit: ['db', 'access'],
   mail: [],
   accounts: ['db', 'access', 'mail', 'http'],
@@ -328,8 +328,19 @@ describe('findSourceViolations, on the directions (rule 1)', () => {
     expect(rulesBroken(file('mail/mailer.ts', ''))).toEqual([]);
   });
 
-  it('reports nothing for background.ts, a file the table names before it has been built, importing log.ts', () => {
+  it('reports nothing for background.ts importing log.ts', () => {
     expect(rulesBroken(file('background.ts', importing('./log.ts')))).toEqual([]);
+  });
+
+  it("lets http import mail, for the mailer's type in the handlers' dependencies, and reports mail importing http", () => {
+    expect(rulesBroken(file('http/routes.ts', importing('../mail/mailer.ts')))).toEqual([]);
+    expect(findSourceViolations([file('mail/mailer.ts', importing('../http/routes.ts'))])).toEqual([
+      {
+        rule: 1,
+        path: 'apps/api/src/mail/mailer.ts',
+        detail: 'line 1: imports http, which mail may not import',
+      },
+    ]);
   });
 
   it.each([

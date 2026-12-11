@@ -2,6 +2,7 @@ import { healthResponseSchema } from '@herstelcoach/shared';
 import type { Pool } from 'pg';
 import { afterEach, describe, expect, it } from 'vitest';
 import { workerDatabase } from '../test-support/databases.ts';
+import { testDependencies } from '../test-support/dependencies.ts';
 import { routesHonoReports } from '../test-support/hono-routes.ts';
 import { captureLog } from '../test-support/log-capture.ts';
 import { unusedPortUrl } from '../test-support/test-servers.ts';
@@ -38,7 +39,7 @@ async function unreachableDatabase(): Promise<Database> {
 describe('GET /api/health', () => {
   it('answers 200 with "reachable" when the database answers', async () => {
     const capture = captureLog();
-    const { app } = buildApp({ config, db: workerDatabase(), log: capture.log });
+    const { app } = buildApp(testDependencies({ config, db: workerDatabase(), log: capture.log }));
 
     const response = await app.request('/api/health');
 
@@ -48,7 +49,9 @@ describe('GET /api/health', () => {
 
   it('answers 503 with "unreachable" for a database nothing listens on, without passing through onError', async () => {
     const capture = captureLog();
-    const { app } = buildApp({ config, db: await unreachableDatabase(), log: capture.log });
+    const { app } = buildApp(
+      testDependencies({ config, db: await unreachableDatabase(), log: capture.log }),
+    );
 
     const response = await app.request('/api/health');
 
@@ -72,13 +75,17 @@ describe('GET /api/health', () => {
 
 describe('buildApp — registered routes', () => {
   it('registers the health check alone, as a public route', () => {
-    const { routes } = buildApp({ config, db: workerDatabase(), log: captureLog().log });
+    const { routes } = buildApp(
+      testDependencies({ config, db: workerDatabase(), log: captureLog().log }),
+    );
 
     expect(routes).toEqual([{ method: 'GET', path: '/api/health', kind: 'public' }]);
   });
 
   it('lists exactly what Hono reports as registered', () => {
-    const { app, routes } = buildApp({ config, db: workerDatabase(), log: captureLog().log });
+    const { app, routes } = buildApp(
+      testDependencies({ config, db: workerDatabase(), log: captureLog().log }),
+    );
 
     expect(routesHonoReports(app)).toEqual(routes.map(({ method, path }) => ({ method, path })));
   });
