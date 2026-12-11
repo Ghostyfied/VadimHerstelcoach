@@ -1,5 +1,19 @@
 <!-- Append new entries at top. Newest first. -->
 
+## [OPEN] Does a client have to agree before a YouTube or Vimeo player loads? [affects: feature-schema-and-training]
+
+**Author:** /planning (ghosty session)
+From Research on 2026-12-11 (`spec.md`, Research findings, "What a player needs from the page"; `docs/references/video-embeds.md`, Privacy). Dutch law asks consent before a tracking cookie is placed. The players' least-tracking modes, which this feature uses, do not promise that no cookie is set, and the viewer's address reaches the site when the player loads. In this feature only practitioners open an exercise. The `schema-and-training` feature shows the same player to clients: before it does, the owner decides whether a client's page loads the player at once or shows "play video" first and loads it on the tap.
+
+## [OPEN] Three settings of the planned hosting that an upload or a player cannot live with [affects: feature-foundation]
+
+**Author:** /planning (ghosty session)
+From Research on 2026-12-11 (`spec.md`, Research findings). For the `hosting` phase of `foundation` to take into its plan before it is built, or for this feature to change once it is:
+- the proxy's `read_body 30s` is a limit on a whole upload, for the whole server, and cuts off a phone's upload;
+- the proxy's `Referrer-Policy: no-referrer` holds for every page; this feature sets the referrer on the player's frame itself, which was measured in Chromium only;
+- the backup holds the database and no video file.
+The server's own limit of 300 seconds on a whole request is this feature's to change (`apps/api/src/server.ts`).
+
 ## [OPEN] The plan is written against three phases of `foundation` that are not built yet [affects: feature-foundation]
 
 **Author:** /planning (ghosty session)
@@ -22,11 +36,23 @@ The owner set 60 seconds "for now" (`decisions.md`, entry [2026-12-11][b]). For 
 
 ## Parked findings (planning-quality)
 
-- [2026-12-11] MEDIUM — The upload route's exemption does not say that only the 100-kilobyte limit and the JSON rule are lifted: the route declares the content type it accepts and is still refused on a wrong type or a failed origin check, and the gap-filling test should show that too (spec.md, Impact analysis — "The route helper and the app", "Gaps in existing coverage", the foundation record [2026-12-08][g]; Requirements (P1), requirement 14)
-- [2026-12-11] MEDIUM — The states of an uploaded video leave four cases open: which failures are refused at the door and which are conversion failures; whether the old video stays playable while a replacement is pending or fails; what a refused or broken-off upload means for an exercise that is being created; what happens to a conversion a server stop interrupts (spec.md, Requirements (P1), requirements 14, 15, 16, 18 and 20; Success criteria, "Upload limits (13, 14, 20)" and "Conversion (15, 16)")
-- [2026-12-11] MEDIUM — Four requirements have no success criterion that would catch them going wrong: the web app not offering the changing actions to a practitioner who may not take them (3), the copy form opening filled (4), what a list row and an opened exercise show (9), the upload form at a phone's width (23) (spec.md, Success criteria, "Library (1, 6, 7, 9)", "Creating and changing (2, 3)", "Copy (4, 18)", "Shell (21, 22, 23)")
 - [2026-12-11] LOW — "In the order of the names" fixes no tie-break for equal names and does not say whether capitals and accents count (spec.md, Requirements (P1), requirements 2 and 6; Success criteria, "Library (1, 6, 7, 9)")
 - [2026-12-11] LOW — A favourite mark made before an exercise was archived cannot be removed while it is archived; the spec does not say whether that is meant (spec.md, Requirements (P1), requirements 5, 6 and 8)
 - [2026-12-11] LOW — "Restore" names both un-archiving an exercise and the backup's restore (spec.md, Requirements (P1), requirements 3, 5 and 19; Success criteria, "Archive (5)" and "Storage (18, 19)")
 - [2026-12-11] LOW — "7 of its 22 tasks done" for the `sign-in` phase names no source; on this branch all 22 read NOT STARTED (the count was read from the local branch `feature/foundation/phase-sign-in`) (open-questions.md, "The plan is written against three phases of `foundation` that are not built yet"; feature.md, Depends on)
 - [2026-12-11] LOW — `[affects:]` tags missing on the entry "[2026-12-11] — This feature is planned from the `foundation` feature's integration branch" and on [2026-12-11][c]; entry [2026-12-11][a] names `schema-and-training` in its Impact without the tag (decisions.md)
+- [2026-12-11] MEDIUM — Requirement 11 says "both sites refuse to play without" the referrer; the finding supports it for YouTube from documentation only (error 153, not measured on a player) and for Vimeo only for a video limited to certain websites (spec.md, Requirements (P1), requirement 11; Research findings, "What a player needs from the page"; docs/references/video-embeds.md; open-questions.md, "Three settings of the planned hosting that an upload or a player cannot live with", second bullet)
+- [2026-12-11] MEDIUM — Two findings name no checkable source: "Caddy's documentation" without its pages (the per-path `request_body`, the unbuffered pass-through), and "WebKit's source and a bug report" without naming them (spec.md, Research findings, "The planned proxy and backup" and "What phones record"; docs/references/ffmpeg.md, "What phones record")
+- [2026-12-11] LOW — The Caddy finding offers `read_body_idle` without the reason foundation chose the total limit — "an idle-time limit, which a client sending one byte at a time defeats" (spec.md, Research findings, "The planned proxy and backup"; open-questions.md, "Three settings of the planned hosting that an upload or a player cannot live with")
+- [2026-12-11] LOW — Requirement 10's "any of the forms those sites hand out" is wider than the forms the finding lists; a pasted embed address was not probed (spec.md, Requirements (P1), requirement 10; Research findings, "Addresses of one video")
+- [2026-12-11] LOW — Requirement 15 says the format plays in a PC's current browsers while the Assumptions except Firefox without the operating system's H.264 decoder (spec.md, Requirements (P1), requirement 15; Assumptions)
+- [2026-12-11] LOW — "200 MB would refuse 4K recordings in H.264 and at 60 frames" leaves out Samsung's 4K HEVC at about 263 MB a minute (spec.md, Research findings, "What phones record")
+- [2026-12-11] LOW — The boundary of "at most 60 seconds" for a recording that reads 60.0x seconds, and whether 500 megabytes is MB or MiB, are not stated (spec.md, Requirements (P1), requirement 14; Success criteria, "Upload limits (13, 14, 20)")
+- [2026-12-11] LOW — The notes on running ffmpeg on files from users are in the reference note and not in the spec's findings; the design must read the note (docs/references/ffmpeg.md, "Running it on files from users"; spec.md, Research findings, "Telling a video from something else")
+- [2026-12-11] LOW — What a list row, a copy and the "has a video" mark do with a video that is being prepared or could not be used is not stated (spec.md, Requirements (P1), requirements 4, 9 and 16)
+- [2026-12-11] LOW — The heading "Three settings … that an upload or a player cannot live with" overstates its referrer bullet (open-questions.md)
+- [2026-12-11] LOW — `decisions.md` has no entry for the Research-stage choices: the 500 MB limit, the 15-minute limit, the output format, the file as the request's whole body (decisions.md)
+- [2026-12-11] MEDIUM — The finding behind requirement 13's two controls — that one control cannot offer both filming and choosing on current Android — is written down nowhere: Research read it in a vendor's blog post of July 2025 (blog.addpipe.com/html-file-input-accept-video-camera-option-is-missing-android-14-15/) and did not measure it on a device (spec.md, Requirements (P1), requirement 13; Research findings, "What phones record"; docs/references/ffmpeg.md)
+- [2026-12-11] MEDIUM — Requirement 16's "saved, read and changed in the meantime", and the exercise being kept when a conversion fails, have no test (spec.md, Requirements (P1), requirement 16; Success criteria, "Conversion (15, 16)" and "Creating and changing (2, 3)")
+- [2026-12-11] LOW — No test shows a list row without a player, which requirement 11 asks (spec.md, Requirements (P1), requirement 11; Success criteria, "Library (1, 6, 7, 9)")
+- [2026-12-11] LOW — The proxy's policy text has no automated pin; it rests on the owner repeating check (b) behind the host's proxy (spec.md, Requirements (P1), requirement 12; Success criteria, "Policy (12)")
