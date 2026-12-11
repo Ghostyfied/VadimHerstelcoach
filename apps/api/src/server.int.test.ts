@@ -373,7 +373,7 @@ describe('a started server stopped while its queue has work', { timeout: 30_000 
     }
   });
 
-  it('stops once, and as cleanly, when a second stop signal follows the first', async () => {
+  it('stops once, and as cleanly, when the other stop signal follows the first', async () => {
     const server = await startServing(testServerEntry, workerAppUrl());
     const response = await fetch(`${server.base}/api/queue-work`, {
       method: 'POST',
@@ -392,6 +392,49 @@ describe('a started server stopped while its queue has work', { timeout: 30_000 
       { event: 'process exit', poolEnded: 'yes' },
     ]);
   });
+
+  // The owner's ruling: a stop signal sent a second time is the way out of a stop that hangs.
+  it.each(['SIGTERM', 'SIGINT'] as const)(
+    'ends at once, its queued work unfinished, when %s is sent again while the stop is under way',
+    async (signal) => {
+      const server = await startServing(testServerEntry, workerAppUrl());
+      const response = await fetch(`${server.base}/api/queue-work`, {
+        method: 'POST',
+        headers: fromOwnApp,
+      });
+      expect(response.status).toBe(202);
+      await untilLogged(server, 'test job started');
+      // A request in flight, its body half sent: the stop waits for it, and so does the job.
+      const inFlight = connect(server.port, server.hostname);
+      try {
+        await new Promise<void>((resolve) => inFlight.once('connect', () => resolve()));
+        inFlight.write(
+          `POST /api/received HTTP/1.1\r\nHost: ${server.hostname}\r\nOrigin: ${publicBaseUrl}\r\n` +
+            'Content-Type: application/json\r\nContent-Length: 10\r\n\r\n12345',
+        );
+
+        server.child.kill(signal);
+        // The first signal has been taken once the server takes no new connection.
+        const deadline = Date.now() + 15_000;
+        while (await accepts(server.hostname, server.port)) {
+          if (Date.now() > deadline) {
+            throw new Error('The server went on accepting connections after the stop signal.');
+          }
+          await sleep(20);
+        }
+        expect(server.child.exitCode).toBeNull();
+        expect(server.child.signalCode).toBeNull();
+
+        server.child.kill(signal);
+
+        expect(await server.exited).toBeNull();
+        expect(server.child.signalCode).toBe(signal);
+        expect(events(server)).toEqual([{ event: 'test job started' }]);
+      } finally {
+        inFlight.destroy();
+      }
+    },
+  );
 });
 
 describe('the test server entry', { timeout: 30_000 }, () => {

@@ -119,7 +119,9 @@ export function startServer(
     });
   });
   const stop = () => {
-    // A second signal changes nothing: the stop it asks for is under way.
+    // The other stop signal changes nothing: the stop it asks for is under way. The same signal
+    // sent again does not come here: its listener has had its one turn, so it ends the process at
+    // once, queued work and all. That is the way out of a stop that hangs.
     if (stopping) {
       return;
     }
