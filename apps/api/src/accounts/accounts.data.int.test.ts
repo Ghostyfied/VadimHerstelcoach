@@ -1,35 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import {
-  organisationSource,
-  workerDatabase,
-  workerOwnerPool,
-} from '../../test-support/databases.ts';
-import { makeAccount, makeOrganisation, type Organisation } from '../../test-support/factories.ts';
-import type { OrganisationContext } from '../db/database.ts';
+import { inOrganisation, ownerRows, workerOwnerPool } from '../../test-support/databases.ts';
+import { makeAccount, twoOrganisations } from '../../test-support/factories.ts';
 import { lockAccount, setAccountState } from './accounts.data.ts';
 
-function inOrganisation<T>(
-  organisation: Organisation,
-  fn: (ctx: OrganisationContext) => Promise<T>,
-): Promise<T> {
-  return workerDatabase().inOrganisation(organisationSource(organisation), fn);
-}
-
-async function twoOrganisations(): Promise<[Organisation, Organisation]> {
-  return [
-    await makeOrganisation({ name: 'Praktijk Een' }),
-    await makeOrganisation({ name: 'Praktijk Twee' }),
-  ];
-}
-
-/** One account, every column, read through the owner role. */
-async function ownerAccount(id: string): Promise<Record<string, unknown> | undefined> {
-  const { rows } = await workerOwnerPool().query('select * from accounts where id = $1', [id]);
-  return rows[0];
-}
-
 describe('lockAccount', () => {
-  it("reads the state and owner mark of its own organisation's account and nothing of the other's", async () => {
+  it("reads the state, role and owner mark of its own organisation's account and nothing of the other's", async () => {
     const [first, second] = await twoOrganisations();
     const own = await makeAccount(first, { role: 'practitioner', isOwner: true, state: 'active' });
     const other = await makeAccount(second, { role: 'practitioner' });
@@ -39,7 +14,10 @@ describe('lockAccount', () => {
       own: await lockAccount(ctx, own.id),
     }));
 
-    expect(read).toEqual({ other: null, own: { state: 'active', isOwner: true } });
+    expect(read).toEqual({
+      other: null,
+      own: { state: 'active', role: 'practitioner', isOwner: true },
+    });
   });
 
   it('holds the row until its transaction ends, so a change from elsewhere waits', async () => {
@@ -58,7 +36,9 @@ describe('lockAccount', () => {
       await client.query('reset lock_timeout');
       client.release();
     }
-    expect(await ownerAccount(account.id)).toMatchObject({ state: 'active' });
+    expect(await ownerRows('accounts', first)).toEqual([
+      expect.objectContaining({ id: account.id, state: 'active' }),
+    ]);
   });
 });
 
@@ -67,14 +47,16 @@ describe('setAccountState', () => {
     const [first, second] = await twoOrganisations();
     const own = await makeAccount(first);
     const other = await makeAccount(second);
-    const before = await ownerAccount(other.id);
+    const before = await ownerRows('accounts', second);
 
     await inOrganisation(first, async (ctx) => {
       await setAccountState(ctx, other.id, 'deactivated');
       await setAccountState(ctx, own.id, 'deactivated');
     });
 
-    expect(await ownerAccount(other.id)).toEqual(before);
-    expect(await ownerAccount(own.id)).toMatchObject({ state: 'deactivated' });
+    expect(await ownerRows('accounts', second)).toEqual(before);
+    expect(await ownerRows('accounts', first)).toEqual([
+      expect.objectContaining({ id: own.id, state: 'deactivated' }),
+    ]);
   });
 });

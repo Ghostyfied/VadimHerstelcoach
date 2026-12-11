@@ -52,6 +52,14 @@ export async function makeOrganisation(
   return inserted(rows, 'organisation');
 }
 
+/** Two organisations: the one a test works in, and a second whose rows it must leave alone. */
+export async function twoOrganisations(): Promise<[Organisation, Organisation]> {
+  return [
+    await makeOrganisation({ name: 'Praktijk Een' }),
+    await makeOrganisation({ name: 'Praktijk Twee' }),
+  ];
+}
+
 type AccountFields = Partial<Omit<typeof accounts.$inferInsert, 'id' | 'organisationId'>>;
 
 export type AccountOptions = AccountFields & {

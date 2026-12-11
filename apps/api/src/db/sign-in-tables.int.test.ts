@@ -12,12 +12,12 @@ import {
   type AccountOptions,
   makeAccount,
   makeInvitation,
-  makeOrganisation,
   makePasswordReset,
   makeRecoveryCode,
   makeSecondStepLink,
   makeSession,
   type Organisation,
+  twoOrganisations,
 } from '../../test-support/factories.ts';
 import {
   LOCAL_SECOND_STEP_KEY,
@@ -189,13 +189,6 @@ const organisationTables: OrganisationTable[] = [
 ];
 
 const tablesReferringToAnAccount = organisationTables.filter(({ table }) => table !== 'accounts');
-
-async function twoOrganisations(): Promise<[Organisation, Organisation]> {
-  return [
-    await makeOrganisation({ name: 'Praktijk Een' }),
-    await makeOrganisation({ name: 'Praktijk Twee' }),
-  ];
-}
 
 describe.each(organisationTables)('$table, with two organisations', (spec) => {
   it('gives the application role no row outside inOrganisation', async () => {

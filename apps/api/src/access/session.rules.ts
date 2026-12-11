@@ -1,7 +1,7 @@
 import type { SessionLookup } from '../db/identity.ts';
 
 export type SessionKind = SessionLookup['session']['kind'];
-export type Role = SessionLookup['account']['role'];
+type Role = SessionLookup['account']['role'];
 
 const minute = 60_000;
 const day = 24 * 60 * minute;

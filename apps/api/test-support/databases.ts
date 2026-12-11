@@ -1,5 +1,10 @@
 import { escapeIdentifier, type Pool } from 'pg';
-import { createDatabase, type Database, type OrganisationSource } from '../src/db/database.ts';
+import {
+  createDatabase,
+  type Database,
+  type OrganisationContext,
+  type OrganisationSource,
+} from '../src/db/database.ts';
 import { mintOrganisationRef } from '../src/db/organisation-ref.ts';
 import { createOwnerPool } from '../src/db/owner-pool.ts';
 import { type AppPool, createAppPool } from '../src/db/pool.ts';
@@ -71,6 +76,29 @@ export function workerDatabase(): Database {
 /** The source `inOrganisation` takes, for an organisation `makeOrganisation` returned. */
 export function organisationSource(organisation: { readonly id: string }): OrganisationSource {
   return { organisation: mintOrganisationRef(organisation.id) };
+}
+
+/** Runs `fn` in the organisation's context on this worker's database, as the application role. */
+export function inOrganisation<T>(
+  organisation: { readonly id: string },
+  fn: (ctx: OrganisationContext) => Promise<T>,
+): Promise<T> {
+  return workerDatabase().inOrganisation(organisationSource(organisation), fn);
+}
+
+/**
+ * Every row of one organisation in a table, every column, read through the owner role: what a
+ * test compares before and after to show that an organisation's rows were left as they were.
+ */
+export async function ownerRows(
+  table: 'accounts' | 'sessions',
+  organisation: { readonly id: string },
+): Promise<Record<string, unknown>[]> {
+  const { rows } = await workerOwnerPool().query(
+    `select * from ${escapeIdentifier(table)} where organisation_id = $1 order by id`,
+    [organisation.id],
+  );
+  return rows;
 }
 
 export async function closeWorkerConnections(): Promise<void> {

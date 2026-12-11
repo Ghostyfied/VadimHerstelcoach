@@ -47,7 +47,8 @@ export async function endOpenSession(
 
 /**
  * Ends at `at` every session of the account that has not ended, except the session `except`
- * names; answers how many it ended.
+ * names; answers how many it ended. Anything but a session's id excepts nothing, so that a
+ * missing value can only end more sessions, never fewer.
  */
 export async function endOpenSessionsOfAccount(
   ctx: OrganisationContext,
@@ -62,7 +63,7 @@ export async function endOpenSessionsOfAccount(
       and(
         eq(sessions.accountId, accountId),
         isNull(sessions.endedAt),
-        except === undefined ? undefined : ne(sessions.id, except),
+        typeof except === 'string' ? ne(sessions.id, except) : undefined,
       ),
     )
     .returning({ id: sessions.id });

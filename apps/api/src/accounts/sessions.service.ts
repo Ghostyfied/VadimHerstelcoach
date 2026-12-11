@@ -1,26 +1,29 @@
-import { lifetimeOf, type Role, type SessionKind } from '../access/session.rules.ts';
+import { lifetimeOf, type SessionKind } from '../access/session.rules.ts';
 import type { Clock } from '../clock.ts';
 import type { OrganisationContext, OrganisationSource } from '../db/database.ts';
 import { organisationIdOf } from '../db/organisation-ref.ts';
-import { ConflictError, NotFoundError } from '../errors.ts';
+import { ConflictError, NotFoundError, SignInFailedError } from '../errors.ts';
 import { lockAccount, setAccountState } from './accounts.data.ts';
 import { newToken, tokenHash } from './hashing.ts';
 import { endOpenSession, endOpenSessionsOfAccount, insertSession } from './sessions.data.ts';
 
 /**
  * The account a session is made for, with its organisation beside it: what every identity
- * lookup returns, and what an actor or a pending session is turned into.
+ * lookup returns, and what an actor or a pending session is turned into. Its state and role are
+ * read from its row when the session is made, never taken from here.
  */
-export type SessionHolder = OrganisationSource & {
-  readonly account: { readonly id: string; readonly role: Role };
-};
+export type SessionHolder = OrganisationSource & { readonly account: { readonly id: string } };
 
 /** A session just made. `token` is its only copy: the database holds the token's hash alone. */
 export type NewSession = { readonly id: string; readonly token: string; readonly expiresAt: Date };
 
 /**
  * Makes a session of `kind` for the holder's account, expiring `lifetimeOf(kind, role)` after the
- * clock's time. A client has full sessions only.
+ * clock's time. The account's row is locked first and must be active: a deactivation under way
+ * elsewhere has either finished, and the session is refused as a failed sign-in, or waits for
+ * this transaction and then ends the session with the others. A client has full sessions only.
+ * `secondStepAt`, the time an authenticator code was accepted, goes only on a practitioner's
+ * full session and is never later than the clock's time.
  */
 export async function createSession(
   ctx: OrganisationContext,
@@ -29,12 +32,25 @@ export async function createSession(
   { secondStepAt }: { readonly secondStepAt?: Date },
   clock: Clock,
 ): Promise<NewSession> {
-  const { role } = holder.account;
+  const account = await lockAccount(ctx, holder.account.id);
+  if (account?.state !== 'active') {
+    throw new SignInFailedError('The account is not active.');
+  }
+  const { role } = account;
   if (role === 'client' && kind !== 'full') {
     throw new Error('A client has only full sessions.');
   }
+  const now = clock.now().getTime();
+  if (
+    secondStepAt !== undefined &&
+    !(kind === 'full' && role === 'practitioner' && secondStepAt.getTime() <= now)
+  ) {
+    throw new Error(
+      "A second-step time goes only on a practitioner's full session and is never later than now.",
+    );
+  }
   const token = newToken();
-  const expiresAt = new Date(clock.now().getTime() + lifetimeOf(kind, role));
+  const expiresAt = new Date(now + lifetimeOf(kind, role));
   const { id } = await insertSession(ctx, organisationIdOf(holder.organisation), {
     accountId: holder.account.id,
     tokenHash: tokenHash(token),

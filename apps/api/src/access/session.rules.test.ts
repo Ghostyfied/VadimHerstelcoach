@@ -57,6 +57,13 @@ describe('isUsable', () => {
     }
   });
 
+  it('refuses a session when the time given, or its expiry, is no time at all', () => {
+    const noTime = new Date(Number.NaN);
+
+    expect(isUsable(session, account, noTime)).toBe(false);
+    expect(isUsable({ ...session, expiresAt: noTime }, account, new Date(0))).toBe(false);
+  });
+
   it.each(['invited', 'withdrawn', 'deactivated'] as const)(
     'refuses a session whose account is %s',
     (state) => {

@@ -2,23 +2,21 @@ import { sql } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import { testClock } from '../../test-support/clock.ts';
 import {
+  inOrganisation,
   organisationSource,
+  ownerRows,
   workerAppPool,
-  workerDatabase,
   workerOwnerPool,
 } from '../../test-support/databases.ts';
 import {
-  type Account,
   type AccountOptions,
   makeAccount,
-  makeOrganisation,
   makeSession,
-  type Organisation,
+  twoOrganisations,
 } from '../../test-support/factories.ts';
 import { isUsable } from '../access/session.rules.ts';
-import type { OrganisationContext } from '../db/database.ts';
 import { createIdentity } from '../db/identity.ts';
-import { ConflictError, NotFoundError } from '../errors.ts';
+import { ConflictError, NotFoundError, SignInFailedError } from '../errors.ts';
 import { tokenHash } from './hashing.ts';
 import {
   createSession,
@@ -30,25 +28,14 @@ import {
 
 const moment = new Date('2026-12-11T09:00:00.000Z');
 const earlier = new Date('2026-12-11T08:00:00.000Z');
+const later = new Date('2026-12-11T09:05:00.000Z');
 const inAWeek = new Date('2026-12-18T09:00:00.000Z');
 
-function inOrganisation<T>(
-  organisation: Organisation,
-  fn: (ctx: OrganisationContext) => Promise<T>,
-): Promise<T> {
-  return workerDatabase().inOrganisation(organisationSource(organisation), fn);
-}
-
-async function twoOrganisations(): Promise<[Organisation, Organisation]> {
-  return [
-    await makeOrganisation({ name: 'Praktijk Een' }),
-    await makeOrganisation({ name: 'Praktijk Twee' }),
-  ];
-}
+type Row = { readonly id: string };
 
 /** An account as a lookup returns it: its organisation beside it. */
-function holderOf(organisation: Organisation, account: Account): SessionHolder {
-  return { ...organisationSource(organisation), account: { id: account.id, role: account.role } };
+function holderOf(organisation: Row, account: Row): SessionHolder {
+  return { ...organisationSource(organisation), account: { id: account.id } };
 }
 
 /** One session, every column, read through the owner role. */
@@ -61,15 +48,28 @@ async function ownerSession(id: string): Promise<Record<string, unknown>> {
 }
 
 /** Every session and account of an organisation, every column, read through the owner role. */
-async function rowsOf(organisation: Organisation): Promise<Record<string, unknown[]>> {
-  const read = async (table: string) =>
-    (
-      await workerOwnerPool().query(
-        `select * from ${table} where organisation_id = $1 order by id`,
-        [organisation.id],
-      )
-    ).rows;
-  return { accounts: await read('accounts'), sessions: await read('sessions') };
+async function rowsOf(organisation: Row): Promise<Record<string, unknown[]>> {
+  return {
+    accounts: await ownerRows('accounts', organisation),
+    sessions: await ownerRows('sessions', organisation),
+  };
+}
+
+/**
+ * Resolves once a statement on this worker's database waits for a lock another transaction
+ * holds — or once `settled()` is true, so that work which never waits fails its test's
+ * expectation instead of hanging here.
+ */
+async function untilALockIsAwaited(settled: () => boolean): Promise<void> {
+  while (!settled()) {
+    const { rows } = await workerOwnerPool().query(
+      `select 1 from pg_locks l join pg_stat_activity a on a.pid = l.pid
+       where not l.granted and a.datname = current_database()`,
+    );
+    if (rows.length > 0) {
+      return;
+    }
+  }
 }
 
 describe('createSession', () => {
@@ -78,25 +78,28 @@ describe('createSession', () => {
     ['full', { role: 'practitioner' }, '2027-01-10T09:00:00.000Z'],
     ['second_step', { role: 'practitioner' }, '2026-12-11T09:10:00.000Z'],
     ['setup', { role: 'practitioner' }, '2026-12-11T09:30:00.000Z'],
-  ] as const)('makes a %s session of a %o expire at %s', async (kind, fields, expiry) => {
-    const [first] = await twoOrganisations();
-    const account = await makeAccount(first, fields as AccountOptions);
+  ] as const)(
+    'makes a %s session expire, by the role its account has (%o), at %s',
+    async (kind, fields, expiry) => {
+      const [first] = await twoOrganisations();
+      const account = await makeAccount(first, fields as AccountOptions);
 
-    const made = await inOrganisation(first, (ctx) =>
-      createSession(ctx, holderOf(first, account), kind, {}, testClock(moment)),
-    );
+      const made = await inOrganisation(first, (ctx) =>
+        createSession(ctx, holderOf(first, account), kind, {}, testClock(moment)),
+      );
 
-    expect(made.expiresAt).toEqual(new Date(expiry));
-    expect(await ownerSession(made.id)).toMatchObject({
-      organisation_id: first.id,
-      account_id: account.id,
-      kind,
-      expires_at: new Date(expiry),
-      ended_at: null,
-      second_step_at: null,
-      failed_checks: 0,
-    });
-  });
+      expect(made.expiresAt).toEqual(new Date(expiry));
+      expect(await ownerSession(made.id)).toMatchObject({
+        organisation_id: first.id,
+        account_id: account.id,
+        kind,
+        expires_at: new Date(expiry),
+        ended_at: null,
+        second_step_at: null,
+        failed_checks: 0,
+      });
+    },
+  );
 
   it("stores the token's hash and nowhere the token's text", async () => {
     const [first] = await twoOrganisations();
@@ -134,19 +137,49 @@ describe('createSession', () => {
     expect(one.token).not.toBe(two.token);
   });
 
-  it('writes the time a second-step code was accepted only when it is given', async () => {
+  it("writes the time a second-step code was accepted only when it is given: an earlier time, or the clock's own", async () => {
     const [first] = await twoOrganisations();
     const account = await makeAccount(first, { role: 'practitioner' });
     const holder = holderOf(first, account);
+    const make = (ctx: Parameters<typeof createSession>[0], secondStepAt?: Date) =>
+      createSession(ctx, holder, 'full', { secondStepAt }, testClock(moment));
 
     const made = await inOrganisation(first, async (ctx) => ({
-      given: await createSession(ctx, holder, 'full', { secondStepAt: earlier }, testClock(moment)),
-      notGiven: await createSession(ctx, holder, 'full', {}, testClock(moment)),
+      before: await make(ctx, earlier),
+      now: await make(ctx, moment),
+      notGiven: await make(ctx),
     }));
 
-    expect(await ownerSession(made.given.id)).toMatchObject({ second_step_at: earlier });
+    expect(await ownerSession(made.before.id)).toMatchObject({ second_step_at: earlier });
+    expect(await ownerSession(made.now.id)).toMatchObject({ second_step_at: moment });
     expect(await ownerSession(made.notGiven.id)).toMatchObject({ second_step_at: null });
   });
+
+  it.each([
+    ['on a second-step session', { role: 'practitioner' }, 'second_step', earlier],
+    ['on a setup session', { role: 'practitioner' }, 'setup', earlier],
+    ["on a client's session", { role: 'client' }, 'full', earlier],
+    [
+      "one millisecond later than the clock's time",
+      { role: 'practitioner' },
+      'full',
+      new Date(moment.getTime() + 1),
+    ],
+    ['that is no time at all', { role: 'practitioner' }, 'full', new Date(Number.NaN)],
+  ] as const)(
+    'refuses a second-step time %s and stores nothing',
+    async (_what, fields, kind, secondStepAt) => {
+      const [first] = await twoOrganisations();
+      const account = await makeAccount(first, fields as AccountOptions);
+
+      const refused = inOrganisation(first, (ctx) =>
+        createSession(ctx, holderOf(first, account), kind, { secondStepAt }, testClock(moment)),
+      );
+
+      await expect(refused).rejects.toThrow('A second-step time goes only on');
+      expect((await rowsOf(first)).sessions).toEqual([]);
+    },
+  );
 
   it('makes a session its lookup finds usable until one millisecond before its expiry, and not at it', async () => {
     const [first] = await twoOrganisations();
@@ -180,7 +213,22 @@ describe('createSession', () => {
     },
   );
 
-  it("refuses, by the table's policy, a session for an account of another organisation than the context's", async () => {
+  it.each(['invited', 'withdrawn', 'deactivated'] as const)(
+    'refuses an account that is %s as a failed sign-in and stores nothing',
+    async (state) => {
+      const [first] = await twoOrganisations();
+      const account = await makeAccount(first, { state });
+
+      const refused = inOrganisation(first, (ctx) =>
+        createSession(ctx, holderOf(first, account), 'full', {}, testClock(moment)),
+      );
+
+      await expect(refused).rejects.toBeInstanceOf(SignInFailedError);
+      expect((await rowsOf(first)).sessions).toEqual([]);
+    },
+  );
+
+  it("refuses an account of another organisation than the context's and leaves that organisation as it was", async () => {
     const [first, second] = await twoOrganisations();
     const other = await makeAccount(second);
     const before = await rowsOf(second);
@@ -189,8 +237,37 @@ describe('createSession', () => {
       createSession(ctx, holderOf(second, other), 'full', {}, testClock(moment)),
     );
 
-    await expect(refused).rejects.toMatchObject({ cause: { code: '42501' } });
+    await expect(refused).rejects.toBeInstanceOf(SignInFailedError);
     expect(await rowsOf(second)).toEqual(before);
+  });
+
+  it('waits for a deactivation under way elsewhere and, once that is committed, refuses', async () => {
+    const [first] = await twoOrganisations();
+    const account = await makeAccount(first);
+    const elsewhere = await workerOwnerPool().connect();
+    let settled = false;
+    try {
+      await elsewhere.query('begin');
+      await elsewhere.query("update accounts set state = 'deactivated' where id = $1", [
+        account.id,
+      ]);
+
+      const made = inOrganisation(first, (ctx) =>
+        createSession(ctx, holderOf(first, account), 'full', {}, testClock(moment)),
+      )
+        .catch((error: unknown) => error)
+        .finally(() => {
+          settled = true;
+        });
+      await untilALockIsAwaited(() => settled);
+      await elsewhere.query('commit');
+
+      expect(await made).toBeInstanceOf(SignInFailedError);
+    } finally {
+      await elsewhere.query('rollback');
+      elsewhere.release();
+    }
+    expect((await rowsOf(first)).sessions).toEqual([]);
   });
 });
 
@@ -209,57 +286,25 @@ describe('endSession', () => {
     expect(await ownerSession(session.id)).toMatchObject({ ended_at: moment });
     expect(await ownerSession(sibling.id)).toMatchObject({ ended_at: null });
   });
-
-  it('answers false for a session already ended, and keeps its first end', async () => {
-    const [first] = await twoOrganisations();
-    const session = await makeSession(await makeAccount(first), {
-      expiresAt: inAWeek,
-      endedAt: earlier,
-    });
-
-    const ended = await inOrganisation(first, (ctx) =>
-      endSession(ctx, session.id, testClock(moment)),
-    );
-
-    expect(ended).toBe(false);
-    expect(await ownerSession(session.id)).toMatchObject({ ended_at: earlier });
-  });
-
-  it("answers false for another organisation's session and leaves it as it was", async () => {
-    const [first, second] = await twoOrganisations();
-    const other = await makeSession(await makeAccount(second), { expiresAt: inAWeek });
-    const before = await rowsOf(second);
-
-    const ended = await inOrganisation(first, (ctx) =>
-      endSession(ctx, other.id, testClock(moment)),
-    );
-
-    expect(ended).toBe(false);
-    expect(await rowsOf(second)).toEqual(before);
-  });
 });
 
 describe('endAllSessions', () => {
-  it("ends every open session of the account at the clock's time and answers how many", async () => {
+  it("ends the account's open sessions at the clock's time and answers how many", async () => {
     const [first] = await twoOrganisations();
-    const account = await makeAccount(first, { role: 'practitioner' });
-    const full = await makeSession(account, { expiresAt: inAWeek });
-    const pending = await makeSession(account, { expiresAt: inAWeek, kind: 'second_step' });
-    const done = await makeSession(account, { expiresAt: inAWeek, endedAt: earlier });
-    const someoneElses = await makeSession(await makeAccount(first), { expiresAt: inAWeek });
+    const account = await makeAccount(first);
+    const one = await makeSession(account, { expiresAt: inAWeek });
+    const two = await makeSession(account, { expiresAt: inAWeek });
 
     const count = await inOrganisation(first, (ctx) =>
       endAllSessions(ctx, account.id, {}, testClock(moment)),
     );
 
     expect(count).toBe(2);
-    expect(await ownerSession(full.id)).toMatchObject({ ended_at: moment });
-    expect(await ownerSession(pending.id)).toMatchObject({ ended_at: moment });
-    expect(await ownerSession(done.id)).toMatchObject({ ended_at: earlier });
-    expect(await ownerSession(someoneElses.id)).toMatchObject({ ended_at: null });
+    expect(await ownerSession(one.id)).toMatchObject({ ended_at: moment });
+    expect(await ownerSession(two.id)).toMatchObject({ ended_at: moment });
   });
 
-  it('leaves the session named by except open, and counts only the others', async () => {
+  it('leaves the session named by except open', async () => {
     const [first] = await twoOrganisations();
     const account = await makeAccount(first);
     const current = await makeSession(account, { expiresAt: inAWeek });
@@ -272,20 +317,6 @@ describe('endAllSessions', () => {
     expect(count).toBe(1);
     expect(await ownerSession(current.id)).toMatchObject({ ended_at: null });
     expect(await ownerSession(elsewhere.id)).toMatchObject({ ended_at: moment });
-  });
-
-  it("ends nothing for another organisation's account", async () => {
-    const [first, second] = await twoOrganisations();
-    const other = await makeAccount(second);
-    await makeSession(other, { expiresAt: inAWeek });
-    const before = await rowsOf(second);
-
-    const count = await inOrganisation(first, (ctx) =>
-      endAllSessions(ctx, other.id, {}, testClock(moment)),
-    );
-
-    expect(count).toBe(0);
-    expect(await rowsOf(second)).toEqual(before);
   });
 });
 
@@ -373,5 +404,47 @@ describe('deactivateAccount', () => {
       holder.release();
     }
     expect(await rowsOf(first)).toEqual(before);
+  });
+
+  it('waits for a session being made for the account elsewhere and then ends that one too', async () => {
+    const [first] = await twoOrganisations();
+    const account = await makeAccount(first, { role: 'practitioner' });
+    let sessionMade = (): void => {};
+    const made = new Promise<void>((resolve) => {
+      sessionMade = resolve;
+    });
+    let commitTheSession = (): void => {};
+    const mayCommit = new Promise<void>((resolve) => {
+      commitTheSession = resolve;
+    });
+    let settled = false;
+
+    const making = inOrganisation(first, async (ctx) => {
+      const session = await createSession(
+        ctx,
+        holderOf(first, account),
+        'second_step',
+        {},
+        testClock(moment),
+      );
+      sessionMade();
+      await mayCommit;
+      return session;
+    });
+    await made;
+    const deactivating = inOrganisation(first, (ctx) =>
+      deactivateAccount(ctx, account.id, testClock(later)),
+    ).finally(() => {
+      settled = true;
+    });
+    await untilALockIsAwaited(() => settled);
+    commitTheSession();
+    const session = await making;
+    await deactivating;
+
+    expect(await rowsOf(first)).toEqual({
+      accounts: [expect.objectContaining({ id: account.id, state: 'deactivated' })],
+      sessions: [expect.objectContaining({ id: session.id, ended_at: later })],
+    });
   });
 });
