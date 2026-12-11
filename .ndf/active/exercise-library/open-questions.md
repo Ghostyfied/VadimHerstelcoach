@@ -1,9 +1,14 @@
 <!-- Append new entries at top. Newest first. -->
 
+## [OPEN] Should the converter move into a sealed container of its own?
+
+**Author:** /planning (ghosty session)
+The owner chose on 2026-12-11 to run the converter inside the server "for now" (`decisions.md`, entry [2026-12-11][f]). The security review of the design named the alternative: a container with no secrets and no network that only sees one shared folder. For the owner to look at again before the app is used beyond the pilot's own team, or sooner if practitioners start uploading videos they did not film themselves.
+
 ## [OPEN] Does a client have to agree before a YouTube or Vimeo player loads? [affects: feature-schema-and-training]
 
 **Author:** /planning (ghosty session)
-From Research on 2026-12-11 (`spec.md`, Research findings, "What a player needs from the page"; `docs/references/video-embeds.md`, Privacy). Dutch law asks consent before a tracking cookie is placed. The players' least-tracking modes, which this feature uses, do not promise that no cookie is set, and the viewer's address reaches the site when the player loads. In this feature only practitioners open an exercise. The `schema-and-training` feature shows the same player to clients: before it does, the owner decides whether a client's page loads the player at once or shows "play video" first and loads it on the tap.
+From Research on 2026-12-11 (`spec.md`, Research findings, "What a player needs from the page"; `docs/references/video-embeds.md`, Privacy). Dutch law asks consent before a tracking cookie is placed. The players' least-tracking modes, which this feature uses, do not promise that no cookie is set, and the viewer's address reaches the site when the player loads. In this feature only practitioners open an exercise, and their screens load the player when the exercise is opened, by the owner's ruling (`decisions.md`, entry [2026-12-11][a]); the security review notes that the same question holds for practitioners. The `schema-and-training` feature shows the same player to clients: before it does, the owner decides whether a client's page loads the player at once or shows "play video" first and loads it on the tap. The player is built to do either (`design.md`, Components and interfaces, Web app).
 
 ## [OPEN] Three settings of the planned hosting that an upload or a player cannot live with [affects: feature-foundation]
 
@@ -55,3 +60,9 @@ The owner set 60 seconds "for now" (`decisions.md`, entry [2026-12-11][b]). For 
 - [2026-12-11] MEDIUM — Requirement 16's "saved, read and changed in the meantime", and the exercise being kept when a conversion fails, have no test (spec.md, Requirements (P1), requirement 16; Success criteria, "Conversion (15, 16)" and "Creating and changing (2, 3)")
 - [2026-12-11] LOW — No test shows a list row without a player, which requirement 11 asks (spec.md, Requirements (P1), requirement 11; Success criteria, "Library (1, 6, 7, 9)")
 - [2026-12-11] LOW — The proxy's policy text has no automated pin; it rests on the owner repeating check (b) behind the host's proxy (spec.md, Requirements (P1), requirement 12; Success criteria, "Policy (12)")
+- [2026-12-11] LOW — `library`'s row in the table of import directions omits `http` (the route helper) and the clock (design.md, Components and interfaces, Source rules)
+- [2026-12-11] LOW — Entry [h] says it amends items (4) and (6) of [e] and changes neither text; item (7) of [e] is amended only through [g]'s Impact line (decisions.md, entries [2026-12-11][e], [g], [h])
+- [2026-12-11] LOW — The spec's Impact analysis does not list the 30-second limit on a small body or `apps/api/src/errors.ts` among the existing files it changes; the open question "Three settings of the planned hosting…" is answered by the design and still reads as open (spec.md, Impact analysis; open-questions.md)
+- [2026-12-11] LOW — Requirement 4 and "Copy (4, 18)" name only "not ready yet" as a reason a video is not copied; the design adds a failed copy, a source file gone meanwhile and the 5-gigabyte floor (spec.md, Requirements (P1), requirement 4; Success criteria, "Copy (4, 18)"; design.md, Routes, the `videoOf` bullet; Failure modes, #fm-copy)
+- [2026-12-11] LOW — The error class that ends a slow small body is "of the server's own" while Module decomposition says `errors.ts` gains three classes; whether it is a fourth class there is not said (design.md, Module decomposition, Modules; Components and interfaces, Route helper)
+- [2026-12-11] LOW — Who reads the session again before an upload is stored is said three ways: "the storing step", "the stream route", and `acceptUpload` listing only the archived check (design.md, Components and interfaces, Access and Library; Failure modes, #fm-session)

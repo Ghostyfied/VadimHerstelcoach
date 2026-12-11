@@ -1,5 +1,43 @@
 <!-- Append new entries at top. Newest first. -->
 
+## [2026-12-11][h] — Design review: what was added and changed [affects: feature-foundation]
+
+**Author:** /planning (ghosty session)
+**Decision.** Changes the planner made to `design.md` and `spec.md` in answer to the design's five reviews, for the owner's review of the plan.
+(1) An upload is checked before it is received: the web app asks first, through a small request of its own, and the upload route makes the same checks before it reads the body. The owner's fresh code is asked then, not after the file has travelled, and is not asked a second time when the file has arrived; the session is read again instead.
+(2) Room is limited: 2 uploads received at a time, 1 for each account, 5 conversions waiting, and none taken that would leave less than 5 gigabytes free on the disk.
+(3) A video is refused beyond 3840 by 2160 points, 240 frames a second or 14,520 frames, and when it is not of the MP4 or MOV family. Matroska files, which Research had on its list, are not accepted.
+(4) "500 megabytes" is 524,288,000 bytes. A recording that reads up to 60.5 seconds counts as 60.
+(5) The library has a small queue of its own; it does not use the one foundation's `sign-in` phase builds. A conversion that ends after 15 minutes does not make its video ready.
+(6) A request on any other route has 30 seconds for its whole body, held by the server itself; Node's limit on a request is 30 minutes. In the proxy the 30-second whole-body limit becomes a limit between two reads under a 30-minute one, and body sizes are limited per path there for the first time.
+(7) A video's answer is never kept by a browser (`Cache-Control: no-store`), as the proxy forces for every `/api` answer.
+(8) Each backup run has a folder of video files beside its dump, sharing unchanged files with the previous run's, rotated with the dump.
+(9) The player's frame carries a `sandbox` value, to be dropped for both sites if a real player does not work in it. The player can be told to load on a tap; the library's screens load it when the exercise is opened.
+(10) Three stages — `library` with linked videos, `uploaded-video`, `video-hosting` — and no task is built before the whole `foundation` feature is.
+(11) The scope `authorise.exerciseChange` returns carries the exercise's id; the owner's side of it is decided by foundation's `authorise.ownerChange`.
+**Rationale.** (1) Every reviewer found that the first design received up to 500 megabytes before it decided whether the caller might change the exercise, and that an owner with a stale code would have sent the file twice. (2) and (3) The security review: nothing bounded uploads at once, the disk the database shares, or what a file's header may ask of the converter. (3) Matroska files state no frame count the cut-file check can use (the stack review; not measured). (5) Foundation's planned queue drops work without telling its caller and waits for running work at a stop (`.ndf/active/foundation/phase-sign-in/design.md`, Components and interfaces, Clock and queue). (6) Foundation chose a whole-body limit against a client that sends one byte at a time (`.ndf/active/foundation/decisions.md`, "[2026-12-10] — Hosting design: the planner's choices", item (8)); Caddy has no whole-body limit per path (`docs/references/caddy-request-limits.md`), so the server holds it for every route but the upload. (8) One rule of the newest 14 for dumps and videos alike, in place of a mirror that kept removed files. (10) Stage 1 changes the proxy's policy, which the `hosting` phase builds.
+**Alternatives considered.** For (1): asking the code again when the file has arrived, which a 30-minute upload would fail. For (2): no limits, at the pilot's three practitioners. For (6): one 30-minute limit for every route. For (7): letting a browser keep a video privately, which needs the proxy changed for that path. For (8): one mirror of all files with a folder per run for removed ones. For (10): linked videos as a stage of their own.
+**Impact.** Amends items (4) and (6) of [2026-12-11][e]: the queue is the library's own, and the Mocking departure stands. `spec.md`, requirements 4, 14, 16 and 19, the success criteria for them, and the Verification line; `design.md`, throughout. For `foundation`: the route helper, `create-app.ts`, `server.ts`, the proxy configuration, the backup and restore scripts and services, and the `access` module each gain what `design.md` (Components and interfaces) states.
+**Open questions created.** none
+
+## [2026-12-11][g] — The owner: a copied exercise has its own video file
+
+**Author:** ghosty
+**Decision.** Told that the reviewers disagreed on whether a copy should share its original's uploaded video or get a file of its own, the owner answered: "let a duplicate have its own savefile". An uploaded video belongs to exactly one exercise; "copy and adapt" copies a ready video's file.
+**Rationale.** The owner's choice. It is also the simpler build: no table of videos, and no rule for deleting a file when its last user lets go. A converted video is at most about 24 megabytes (`spec.md`, Research findings).
+**Alternatives considered.** A video row that several exercises point at, which the design first chose.
+**Impact.** Amends item (7) of [2026-12-11][e]. `spec.md`, requirement 4; `design.md`, Data model and Routes (`videoOf`).
+**Open questions created.** none
+
+## [2026-12-11][f] — The owner: the converter runs inside the server, for now
+
+**Author:** ghosty
+**Decision.** Asked whether the program that converts uploaded videos should run sealed off in a container of its own or inside the app's server, with the sealed container recommended, the owner answered: "B for now" — inside the server, with limits on its time, its memory and what it accepts.
+**Rationale.** The owner's choice, made knowing what was put to them: a converter that a crafted file took over could read the database password and the key that protects practitioners' sign-in codes, and so every client's data; such a file would have to be uploaded by a signed-in practitioner; and a sealed container is more to build and one more part to keep running.
+**Alternatives considered.** A separate container with no secrets, no network and a memory limit, handed files through one shared folder: the security review's recommendation and the planner's.
+**Impact.** `design.md`, Approach options considered ("Where the converter runs"), Components and interfaces (`video-converter.ts`), Failure modes (#fm-takeover). The risk is accepted, not removed.
+**Open questions created.** "Should the converter move into a sealed container of its own?" in `open-questions.md`.
+
 ## [2026-12-11][e] — Research and Design: the planner's choices [affects: feature-foundation]
 
 **Author:** /planning (ghosty session)

@@ -32,6 +32,8 @@ The second command took 0.05 seconds on a 60-second file. Observed:
 | An MP4 with its index first, cut to half its bytes | exit 0, and the header still reports 60 seconds; `-count_packets` reads 882 of 1800 packets |
 | An MP4 with sound only | the conversion exits 1, "matches no streams" |
 
+The `exercise-library` design accepts the MP4 and MOV family only and passes `-format_whitelist mov`; that narrower list was not run, the measurements above used `mov,matroska`.
+
 A file is a usable video only when: the exit status is 0; `format.format_name`
 starts with `mov,` or `matroska,`; there is a stream whose `codec_type` is
 `video` and whose `disposition.attached_pic` is 0; `format.duration` (a string)
