@@ -122,10 +122,20 @@ describe('the schema checks', () => {
   it('pass for a table without row-level security that is on the list of exceptions', async () => {
     const violations = violationsAfter(
       (client) => run(client, 'create table schema_check_attempts (address_hash text)'),
-      { ...expectedSchema, exceptions: ['schema_check_attempts'] },
+      { ...expectedSchema, exceptions: [...expectedSchema.exceptions, 'schema_check_attempts'] },
     );
 
     await expect(violations).resolves.toEqual([]);
+  });
+
+  it('report sign_in_attempts, the one listed exception, when the list leaves it out', async () => {
+    const violations = violationsAfter(async () => {}, { ...expectedSchema, exceptions: [] });
+
+    await expect(violations).resolves.toEqual([
+      'public.sign_in_attempts: row-level security is not enabled',
+      'public.sign_in_attempts: 0 policies, where exactly one is allowed',
+      'public.sign_in_attempts: has no column organisation_id',
+    ]);
   });
 
   it('report a table without row-level security', async () => {
@@ -303,7 +313,10 @@ describe('the schema checks', () => {
   it('pass for a grant on a column that is on the list', async () => {
     const violations = violationsAfter(
       (client) => run(client, `grant update (name) on organisations to ${app}`),
-      { ...expectedSchema, columnGrants: { organisations: { name: ['UPDATE'] } } },
+      {
+        ...expectedSchema,
+        columnGrants: { ...expectedSchema.columnGrants, organisations: { name: ['UPDATE'] } },
+      },
     );
 
     await expect(violations).resolves.toEqual([]);
@@ -369,7 +382,7 @@ describe('the schema checks', () => {
   it('report a name on the list of exceptions that is not a table', async () => {
     const violations = violationsAfter(async () => {}, {
       ...expectedSchema,
-      exceptions: ['schema_check_gone'],
+      exceptions: [...expectedSchema.exceptions, 'schema_check_gone'],
     });
 
     await expect(violations).resolves.toEqual([
@@ -477,7 +490,7 @@ describe('the schema checks, on a function the list names', () => {
   }
 
   function listing(...functions: ExpectedSchema['functions']): ExpectedSchema {
-    return { ...expectedSchema, functions };
+    return { ...expectedSchema, functions: [...expectedSchema.functions, ...functions] };
   }
 
   it('pass when the function is as listed', async () => {

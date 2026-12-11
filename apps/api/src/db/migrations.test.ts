@@ -1,7 +1,9 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { type DrizzleSnapshotJSON, generateDrizzleJson, generateMigration } from 'drizzle-kit/api';
 import { PgDialect, pgTable, uuid } from 'drizzle-orm/pg-core';
 import { describe, expect, it } from 'vitest';
+import * as schema from './schema.ts';
 import { applicationRole, isolationPolicy } from './schema.ts';
 
 const migrationsFolder = join(import.meta.dirname, 'migrations');
@@ -35,11 +37,23 @@ function statementsOf(text: string): string[] {
     .filter((statement) => statement !== '');
 }
 
-// The first two migrations; later ones are added after them and never change these.
-function migrations(): { generated: string; grants: string } {
-  const [first, second] = journalEntries();
-  expect([first?.idx, second?.idx]).toEqual([0, 1]);
+// A pair of migrations by its place in the journal: the generated one, then the hand-written
+// grants. Later migrations are added after them and never change these.
+function pairAt(index: number): { generated: string; grants: string } {
+  const entries = journalEntries();
+  const [first, second] = [entries[index], entries[index + 1]];
+  expect([first?.idx, second?.idx]).toEqual([index, index + 1]);
   return { generated: migrationText(first?.tag ?? ''), grants: migrationText(second?.tag ?? '') };
+}
+
+// The skeleton's two migrations.
+function migrations(): { generated: string; grants: string } {
+  return pairAt(0);
+}
+
+// The sign-in phase's tables and their grants.
+function signInMigrations(): { generated: string; grants: string } {
+  return pairAt(2);
 }
 
 describe('the migration files', () => {
@@ -100,11 +114,113 @@ describe('the migration files', () => {
   });
 
   it('never force row-level security', () => {
-    const { generated, grants } = migrations();
+    const entries = journalEntries();
+    expect(entries.length).toBeGreaterThanOrEqual(4);
 
-    for (const text of [generated, grants]) {
-      expect(text).not.toMatch(/FORCE\s+ROW\s+LEVEL\s+SECURITY/i);
+    for (const { tag } of entries) {
+      expect(migrationText(tag), tag).not.toMatch(/FORCE\s+ROW\s+LEVEL\s+SECURITY/i);
     }
+  });
+});
+
+const signInTables = [
+  'accounts',
+  'invitations',
+  'password_resets',
+  'second_step_links',
+  'sessions',
+  'recovery_codes',
+  'sign_in_attempts',
+];
+const organisationTables = signInTables.filter((table) => table !== 'sign_in_attempts');
+
+describe('the sign-in migrations', () => {
+  it('create the seven sign-in tables', () => {
+    const created = statementsOf(signInMigrations().generated)
+      .map((statement) => statement.match(/^CREATE TABLE "([a-z_]+)" \(/)?.[1])
+      .filter((table) => table !== undefined);
+
+    expect(created.sort()).toEqual([...signInTables].sort());
+  });
+
+  it('enable row-level security on each table but sign_in_attempts, and never on that one', () => {
+    const enabled = statementsOf(signInMigrations().generated)
+      .map(
+        (statement) => statement.match(/^ALTER TABLE "([a-z_]+)" ENABLE ROW LEVEL SECURITY;$/)?.[1],
+      )
+      .filter((table) => table !== undefined);
+
+    expect(enabled.sort()).toEqual([...organisationTables].sort());
+  });
+
+  it('create one policy per organisation table, for the application role, with the same reading and writing condition on organisation_id', () => {
+    const policies = statementsOf(signInMigrations().generated).filter((statement) =>
+      statement.startsWith('CREATE POLICY'),
+    );
+
+    expect(policies).toHaveLength(organisationTables.length);
+    for (const table of organisationTables) {
+      const policy = policies.find((statement) => statement.includes(` ON "${table}" `));
+      const match = policy?.match(
+        /^CREATE POLICY "[a-z_]+" ON "[a-z_]+" AS PERMISSIVE FOR ALL TO "herstelcoach_app" USING \((.+)\) WITH CHECK \((.+)\);$/,
+      );
+      expect(match, `${table}: ${policy}`).not.toBeNull();
+      const [, using, withCheck] = match ?? [];
+      expect(using).toBe(`"${table}"."organisation_id" = ${isolationCondition}`);
+      expect(withCheck).toBe(using);
+    }
+  });
+
+  it('grant nothing and create no role in the generated migration', () => {
+    const generated = signInMigrations().generated;
+
+    expect(generated).not.toMatch(/\bGRANT\b/i);
+    expect(generated).not.toMatch(/\bCREATE ROLE\b/i);
+  });
+
+  it('grant the application role exactly its rights on the sign-in tables, every UPDATE per column', () => {
+    expect(statementsOf(signInMigrations().grants)).toEqual([
+      'GRANT SELECT, INSERT ON "accounts" TO "herstelcoach_app";',
+      'GRANT UPDATE ("id", "email", "name", "role_label", "language", "state", "password_hash", "second_step_secret", "second_step_key_id", "second_step_confirmed_at", "second_step_last_counter") ON "accounts" TO "herstelcoach_app";',
+      'GRANT SELECT, INSERT ON "invitations" TO "herstelcoach_app";',
+      'GRANT UPDATE ("used_at", "ended_at") ON "invitations" TO "herstelcoach_app";',
+      'GRANT SELECT, INSERT ON "password_resets" TO "herstelcoach_app";',
+      'GRANT UPDATE ("used_at", "ended_at") ON "password_resets" TO "herstelcoach_app";',
+      'GRANT SELECT, INSERT ON "second_step_links" TO "herstelcoach_app";',
+      'GRANT UPDATE ("used_at", "ended_at") ON "second_step_links" TO "herstelcoach_app";',
+      'GRANT SELECT, INSERT ON "sessions" TO "herstelcoach_app";',
+      'GRANT UPDATE ("ended_at", "second_step_at", "failed_checks") ON "sessions" TO "herstelcoach_app";',
+      'GRANT SELECT, INSERT, DELETE ON "recovery_codes" TO "herstelcoach_app";',
+      'GRANT UPDATE ("used_at") ON "recovery_codes" TO "herstelcoach_app";',
+      'GRANT SELECT, INSERT, DELETE ON "sign_in_attempts" TO "herstelcoach_app";',
+    ]);
+  });
+});
+
+describe('drizzle-kit generate, run after the last migration', () => {
+  function snapshotOf(tag: string): DrizzleSnapshotJSON {
+    const number = tag.split('_')[0] ?? '';
+    const path = join(migrationsFolder, 'meta', `${number}_snapshot.json`);
+    return JSON.parse(readFileSync(path, 'utf8')) as DrizzleSnapshotJSON;
+  }
+
+  function schemaNow(after: DrizzleSnapshotJSON): DrizzleSnapshotJSON {
+    return generateDrizzleJson(schema as Record<string, unknown>, after.id);
+  }
+
+  it('finds nothing in the schema that the migrations do not already make', async () => {
+    const last = journalEntries().at(-1);
+    const snapshot = snapshotOf(last?.tag ?? '');
+
+    await expect(generateMigration(snapshot, schemaNow(snapshot))).resolves.toEqual([]);
+  });
+
+  it('finds the sign-in tables missing when compared with the snapshot from before them', async () => {
+    const before = snapshotOf(journalEntries()[1]?.tag ?? '');
+
+    const statements = await generateMigration(before, schemaNow(before));
+
+    expect(statements).toContainEqual(expect.stringMatching(/^CREATE TABLE "accounts" \(/));
   });
 });
 

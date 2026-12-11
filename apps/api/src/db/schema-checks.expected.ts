@@ -28,9 +28,40 @@ export type ExpectedSchema = {
   functions: readonly ExpectedFunction[];
 };
 
+const updatable = (...columns: string[]): Record<string, readonly TablePrivilege[]> =>
+  Object.fromEntries(columns.map((column) => [column, ['UPDATE']]));
+
 export const expectedSchema: ExpectedSchema = {
-  exceptions: [],
-  tableGrants: { organisations: ['SELECT'] },
-  columnGrants: {},
+  exceptions: ['sign_in_attempts'],
+  tableGrants: {
+    organisations: ['SELECT'],
+    accounts: ['SELECT', 'INSERT'],
+    invitations: ['SELECT', 'INSERT'],
+    password_resets: ['SELECT', 'INSERT'],
+    second_step_links: ['SELECT', 'INSERT'],
+    sessions: ['SELECT', 'INSERT'],
+    recovery_codes: ['SELECT', 'INSERT', 'DELETE'],
+    sign_in_attempts: ['SELECT', 'INSERT', 'DELETE'],
+  },
+  columnGrants: {
+    accounts: updatable(
+      'id',
+      'email',
+      'name',
+      'role_label',
+      'language',
+      'state',
+      'password_hash',
+      'second_step_secret',
+      'second_step_key_id',
+      'second_step_confirmed_at',
+      'second_step_last_counter',
+    ),
+    invitations: updatable('used_at', 'ended_at'),
+    password_resets: updatable('used_at', 'ended_at'),
+    second_step_links: updatable('used_at', 'ended_at'),
+    sessions: updatable('ended_at', 'second_step_at', 'failed_checks'),
+    recovery_codes: updatable('used_at'),
+  },
   functions: [],
 };

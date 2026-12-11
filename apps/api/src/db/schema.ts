@@ -1,11 +1,19 @@
 import { sql } from 'drizzle-orm';
 import {
   type AnyPgColumn,
+  boolean,
+  check,
+  customType,
+  foreignKey,
+  integer,
   type PgPolicy,
   pgPolicy,
   pgRole,
   pgTable,
   text,
+  timestamp,
+  unique,
+  uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
 
@@ -23,6 +31,15 @@ export function isolationPolicy(name: string, column: AnyPgColumn): PgPolicy {
   });
 }
 
+const bytea = customType<{ data: Buffer; driverData: Buffer }>({
+  dataType: () => 'bytea',
+});
+
+const time = (name: string) => timestamp(name, { withTimezone: true, mode: 'date' });
+
+// A SHA-256 or HMAC-SHA256 hash.
+const isHash = (column: AnyPgColumn) => sql`octet_length(${column}) = 32`;
+
 export const organisations = pgTable(
   'organisations',
   {
@@ -32,3 +49,188 @@ export const organisations = pgTable(
   },
   (table) => [isolationPolicy('organisations_isolation', table.id)],
 ).enableRLS();
+
+export const accounts = pgTable(
+  'accounts',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organisationId: uuid('organisation_id')
+      .notNull()
+      .references(() => organisations.id),
+    email: text('email').notNull(),
+    name: text('name').notNull(),
+    role: text('role').$type<'practitioner' | 'client'>().notNull(),
+    isOwner: boolean('is_owner').notNull().default(false),
+    roleLabel: text('role_label').$type<'physio' | 'strength_trainer' | 'technique_analyst'>(),
+    language: text('language').$type<'nl' | 'en'>().notNull(),
+    state: text('state').$type<'invited' | 'active' | 'withdrawn' | 'deactivated'>().notNull(),
+    passwordHash: text('password_hash'),
+    secondStepSecret: bytea('second_step_secret'),
+    secondStepKeyId: text('second_step_key_id'),
+    secondStepConfirmedAt: time('second_step_confirmed_at'),
+    secondStepLastCounter: integer('second_step_last_counter'),
+  },
+  (table) => [
+    uniqueIndex('accounts_email_unique').on(table.email),
+    uniqueIndex('accounts_one_owner').on(table.organisationId).where(sql`${table.isOwner}`),
+    unique('accounts_organisation_id_id_unique').on(table.organisationId, table.id),
+    unique('accounts_organisation_id_id_role_unique').on(
+      table.organisationId,
+      table.id,
+      table.role,
+    ),
+    check('accounts_email_lower_case', sql`${table.email} = lower(${table.email})`),
+    check('accounts_name_length', sql`char_length(${table.name}) <= 100`),
+    check('accounts_name_not_blank', sql`btrim(${table.name}) <> ''`),
+    // Unicode's control characters: U+0001 to U+001F and U+007F to U+009F.
+    check('accounts_name_no_control', sql`${table.name} !~ '[\\x01-\\x1f\\x7f-\\x9f]'`),
+    check('accounts_role_values', sql`${table.role} in ('practitioner', 'client')`),
+    check(
+      'accounts_owner_practitioner',
+      sql`not ${table.isOwner} or ${table.role} = 'practitioner'`,
+    ),
+    check(
+      'accounts_role_label_values',
+      sql`${table.roleLabel} in ('physio', 'strength_trainer', 'technique_analyst')`,
+    ),
+    check(
+      'accounts_role_label_practitioners',
+      sql`(${table.role} = 'practitioner') = (${table.roleLabel} is not null)`,
+    ),
+    check('accounts_language_values', sql`${table.language} in ('nl', 'en')`),
+    check(
+      'accounts_state_values',
+      sql`${table.state} in ('invited', 'active', 'withdrawn', 'deactivated')`,
+    ),
+    check(
+      'accounts_second_step_key',
+      sql`(${table.secondStepSecret} is null) = (${table.secondStepKeyId} is null)`,
+    ),
+    check(
+      'accounts_second_step_confirmed',
+      sql`${table.secondStepConfirmedAt} is null or ${table.secondStepSecret} is not null`,
+    ),
+    isolationPolicy('accounts_isolation', table.organisationId),
+  ],
+).enableRLS();
+
+// The columns every link table shares: a link belongs to one account of its organisation.
+const linkColumns = () => ({
+  id: uuid('id').primaryKey().defaultRandom(),
+  organisationId: uuid('organisation_id').notNull(),
+  accountId: uuid('account_id').notNull(),
+  tokenHash: bytea('token_hash').notNull().unique(),
+});
+
+export const invitations = pgTable(
+  'invitations',
+  {
+    ...linkColumns(),
+    expiresAt: time('expires_at').notNull(),
+    usedAt: time('used_at'),
+    endedAt: time('ended_at'),
+  },
+  (table) => [
+    foreignKey({
+      name: 'invitations_account_fk',
+      columns: [table.organisationId, table.accountId],
+      foreignColumns: [accounts.organisationId, accounts.id],
+    }),
+    check('invitations_token_hash_length', isHash(table.tokenHash)),
+    isolationPolicy('invitations_isolation', table.organisationId),
+  ],
+).enableRLS();
+
+export const passwordResets = pgTable(
+  'password_resets',
+  {
+    ...linkColumns(),
+    createdAt: time('created_at').notNull(),
+    expiresAt: time('expires_at').notNull(),
+    usedAt: time('used_at'),
+    endedAt: time('ended_at'),
+  },
+  (table) => [
+    foreignKey({
+      name: 'password_resets_account_fk',
+      columns: [table.organisationId, table.accountId],
+      foreignColumns: [accounts.organisationId, accounts.id],
+    }),
+    check('password_resets_token_hash_length', isHash(table.tokenHash)),
+    isolationPolicy('password_resets_isolation', table.organisationId),
+  ],
+).enableRLS();
+
+export const secondStepLinks = pgTable(
+  'second_step_links',
+  {
+    ...linkColumns(),
+    createdAt: time('created_at').notNull(),
+    expiresAt: time('expires_at').notNull(),
+    usedAt: time('used_at'),
+    endedAt: time('ended_at'),
+  },
+  (table) => [
+    foreignKey({
+      name: 'second_step_links_account_fk',
+      columns: [table.organisationId, table.accountId],
+      foreignColumns: [accounts.organisationId, accounts.id],
+    }),
+    check('second_step_links_token_hash_length', isHash(table.tokenHash)),
+    isolationPolicy('second_step_links_isolation', table.organisationId),
+  ],
+).enableRLS();
+
+export const sessions = pgTable(
+  'sessions',
+  {
+    ...linkColumns(),
+    kind: text('kind').$type<'full' | 'second_step' | 'setup'>().notNull(),
+    expiresAt: time('expires_at').notNull(),
+    endedAt: time('ended_at'),
+    secondStepAt: time('second_step_at'),
+    failedChecks: integer('failed_checks').notNull().default(0),
+  },
+  (table) => [
+    foreignKey({
+      name: 'sessions_account_fk',
+      columns: [table.organisationId, table.accountId],
+      foreignColumns: [accounts.organisationId, accounts.id],
+    }),
+    check('sessions_token_hash_length', isHash(table.tokenHash)),
+    check('sessions_kind_values', sql`${table.kind} in ('full', 'second_step', 'setup')`),
+    check('sessions_failed_checks_not_negative', sql`${table.failedChecks} >= 0`),
+    isolationPolicy('sessions_isolation', table.organisationId),
+  ],
+).enableRLS();
+
+export const recoveryCodes = pgTable(
+  'recovery_codes',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organisationId: uuid('organisation_id').notNull(),
+    accountId: uuid('account_id').notNull(),
+    codeHash: bytea('code_hash').notNull(),
+    usedAt: time('used_at'),
+  },
+  (table) => [
+    foreignKey({
+      name: 'recovery_codes_account_fk',
+      columns: [table.organisationId, table.accountId],
+      foreignColumns: [accounts.organisationId, accounts.id],
+    }),
+    check('recovery_codes_code_hash_length', isHash(table.codeHash)),
+    isolationPolicy('recovery_codes_isolation', table.organisationId),
+  ],
+).enableRLS();
+
+// Holds no organisation's data: the schema checks' one named exception, without a policy.
+export const signInAttempts = pgTable(
+  'sign_in_attempts',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    addressHash: bytea('address_hash').notNull(),
+    failedAt: time('failed_at').notNull(),
+  },
+  (table) => [check('sign_in_attempts_address_hash_length', isHash(table.addressHash))],
+);

@@ -1,0 +1,816 @@
+{
+  "id": "4af0e2cd-4cee-4781-a6e6-86b6b96b3353",
+  "prevId": "2dc8f56a-188e-48e9-817e-c1f684c6bebf",
+  "version": "7",
+  "dialect": "postgresql",
+  "tables": {
+    "public.accounts": {
+      "name": "accounts",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "organisation_id": {
+          "name": "organisation_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "email": {
+          "name": "email",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "role": {
+          "name": "role",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "is_owner": {
+          "name": "is_owner",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "role_label": {
+          "name": "role_label",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "language": {
+          "name": "language",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "state": {
+          "name": "state",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "password_hash": {
+          "name": "password_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "second_step_secret": {
+          "name": "second_step_secret",
+          "type": "bytea",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "second_step_key_id": {
+          "name": "second_step_key_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "second_step_confirmed_at": {
+          "name": "second_step_confirmed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "second_step_last_counter": {
+          "name": "second_step_last_counter",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "accounts_email_unique": {
+          "name": "accounts_email_unique",
+          "columns": [
+            {
+              "expression": "email",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "accounts_one_owner": {
+          "name": "accounts_one_owner",
+          "columns": [
+            {
+              "expression": "organisation_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"accounts\".\"is_owner\"",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "accounts_organisation_id_organisations_id_fk": {
+          "name": "accounts_organisation_id_organisations_id_fk",
+          "tableFrom": "accounts",
+          "tableTo": "organisations",
+          "columnsFrom": [
+            "organisation_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "accounts_organisation_id_id_unique": {
+          "name": "accounts_organisation_id_id_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "organisation_id",
+            "id"
+          ]
+        },
+        "accounts_organisation_id_id_role_unique": {
+          "name": "accounts_organisation_id_id_role_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "organisation_id",
+            "id",
+            "role"
+          ]
+        }
+      },
+      "policies": {
+        "accounts_isolation": {
+          "name": "accounts_isolation",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "herstelcoach_app"
+          ],
+          "using": "\"accounts\".\"organisation_id\" = nullif(current_setting('app.organisation_id', true), '')::uuid",
+          "withCheck": "\"accounts\".\"organisation_id\" = nullif(current_setting('app.organisation_id', true), '')::uuid"
+        }
+      },
+      "checkConstraints": {
+        "accounts_email_lower_case": {
+          "name": "accounts_email_lower_case",
+          "value": "\"accounts\".\"email\" = lower(\"accounts\".\"email\")"
+        },
+        "accounts_name_length": {
+          "name": "accounts_name_length",
+          "value": "char_length(\"accounts\".\"name\") <= 100"
+        },
+        "accounts_name_not_blank": {
+          "name": "accounts_name_not_blank",
+          "value": "btrim(\"accounts\".\"name\") <> ''"
+        },
+        "accounts_name_no_control": {
+          "name": "accounts_name_no_control",
+          "value": "\"accounts\".\"name\" !~ '[\\x01-\\x1f\\x7f-\\x9f]'"
+        },
+        "accounts_role_values": {
+          "name": "accounts_role_values",
+          "value": "\"accounts\".\"role\" in ('practitioner', 'client')"
+        },
+        "accounts_owner_practitioner": {
+          "name": "accounts_owner_practitioner",
+          "value": "not \"accounts\".\"is_owner\" or \"accounts\".\"role\" = 'practitioner'"
+        },
+        "accounts_role_label_values": {
+          "name": "accounts_role_label_values",
+          "value": "\"accounts\".\"role_label\" in ('physio', 'strength_trainer', 'technique_analyst')"
+        },
+        "accounts_role_label_practitioners": {
+          "name": "accounts_role_label_practitioners",
+          "value": "(\"accounts\".\"role\" = 'practitioner') = (\"accounts\".\"role_label\" is not null)"
+        },
+        "accounts_language_values": {
+          "name": "accounts_language_values",
+          "value": "\"accounts\".\"language\" in ('nl', 'en')"
+        },
+        "accounts_state_values": {
+          "name": "accounts_state_values",
+          "value": "\"accounts\".\"state\" in ('invited', 'active', 'withdrawn', 'deactivated')"
+        },
+        "accounts_second_step_key": {
+          "name": "accounts_second_step_key",
+          "value": "(\"accounts\".\"second_step_secret\" is null) = (\"accounts\".\"second_step_key_id\" is null)"
+        },
+        "accounts_second_step_confirmed": {
+          "name": "accounts_second_step_confirmed",
+          "value": "\"accounts\".\"second_step_confirmed_at\" is null or \"accounts\".\"second_step_secret\" is not null"
+        }
+      },
+      "isRLSEnabled": true
+    },
+    "public.invitations": {
+      "name": "invitations",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "organisation_id": {
+          "name": "organisation_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "account_id": {
+          "name": "account_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "token_hash": {
+          "name": "token_hash",
+          "type": "bytea",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "used_at": {
+          "name": "used_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "ended_at": {
+          "name": "ended_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "invitations_account_fk": {
+          "name": "invitations_account_fk",
+          "tableFrom": "invitations",
+          "tableTo": "accounts",
+          "columnsFrom": [
+            "organisation_id",
+            "account_id"
+          ],
+          "columnsTo": [
+            "organisation_id",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "invitations_token_hash_unique": {
+          "name": "invitations_token_hash_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "token_hash"
+          ]
+        }
+      },
+      "policies": {
+        "invitations_isolation": {
+          "name": "invitations_isolation",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "herstelcoach_app"
+          ],
+          "using": "\"invitations\".\"organisation_id\" = nullif(current_setting('app.organisation_id', true), '')::uuid",
+          "withCheck": "\"invitations\".\"organisation_id\" = nullif(current_setting('app.organisation_id', true), '')::uuid"
+        }
+      },
+      "checkConstraints": {
+        "invitations_token_hash_length": {
+          "name": "invitations_token_hash_length",
+          "value": "octet_length(\"invitations\".\"token_hash\") = 32"
+        }
+      },
+      "isRLSEnabled": true
+    },
+    "public.organisations": {
+      "name": "organisations",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "time_zone": {
+          "name": "time_zone",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'Europe/Amsterdam'"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {
+        "organisations_isolation": {
+          "name": "organisations_isolation",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "herstelcoach_app"
+          ],
+          "using": "\"organisations\".\"id\" = nullif(current_setting('app.organisation_id', true), '')::uuid",
+          "withCheck": "\"organisations\".\"id\" = nullif(current_setting('app.organisation_id', true), '')::uuid"
+        }
+      },
+      "checkConstraints": {},
+      "isRLSEnabled": true
+    },
+    "public.password_resets": {
+      "name": "password_resets",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "organisation_id": {
+          "name": "organisation_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "account_id": {
+          "name": "account_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "token_hash": {
+          "name": "token_hash",
+          "type": "bytea",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "used_at": {
+          "name": "used_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "ended_at": {
+          "name": "ended_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "password_resets_account_fk": {
+          "name": "password_resets_account_fk",
+          "tableFrom": "password_resets",
+          "tableTo": "accounts",
+          "columnsFrom": [
+            "organisation_id",
+            "account_id"
+          ],
+          "columnsTo": [
+            "organisation_id",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "password_resets_token_hash_unique": {
+          "name": "password_resets_token_hash_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "token_hash"
+          ]
+        }
+      },
+      "policies": {
+        "password_resets_isolation": {
+          "name": "password_resets_isolation",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "herstelcoach_app"
+          ],
+          "using": "\"password_resets\".\"organisation_id\" = nullif(current_setting('app.organisation_id', true), '')::uuid",
+          "withCheck": "\"password_resets\".\"organisation_id\" = nullif(current_setting('app.organisation_id', true), '')::uuid"
+        }
+      },
+      "checkConstraints": {
+        "password_resets_token_hash_length": {
+          "name": "password_resets_token_hash_length",
+          "value": "octet_length(\"password_resets\".\"token_hash\") = 32"
+        }
+      },
+      "isRLSEnabled": true
+    },
+    "public.recovery_codes": {
+      "name": "recovery_codes",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "organisation_id": {
+          "name": "organisation_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "account_id": {
+          "name": "account_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "code_hash": {
+          "name": "code_hash",
+          "type": "bytea",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "used_at": {
+          "name": "used_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "recovery_codes_account_fk": {
+          "name": "recovery_codes_account_fk",
+          "tableFrom": "recovery_codes",
+          "tableTo": "accounts",
+          "columnsFrom": [
+            "organisation_id",
+            "account_id"
+          ],
+          "columnsTo": [
+            "organisation_id",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {
+        "recovery_codes_isolation": {
+          "name": "recovery_codes_isolation",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "herstelcoach_app"
+          ],
+          "using": "\"recovery_codes\".\"organisation_id\" = nullif(current_setting('app.organisation_id', true), '')::uuid",
+          "withCheck": "\"recovery_codes\".\"organisation_id\" = nullif(current_setting('app.organisation_id', true), '')::uuid"
+        }
+      },
+      "checkConstraints": {
+        "recovery_codes_code_hash_length": {
+          "name": "recovery_codes_code_hash_length",
+          "value": "octet_length(\"recovery_codes\".\"code_hash\") = 32"
+        }
+      },
+      "isRLSEnabled": true
+    },
+    "public.second_step_links": {
+      "name": "second_step_links",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "organisation_id": {
+          "name": "organisation_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "account_id": {
+          "name": "account_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "token_hash": {
+          "name": "token_hash",
+          "type": "bytea",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "used_at": {
+          "name": "used_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "ended_at": {
+          "name": "ended_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "second_step_links_account_fk": {
+          "name": "second_step_links_account_fk",
+          "tableFrom": "second_step_links",
+          "tableTo": "accounts",
+          "columnsFrom": [
+            "organisation_id",
+            "account_id"
+          ],
+          "columnsTo": [
+            "organisation_id",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "second_step_links_token_hash_unique": {
+          "name": "second_step_links_token_hash_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "token_hash"
+          ]
+        }
+      },
+      "policies": {
+        "second_step_links_isolation": {
+          "name": "second_step_links_isolation",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "herstelcoach_app"
+          ],
+          "using": "\"second_step_links\".\"organisation_id\" = nullif(current_setting('app.organisation_id', true), '')::uuid",
+          "withCheck": "\"second_step_links\".\"organisation_id\" = nullif(current_setting('app.organisation_id', true), '')::uuid"
+        }
+      },
+      "checkConstraints": {
+        "second_step_links_token_hash_length": {
+          "name": "second_step_links_token_hash_length",
+          "value": "octet_length(\"second_step_links\".\"token_hash\") = 32"
+        }
+      },
+      "isRLSEnabled": true
+    },
+    "public.sessions": {
+      "name": "sessions",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "organisation_id": {
+          "name": "organisation_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "account_id": {
+          "name": "account_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "token_hash": {
+          "name": "token_hash",
+          "type": "bytea",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "ended_at": {
+          "name": "ended_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "second_step_at": {
+          "name": "second_step_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "failed_checks": {
+          "name": "failed_checks",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "sessions_account_fk": {
+          "name": "sessions_account_fk",
+          "tableFrom": "sessions",
+          "tableTo": "accounts",
+          "columnsFrom": [
+            "organisation_id",
+            "account_id"
+          ],
+          "columnsTo": [
+            "organisation_id",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "sessions_token_hash_unique": {
+          "name": "sessions_token_hash_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "token_hash"
+          ]
+        }
+      },
+      "policies": {
+        "sessions_isolation": {
+          "name": "sessions_isolation",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "herstelcoach_app"
+          ],
+          "using": "\"sessions\".\"organisation_id\" = nullif(current_setting('app.organisation_id', true), '')::uuid",
+          "withCheck": "\"sessions\".\"organisation_id\" = nullif(current_setting('app.organisation_id', true), '')::uuid"
+        }
+      },
+      "checkConstraints": {
+        "sessions_token_hash_length": {
+          "name": "sessions_token_hash_length",
+          "value": "octet_length(\"sessions\".\"token_hash\") = 32"
+        },
+        "sessions_kind_values": {
+          "name": "sessions_kind_values",
+          "value": "\"sessions\".\"kind\" in ('full', 'second_step', 'setup')"
+        },
+        "sessions_failed_checks_not_negative": {
+          "name": "sessions_failed_checks_not_negative",
+          "value": "\"sessions\".\"failed_checks\" >= 0"
+        }
+      },
+      "isRLSEnabled": true
+    },
+    "public.sign_in_attempts": {
+      "name": "sign_in_attempts",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "address_hash": {
+          "name": "address_hash",
+          "type": "bytea",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "failed_at": {
+          "name": "failed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "sign_in_attempts_address_hash_length": {
+          "name": "sign_in_attempts_address_hash_length",
+          "value": "octet_length(\"sign_in_attempts\".\"address_hash\") = 32"
+        }
+      },
+      "isRLSEnabled": false
+    }
+  },
+  "enums": {},
+  "schemas": {},
+  "sequences": {},
+  "roles": {},
+  "policies": {},
+  "views": {},
+  "_meta": {
+    "columns": {},
+    "schemas": {},
+    "tables": {}
+  }
+}

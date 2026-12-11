@@ -15,6 +15,20 @@
       "when": 1796640101404,
       "tag": "0001_application_role_grants",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797000931940,
+      "tag": "0002_sign_in_tables",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1797000937526,
+      "tag": "0003_sign_in_grants",
+      "breakpoints": true
     }
   ]
 }
