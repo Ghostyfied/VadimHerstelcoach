@@ -12,6 +12,7 @@ import { APPLICATION_ROLE } from '../../test-support/local-settings.ts';
 import { databaseRelay, type TestServer } from '../../test-support/test-servers.ts';
 import {
   createDatabase,
+  inTransaction,
   type OrganisationContext,
   type OrganisationSource,
   type Transaction,
@@ -222,6 +223,85 @@ describe('inOrganisation', () => {
 
       expect(fn).not.toHaveBeenCalled();
       await vi.waitFor(() => expect(pool.totalCount).toBe(0), { timeout: 1000 });
+    });
+  });
+
+  // `inTransaction` is what `inOrganisation` and the host context both open their transaction
+  // with. A stand-in for pg's pool and connection, under the testing guide's one exception to
+  // "the database is never mocked": a commit or a rollback that fails on a connection still open
+  // is a failure the real database cannot be made to produce, no data is faked here, and the
+  // cases above show the outcomes against the real database — a function's own error after a
+  // rollback that worked, and a connection that dies. What it stands in for is `release(destroy)`
+  // of a pooled client: pg-pool removes the connection from the pool when the argument is truthy
+  // (pg-pool 3.14.0, `index.js`, `_release`; https://node-postgres.com/apis/pool).
+  describe('the connection, once its transaction has ended', () => {
+    const failure = new Error('The function failed.');
+
+    it.each([
+      [
+        'goes back to the pool when the function resolved and the commit worked',
+        'nothing',
+        undefined,
+      ],
+      [
+        'goes back to the pool when the function threw and the rollback worked',
+        'the function',
+        undefined,
+      ],
+      [
+        'is closed when the function threw and the rollback failed too',
+        'the function and rollback',
+        true,
+      ],
+      ['is closed when the function resolved and the commit failed', 'commit', true],
+      [
+        'is closed when the first statement failed, even though the rollback worked',
+        'the first statement',
+        true,
+      ],
+    ] as const)('%s', async (_case, fails, releasedWith) => {
+      const released: unknown[] = [];
+      // A connection that answers every statement, except the ones this case makes fail.
+      const client = {
+        query: (query: string | { text: string }) => {
+          const text = typeof query === 'string' ? query : query.text;
+          if (
+            (text === 'commit' && fails === 'commit') ||
+            (text === 'rollback' && fails === 'the function and rollback')
+          ) {
+            return Promise.reject(new Error(`The ${text} failed.`));
+          }
+          return Promise.resolve({ rows: [], rowCount: 0 });
+        },
+        release: (destroy?: unknown) => {
+          released.push(destroy);
+        },
+      };
+      const pool = { connect: () => Promise.resolve(client) } as unknown as Pool;
+
+      const outcome = await inTransaction(
+        pool,
+        async () => {
+          if (fails === 'the first statement') {
+            throw new Error('The first statement failed.');
+          }
+        },
+        async () => {
+          if (fails === 'the function' || fails === 'the function and rollback') {
+            throw failure;
+          }
+          return 'done';
+        },
+      ).catch((error: unknown) => error);
+
+      expect(released).toEqual([releasedWith]);
+      if (fails === 'nothing') {
+        expect(outcome).toBe('done');
+      } else if (fails === 'the function') {
+        expect(outcome).toBe(failure);
+      } else {
+        expect(outcome).toBeInstanceOf(Error);
+      }
     });
   });
 
