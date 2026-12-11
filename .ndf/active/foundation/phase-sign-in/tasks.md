@@ -121,9 +121,10 @@ skeleton as it shipped.
 
 ## Task 4: Tokens, codes, the address hash and the second-step secret
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
 **Class:** C3 +security
 **Reviewers (declared):** tqg, pg, sc, sr
+**Cost:** class=C3+security · reviewers=tqg,pg,sc,sr · promotions=0 · waivers=0 · dispatches=10 · runtime=19m
 **Files affected:**
 - `apps/api/src/accounts/hashing.ts`, `second-step-secret.ts`, `authenticator.ts`, `codes.rules.ts` and their tests (new)
 - `apps/api/test-support/codes.ts` (new: `codeFor(secret, time)`); `apps/api/package.json` (modified: `otplib`), `pnpm-lock.yaml` (modified)
@@ -133,7 +134,7 @@ skeleton as it shipped.
 - The second-step secret's base32 text round-trips through encryption with the account id; decrypting under another account id or a changed ciphertext throws.
 - `authenticator.ts` reproduces the RFC 6238 Appendix B values (6-digit truncation), accepts a code one step either side and refuses two steps away, refuses a code whose step is not after the last accepted one, returns the accepted step, and turns otplib's rejections into a refusal.
   - Verification: golden-output diff — RFC 6238, Appendix B, the SHA-1 rows (times 59, 1111111109, 1111111111, 1234567890, 2000000000).
-- `codes.rules.kindOf` tells a 6-digit code from a 16-character recovery code and anything else as malformed; `endsSession(5)` is true and `endsSession(4)` false.
+- `codes.rules.kindOf` tells a 6-digit code from a 16-character recovery code and anything else as malformed, leaving out the whitespace and hyphens typed in either (`decisions.md`, entry [2026-12-11][e]); `endsSession(5)` is true and `endsSession(4)` false.
 
 **Test plan:**
 - Unit: every case above; the test clock drives the code times.
