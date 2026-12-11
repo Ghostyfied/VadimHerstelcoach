@@ -326,6 +326,38 @@ describe('loadConfig, on the mail settings', () => {
       ['MAIL_FROM'],
     ],
     ['MAIL_FROM has two at signs', { ...smtpEnv, MAIL_FROM: 'a@b@example.nl' }, ['MAIL_FROM']],
+    ['MAIL_FROM holds a space', { ...smtpEnv, MAIL_FROM: 'no reply@example.nl' }, ['MAIL_FROM']],
+    [
+      'MAIL_FROM holds a line break',
+      { ...smtpEnv, MAIL_FROM: 'noreply@example.nl\nx' },
+      ['MAIL_FROM'],
+    ],
+    [
+      'MAIL_FROM holds angle brackets',
+      { ...smtpEnv, MAIL_FROM: 'noreply<x>@example.nl' },
+      ['MAIL_FROM'],
+    ],
+    [
+      'MAIL_FROM holds a comma',
+      { ...smtpEnv, MAIL_FROM: 'noreply@example.nl,other' },
+      ['MAIL_FROM'],
+    ],
+    [
+      'MAIL_FROM holds a semicolon',
+      { ...smtpEnv, MAIL_FROM: 'noreply@example.nl;other' },
+      ['MAIL_FROM'],
+    ],
+    [
+      'MAIL_FROM holds a colon',
+      { ...smtpEnv, MAIL_FROM: 'group:noreply@example.nl' },
+      ['MAIL_FROM'],
+    ],
+    ['MAIL_FROM holds a quote', { ...smtpEnv, MAIL_FROM: '"no"reply@example.nl' }, ['MAIL_FROM']],
+    [
+      'MAIL_FROM holds a NUL character',
+      { ...smtpEnv, MAIL_FROM: 'noreply@example.nl\u0000' },
+      ['MAIL_FROM'],
+    ],
     [
       'SMTP_USER has no SMTP_PASSWORD',
       { ...smtpEnv, SMTP_USER: 'coach' },

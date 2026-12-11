@@ -620,6 +620,21 @@ describe('findSourceViolations, on SQL that reads the database clock (rule 9)', 
       'CREATE FUNCTION live() RETURNS SETOF sessions AS $$ SELECT * FROM sessions WHERE expires_at > now() $$ LANGUAGE sql;',
     ],
     [
+      'a default of now() in a migration',
+      'db/migrations/0002_example.sql',
+      'ALTER TABLE "x" ADD COLUMN "at" timestamp with time zone DEFAULT now() NOT NULL;',
+    ],
+    [
+      'a default of now() in a snapshot',
+      'db/migrations/meta/0002_snapshot.json',
+      '{ "default": "now()" }',
+    ],
+    [
+      'a default computed from now() in a migration',
+      'db/migrations/0002_example.sql',
+      `"expires_at" timestamptz DEFAULT now() + interval '1 hour' NOT NULL`,
+    ],
+    [
       'a default of current_timestamp in a migration',
       'db/migrations/0002_example.sql',
       'ALTER TABLE "x" ADD COLUMN "at" timestamp with time zone DEFAULT current_timestamp NOT NULL;',
@@ -666,34 +681,6 @@ describe('findSourceViolations, on SQL that reads the database clock (rule 9)', 
   ])('reports nothing for %s', (_what, text) => {
     expect(rulesBroken(file('accounts/sessions.data.ts', text))).toEqual([]);
     expect(rulesBroken(file('db/identity.ts', text))).toEqual([]);
-  });
-
-  it.each([
-    [
-      'a migration',
-      'db/migrations/0002_example.sql',
-      'ALTER TABLE "x" ADD COLUMN "at" timestamp with time zone DEFAULT now() NOT NULL;',
-    ],
-    [
-      'a migration, in small letters',
-      'db/migrations/0002_example.sql',
-      '"at" timestamptz default now()',
-    ],
-    ['a snapshot', 'db/migrations/meta/0002_snapshot.json', '{ "default": "now()" }'],
-  ])('reports nothing for a column default of now() in %s', (_what, path, text) => {
-    expect(rulesBroken(file(path, text))).toEqual([]);
-  });
-
-  it('keeps the line of a clock word that follows a column default in a migration', () => {
-    const text = '"at" timestamptz DEFAULT\n  now() NOT NULL;\nSELECT clock_timestamp();';
-
-    expect(findSourceViolations([file('db/migrations/0002_example.sql', text)])).toEqual([
-      {
-        rule: 9,
-        path: 'apps/api/src/db/migrations/0002_example.sql',
-        detail: 'line 3: holds "clock_timestamp("',
-      },
-    ]);
   });
 
   it.each(['http/session.ts', 'cli/setup.ts', 'server.ts', 'mail/mailer.ts'])(

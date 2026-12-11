@@ -88,9 +88,12 @@ const portSchema = z.coerce.number().int().min(1).max(65535);
 const textSchema = z.string().min(1);
 const keyIdSchema = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
 const transportSchema = z.enum(['smtp', 'file']);
-// A bare address: one `@`, no space or line break, no display name. A host without a dot, such
-// as a mail viewer's on the same machine, is an address too.
-const senderSchema = z.string().regex(/^[^\s@<>]+@[^\s@<>]+$/);
+// A bare address: one `@` between two parts, neither of which holds a space, a line break or
+// another control character, or a character with a meaning of its own in an address header —
+// angle brackets, quotes, brackets, a comma, a colon, a semicolon, a backslash. A host without a
+// dot, such as a mail viewer's on the same machine, is an address too.
+const senderPart = String.raw`[^\s\p{Cc}@<>"(),:;[\]\\]+`;
+const senderSchema = z.string().regex(new RegExp(`^${senderPart}@${senderPart}$`, 'u'));
 const secureSchema = z.enum(['true', 'false']).transform((value) => value === 'true');
 
 function read<T>(env: Environment, name: string, schema: z.ZodType<T>, issues: Issues) {
