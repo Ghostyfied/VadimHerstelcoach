@@ -87,25 +87,38 @@ export async function hash(password: string): Promise<string> {
 }
 
 /**
- * Whether `password` matches `stored`. With no stored hash the dummy hash is checked and the
- * answer is false. A stored string that is not a valid hash is a wrong password. Rejects with
- * `TooManyAttemptsError` only when no slot frees in time.
+ * Whether `password` matches `stored`, checked in a slot of its own. With no stored hash the
+ * dummy hash is checked and the answer is false. A stored string that is not a hash this server
+ * makes is a wrong password. Rejects with `TooManyAttemptsError` only when no slot frees in time.
  */
-export async function verify(stored: string | null, password: string): Promise<boolean> {
+export function verify(stored: string | null, password: string): Promise<boolean> {
+  return passwordSlots.run(() => check(stored, password));
+}
+
+/**
+ * `verify` without a slot of its own, for work that already holds one: taking a second slot
+ * inside the first would leave four such pieces of work waiting on each other.
+ */
+export async function check(stored: string | null, password: string): Promise<boolean> {
   const form = passwordForm(password);
   if (form === undefined) {
     return false;
   }
-  return passwordSlots.run(async () => {
-    if (stored === null) {
-      await matches(dummyHash, form);
-      return false;
-    }
-    return matches(stored, form);
-  });
+  if (stored === null) {
+    await matches(dummyHash, form);
+    return false;
+  }
+  return matches(stored, form);
 }
 
+// What every hash this server makes starts with. The library runs a check at the cost the stored
+// string names, and a string naming an enormous cost would never finish and never free its slot.
+const storedPrefix = '$argon2id$v=19$m=19456,t=2,p=1$';
+
 async function matches(stored: string, form: string): Promise<boolean> {
+  if (!stored.startsWith(storedPrefix)) {
+    return false;
+  }
   try {
     return await argon2Verify(stored, form);
   } catch (error) {

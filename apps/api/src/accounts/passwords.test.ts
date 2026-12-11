@@ -1,10 +1,12 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { hash as argon2Hash } from '@node-rs/argon2';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { InvalidInputError, TooManyAttemptsError } from '../errors.ts';
 import { checkNewPassword } from './passwords.rules.ts';
 import {
+  check,
   commonPasswords,
   createSlots,
   hash,
@@ -308,5 +310,106 @@ describe('the common-password list', () => {
     expect(notices).toContain('ceb2223e60b15733ce9c91f05338f934cc73ded2');
     expect(notices).toContain('Copyright (c) 2018 Daniel Miessler');
     expect(notices).toContain('Permission is hereby granted, free of charge');
+  });
+});
+
+describe('hash, on the form of a password', () => {
+  it('stores one hash for a password typed as a letter and an accent and as one character', async () => {
+    const composed = 'Koffie-café-ochtend';
+    const decomposed = 'Koffie-café-ochtend';
+    expect(decomposed).not.toBe(composed);
+
+    expect(await verify(await hash(decomposed), composed)).toBe(true);
+  });
+
+  it('stores one hash for a password typed in full-width letters and in plain ones', async () => {
+    const fullWidth = 'Ｐａａｒｓｅ-olifant-op-de-fiets';
+    expect(fullWidth).not.toBe(password);
+
+    expect(await verify(await hash(fullWidth), password)).toBe(true);
+  });
+});
+
+describe('check', () => {
+  it('answers without taking a slot, so that work that holds a slot can call it', async () => {
+    const stored = await hash(password);
+    const release = fill(passwordSlots, 4);
+
+    try {
+      expect(await check(stored, password)).toBe(true);
+      expect(await check(stored, 'een-ander-wachtwoord')).toBe(false);
+      expect(await check(null, password)).toBe(false);
+      expect(passwordSlots.waiting).toBe(0);
+    } finally {
+      await release();
+    }
+  });
+});
+
+describe('verify, on a stored hash with other cost settings', () => {
+  it.each([
+    ['more memory', { memoryCost: 32768 }],
+    ['more passes', { timeCost: 3 }],
+    ['more lanes', { parallelism: 2 }],
+    ['less memory', { memoryCost: 8192 }],
+  ])('does not accept a hash made with %s, even for the right password', async (_what, options) => {
+    const stored = await argon2Hash(password, options);
+
+    expect(await verify(stored, password)).toBe(false);
+  });
+
+  it('answers for a stored hash that names all the memory there is, and runs no such check', async () => {
+    const stored = (await hash(password)).replace('m=19456', 'm=4294967295');
+
+    expect(await verify(stored, password)).toBe(false);
+  });
+});
+
+describe('createSlots, on who is served', () => {
+  it('serves waiting work in the order it came', async () => {
+    const slots = createSlots({ size: 1, waitMs: 1000 });
+    const first = held();
+    const started: string[] = [];
+    const holding = slots.run(() => first.promise);
+    const runs = ['A', 'B', 'C'].map((name) =>
+      slots.run(async () => {
+        started.push(name);
+      }),
+    );
+    await settle();
+    expect(slots.waiting).toBe(3);
+
+    first.release();
+    await Promise.all([holding, ...runs]);
+
+    expect(started).toEqual(['A', 'B', 'C']);
+    expect(slots.inUse).toBe(0);
+  });
+
+  it('takes out the work whose wait ended and still serves the work that came after it', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const slots = createSlots({ size: 1, waitMs: 100 });
+    const first = held();
+    const holding = slots.run(() => first.promise);
+    const early = slots.run(async () => 'early');
+    const earlyRefused = expect(early).rejects.toBeInstanceOf(TooManyAttemptsError);
+    await vi.advanceTimersByTimeAsync(60);
+    let lateRan = false;
+    const late = slots.run(async () => {
+      lateRan = true;
+    });
+    await settle();
+    expect(slots.waiting).toBe(2);
+
+    await vi.advanceTimersByTimeAsync(40);
+    await earlyRefused;
+
+    expect(slots.waiting).toBe(1);
+    expect(lateRan).toBe(false);
+    first.release();
+    await holding;
+    await late;
+    expect(lateRan).toBe(true);
+    expect(slots.inUse).toBe(0);
   });
 });

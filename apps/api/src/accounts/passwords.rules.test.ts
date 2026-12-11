@@ -63,6 +63,16 @@ describe('checkNewPassword', () => {
   ])('refuses a password holding %s as not well-formed', (_what, text) => {
     expect(checkNewPassword(text, common)).toBe('not_well_formed');
   });
+
+  it.each([
+    ['too short', loneHighSurrogate],
+    ['too long', `${'k'.repeat(128)}${loneHighSurrogate}`],
+  ])(
+    'judges a text that is not well-formed before its length, when it is also %s',
+    (_what, text) => {
+      expect(checkNewPassword(text, common)).toBe('not_well_formed');
+    },
+  );
 });
 
 describe('passwordForm', () => {
