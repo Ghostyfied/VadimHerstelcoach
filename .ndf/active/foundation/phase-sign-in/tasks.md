@@ -311,7 +311,8 @@ skeleton as it shipped.
 
 ## Task 12: The host context and invitations
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
+**Cost:** class=C3+security · reviewers=tqg,pg,sc,sr · promotions=0 · waivers=0 · dispatches=16 · runtime=n/a
 **Class:** C3 +security
 **Reviewers (declared):** tqg, pg, sc, sr
 **Files affected:**
@@ -320,12 +321,12 @@ skeleton as it shipped.
 - `apps/api/src/accounts/accounts.data.ts`, `sessions.service.ts` (modified: account insert and activation; `endAllSessions` under a host context)
 - `apps/api/src/accounts/links.ts` and its test (new: `linkTo(publicBaseUrl, page, token)`); `links.rules.ts` and its test (new: `isUsableLink`)
 - `apps/api/test-support/source-rules.ts`, `apps/api/src/source-rules.test.ts` (modified: `openHostContext` only in `db/host-context.ts`, `cli` and test files, no cast to `HostContext`, with examples)
-- `apps/api/src/db/database.ts` (modified: `inTransaction`, shared with the host context; the organisation context's mark), `apps/api/test-support/databases.ts` (modified: `inHostContext`, `untilALockIsAwaited`, `ownerRows` for invitations), `sessions.data.ts` and the session tests (modified: the context type; a host context refused by the compiler)
+- `apps/api/src/db/database.ts` (modified: `inTransaction`, shared with the host context; the organisation context's mark), `apps/api/test-support/databases.ts` (modified: `inHostContext`, `untilALockIsAwaited`, `ownerRows` for invitations), `sessions.data.ts` and the session tests (modified: the context type; a host context refused by the compiler), `apps/api/src/db/database.int.test.ts` (modified: five cases showing that a connection goes back to the pool only after a transaction that ended as it should — `decisions.md`, entry [2026-12-11][q])
 
 **Acceptance criteria:**
 - `createInvitedAccount` makes an `invited` account and a 7-day link, returning the token; an address that already has an account, in this organisation or another, is refused `email_unavailable` with the same response; neither the thrown error nor the captured log holds the address or any value from the failed statement. An address that is not one bare ASCII address on a host's name, at most 254 characters, and a name the table would refuse or without a letter or digit, are `invalid_input`. It never makes an owner: `createInvitedOwner` does, and takes a host context alone (`decisions.md`, entry [2026-12-11][p]).
-- `issueNewInvitation` ends the account's open links — also an expired one — and makes a new one; with a corrected address it changes the address; both are refused once the account is `active`.
-- `acceptInvitation` checks the token before hashing the password; one conditional update consumes the link, sets the password and activates the account in one transaction; a used, expired, ended or unknown link, or an account no longer `invited`, gives `link_invalid`; two accepts at once succeed once. `inspectInvitation` returns name and language without using the link.
+- `issueNewInvitation` ends the account's open links — also an expired one — and makes a new one; with a corrected address it changes the address; both are refused unless the account is `invited`.
+- `acceptInvitation` checks the token, then the new password's rules, before hashing the password; in one transaction a conditional update consumes the link, another sets the password and activates the account, and the session is made — a test makes the last step fail and finds all of it undone; a used, expired, ended or unknown link, or an account no longer `invited`, gives `link_invalid`; two accepts at once succeed once. `inspectInvitation` returns name and language without using the link.
 - A practitioner's accept gives a setup session; a client's gives a full session; the address's failed attempts are cleared by the accept route of Task 15, after the transaction, not by the service (`decisions.md`, entry [2026-12-11][i], point (5)).
 - `linkTo` builds `PUBLIC_BASE_URL` + `/` + the page + `#` + the token, and the token appears nowhere before the `#`.
 - The database holds the invitation token and the password only as hashes, and the captured log holds no address, password or token.
