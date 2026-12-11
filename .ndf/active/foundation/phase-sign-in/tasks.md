@@ -318,17 +318,18 @@ skeleton as it shipped.
 - `apps/api/src/db/host-context.ts` and its test (new)
 - `apps/api/src/accounts/invitations.data.ts`, `invitations.service.ts` and their integration tests (new)
 - `apps/api/src/accounts/accounts.data.ts`, `sessions.service.ts` (modified: account insert and activation; `endAllSessions` under a host context)
-- `apps/api/src/accounts/links.ts` and its test (new: `linkTo(publicBaseUrl, page, token)`)
+- `apps/api/src/accounts/links.ts` and its test (new: `linkTo(publicBaseUrl, page, token)`); `links.rules.ts` and its test (new: `isUsableLink`)
 - `apps/api/test-support/source-rules.ts`, `apps/api/src/source-rules.test.ts` (modified: `openHostContext` only in `db/host-context.ts`, `cli` and test files, no cast to `HostContext`, with examples)
+- `apps/api/src/db/database.ts` (modified: `inTransaction`, shared with the host context; the organisation context's mark), `apps/api/test-support/databases.ts` (modified: `inHostContext`, `untilALockIsAwaited`, `ownerRows` for invitations), `sessions.data.ts` and the session tests (modified: the context type; a host context refused by the compiler)
 
 **Acceptance criteria:**
-- `createInvitedAccount` makes an `invited` account and a 7-day link, returning the token; an address that already has an account, in this organisation or another, is refused `email_unavailable` with the same response; neither the thrown error nor the captured log holds the address or any value from the failed statement.
+- `createInvitedAccount` makes an `invited` account and a 7-day link, returning the token; an address that already has an account, in this organisation or another, is refused `email_unavailable` with the same response; neither the thrown error nor the captured log holds the address or any value from the failed statement. An address that is not one bare ASCII address on a host's name, at most 254 characters, and a name the table would refuse or without a letter or digit, are `invalid_input`. It never makes an owner: `createInvitedOwner` does, and takes a host context alone (`decisions.md`, entry [2026-12-11][p]).
 - `issueNewInvitation` ends the account's open links — also an expired one — and makes a new one; with a corrected address it changes the address; both are refused once the account is `active`.
 - `acceptInvitation` checks the token before hashing the password; one conditional update consumes the link, sets the password and activates the account in one transaction; a used, expired, ended or unknown link, or an account no longer `invited`, gives `link_invalid`; two accepts at once succeed once. `inspectInvitation` returns name and language without using the link.
 - A practitioner's accept gives a setup session; a client's gives a full session; the address's failed attempts are cleared by the accept route of Task 15, after the transaction, not by the service (`decisions.md`, entry [2026-12-11][i], point (5)).
 - `linkTo` builds `PUBLIC_BASE_URL` + `/` + the page + `#` + the token, and the token appears nowhere before the `#`.
 - The database holds the invitation token and the password only as hashes, and the captured log holds no address, password or token.
-- The services work under `inOrganisation` and under a host context; a second organisation's rows are neither read nor changed through the organisation context. Under a host context, with two organisations present, a row a service inserts lands in the organisation whose id the caller passed.
+- The services work under `inOrganisation` and under a host context; a second organisation's rows are neither read nor changed through the organisation context. Under a host context, with two organisations present, a row a service inserts lands in the organisation the caller named, and a new invitation in its account's own. A function that takes the organisation context alone is refused a host context by the compiler.
 - A `HostContext` cannot be constructed outside `db/host-context.ts`: the constructor refuses it at run time, and `openHostContext` is the only way to get one.
 
 **Test plan:**
@@ -397,7 +398,7 @@ skeleton as it shipped.
 
 **Acceptance criteria:**
 - Inspect answers name and language for a valid token and `link_invalid` otherwise, using nothing up.
-- Accept checks the new password's rules (`invalid_input` — also for a text that is not well-formed Unicode, such as a lone surrogate — and `password_too_common`), sets the cookie of the session the service made, and answers `next: home` for a client and `next: setup` for a practitioner.
+- Accept answers what `acceptInvitation` decides on the new password's rules (`invalid_input` — also for a text that is not well-formed Unicode, such as a lone surrogate — and `password_too_common`; the service checks them, the route relays), sets the cookie of the session the service made, and answers `next: home` for a client and `next: setup` for a practitioner.
 - Both are public, pass the cross-site check, and take the token only in the body; the captured log holds no token or password.
 
 **Test plan:**
@@ -454,10 +455,12 @@ skeleton as it shipped.
 **Files affected:**
 - `apps/api/src/accounts/host.service.ts`, `apps/api/src/cli/setup.ts`, `apps/api/src/cli/owner-recovery.ts` and their tests (new)
 - `apps/api/src/accounts/organisations.data.ts` (new: counting organisations and inserting one, under the host context), `accounts.data.ts` (modified: finding the owner)
-- `package.json` (modified: the `cli` script), `apps/api/test-support/source-rules.ts`, `apps/api/src/source-rules.test.ts` (modified: `cli`→`mail`, with an example)
+- `apps/api/src/db/host-context.ts` and its test (modified: how a host command names an organisation to a service — a source for the organisation row it inserted or read; `createInvitedOwner` and `createInvitedAccount` of Task 12 take one)
+- `package.json` (modified: the `cli` script), `apps/api/test-support/source-rules.ts`, `apps/api/src/source-rules.test.ts` (modified: `cli`→`mail`, with an example; `db/host-context.ts` joins the files that may name `mintOrganisationRef`, and the new function's name is allowed only in that file, in `cli` and in test files, each with an example — the test asserts the list of files exactly)
 
 **Acceptance criteria:**
-- `pnpm cli setup …` creates the organisation and its owner (practitioner, owner mark, role label from the three, language) and sends the owner an invitation; run again, it changes nothing and exits with a failure status and a message; two runs at once create one organisation.
+- `pnpm cli setup …` creates the organisation and its owner (practitioner, owner mark, role label from the three, language) and sends the owner an invitation; run again, it changes nothing and exits with a failure status and a message; two runs at once create one organisation. The owner is made through `createInvitedOwner` and no other way. An address or a name the service refuses — an address with a letter outside ASCII or not on a host's name, a name without a letter or digit — makes the command exit with a failure status and a message that says in plain words which of the two was refused, without repeating what was typed.
+- The function that gives a source for an organisation's id takes a host context and nothing else — an organisation context is refused by the compiler, and a cast or a copy when it runs — reads the organisation's row inside that host transaction and gives a source only for an id that row has, with an error of fixed text otherwise; it is the file's only use of the mint. A command finds the account it acts on itself, inside its host transaction, and takes no account id from an argument, a setting or a prompt: with two organisations in the database, an owner recovery changes no row of the organisation it does not mean.
 - `pnpm cli owner-recovery`: an invited owner gets a new invitation — to a corrected address when given — and the earlier link ends; an active owner's second step is reset, their sessions end and their address is cleared; a corrected address for an active owner is refused; it refuses unless exactly one organisation exists and its owner is invited or active.
 - A failed send leaves the invitation stored, prints "email not sent" and exits with a failure status; no command prints a link or token, and the commands reach the database only through `host.service` and the data files it calls; outside `db/host-context.ts`, only `cli` and test files can name `openHostContext`. The attempt store the owner-recovery command clears is made on the owner pool.
 
