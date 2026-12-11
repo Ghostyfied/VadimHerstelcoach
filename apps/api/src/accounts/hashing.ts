@@ -28,7 +28,16 @@ export function recoveryCodeHash(code: string): Buffer {
   return createHash('sha256').update(recoveryCodeForm(code), 'utf8').digest();
 }
 
+/**
+ * The one form of an email address: trimmed and lower-cased. An address is stored, looked up and
+ * hashed in this form, so that two spellings of it are never two addresses in one place and one
+ * address in another.
+ */
+export function addressForm(email: string): string {
+  return email.trim().toLowerCase();
+}
+
 /** The keyed hash under which failed sign-in attempts for an address are counted. */
 export function addressHash(email: string, key: Buffer): Buffer {
-  return createHmac('sha256', key).update(email.trim().toLowerCase(), 'utf8').digest();
+  return createHmac('sha256', key).update(addressForm(email), 'utf8').digest();
 }

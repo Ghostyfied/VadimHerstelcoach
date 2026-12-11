@@ -13,6 +13,28 @@ function everythingShownOf(error: unknown): string {
   return [String(error), inspect(error, { depth: 5, showHidden: true })].join('\n');
 }
 
+/** The forms in which a log line or an error report could show `bytes`. */
+function formsOf(bytes: Buffer): string[] {
+  const hex = bytes.toString('hex');
+  return [
+    hex,
+    // As `inspect` shows a Buffer.
+    (hex.match(/../g) ?? []).join(' '),
+    bytes.toString('base64'),
+    bytes.toString('base64url'),
+    bytes.toString('latin1'),
+    bytes.toString('utf8'),
+  ];
+}
+
+function expectToHoldNeither(error: unknown, keys: Buffer[]): void {
+  const shown = everythingShownOf(error);
+  const secretBytes = Buffer.from(secret, 'utf8');
+  for (const form of [...keys.flatMap(formsOf), ...formsOf(secretBytes), secret.slice(0, 8)]) {
+    expect(shown).not.toContain(form);
+  }
+}
+
 function thrownBy(fn: () => unknown): unknown {
   try {
     fn();
@@ -92,21 +114,58 @@ describe('encryptSecret and decryptSecret', () => {
     expect(() => decryptSecret(stored, key, accountId)).toThrow();
   });
 
-  it('throw an error that holds neither the key nor the secret', () => {
+  it('throw an error that holds neither the key nor the secret, for a changed ciphertext', () => {
     const stored = encryptSecret(secret, key, accountId);
     stored[12] = (stored[12] ?? 0) ^ 0x01;
 
-    const shown = everythingShownOf(thrownBy(() => decryptSecret(stored, key, accountId)));
-
-    expect(shown).not.toContain(secret);
-    expect(shown).not.toContain(key.toString('base64'));
-    expect(shown).not.toContain(key.toString('hex'));
+    expectToHoldNeither(
+      thrownBy(() => decryptSecret(stored, key, accountId)),
+      [key],
+    );
   });
 
-  it('throw an error that holds neither the key nor the secret for a value too short', () => {
-    const shown = everythingShownOf(thrownBy(() => decryptSecret(Buffer.alloc(8), key, accountId)));
+  it('throw an error that holds neither a key nor the secret, under another key', () => {
+    const stored = encryptSecret(secret, key, accountId);
+    const otherKey = randomBytes(32);
 
-    expect(shown).not.toContain(key.toString('base64'));
-    expect(shown).not.toContain(key.toString('hex'));
+    expectToHoldNeither(
+      thrownBy(() => decryptSecret(stored, otherKey, accountId)),
+      [key, otherKey],
+    );
+  });
+
+  it('throw an error that holds neither the key nor the secret, under another account id', () => {
+    const stored = encryptSecret(secret, key, accountId);
+
+    expectToHoldNeither(
+      thrownBy(() => decryptSecret(stored, key, randomUUID())),
+      [key],
+    );
+  });
+
+  it('throw an error that holds neither the key nor the secret, for a value too short', () => {
+    expectToHoldNeither(
+      thrownBy(() => decryptSecret(Buffer.alloc(8), key, accountId)),
+      [key],
+    );
+  });
+});
+
+describe('the check on what an error shows', () => {
+  it.each([
+    ['a key kept as a field', () => Object.assign(new Error('failed'), { key })],
+    ['a key kept in its cause', () => new Error('failed', { cause: { key } })],
+    [
+      'a key written into the message',
+      () => new Error(`failed under ${key.toString('base64url')}`),
+    ],
+    ['the secret written into the message', () => new Error(`failed for ${secret}`)],
+    [
+      'the secret kept as bytes',
+      () => Object.assign(new Error('failed'), { plain: Buffer.from(secret) }),
+    ],
+    ['the start of the secret', () => new Error(`failed at ${secret.slice(0, 10)}`)],
+  ])('fails for an error with %s', (_, leaking) => {
+    expect(() => expectToHoldNeither(leaking(), [key])).toThrow();
   });
 });

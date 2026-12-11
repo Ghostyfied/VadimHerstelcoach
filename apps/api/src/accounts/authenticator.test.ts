@@ -1,3 +1,4 @@
+import { inspect } from 'node:util';
 import { generateSecret, ScureBase32Plugin, verify } from 'otplib';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { testClock } from '../../test-support/clock.ts';
@@ -54,14 +55,51 @@ describe('checkAuthenticatorCode against RFC 6238, Appendix B', () => {
         lastStep: null,
       });
 
-      expect(result).toEqual({ accepted: false });
+      expect(result).toEqual({ accepted: false, clockBehind: false });
     },
   );
 });
 
+describe('checkAuthenticatorCode at the edges of a step', () => {
+  const secret = 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ';
+  const stepStart = 58_846_667 * step;
+  const edges = [
+    ['the first millisecond', stepStart],
+    ['the last millisecond', stepStart + step - 1],
+  ] as const;
+
+  describe.each(edges)('at %s of a step', (_, time) => {
+    const at = new Date(time);
+    const codeOfStep = (offset: number): string =>
+      codeFor(secret, new Date(stepStart + offset * step));
+
+    it.each([-1, 0, 1])('accepts the code of the step %i away', async (offset) => {
+      const result = await checkAuthenticatorCode({
+        secret,
+        code: codeOfStep(offset),
+        at,
+        lastStep: null,
+      });
+
+      expect(result).toEqual({ accepted: true, step: 58_846_667 + offset });
+    });
+
+    it.each([-2, 2])('refuses the code of the step %i away', async (offset) => {
+      const result = await checkAuthenticatorCode({
+        secret,
+        code: codeOfStep(offset),
+        at,
+        lastStep: null,
+      });
+
+      expect(result).toEqual({ accepted: false, clockBehind: false });
+    });
+  });
+});
+
 describe('checkAuthenticatorCode', () => {
   const secret = generateSecret({ length: 20 });
-  // Halfway through a step.
+  // Five seconds into a step.
   const start = new Date(1_765_400_000_000 + 15 * second);
   const startStep = Math.floor(start.getTime() / step);
 
@@ -97,7 +135,7 @@ describe('checkAuthenticatorCode', () => {
 
     const result = await checkAuthenticatorCode({ secret, code, at: clock.now(), lastStep: null });
 
-    expect(result).toEqual({ accepted: false });
+    expect(result).toEqual({ accepted: false, clockBehind: false });
   });
 
   it('accepts a code shown a step ago, and refuses it once the clock has moved two steps on', async () => {
@@ -120,7 +158,7 @@ describe('checkAuthenticatorCode', () => {
     });
 
     expect(oneStepLater).toEqual({ accepted: true, step: startStep });
-    expect(twoStepsLater).toEqual({ accepted: false });
+    expect(twoStepsLater).toEqual({ accepted: false, clockBehind: false });
   });
 
   it('refuses a code whose step is the last accepted one', async () => {
@@ -133,7 +171,7 @@ describe('checkAuthenticatorCode', () => {
       lastStep: startStep,
     });
 
-    expect(result).toEqual({ accepted: false });
+    expect(result).toEqual({ accepted: false, clockBehind: false });
   });
 
   it('refuses a code whose step is before the last accepted one', async () => {
@@ -146,7 +184,7 @@ describe('checkAuthenticatorCode', () => {
       lastStep: startStep,
     });
 
-    expect(result).toEqual({ accepted: false });
+    expect(result).toEqual({ accepted: false, clockBehind: false });
   });
 
   it('accepts a code whose step is after the last accepted one', async () => {
@@ -179,7 +217,24 @@ describe('checkAuthenticatorCode', () => {
 
     const result = await checkAuthenticatorCode({ secret, code, at: clock.now(), lastStep });
 
-    expect(result).toEqual({ accepted: false });
+    expect(result).toEqual({ accepted: false, clockBehind: true });
+  });
+
+  it.each([
+    ['a space between its halves', (code: string) => `${code.slice(0, 3)} ${code.slice(3)}`],
+    ['a hyphen between its halves', (code: string) => `${code.slice(0, 3)}-${code.slice(3)}`],
+    ['spaces and a line end around it', (code: string) => ` ${code} \n`],
+  ])('accepts the current code typed with %s', async (_, typed) => {
+    const clock = testClock(start);
+
+    const result = await checkAuthenticatorCode({
+      secret,
+      code: typed(codeFor(secret, clock.now())),
+      at: clock.now(),
+      lastStep: null,
+    });
+
+    expect(result).toEqual({ accepted: true, step: startStep });
   });
 
   it.each([
@@ -187,7 +242,7 @@ describe('checkAuthenticatorCode', () => {
     ['TokenLengthError', '1234567'],
     ['TokenLengthError', ''],
     ['TokenFormatError', '12345a'],
-    ['TokenFormatError', '12 456'],
+    ['TokenFormatError', '１２３４５６'],
   ])('refuses, without throwing, a code the library rejects with %s: %j', async (name, code) => {
     const clock = testClock(start);
     await expect(
@@ -196,20 +251,28 @@ describe('checkAuthenticatorCode', () => {
 
     const result = await checkAuthenticatorCode({ secret, code, at: clock.now(), lastStep: null });
 
-    expect(result).toEqual({ accepted: false });
+    expect(result).toEqual({ accepted: false, clockBehind: false });
   });
 
-  it('lets an error that is not a rejection of the code through', async () => {
+  it('throws for a failure that is not a rejection of the code, without the library’s message', async () => {
     const clock = testClock(start);
+    // A stored secret with one character outside base32; the library's own message quotes it.
+    const damaged = 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJ!';
+    const epoch = Math.floor(clock.now().getTime() / second);
+    await expect(verify({ secret: damaged, token: '123456', epoch })).rejects.toThrow('!');
 
-    await expect(
-      checkAuthenticatorCode({
-        secret: 'not base32 at all!',
-        code: '123456',
-        at: clock.now(),
-        lastStep: null,
-      }),
-    ).rejects.toThrow();
+    const error: unknown = await checkAuthenticatorCode({
+      secret: damaged,
+      code: '123456',
+      at: clock.now(),
+      lastStep: null,
+    }).catch((thrown: unknown) => thrown);
+
+    expect(error).toBeInstanceOf(Error);
+    const shown = `${String(error)}\n${inspect(error, { depth: 5, showHidden: true })}`;
+    expect(shown).toMatch(/The authenticator check failed: \w+\./);
+    expect(shown).not.toContain('!');
+    expect(shown).not.toContain(damaged.slice(0, 8));
   });
 
   it('checks against the time it is given, not the system clock', async () => {

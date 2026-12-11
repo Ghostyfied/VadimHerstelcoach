@@ -1,26 +1,27 @@
 import { verify } from 'otplib';
+import { authenticatorCodeForm } from './codes.rules.ts';
 
 export type CodeCheck =
   | { readonly accepted: true; readonly step: number }
-  | { readonly accepted: false };
+  | {
+      readonly accepted: false;
+      /**
+       * The last accepted step is more than one step ahead of the time given: the clock has gone
+       * back. Every code is refused until it has caught up.
+       */
+      readonly clockBehind: boolean;
+    };
 
 export type CodeCheckInput = {
   /** The second-step secret, in base32. */
   readonly secret: string;
+  /** The code as typed; spaces and hyphens in it are left out. */
   readonly code: string;
   /** The time the code is checked at, from the injected clock. */
   readonly at: Date;
   /** The step of the last code accepted for this secret; a code must be of a later step. */
   readonly lastStep: number | null;
 };
-
-// otplib throws these, by name, for a code that is not six digits and for a last accepted step
-// beyond the current step plus the window; each is an ordinary refusal of the code.
-const rejectionsOfTheCode = new Set([
-  'TokenLengthError',
-  'TokenFormatError',
-  'AfterTimeStepRangeExceededError',
-]);
 
 /**
  * Checks an authenticator code: 6 digits, 30-second steps, SHA-1, the current step and one either
@@ -36,7 +37,7 @@ export async function checkAuthenticatorCode({
   try {
     result = await verify({
       secret,
-      token: code,
+      token: authenticatorCodeForm(code),
       epoch: Math.floor(at.getTime() / 1000),
       epochTolerance: 30,
       algorithm: 'sha1',
@@ -45,13 +46,20 @@ export async function checkAuthenticatorCode({
       ...(lastStep === null ? {} : { afterTimeStep: lastStep }),
     });
   } catch (error) {
-    if (error instanceof Error && rejectionsOfTheCode.has(error.name)) {
-      return { accepted: false };
+    // otplib throws, by these names, for a code that is not six digits and for a last accepted
+    // step beyond the current step plus the window; each is an ordinary refusal of the code.
+    const name = error instanceof Error ? error.name : 'unknown';
+    if (name === 'TokenLengthError' || name === 'TokenFormatError') {
+      return { accepted: false, clockBehind: false };
     }
-    throw error;
+    if (name === 'AfterTimeStepRangeExceededError') {
+      return { accepted: false, clockBehind: true };
+    }
+    // The library's own message can quote a character of the secret, so only its name is kept.
+    throw new Error(`The authenticator check failed: ${name}.`);
   }
   if (!result.valid) {
-    return { accepted: false };
+    return { accepted: false, clockBehind: false };
   }
   if (!('timeStep' in result)) {
     throw new Error('The authenticator check accepted a code without its step.');

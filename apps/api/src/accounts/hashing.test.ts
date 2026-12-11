@@ -1,6 +1,13 @@
 import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { addressHash, newRecoveryCode, newToken, recoveryCodeHash, tokenHash } from './hashing.ts';
+import {
+  addressForm,
+  addressHash,
+  newRecoveryCode,
+  newToken,
+  recoveryCodeHash,
+  tokenHash,
+} from './hashing.ts';
 
 const base64url = /^[A-Za-z0-9_-]+$/;
 const base32 = /^[A-Z2-7]{16}$/;
@@ -74,6 +81,30 @@ describe('recoveryCodeHash', () => {
   it('gives another hash for another code', () => {
     expect(recoveryCodeHash('ABCD2345EFGH6766').equals(recoveryCodeHash(code))).toBe(false);
   });
+
+  it('compares a code typed with no-break spaces and a line end as the same code', () => {
+    expect(recoveryCodeHash('ABCD\u00a02345\u00a0EFGH\u00a06767\n')).toEqual(
+      recoveryCodeHash(code),
+    );
+  });
+
+  it.each([
+    ['a long s for the S', 'ABCD2345EFGH\u017f767', 'ABCD2345EFGHS767'],
+    ['a dotless i for the I', 'ABCD2345EFGH\u0131767', 'ABCD2345EFGHI767'],
+    ['a non-breaking hyphen', 'ABCD\u20112345EFGH6767', 'ABCD2345EFGH6767'],
+  ])('does not compare a code with %s as the code it resembles', (_, typed, resembled) => {
+    expect(recoveryCodeHash(typed).equals(recoveryCodeHash(resembled))).toBe(false);
+  });
+});
+
+describe('addressForm', () => {
+  it('trims the address and lower-cases it', () => {
+    expect(addressForm(' Lotte.VOORBEELD@Example.org \n')).toBe('lotte.voorbeeld@example.org');
+  });
+
+  it('leaves an address in its form as it is', () => {
+    expect(addressForm('lotte.voorbeeld@example.org')).toBe('lotte.voorbeeld@example.org');
+  });
 });
 
 describe('addressHash', () => {
@@ -93,6 +124,14 @@ describe('addressHash', () => {
     ' Lotte.VOORBEELD@example.ORG\t',
   ])('gives the same hash for %j', (typed) => {
     expect(addressHash(typed, key)).toEqual(addressHash(address, key));
+  });
+
+  it('is the hash of the address in its form', () => {
+    const typed = ' Lotte.VOORBEELD@example.ORG\t';
+
+    expect(addressHash(typed, key)).toEqual(
+      createHmac('sha256', key).update(addressForm(typed)).digest(),
+    );
   });
 
   it('gives another hash for another address', () => {
