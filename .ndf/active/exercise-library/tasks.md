@@ -1,0 +1,959 @@
+# Tasks: exercise-library
+
+One flat task list, by the owner's ruling (`decisions.md`, entry [2026-12-11][i]),
+in the order of the three stages of `design.md` (#stages): tasks 1 to 15 build
+the library with linked videos, tasks 16 to 34 uploaded videos, tasks 35 to 39
+what the host needs for them. No task starts before the entry criteria in
+`feature.md` hold; tasks 20 and later also need ffmpeg and ffprobe on the
+machine that runs the tests.
+
+In every task: texts come from both translation files; a test that calls a route
+builds its callers with foundation's `signInAs`; a faked answer in a web test
+parses with its shared schema; and the task ends with the full verification
+(`pnpm test`, `pnpm lint`, `pnpm typecheck`), plus `pnpm e2e` where the task
+changes a screen or a browser test.
+
+## Backward-traceability tables (M+ only)
+
+**Coverage map: spec P1 requirements → tasks**
+
+| Requirement | Task(s) |
+|---|---|
+| 1 One library per organisation, for practitioners | 5, 6 |
+| 2 Creating an exercise | 2, 3, 6, 12 |
+| 3 Who may change an exercise | 4, 7, 11 |
+| 4 Copy and adapt | 9, 12, 26 |
+| 5 Archiving | 7, 11 |
+| 6 Filters | 6, 7, 8, 10 |
+| 7 Search | 5, 6, 10 |
+| 8 Favourites | 8, 10, 11 |
+| 9 What an exercise shows | 6, 10, 11 |
+| 10 Accepted links | 2, 9, 13 |
+| 11 Played inside the app | 2, 13, 14 |
+| 12 One exception to the web app's policy | 13, 14, 15 |
+| 13 Uploading | 32 |
+| 14 Limits, checked at the door | 16, 18, 21, 22, 27, 28, 32, 36 |
+| 15 Conversion | 22, 28, 30 |
+| 16 While a video is being converted | 21, 23, 25, 28, 33 |
+| 17 Playing | 29, 33 |
+| 18 Removing and replacing | 9, 25, 26 |
+| 19 Where the files are | 20, 35, 37, 38 |
+| 20 An upload that does not arrive | 28, 31, 32 |
+| 21 Navigation | 10 |
+| 22 Two languages | 2, 10, 11, 12, 13, 18, 32, 33 |
+| 23 Phone and PC | 10, 11, 12, 13, 32, 34 |
+| 24 Isolation | 3, 5, 8, 20, 29 |
+
+**Design-stage verification map: V-fixtures → tasks**
+
+| V-fixture (`design.md`, Verification ground truth) | Task |
+|---|---|
+| The look of the library screens | 10 |
+| A linked video under the policy | 14 |
+| An uploaded video, end to end | 30, 34 |
+| `VERIFY-AT-IMPLEMENT`: the ffprobe and ffmpeg argument lists on the machine's and the image's ffmpeg | 22, 35 |
+| `VERIFY-AT-IMPLEMENT`: what phones hand the upload controls; a phone's recording states its frame count | 21, 32 |
+| `VERIFY-AT-IMPLEMENT`: both real players work inside the frame's `sandbox` value | 13 |
+| `VERIFY-AT-IMPLEMENT`: Caddy accepts the proxy's new limits | 36 |
+| Unbuilt contracts this design uses | 1 |
+| Real phones, real players and the real proxy (the spec's Verification line) | the feature's close; prepared by 39 |
+
+**Design component → tasks**
+
+| Component | Task(s) |
+|---|---|
+| Shared contracts and address functions | 2 |
+| Tables | 3 |
+| `authorise.exerciseChange` | 4 |
+| Exercises: data, service, routes | 5, 6, 7, 8, 9, 25, 26 |
+| Web: library page, exercise page, form | 10, 11, 12 |
+| Linked player, policy, page watch | 13, 14, 15 |
+| Route helper: stream body, small-body time limit | 16, 17 |
+| Error codes | 18 |
+| Settings and start checks | 19 |
+| Video store, rules, converter, queue, wiring | 20, 21, 22, 23, 24 |
+| Check route, upload route, file route | 27, 28, 29 |
+| Web: `apiUpload`, video field, uploaded player | 31, 32, 33 |
+| Deployment: image, proxy, backup, restore, guide | 35, 36, 37, 38, 39 |
+
+---
+
+## Task 1: Check the plan against what `foundation` built
+
+**Status:** NOT STARTED
+**Class:** C1
+**Reviewers (declared):**
+**Files affected:**
+- `.ndf/active/exercise-library/design.md` (modified)
+- `.ndf/active/exercise-library/tasks.md` (modified)
+- `.ndf/active/exercise-library/open-questions.md` (modified)
+- `.ndf/active/exercise-library/decisions.md` (modified)
+
+`VERIFY-AT-IMPLEMENT` (`design.md`, #unbuilt-contracts): every contract of `foundation` this plan uses.
+
+**Acceptance criteria:**
+- `feature/foundation/integration` is merged into this branch, and foundation's four phases read `shipped` in its `meta.yml`.
+- Each bullet of `design.md` (#unbuilt-contracts) is compared with the built code — the route kinds and `Actor`, a way to read a session again inside a handler, `authorise.practitioner` and how a scope is made, the clock, `SignedInLayout`, the navigation rail and the guards, `makeAccount` and `signInAs`, the deployment files, the proxy's headers, the backup and restore scripts and their tests — and where they differ, `design.md` and the task entries that name the contract are corrected.
+- The open question "The plan is written against three phases of `foundation` that are not built yet" is resolved with a `decisions.md` entry saying what was corrected, or that nothing was.
+- Any entry tagged `[affects: feature-exercise-library]` in foundation's `decisions.md` or `open-questions.md` is answered in this plan.
+- No source or test file is changed.
+
+**Test plan:**
+- None: planning artifacts only. The planning-quality check runs on the corrected artifacts.
+
+---
+
+## Task 2: Shared library contracts and the two address functions
+
+**Status:** NOT STARTED
+**Class:** C3 +security
+**Reviewers (declared):** tqg, pg, sc, sr
+**Files affected:**
+- `packages/shared/src/library.ts` (new)
+- `packages/shared/src/library.test.ts` (new)
+- `packages/shared/src/index.ts` (modified)
+
+**Acceptance criteria:**
+- `measures` holds `repetitions`, `weighted_repetitions`, `seconds`.
+- `videoLinkSchema` accepts `{ site: 'youtube', ref }` with `ref` of exactly 11 characters of `A–Z a–z 0–9 _ -`, and `{ site: 'vimeo', ref, key? }` with `ref` of 1 to 12 digits and `key` of 1 to 32 characters of `a–z 0–9`, and nothing else.
+- `parseVideoAddress` returns the link for every address form listed in `docs/references/video-embeds.md` (YouTube: `watch?v=`, `youtu.be/`, `/shorts/`, `/live/`, `/embed/`, the `m.` and `music.` hosts and the privacy-enhanced host, with extra query values; Vimeo: `vimeo.com/<id>`, `vimeo.com/<id>/<key>`, `vimeo.com/channels/<name>/<id>`, `player.vimeo.com/video/<id>` with and without `?h=`), and `null` for: another scheme than `https`, another host, a host that only contains one of the names, a channel or playlist page, an id of the wrong length or with other characters, text that is not an address, and an address with a user name or a port.
+- `playerAddress` returns `https://www.youtube-nocookie.com/embed/<ref>`, `https://player.vimeo.com/video/<ref>?dnt=1` and `…?dnt=1&h=<key>`, and throws for an argument `videoLinkSchema` refuses.
+- The request and response schemas of every route in `design.md` (Components and interfaces, Routes) exist, each with only the fields listed there; the opened exercise's `video` is `null`, a link, or `{ kind: 'upload', state }` with the three states; the answer to creating holds `id` and `videoCopied`.
+- Name limits (1 to 100 characters), instructions (at most 2,000 characters, empty becoming absent) and search (at most 100 characters) are in the schemas.
+
+**Test plan:**
+- Unit tests: one case per accepted address form and per refused one, each naming `docs/references/video-embeds.md` as the source of the form; `playerAddress` for each kind of link and for a forged object; each schema's limits on both sides of the boundary.
+
+---
+
+## Task 3: The two tables
+
+**Status:** NOT STARTED
+**Class:** C3 +security
+**Reviewers (declared):** tqg, pg, sc, sr
+**Files affected:**
+- `apps/api/src/db/schema.ts` (modified)
+- `apps/api/src/db/migrations/` (new: one generated migration, one hand-written for the grants)
+- `apps/api/src/db/schema-checks.expected.ts` (modified)
+- `apps/api/test-support/factories.ts` (modified)
+- `apps/api/src/db/library-tables.int.test.ts` (new)
+
+**Acceptance criteria:**
+- `exercises` and `exercise_favourites` exist with the columns, checks, unique `video_id`, composite foreign keys and `isolationPolicy` of `design.md` (Data model); the patterns checked on `video_site`, `video_ref` and `video_key` are the ones of `videoLinkSchema`.
+- The application role's grants are exactly: on `exercises` select, insert and update of every column but `id`, `organisation_id`, `created_by` and `created_at`, and no delete; on `exercise_favourites` select, insert and delete. `expectedSchema` lists them and the schema checks pass.
+- As the application role: a row with a link and an uploaded video together is refused; link columns that do not agree are refused; upload columns that do not agree are refused; a `video_ref` outside its pattern is refused; a name of 0 or 101 characters is refused; an update of `created_by` is refused; a delete from `exercises` is refused.
+- `drizzle-kit generate` makes no further migration.
+- `makeExercise` and `makeFavourite` insert through the owner connection and fill what a test leaves out.
+
+**Test plan:**
+- Integration tests as the application role for each refusal above and for a second organisation's rows being invisible; the existing schema-check and migration tests, with the lists extended.
+
+---
+
+## Task 4: `authorise.exerciseChange`
+
+**Status:** NOT STARTED
+**Class:** C3 +security
+**Reviewers (declared):** tqg, pg, sc, sr
+**Files affected:**
+- `apps/api/src/access/authorise.ts` (modified)
+- `apps/api/src/access/authorise.test.ts` (modified)
+- `apps/api/test-support/source-rules.ts` (modified)
+- `apps/api/src/source-rules.test.ts` (modified)
+
+**Acceptance criteria:**
+- `authorise.exerciseChange(actor, exercise)` returns an `ExerciseChangeScope { exerciseId, practitionerId, asOwner }` for the creator (`asOwner` false) and for the owner on another's exercise (`asOwner` true, whatever the age of the owner's last authenticator code), and throws `NotAllowedError` for a client and for any other practitioner.
+- The scope cannot be made outside `access`: its constructor needs the value the file keeps to itself, as foundation's scopes do, and the source rule against a cast to a scope class covers it.
+- A source rule fails when `authorise.exerciseChange` is named outside `apps/api/src/access/` and `apps/api/src/library/`.
+
+**Test plan:**
+- Unit tests: one per caller above, the owner with a stale code and with none, the owner on their own exercise; the source rules shown failing on a planted call and a planted cast.
+
+---
+
+## Task 5: Exercises data access
+
+**Status:** NOT STARTED
+**Class:** C3 +security
+**Reviewers (declared):** tqg, pg, sc, sr
+**Files affected:**
+- `apps/api/src/library/exercises.data.ts` (new)
+- `apps/api/src/library/exercises.data.int.test.ts` (new)
+- `apps/api/test-support/source-rules.ts` (modified)
+- `apps/api/src/source-rules.test.ts` (modified)
+
+**Acceptance criteria:**
+- `library` is in the source rules' table of import directions, importing `db`, `access`, `http` and the shared files.
+- Reads: a list by filter (`all`, `mine`, `archived`) and search, and one exercise by id, each with the creator's name read from `accounts`, also for a deactivated account. `all` and `mine` leave archived exercises out.
+- The list is ordered by the name without regard to capitals, then by `id`; two exercises of one name come in the same order on every read.
+- Search matches text in the name or the instructions without regard to capitals, and treats `%` and `_` as plain characters.
+- Writes: insert an exercise (the creator and the time given by the caller); update name, measure and instructions; set and clear `archived_at`.
+- A second organisation's exercises are neither read nor changed by any function of the file.
+
+**Test plan:**
+- Integration tests against PostgreSQL with two organisations: each read and write; the order with equal names and mixed capitals; a search for `50%` and `a_b`; the isolation test Key rule 1 requires.
+
+---
+
+## Task 6: List, open and create
+
+**Status:** NOT STARTED
+**Class:** C3 +security
+**Reviewers (declared):** tqg, pg, sc, sr
+**Files affected:**
+- `apps/api/src/library/exercises.service.ts` (new)
+- `apps/api/src/library/exercises.routes.ts` (new)
+- `apps/api/src/library/exercises.routes.int.test.ts` (new)
+- `apps/api/src/app.ts` (modified)
+- `apps/api/test-support/test-server.entry.ts` (modified)
+
+**Acceptance criteria:**
+- `GET /exercises`, `POST /exercises` (name, measure, instructions) and `GET /exercises/:exerciseId` answer as `design.md` (Routes) says, through `authorise.practitioner`; `canChange` is true for the creator and for the owner and false for any other practitioner; `video` is `'none'` in the list and `null` in an opened exercise.
+- A created exercise stores the caller as its creator and the clock's time; an empty instructions text is stored as none.
+- Kind C callers (`.ndf/project/testing.md`, Access matrix): a practitioner sees only their organisation's exercises; a client gets `not_allowed` on each route and nothing is created; nobody signed in gets `not_signed_in`; a practitioner of another organisation gets `not_found` for this organisation's id. A second-step and a setup session are refused on each route.
+- Each limit of the create body is refused as `invalid_input` with nothing stored.
+- Two practitioners of one organisation read the same exercises.
+
+**Test plan:**
+- Integration tests through the HTTP API for each route: the success case, each validation failure, and each caller of kind C with the assertion that nothing changed on a refusal.
+
+---
+
+## Task 7: Change, archive and unarchive
+
+**Status:** NOT STARTED
+**Class:** C3 +security
+**Reviewers (declared):** tqg, pg, sc, sr
+**Files affected:**
+- `apps/api/src/library/exercises.service.ts` (modified)
+- `apps/api/src/library/exercises.routes.ts` (modified)
+- `apps/api/src/library/exercises.change.int.test.ts` (new)
+
+**Acceptance criteria:**
+- `PUT /exercises/:exerciseId`, `POST …/archive` and `POST …/unarchive` read the exercise inside the transaction, call `authorise.exerciseChange`, and pass its scope — never a separate id — to the service.
+- The creator can change, archive and unarchive; the owner can do the same on a colleague's exercise, also with an old authenticator code; any other practitioner gets `not_allowed` and a client `not_allowed`, with nothing changed.
+- An exercise whose creator's account is deactivated stays in the list and can be changed by the owner alone.
+- An archived exercise answers `conflict` to a change; archiving an archived exercise and unarchiving one that is not are `conflict`.
+- An archived exercise is absent from `all` and `mine`, present under `archived` for every practitioner, and after unarchiving is as it was.
+- A change shows in the next read of every practitioner.
+- A change, an archiving or an unarchiving made with `asOwner` true writes one log line with the exercise's id, the route's pattern and the acting account's id, and no text of the exercise; the creator's own change writes none.
+
+**Test plan:**
+- Integration tests: each route with the creator, the owner (fresh code, stale code), another practitioner, a client, another organisation's practitioner; the deactivated creator; each `conflict`; the captured log holding the owner's line and nothing of the exercise's name or instructions.
+
+---
+
+## Task 8: Favourites
+
+**Status:** NOT STARTED
+**Class:** C3 +security
+**Reviewers (declared):** tqg, pg, sc, sr
+**Files affected:**
+- `apps/api/src/library/favourites.data.ts` (new)
+- `apps/api/src/library/favourites.data.int.test.ts` (new)
+- `apps/api/src/library/exercises.service.ts` (modified)
+- `apps/api/src/library/exercises.data.ts` (modified)
+- `apps/api/src/library/exercises.routes.ts` (modified)
+- `apps/api/src/library/favourites.int.test.ts` (new)
+
+**Acceptance criteria:**
+- `PUT` and `DELETE /exercises/:exerciseId/favourite` mark and unmark an exercise for the calling practitioner; marking twice and unmarking an unmarked one both answer 204 and leave one row or none.
+- A mark is seen by its practitioner — `favourite` in the list and in the opened exercise, and the `favourites` filter — and by no other practitioner, on an own exercise and on a colleague's.
+- An archived exercise answers `conflict` to a new mark; a mark made before it was archived can still be removed, is kept through archiving, and the exercise is back under `favourites` after unarchiving. The `favourites` filter leaves archived exercises out.
+- A second organisation's favourites are neither read nor changed.
+
+**Test plan:**
+- Integration tests: the routes with two practitioners and a client; the archived cases; the data file's isolation test.
+
+---
+
+## Task 9: A linked video on the server
+
+**Status:** NOT STARTED
+**Class:** C3 +security
+**Reviewers (declared):** tqg, pg, sc, sr
+**Files affected:**
+- `apps/api/src/library/exercises.service.ts` (modified)
+- `apps/api/src/library/exercises.data.ts` (modified)
+- `apps/api/src/library/exercises.routes.ts` (modified)
+- `apps/api/src/library/video-link.int.test.ts` (new)
+
+**Acceptance criteria:**
+- `PUT /exercises/:exerciseId/video-link` parses `address` with `parseVideoAddress` and stores the site, the video and a Vimeo key; an address it does not recognise is `invalid_input` and the exercise's video stays as it was. The server contacts neither site.
+- `DELETE /exercises/:exerciseId/video` removes the link. Both routes use `authorise.exerciseChange`.
+- `POST /exercises` accepts `videoAddress` (parsed the same way) or `videoOf` (the id of a readable exercise that is not archived, whose link is copied), never both (`invalid_input`); `videoOf` naming an archived exercise is `conflict`, an unknown one `not_found`. `videoCopied` is true when a link was copied.
+- The list shows `video: 'link'`; an opened exercise shows `{ kind: 'link', site, ref, key? }` and nothing of the address as typed.
+- After a copy, changing or removing the link of either exercise leaves the other's as it was.
+
+**Test plan:**
+- Integration tests: each route's success case; three refused addresses (another site, a `javascript:` address, a name that only contains "youtube.com"); the callers of Task 7; the copy cases.
+
+---
+
+## Task 10: The library page and the navigation entry
+
+**Status:** NOT STARTED
+**Class:** C3
+**Reviewers (declared):** tqg, pg, sc
+**Files affected:**
+- `apps/web/src/screens/library/library-page.tsx` and its style sheet (new)
+- `apps/web/src/screens/library/exercise-card.tsx` and its style sheet (new)
+- `apps/web/src/screens/library/library-page.test.tsx` (new)
+- `apps/web/src/router.tsx` (modified)
+- `apps/web/src/ui/navigation-rail.tsx` (modified)
+- `apps/web/src/layouts/signed-in-layout.test.tsx` (modified)
+- `packages/shared/src/translations/en.json`, `nl.json` (modified)
+- `e2e/look.spec.ts` (modified)
+
+**Acceptance criteria:**
+- `/library` lists the exercises `GET /exercises` returns, with the four filters as one segmented control, a search field and the primary button for a new exercise; choosing a filter or typing a search asks the server again.
+- A card shows the name, the creator's name, the measure, a mark when the exercise has a video and a star that shows and toggles the favourite; it holds no player and no frame.
+- An empty list says so, with its own text under *Favourites*; a failed load shows the shared error notice.
+- Every practitioner's navigation has the library entry ("Bibliotheek", "Library"); a client's has none, and the guard does not show a client the library's pages.
+- The look follows the concept on the binding elements of `design.md` (Verification ground truth, "The look of the library screens").
+  - Verification: rendered-output check — `Herstelcoach-concept-v0.2.html`, its library page, at 1280 and 390 pixels wide, on the binding elements of `design.md`.
+
+**Test plan:**
+- Component tests with the fake API: the list with its fields; each filter and the search sending its request; the star's two requests; both empty texts; the error notice; the navigation for a practitioner and for a client; no `iframe` in the list. `e2e/look.spec.ts` gains the library page at both widths.
+
+---
+
+## Task 11: The exercise page
+
+**Status:** NOT STARTED
+**Class:** C3
+**Reviewers (declared):** tqg, pg, sc
+**Files affected:**
+- `apps/web/src/screens/library/exercise-page.tsx` and its style sheet (new)
+- `apps/web/src/screens/library/exercise-page.test.tsx` (new)
+- `apps/web/src/router.tsx` (modified)
+- `packages/shared/src/translations/en.json`, `nl.json` (modified)
+
+**Acceptance criteria:**
+- `/library/:exerciseId` shows the name, the measure, the creator's name, the instructions as text with their line breaks — never as markup — and the favourite star.
+- With `canChange` true it offers edit, archive or unarchive, and "copy and adapt"; with `canChange` false it offers "copy and adapt" and the star only. An archived exercise says that it is archived and offers unarchive to who may change it, and no edit, star or copy.
+- Archiving and unarchiving ask the server and show the result; a `conflict` answer shows the action's own text and loads the exercise again.
+- An id the server answers `not_found` shows the not-found text inside the layout.
+
+**Test plan:**
+- Component tests with the fake API: each of the three sets of actions; instructions holding `<b>` shown as text; archive and unarchive; `conflict`; `not_found`.
+
+---
+
+## Task 12: The exercise form: new, edit and copy
+
+**Status:** NOT STARTED
+**Class:** C3
+**Reviewers (declared):** tqg, pg, sc
+**Files affected:**
+- `apps/web/src/screens/library/exercise-form.tsx` and its style sheet (new)
+- `apps/web/src/screens/library/exercise-form.test.tsx` (new)
+- `apps/web/src/router.tsx` (modified)
+- `packages/shared/src/translations/en.json`, `nl.json` (modified)
+
+**Acceptance criteria:**
+- `/library/new` creates and `/library/:exerciseId/edit` changes an exercise: name, measure (three choices), instructions, in that order; the limits are checked before sending with the shared schemas, and each has its own text.
+- `/library/new?copy=<id>` opens filled with that exercise's name, measure and instructions and stores nothing until saved; saving sends `videoOf` with that id. A copy whose answer has `videoCopied` false although the original had a video says that the video was not copied.
+- A failed save keeps what was entered and offers a retry; a successful one opens the exercise's page.
+- The form works at 390 pixels wide: no field is cut off and every control can be reached.
+
+**Test plan:**
+- Component tests with the fake API: a valid create and a valid edit; each limit; a failed save keeping the values; the copy form filled and sending nothing on opening; the "video was not copied" text.
+
+---
+
+## Task 13: The linked player, the link field and the preview's policy
+
+**Status:** NOT STARTED
+**Class:** C3 +security
+**Reviewers (declared):** tqg, pg, sc, sr
+**Files affected:**
+- `apps/web/src/ui/linked-video-player.tsx` and its style sheet (new)
+- `apps/web/src/ui/linked-video-player.test.tsx` (new)
+- `apps/web/src/screens/library/video-field.tsx` (new)
+- `apps/web/src/screens/library/video-field.test.tsx` (new)
+- `apps/web/src/screens/library/exercise-form.tsx`, `exercise-page.tsx` (modified)
+- `apps/web/vite.config.ts`, `apps/web/vite-config.test.ts` (modified)
+- `packages/shared/src/translations/en.json`, `nl.json` (modified)
+
+`VERIFY-AT-IMPLEMENT` (`design.md`, #verify): both real players work inside the frame's `sandbox` value. The tests never contact the sites; the owner's check at the feature's close is the test. If a player does not work in it, the value is dropped for both and the reason recorded in `decisions.md`.
+
+**Acceptance criteria:**
+- `LinkedVideoPlayer` renders a frame whose `src` is `playerAddress(link)` and nothing a user typed, with `referrerpolicy="strict-origin-when-cross-origin"`, `allow="fullscreen; picture-in-picture; encrypted-media"`, the `sandbox` value of `design.md` (Web app), a translated `title`, and a size of at least 200 by 200 pixels. With `load="tap"` it renders a play control and no frame until that is activated.
+- The exercise page shows the player, with `load="open"`, for an exercise with a link; the list never does.
+- The form's video field has a link input; saving a new or changed link calls `PUT …/video-link` (or sends `videoAddress` when creating), a refused link shows "the link is not recognised" at the field and keeps what was typed, and a link can be removed.
+- The policy of the preview is exactly `default-src 'self'; frame-src https://www.youtube-nocookie.com https://player.vimeo.com; frame-ancestors 'none'`, and the test of the web app's settings pins that text.
+
+**Test plan:**
+- Component tests: the frame's attributes for a YouTube link, a Vimeo link and one with a key; a link object with a forged `ref` rendering no frame; `load="tap"` before and after the tap; the field's save, refusal and removal. The settings test with the new policy text.
+
+---
+
+## Task 14: The page watch's named hosts and the library's browser tests
+
+**Status:** NOT STARTED
+**Class:** C3
+**Reviewers (declared):** tqg, pg, sc
+**Files affected:**
+- `e2e/fixtures.ts` (modified)
+- `e2e/library.spec.ts` (new)
+- `e2e/start-page.spec.ts` (modified)
+- `.ndf/project/testing.md` (modified)
+
+**Acceptance criteria:**
+- `pageWatch.answersItself(host)`: a request to a host a test named is not reported; a named host that received no request fails the test; a request to any host a test did not name fails it as before, which the existing test of a request to another host still shows.
+- A browser test, at the phone's and the desktop's width, has a practitioner reach the library from the navigation, create an exercise with a YouTube link, find it under *Mine*, mark it and find it under *Favourites*, and open it.
+- On the opened exercise the test answers the player's address itself with a stand-in page: the frame's document loads, no policy violation is reported, the request's `referer` — read with `request.headerValue('referer')` — is the app's origin and nothing more of the page's address, and a frame from a host the policy does not name is refused and reported.
+- `.ndf/project/testing.md` (Suite execution) lists the library path among the browser tests' critical paths.
+
+**Test plan:**
+- The browser tests above. The stand-in answer mocks no response of YouTube's: it is an empty page; only the player's address form is taken from `docs/references/video-embeds.md` — no source for a body, implementation-derived. A test of the fixture itself for each of its three outcomes.
+
+---
+
+## Task 15: The proxy's policy for the players
+
+**Status:** NOT STARTED
+**Class:** C1 +security
+**Reviewers (declared):** tqg, sr
+**Files affected:**
+- `deploy/proxy/Caddyfile` (modified)
+- the test of the proxy configuration under `deploy/` (modified)
+- the hosting guide under `deploy/` (modified)
+
+**Acceptance criteria:**
+- The proxy's content security policy is the same text as the preview's (Task 13); a test reads both files and fails when they differ.
+- The proxy sends a `Permissions-Policy` that names `https://www.youtube-nocookie.com` and `https://player.vimeo.com` for `fullscreen`, `picture-in-picture` and `encrypted-media`, and nobody for the other features it lists.
+- `caddy validate` accepts the configuration in the image's build.
+- The hosting guide says that the app's pages load a player from those two sites and nothing else from another website.
+
+**Test plan:**
+- The text tests of the proxy configuration, extended; the comparison with `apps/web/vite.config.ts`.
+
+---
+
+## Task 16: A route that takes a stream body
+
+**Status:** NOT STARTED
+**Class:** C3 +security
+**Reviewers (declared):** tqg, pg, sc, sr
+**Files affected:**
+- `apps/api/src/http/routes.ts` (modified)
+- `apps/api/src/http/create-app.ts` (modified)
+- `apps/api/src/http/cross-site-check.ts` (modified)
+- `apps/api/src/http/create-app.test.ts`, `cross-site-check.test.ts`, `routes.test.ts` (modified)
+- `apps/api/src/server.int.test.ts` (modified)
+
+**Acceptance criteria:**
+- Before the helper is changed, tests show that every registered route refuses a body over 100 kilobytes and a body that is not JSON; they stay green through the task.
+- A route can be registered with `{ contentTypes: { prefix: 'video/', exact: ['application/octet-stream'] }, maxBytes }`; the registry records it.
+- For a request whose method and path pattern match such a route: the 100-kilobyte limit does not apply; a content type with the prefix or the exact value is accepted and any other, or none, is `not_allowed`; a request without the app's own origin is `not_allowed` exactly as on every route; the handler receives the body unread.
+- The same path with another method, and every other route, is held to both rules as before.
+
+**Test plan:**
+- Unit tests on a test-only route set with one stream route: each line above; integration test on the started server sending 200 kilobytes to the stream route (accepted, counted by the handler) and to another route (refused). The test of the registry holding exactly one stream route comes with the route, in Task 28.
+
+---
+
+## Task 17: A time limit on a small body, and Node's limit on a request
+
+**Status:** NOT STARTED
+**Class:** C3 +security
+**Reviewers (declared):** tqg, pg, sc, sr
+**Files affected:**
+- `apps/api/src/http/body-deadline.ts` (new)
+- `apps/api/src/http/body-deadline.int.test.ts` (new)
+- `apps/api/src/http/create-app.ts` (modified)
+- `apps/api/src/errors.ts` (modified)
+- `apps/api/src/server.ts` (modified)
+
+**Acceptance criteria:**
+- A request on a route without the stream option whose body has not arrived completely 30 seconds after the request began is answered `invalid_input` with a fixed text and `Connection: close`, through an error class in `apps/api/src/errors.ts`; the time allowed is a parameter, so a test uses a short one.
+- The time runs to the end of the body, not of the handler: a request whose body arrived in time and whose handler then works longer than the limit is answered normally.
+- A request on a stream route is not timed by it. A request without a body is not delayed.
+- The check runs before the body limit. Under an in-process test request, which has no incoming request to time, it does nothing.
+- `server.ts` starts the server with a limit of 30 minutes on a whole request.
+
+**Test plan:**
+- Integration tests on the started server with a body sent in two parts around a short limit; a slow handler after a fast body; a stream route unaffected. Durations asserted are measured with `performance.now()`.
+
+---
+
+## Task 18: Three error codes for an upload
+
+**Status:** NOT STARTED
+**Class:** C3
+**Reviewers (declared):** tqg, pg, sc
+**Files affected:**
+- `packages/shared/src/errors.ts`, `errors.test.ts` (modified)
+- `apps/api/src/errors.ts`, `errors.test.ts` (modified)
+- `packages/shared/src/translations/en.json`, `nl.json` (modified)
+
+**Acceptance criteria:**
+- `video_too_long` (status 422), `video_too_large` (413) and `not_a_video` (415) are in the shared list of codes, each with an error class whose message is a fixed text, a status, and a text in both translation files that names the limit — 60 seconds; 500 megabytes or a picture beyond 4K; an MP4 or MOV video.
+
+**Test plan:**
+- The existing tests of the codes, the statuses and the translation keys, extended to the three.
+
+---
+
+## Task 19: Video settings, start checks, README and tooling
+
+**Status:** NOT STARTED
+**Class:** C3 +security
+**Reviewers (declared):** tqg, pg, sc, sr
+**Files affected:**
+- `apps/api/src/config.ts`, `config.test.ts` (modified)
+- `./.env.example`, `apps/api/src/env-example.test.ts` (modified)
+- `apps/api/src/server.ts`, `server.int.test.ts` (modified)
+- `apps/api/test-support/local-settings.ts`, `test-servers.ts` (modified)
+- `e2e/playwright.config.ts` (modified)
+- `./README.md` (modified)
+- `CLAUDE.project.md` (modified)
+
+**Acceptance criteria:**
+- `VIDEO_DIR`, `FFMPEG_PATH` and `FFPROBE_PATH` are required settings, each an absolute path; a missing or relative one stops the start with a message that names the setting and no value.
+- At its start the server checks that `VIDEO_DIR` exists and can be written, and that both programs answer their version; it stops with the setting's name otherwise.
+- Every test that starts the server, the browser tests and `pnpm dev` give it a video directory of their own — a temporary one for tests — and the programs' paths; a test server's directory is removed when it stops.
+- The README says how to install ffmpeg and what the three settings are; `CLAUDE.project.md` (Required tooling) names ffmpeg and ffprobe.
+
+**Test plan:**
+- Unit tests of the three settings; started-server tests for a directory that cannot be written and a program path that does not exist; the example-file test.
+
+---
+
+## Task 20: The video store
+
+**Status:** NOT STARTED
+**Class:** C3 +security
+**Reviewers (declared):** tqg, pg, sc, sr
+**Files affected:**
+- `apps/api/src/library/video-store.ts` (new)
+- `apps/api/src/library/video-store.test.ts` (new)
+- `apps/api/test-support/source-rules.ts`, `apps/api/src/source-rules.test.ts` (modified)
+- `.ndf/project/testing.md` (modified)
+
+**Acceptance criteria:**
+- `receive(stream, maxBytes, signal)` writes a stream into `incoming/<random uuid>/`, counting; at `maxBytes` plus one byte it stops and reports `video_too_large`; on that, on a stream error, on an abort and when no byte has arrived for 60 seconds it removes the folder it made; the 60 seconds is a parameter, so a test uses a short one. A folder name that exists is an error, never reused.
+- `place`, `copy`, `remove`, `discard`, `open(…, range?)`, `freeBytes()` and `clearIncoming()` behave as `design.md` (Library, `video-store.ts`) says; `open` returns the size and a stream of the whole file or of the asked part, and refuses anything that is not a regular file, a symbolic link included.
+- A file's path is `<VIDEO_DIR>/<organisation id in lower case>/<video id>.mp4`, built from an `OrganisationRef` and a video id; a video id that is not a UUID is refused before any path is made. Two organisations' files are in two folders, and no function reaches one organisation's file with the other's reference.
+- Source rules: within `library` only `video-store.ts` imports `node:fs`, and outside `db` only it imports `organisationIdOf`.
+- `.ndf/project/testing.md` (Mocking conventions) says that the video store is tested on a temporary directory.
+
+**Test plan:**
+- Unit tests on a temporary directory: each function; the limit at its boundary; an aborted stream; a stream that stalls; a symbolic link planted in the organisation's folder; an upper-case organisation id; the isolation between two organisations; the source rules on planted imports.
+
+---
+
+## Task 21: The video rules
+
+**Status:** NOT STARTED
+**Class:** C3 +security
+**Reviewers (declared):** tqg, pg, sc, sr
+**Files affected:**
+- `apps/api/src/library/videos.rules.ts` (new)
+- `apps/api/src/library/videos.rules.test.ts` (new)
+
+`VERIFY-AT-IMPLEMENT` (`design.md`, #verify): a phone's recording states its frame count. `checkProbe` refuses a file that states none; if real phone files turn out to state none, the rule is corrected through the plan.
+
+**Acceptance criteria:**
+- `stateOf(exercise, now)` gives `being_prepared`, `ready` or `failed`; a stored *being prepared* whose upload time is more than 15 minutes before `now` is `failed`, and exactly 15 minutes is still `being_prepared`.
+- `checkProbe(probe)` gives `ok` only for: the MP4 and MOV family; at most 8 streams; a video stream that is not an attached picture; a stated frame count equal to the counted packets; a length over 0 and at most 60.5 seconds; a picture of at most 3840 by 2160 points either way round; at most 240 frames a second; at most 14,520 frames.
+- It gives `not_a_video` for another family, no real video stream, no stated frame count, or a count that differs from the packets; `video_too_long` over 60.5 seconds; `video_too_large` beyond the picture, rate or frame ceilings.
+- `needsToneMapping(probe)` is true exactly when the video stream's `color_transfer` is `arib-std-b67` or `smpte2084`, the two values `docs/references/ffmpeg.md` ("The conversion") names for an HDR recording, and false for any other value or none. It is the only place that decides the `hdr` option of a conversion.
+- The input is what ffprobe prints, parsed as unknown data: a missing, malformed or non-numeric field is `not_a_video`, never an exception.
+
+**Test plan:**
+- Unit tests: both sides of each boundary (60.5 seconds, 3840 by 2160 and 2160 by 3840, 240 frames a second, 8 streams, 15 minutes); each `not_a_video` case, built from the outputs recorded in `docs/references/ffmpeg.md` ("Reading a file before converting"); `needsToneMapping` for both HDR values, for `bt709` and for a stream without the field; malformed input.
+
+---
+
+## Task 22: Sample videos and the converter
+
+**Status:** NOT STARTED
+**Class:** C3 +security
+**Reviewers (declared):** tqg, pg, sc, sr
+**Files affected:**
+- `apps/api/test-support/sample-videos.ts` (new)
+- `apps/api/src/library/video-converter.ts` (new)
+- `apps/api/src/library/video-converter.int.test.ts` (new)
+- `apps/api/test-support/stand-in-converter.ts` (new)
+- `apps/api/test-support/source-rules.ts`, `apps/api/src/source-rules.test.ts` (modified)
+- `docs/references/ffmpeg.md` (modified)
+
+`VERIFY-AT-IMPLEMENT` (`design.md`, #verify): the ffprobe and ffmpeg argument lists behave on this machine's ffmpeg as they did on Debian 12's 5.1.9. The task's tests are the probe; where an argument behaves otherwise the plan is corrected first.
+
+**Acceptance criteria:**
+- `sample-videos.ts` makes, with ffmpeg, short samples in the forms of `docs/references/ffmpeg.md`: a rotated HEVC `.mov`, a 10-bit HDR-tagged one, an H.264 `.mp4`, one without sound, one of 61 seconds, one cut to half its bytes with its index first; and non-videos: a renamed JPEG, a text file, an MP4 with sound only, a playlist naming a local file.
+- `probe(path)` and `convert(inputPath, outputPath, { hdr })` start the configured programs from their absolute paths with an argument array, no shell, an empty environment, the input's folder as working directory, `-protocol_whitelist file`, `-format_whitelist mov`, `-nostdin`, ignored output, a lowered priority, and a kill at their limit (30 seconds; 10 minutes); `convert` runs with 2 threads for decoding, encoding and the filters. The limits are parameters, so a test uses short ones.
+- Each video sample converts to H.264 High with 8-bit colour, at most 30 frames a second, AAC stereo where the input had sound, upright, the shorter side at most 720 points and not enlarged, its index before its data — read back with `probe`. The HDR-tagged sample, converted with `hdr` as `needsToneMapping` gives it for that sample's own probe, reads back with 8-bit colour and `bt709` as its transfer, primaries and colour space; converted with `hdr` false it does not, which shows the test would notice a wrong choice.
+- With `checkProbe`, the 61-second sample is `video_too_long`, and the cut file, the JPEG, the text file, the sound-only file and the playlist are `not_a_video`; the playlist's local file is not read.
+- A run past its limit is killed and reported as a failure; a program that cannot be started is a failure, not an exception that reaches a route.
+- Without ffmpeg the tests fail with a message that names it; they are never skipped.
+- Only `video-converter.ts` imports `node:child_process` in `apps/api/src` (source rule). The stand-in converter answers from a table the test gives it and starts nothing.
+- `docs/references/ffmpeg.md` records the version these tests ran on and that `-format_whitelist mov` alone was run.
+
+**Test plan:**
+- Integration tests with the real programs on the samples; a conversion with a limit of one second; the source rule on a planted import. The stand-in's answers have the shape recorded in `docs/references/ffmpeg.md`.
+
+---
+
+## Task 23: The conversion queue
+
+**Status:** NOT STARTED
+**Class:** C3
+**Reviewers (declared):** tqg, pg, sc
+**Files affected:**
+- `apps/api/src/library/conversion-queue.ts` (new)
+- `apps/api/src/library/conversion-queue.test.ts` (new)
+
+**Acceptance criteria:**
+- One job runs at a time, in the order the places were reserved; at most 5 places wait.
+- `reserve()` answers a place or nothing; `start(job)` on a place queues the job; `release()` frees an unused place; `waiting()` counts reserved and waiting places.
+- A job that throws does not stop the queue; its error is logged by class.
+- `stop()` takes no more work, calls the running job's cancel so its program is killed, forgets the waiting jobs, and resolves when the running job has ended.
+
+**Test plan:**
+- Unit tests with jobs the test controls: the order; the sixth reservation refused; a released place reusable; a throwing job; `stop()` during a run and with jobs waiting.
+
+---
+
+## Task 24: The video parts reach the handlers; start and stop
+
+**Status:** NOT STARTED
+**Class:** C3 +security
+**Reviewers (declared):** tqg, pg, sc, sr
+**Files affected:**
+- `apps/api/src/http/routes.ts` (modified)
+- `apps/api/src/app.ts` (modified)
+- `apps/api/src/server.ts`, `server.int.test.ts` (modified)
+- `apps/api/test-support/test-server.entry.ts`, `test-servers.ts` (modified)
+
+**Acceptance criteria:**
+- A signed-in route's handler is given the video store, the converter and the queue beside what it is given today; tests can give a stand-in converter.
+- At its start the server empties `incoming/`, after its checks of Task 19.
+- At a stop the server stops the queue before the pool closes; a stop during a conversion ends within the stop's grace period and leaves no running program.
+
+**Test plan:**
+- Started-server tests: a file planted in `incoming/` gone after a start; a stop while the stand-in converter is held open; a stop while the real converter runs on a sample, with no ffmpeg process left.
+
+---
+
+## Task 25: Storing an upload: accept, finish, state and removal
+
+**Status:** NOT STARTED
+**Class:** C3 +security
+**Reviewers (declared):** tqg, pg, sc, sr
+**Files affected:**
+- `apps/api/src/library/exercises.service.ts` (modified)
+- `apps/api/src/library/exercises.data.ts` (modified)
+- `apps/api/src/library/exercises.routes.ts` (modified)
+- `apps/api/src/library/video-state.int.test.ts` (new)
+
+**Acceptance criteria:**
+- `acceptUpload(ctx, changeScope, { videoId, uploadedAt })` locks the exercise's row, answers `conflict` when it is archived, sets the video to `videoId`, *being prepared*, clears a link, and returns the id of the uploaded video it replaced, if any.
+- `finishUpload(ctx, { exerciseId, videoId, outcome, now })` is one conditional update — this exercise, still this video, still *being prepared*, uploaded no more than 15 minutes before `now` — and returns whether it changed a row; a late *ready*, and a finish for a replaced or removed video, change nothing.
+- `removeVideo` and `setVideoLink` return the id of an uploaded video they let go of, and their routes remove that file after the transaction; a removal that fails is logged and the request still answers. Each of these, and `acceptUpload`, made with `asOwner` true writes the log line of Task 7.
+- The list shows `video: 'upload'` in any state; an opened exercise shows `{ kind: 'upload', state }` from `stateOf`, so a video still *being prepared* after 15 minutes reads `failed` and stays so.
+- While its video is *being prepared* an exercise can be read, changed, marked and archived; after a failed conversion the exercise is as it was but for the video's state.
+- Two `acceptUpload` calls for one exercise follow one another, and the second returns the first's video id.
+
+**Test plan:**
+- Integration tests with the clock moved: each state; `finishUpload` on time, late, after a replacement and after a removal; the changes of an exercise while *being prepared*; two transactions at once on one exercise; the file removed after a link replaces an upload, on a temporary video directory.
+
+---
+
+## Task 26: Copying an uploaded video
+
+**Status:** NOT STARTED
+**Class:** C2 +security
+**Reviewers (declared):** tqg, pg, sr
+**Files affected:**
+- `apps/api/src/library/exercises.service.ts` (modified)
+- `apps/api/src/library/exercises.routes.ts` (modified)
+- `apps/api/src/library/video-copy.int.test.ts` (new)
+
+**Acceptance criteria:**
+- `POST /exercises` with `videoOf` naming an exercise whose uploaded video is *ready*: the file is copied under a new video id first, then the exercise is inserted with that video, *ready*; `videoCopied` is true, and the two files are separate.
+- The exercise is created without a video and `videoCopied` is false when the named exercise's video is *being prepared* or failed, when the copy fails or the source's file has gone, and when the copy would leave less than 5 gigabytes free.
+- When the insert fails after a copy, the copy is removed.
+- Removing or replacing the video of the original or of the copy leaves the other's file and state as they were.
+
+**Test plan:**
+- Integration tests on a temporary video directory: each case above, with the store's free space and failures given by a test double of `freeBytes` and by removing the source file before the request.
+
+---
+
+## Task 27: The check route
+
+**Status:** NOT STARTED
+**Class:** C3 +security
+**Reviewers (declared):** tqg, pg, sc, sr
+**Files affected:**
+- `apps/api/src/library/upload-admission.ts` (new)
+- `apps/api/src/library/upload-admission.test.ts` (new)
+- `apps/api/src/library/exercises.routes.ts` (modified)
+- `apps/api/src/library/upload-check.int.test.ts` (new)
+
+**Acceptance criteria:**
+- One function decides whether an upload is admitted, in this order, and is the only place these numbers are written: the exercise exists (`not_found`) and is not archived (`conflict`); `authorise.exerciseChange` (`not_allowed`); the content type starts with `video/` or is `application/octet-stream` (`not_allowed`); the size is at most 524,288,000 bytes (`video_too_large`); fewer than 2 uploads are being received and none by this account, and fewer than 5 conversions wait (`conflict`); the store would keep 5 gigabytes free after this size (`conflict`, and one log line).
+- Places for uploads being received are counted in the same step that takes one, with nothing awaited between, and are handed back when the holder ends.
+- `POST /exercises/:exerciseId/video-upload/check` `{ bytes, contentType }` answers 204 or the refusal; it stores nothing, takes no place and writes no file.
+
+**Test plan:**
+- Unit tests of the function for each refusal, in the order above, and of the places under two takers at once. Integration tests of the route with the callers of Task 7 and each refusal, asserting an empty `incoming/`.
+
+---
+
+## Task 28: The upload route and the conversion job
+
+**Status:** NOT STARTED
+**Class:** C3 +security
+**Reviewers (declared):** tqg, pg, sc, sr
+**Files affected:**
+- `apps/api/src/library/exercises.routes.ts` (modified)
+- `apps/api/src/library/upload.ts` (new)
+- `apps/api/src/library/upload.int.test.ts` (new)
+- `apps/api/src/http/routes.test.ts` (modified)
+
+**Acceptance criteria:**
+- `PUT /exercises/:exerciseId/video-upload` is registered with the stream option and 524,288,000 bytes; the registry holds exactly one route with the option.
+- Before it reads the body the route requires a declared length (`invalid_input` without one) and makes the decisions of Task 27's function with it, taking a place; every refusal is answered with `Connection: close` and leaves `incoming/` empty.
+- Then it receives the body through the store; a body longer than it declared is `video_too_large`; an abort removes the upload's folder.
+- Then it probes: `checkProbe`'s `not_a_video`, `video_too_long` and `video_too_large` are answered with their codes and the folder removed.
+- Then it reads the session again and discards the upload when it is no longer usable; reserves a place in the queue, answering `conflict` and discarding when there is none; calls `acceptUpload` with the scope made before the body was read; removes the replaced video's file; gives the place its job; and answers 202. Until `acceptUpload` succeeds, a refusal leaves the exercise's earlier video in place.
+- The job converts inside the upload's folder, with `hdr` as `needsToneMapping` gives it for the upload's probe, places the result, calls `finishUpload` with the `OrganisationRef` of the request, removes the placed file when that changed no row, marks a failed conversion, and removes the upload's folder in every case. The log gets the exercise's id and a reason code, never a program's output.
+- The place for receiving is handed back however the request ends.
+
+**Test plan:**
+- Integration tests on the started server with the stand-in converter and a temporary video directory: the success path to *ready*; each refusal before the body with no byte written (the test's body is a stream that records whether it was read); a client and a signed-out caller; the body-length, abort and probe refusals; the session ended during the upload; a full queue after the body; the `hdr` the stand-in converter was given for an HDR-tagged probe and for a plain one; a conversion that fails; one finishing after 15 minutes; a video replaced during its conversion; two uploads to one exercise.
+
+---
+
+## Task 29: The video file route
+
+**Status:** NOT STARTED
+**Class:** C3 +security
+**Reviewers (declared):** tqg, pg, sc, sr
+**Files affected:**
+- `apps/api/src/library/video-file.routes.ts` (new)
+- `apps/api/src/library/range.rules.ts` (new)
+- `apps/api/src/library/range.rules.test.ts` (new)
+- `apps/api/src/library/video-file.int.test.ts` (new)
+- `apps/api/src/app.ts` (modified)
+
+**Acceptance criteria:**
+- `GET /exercises/:exerciseId/video-file` answers for a practitioner of the exercise's organisation when its video is *ready*; otherwise `not_found` — for an exercise without an uploaded video, one *being prepared* or failed, and one of another organisation; a client gets `not_allowed`, nobody signed in `not_signed_in`.
+- Every answer with a body has `Content-Type: video/mp4`, `Content-Length`, `Accept-Ranges: bytes`, `X-Content-Type-Options: nosniff`, `Content-Disposition: inline`, `Cross-Origin-Resource-Policy: same-origin` and `Cache-Control: no-store`.
+- `Range: bytes=a-b`, `bytes=a-` and `bytes=-n` inside the file: 206, `Content-Range`, exactly those bytes. A range that starts beyond the file: 416 with `Content-Range: bytes */<size>`. Several ranges, `bytes=5-2`, `bytes=-`, another unit, or numbers too large to read: the whole file with 200.
+- When the client goes away the file's stream is closed.
+
+**Test plan:**
+- Unit tests of the range rule for each form above. Integration tests on the started server: the callers of kind C; a part from the middle compared byte for byte; each header; a second organisation's practitioner; a client that disconnects.
+
+---
+
+## Task 30: An uploaded video, end to end
+
+**Status:** NOT STARTED
+**Class:** C1
+**Reviewers (declared):** tqg
+**Files affected:**
+- `apps/api/src/library/upload-end-to-end.int.test.ts` (new)
+
+**Acceptance criteria:**
+- On the started server with the real programs and a temporary video directory, for the rotated HEVC sample and the HDR-tagged one: the check route answers 204, the upload 202, the exercise's video becomes *ready*, the stored file reads back with ffprobe as H.264 with AAC, upright, within the picture limit and — for the HDR-tagged one too — with 8-bit colour tagged `bt709`, a request for a part of the file answers 206 with exactly those bytes and their length, and `incoming/` is empty.
+- The 61-second sample is refused `video_too_long`, the renamed JPEG `not_a_video`, and neither leaves a file.
+
+**Test plan:**
+- The integration test above; it fails with a message naming ffmpeg when the programs are missing.
+
+---
+
+## Task 31: `apiUpload`
+
+**Status:** NOT STARTED
+**Class:** C3
+**Reviewers (declared):** tqg, pg, sc
+**Files affected:**
+- `apps/web/src/api/api-client.ts` (modified)
+- `apps/web/src/api/api-client.test.ts` (modified)
+- `apps/web/test-support/fake-api.ts` (modified)
+
+**Acceptance criteria:**
+- `apiUpload(path, file, onProgress)` sends the file as the body of a `PUT` with `XMLHttpRequest`, with the file's own type as the content type when it starts with `video/` and `application/octet-stream` otherwise, and reports progress.
+- `apiRequest` and `apiUpload` read an answer and map its error code through one shared function; `apiRequest`'s behaviour and signature are unchanged, which its existing tests show.
+- An upload that ends without an answer throws `ApiError('unreachable')`; an answer with an error code throws that code.
+
+**Test plan:**
+- Unit tests with a fake `XMLHttpRequest`: the method, the body, both content types, progress, an error answer, no answer; the existing `apiRequest` tests unchanged.
+
+---
+
+## Task 32: The video field's upload controls and the upload flow
+
+**Status:** NOT STARTED
+**Class:** C3
+**Reviewers (declared):** tqg, pg, sc
+**Files affected:**
+- `apps/web/src/screens/library/video-field.tsx`, `video-field.test.tsx` (modified)
+- `apps/web/src/screens/library/exercise-form.tsx`, `exercise-form.test.tsx` (modified)
+- `packages/shared/src/translations/en.json`, `nl.json` (modified)
+
+`VERIFY-AT-IMPLEMENT` (`design.md`, #verify): what an iPhone's and an Android phone's browser hand the two controls is what Research read in documentation. Not testable here; the owner's check at the feature's close is the test.
+
+**Acceptance criteria:**
+- The field has two upload controls, both limited to videos: one that films (`accept="video/*"` with `capture`) and one that chooses an existing video.
+- For a chosen file the form saves the exercise first, then refuses a file over 524,288,000 bytes itself, then calls the check route, and only after a 204 sends the file with `apiUpload`; a refusal by the check route sends no file.
+- It shows the upload's progress; on a refusal the reason — too long, too large, not a video, no room right now — and on an upload that did not arrive that text; in each case the entered values stay, the exercise is saved, and a retry is offered.
+- After a successful upload the exercise's page opens. A link and an upload are never both sent: choosing one clears the other.
+- The field works at 390 pixels wide.
+
+**Test plan:**
+- Component tests with the fake API and a fake upload: the order save, check, upload; each refusal's text; progress; no upload after a refused check; retry; the two controls' attributes.
+
+---
+
+## Task 33: The uploaded video's player and its states
+
+**Status:** NOT STARTED
+**Class:** C3
+**Reviewers (declared):** tqg, pg, sc
+**Files affected:**
+- `apps/web/src/ui/uploaded-video-player.tsx` and its style sheet (new)
+- `apps/web/src/ui/uploaded-video-player.test.tsx` (new)
+- `apps/web/src/screens/library/exercise-page.tsx`, `exercise-page.test.tsx` (modified)
+- `apps/web/src/screens/library/exercise-card.tsx` (modified)
+- `packages/shared/src/translations/en.json`, `nl.json` (modified)
+
+**Acceptance criteria:**
+- For a *ready* video the exercise page shows a `video` element with `controls`, `playsinline`, `preload="metadata"` and the file route as its source.
+- For one *being prepared* it says so and asks for the exercise again every 5 seconds, shows the player as soon as the state is *ready*, and stops asking when the state changes or the page is left.
+- For a failed one it says that the video could not be used and, to who may change the exercise, offers uploading again.
+- A card's video mark is the same for a link and for an uploaded video in any state.
+
+**Test plan:**
+- Component tests with a controlled timer: each state; the change from *being prepared* to *ready* without an action; no further request after leaving; the offer only with `canChange`.
+
+---
+
+## Task 34: Browser test: upload and play
+
+**Status:** NOT STARTED
+**Class:** C1
+**Reviewers (declared):** tqg
+**Files affected:**
+- `e2e/library.spec.ts` (modified)
+- `.ndf/project/testing.md` (modified)
+
+**Acceptance criteria:**
+- At the phone's and the desktop's width a practitioner creates an exercise, chooses a short sample video in the form, sees the progress, lands on the exercise's page, sees "being prepared" turn into the player without reloading, and the video plays: its current time moves past zero, which also shows that the browser sends the session with its requests for parts of the file.
+- `.ndf/project/testing.md` (Known testing gaps) says that real phones' files and real players are checked by the owner, not by the suite.
+
+**Test plan:**
+- The browser test above, with the real programs converting the sample.
+
+---
+
+## Task 35: ffmpeg in the server image, the video volume and the memory limit
+
+**Status:** NOT STARTED
+**Class:** C3 +security
+**Reviewers (declared):** tqg, pg, sc, sr
+**Files affected:**
+- `deploy/server.Dockerfile` (modified)
+- the Compose files and the environment examples under `deploy/` (modified)
+- the tests of those files under `deploy/` (modified)
+- `docs/references/ffmpeg.md` (modified)
+
+`VERIFY-AT-IMPLEMENT` (`design.md`, #verify): the argument lists behave on the image's ffmpeg as measured. The converter's tests are run once inside the built image.
+
+**Acceptance criteria:**
+- The image's base names its Debian release, and the image installs that release's `ffmpeg` package; `FFMPEG_PATH` and `FFPROBE_PATH` are set to where it puts the programs.
+- One volume holds `VIDEO_DIR`: writable in the server, read-only where the backup runs, writable where the restore runs; the service that runs commands has it as the backup needs.
+- The server's container has a memory limit; the environment examples carry the three settings.
+- The converter's tests of Task 22 pass inside the built image, and `docs/references/ffmpeg.md` records that version.
+  - Verification: real-system exercise — the built server image; the reference is the converter tests' own assertions (`docs/references/ffmpeg.md`).
+
+**Test plan:**
+- The text tests of the Dockerfile and the Compose files, extended: the release named, the package, the mounts and their modes, the memory limit, no secret given to a service that did not have it.
+
+---
+
+## Task 36: The proxy's limits for an upload
+
+**Status:** NOT STARTED
+**Class:** C1 +security
+**Reviewers (declared):** tqg, sr
+**Files affected:**
+- `deploy/proxy/Caddyfile` (modified)
+- the test of the proxy configuration under `deploy/` (modified)
+
+`VERIFY-AT-IMPLEMENT` (`design.md`, #verify): Caddy accepts the limits as its documentation describes them (`docs/references/caddy-request-limits.md`). `caddy validate` in the image's build and the container check of Task 39 are the probe; if `read_body_idle` cannot be used, the whole-body limit of 30 minutes stands alone and `decisions.md` says so.
+
+**Acceptance criteria:**
+- The whole-body limit of 30 seconds is replaced by a limit between two reads (`read_body_idle`) under a whole-body limit of 30 minutes.
+- A body-size limit of `100KiB` holds for every request but a `PUT` on the upload route's path, and one of `500MiB` for that request; the two matchers exclude each other.
+- A request's body is passed on as it arrives (no `request_buffers`); the limit on writing an answer does not end a video part sent to a slow client within a minute of silence.
+- `caddy validate` accepts the configuration.
+
+**Test plan:**
+- The text tests of the proxy configuration, extended to each line above; `caddy validate` in the build.
+
+---
+
+## Task 37: Video files in the backup
+
+**Status:** NOT STARTED
+**Class:** C1 +security
+**Reviewers (declared):** tqg, sr
+**Files affected:**
+- the backup script under `deploy/` (modified)
+- its tests under `deploy/` (modified)
+
+**Acceptance criteria:**
+- Each backup run writes, beside its dump and named after the same run, a folder with every organisation's video files as `<organisation id>/<video id>.mp4`, never anything from `incoming/`.
+- Files are copied before the dump is taken and once more after it; a file already in the previous completed run's folder is a hard link to it, made with `cp`; a run that failed is not linked from.
+- A run's folder is written under a name that marks it unfinished and renamed when complete, has the dumps' own permissions, and is removed when its dump is rotated out; a file two runs share survives the older run's removal.
+
+**Test plan:**
+- Tests of the script on temporary folders: a first run; a second run sharing a file (same inode); rotation keeping a shared file; a file that appears between the two copies; `incoming/` left out; a failed run leaving nothing a later run links from.
+
+---
+
+## Task 38: Video files in the restore, and the round trip
+
+**Status:** NOT STARTED
+**Class:** C1 +security
+**Reviewers (declared):** tqg, sr
+**Files affected:**
+- the restore script under `deploy/` (modified)
+- the backup round-trip test under `deploy/` (modified)
+
+**Acceptance criteria:**
+- The restore copies a run's video folder into the video directory: regular files named `<organisation id>/<video id>.mp4` only, following no link, readable by the server's user afterwards.
+- After the database is restored it lists every exercise whose video is *ready* and has no file, and exits successfully with that list printed.
+- The round trip — backup, a fresh database and an empty video directory, restore — brings back an exercise and its video file, byte for byte; a video removed between a run's two copies is listed as missing.
+
+**Test plan:**
+- The round-trip test, extended; the restore on a folder with a planted symbolic link and a planted file of another name, neither copied.
+
+---
+
+## Task 39: The hosting guide and the container check
+
+**Status:** NOT STARTED
+**Class:** C1
+**Reviewers (declared):**
+**Files affected:**
+- the hosting guide under `deploy/` (modified)
+- `.ndf/project/testing.md` (modified)
+
+**Acceptance criteria:**
+- The guide says: that the video directory shares the host's disk with the database, and what the 5-gigabyte floor is for; how much memory the server's container needs for a conversion; that a backup kept elsewhere must be copied in a way that keeps hard links, and that the rules for keeping a backup cover the video folders; and the owner's check of `spec.md` (the Verification line) as steps, to be done once more behind the proxy.
+- The container check passes with these additions: through the proxy, a practitioner's upload of a sample video answers 202 and becomes *ready*; a request for a part of the file answers 206 with `Cache-Control: no-store`; a JSON body over 100 kilobytes is refused by the proxy; a page's answer carries the policy with the two player hosts and the `Permissions-Policy`.
+  - Verification: real-system exercise — the Compose stack on a machine with a Docker daemon (`.ndf/project/testing.md`, Verification recipes, container check); the observable behaviour is the four results above.
+- `.ndf/project/testing.md` records the run of the container check.
+
+**Test plan:**
+- None automated beyond the earlier tasks' tests: the guide is prose, and the container check is the task's verification.

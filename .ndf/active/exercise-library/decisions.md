@@ -1,5 +1,16 @@
 <!-- Append new entries at top. Newest first. -->
 
+## [2026-12-11][i] — The owner: one flat task list, and no authenticator code for the owner's changes to an exercise [affects: feature-foundation]
+
+**Author:** ghosty
+**Decision.** Two rulings at the design's review.
+(1) The feature is built from one flat task list on `feature/exercise-library`, not as three phases. Asked to choose between the two answers their reply had held, the owner chose "B — one flat task list".
+(2) The owner changing a colleague's exercise is asked no fresh authenticator code, for any change: text, video or archiving. The owner wrote "Dont ask for a fresh authenticator code on changing videos" and, asked how far that goes, chose "No code for any change".
+**Rationale.** The owner's choices. For (2) the owner had ranked ease of use high for the whole app (entry [2026-12-11][a]).
+**Alternatives considered.** For (1): three phases, each planned just before it is built, which the planner recommended; three separate features. For (2): a fresh code before the owner changes a colleague's exercise, which the planner had chosen (entry [2026-12-11][e], item (1)) and the design's reviewers had supported; no code for video changes only.
+**Impact.** Amends item (1) of [2026-12-11][e] and items (1), (10) and (11) of [2026-12-11][h]: `authorise.exerciseChange` stays in the `access` module and asks no code; the three stages of `design.md` are an order of tasks in one list, not phases. With (2) a stolen owner session can change or archive every exercise in the library (`design.md`, Failure modes, #fm-owner-session); the owner accepted that. It is the one exception to what foundation's plans say of the owner — "every change needs a fresh code" (`.ndf/active/foundation/phase-people-and-teams/design.md`, Failure modes, "A stolen owner session") — and `architecture/access.md` is to say so when this feature's close writes it. `spec.md`, requirement 3 and "Creating and changing (2, 3)"; `design.md`, Approach options considered, Components and interfaces (Access, Routes, Web app), Unbuilt contracts.
+**Open questions created.** none
+
 ## [2026-12-11][h] — Design review: what was added and changed [affects: feature-foundation]
 
 **Author:** /planning (ghosty session)
