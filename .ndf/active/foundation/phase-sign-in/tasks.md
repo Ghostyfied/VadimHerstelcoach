@@ -238,23 +238,25 @@ skeleton as it shipped.
 
 ## Task 9: Handler dependencies, the background queue and `no-store`
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
 **Class:** C3 +security
 **Reviewers (declared):** tqg, pg, sc, sr
+**Cost:** class=C3+security · reviewers=tqg,pg,sc,sr · promotions=0 · waivers=0 · dispatches=13 · runtime=n/a
 **Files affected:**
 - `apps/api/src/background.ts`, `apps/api/src/background.test.ts` (new)
 - `apps/api/src/http/routes.ts`, `create-app.ts`, `apps/api/src/app.ts`, `apps/api/src/server.ts` and their tests (modified)
-- `apps/api/src/http/cross-site-check.test.ts`, `apps/api/test-support/test-server.entry.ts` (modified: the dependencies object; in the entry file a route that queues work, for the shutdown case); `apps/api/test-support/hono-routes.ts` (modified, when the header is set by a handler of its own on every path: the number it counts)
+- `apps/api/test-support/dependencies.ts` (new: `testDependencies`, the dependencies object for a test, whose parts a test does not name fail when called)
+- `apps/api/src/http/cross-site-check.test.ts`, `apps/api/test-support/test-server.entry.ts` (modified: the dependencies object; in the entry file a route that queues work, for the shutdown case); `apps/api/test-support/hono-routes.ts` (modified: the header is set by a handler of its own on every path, so the number it counts is six)
 - `apps/api/test-support/source-rules.ts`, `apps/api/src/source-rules.test.ts` (modified: `http` may import `mail`; an example that breaks it)
 
 **Acceptance criteria:**
-- Handlers receive `deps` — `{ db, identity, attempts, clock, mailer, background, config, log }`. `server.ts` makes it: the pool with `createAppPool`, from it `createDatabase`, `createIdentity` and `createAttemptStore`, then the clock, the mailer and the queue. `buildApp(deps)` adds the route sets and `createApp` takes the whole. `RouteDependencies` in `http/routes.ts` becomes that object; the health route already receives its dependencies as an object and is unchanged; the skeleton's tests pass with it.
-- `createBackground` runs at most two jobs at once, holds at most fifty more, drops and logs beyond that, and `drain()` waits for queued and running work.
-- `server.ts` on a stop signal stops accepting, waits for the server to close, drains the queue, then closes the pool: it hands `startServer` an `onClosed` that does the last two in that order. A job that fails is caught inside the queue and logged by its class; nothing it throws reaches the process as an unhandled rejection.
-- Every `/api` response — a 200, a 204, an error answer and a not-found answer — carries `Cache-Control: no-store`.
+- Handlers receive `deps` — `{ db, identity, attempts, clock, mailer, background, config, log }`. `server.ts` makes it, in `createDependencies(config, log)`: the pool with `createAppPool`, from it `createDatabase`, `createIdentity` and `createAttemptStore`, then the clock, the mailer and the queue. Its `config` holds only the environment's name, the public base address and the two keys — not the database's address or the mail server's password (`decisions.md`, entry [2026-12-11][k]). `buildApp(deps)` adds the route sets and `createApp` takes the whole. `RouteDependencies` in `http/routes.ts` becomes that object; the health route already receives its dependencies as an object and is unchanged; the skeleton's tests pass with it.
+- `createBackground` runs at most two jobs at once, holds at most fifty more, drops and logs beyond that, and `drain()` waits for queued and running work. A job is queued with `run(kind, job)`, its kind one of a closed list; the queue as `server.ts` makes it has those two sizes.
+- `server.ts` on a stop signal stops accepting, waits for the server to close, drains the queue, then closes the pool: it hands `startServer` an `onClosed` that does the last two in that order — in `serveApp`, through which `main` and the test server both start. The other stop signal, arriving while a stop is under way, changes nothing; the same signal sent again ends the server at once, its queued work unfinished (the owner's ruling, `decisions.md`, entry [2026-12-11][l]). A job that fails is caught inside the queue and logged by its class; nothing it throws reaches the process as an unhandled rejection.
+- Every response the app makes — a 200, a 204, an error answer and a not-found answer, under `/api` or not — carries `Cache-Control: no-store`, and so does the bare 500 that `startServer` gives when the app itself fails.
 
 **Test plan:**
-- Unit: the queue's limits and drain, and a job that throws. Integration: the header on each kind of answer; the shutdown order through a child process — `server.ts` exports the function that drains the queue and then closes the pool, `main` hands it to `startServer`, and `test-server.entry.ts` hands the same function to `startServer` for an app with a route that queues work, so the test sees the queued job finish before the pool closes.
+- Unit: the queue's limits and drain, and a job that throws. Integration: the header on each kind of answer; the shutdown order through a child process — `main` and `test-server.entry.ts` both start the server with `serveApp`, which gives `startServer` the step that drains the queue and then closes the pool; the entry file's app has a route that queues work, so the test sees the queued job finish before the pool closes.
 
 ---
 
