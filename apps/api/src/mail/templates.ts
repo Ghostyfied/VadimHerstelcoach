@@ -12,7 +12,18 @@ const translators: Record<Language, ReturnType<typeof createTranslator>> = {
   en: createTranslator('en'),
 };
 
-/** The email `template` in `language`, built from the translation files. */
+// Whitespace, control characters and the characters that turn the direction of text.
+const breaks = /[\s\p{Cc}\u202a-\u202e\u2066-\u2069]+/gu;
+
+/** `text` on one line: each run of whitespace, control and direction characters is one space. */
+export function oneLine(text: string): string {
+  return text.replace(breaks, ' ').trim();
+}
+
+/**
+ * The email `template` in `language`, built from the translation files. The name is put in on one
+ * line, so that a typed name cannot add a paragraph of its own to the fixed text.
+ */
 export function buildEmail(
   template: TemplateName,
   language: Language,
@@ -21,6 +32,9 @@ export function buildEmail(
   const translator = translators[language];
   return {
     subject: translator.t(`emails.${template}.subject`),
-    text: translator.t(`emails.${template}.body`, { name: values.name, link: values.link }),
+    text: translator.t(`emails.${template}.body`, {
+      name: oneLine(values.name),
+      link: values.link,
+    }),
   };
 }

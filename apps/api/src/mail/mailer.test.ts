@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -14,7 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { captureLog } from '../../test-support/log-capture.ts';
 import { readOutbox } from '../../test-support/outbox.ts';
 import type { MailConfig } from '../config.ts';
-import { type EmailRequest, fileMailer, smtpMailer } from './mailer.ts';
+import { type EmailRequest, fileMailer, OUTBOX_FILE, smtpMailer } from './mailer.ts';
 import { buildEmail } from './templates.ts';
 
 const request: EmailRequest = {
@@ -24,6 +24,16 @@ const request: EmailRequest = {
   language: 'nl',
   link: 'https://app.example.test/invitation#a-token-of-the-test',
 };
+
+// Each would reach, or name, more than the one mailbox a link is meant for.
+const addressesNotBare = [
+  ['a second address after a comma', 'anna@example.test, other@example.test'],
+  ['a second @', 'anna@example.test@other.example.test'],
+  ['a line break and a command', 'anna@example.test\r\nRCPT TO:<other@example.test>'],
+  ['a name and angle brackets', 'Anna <anna@example.test>'],
+  ['no @', 'anna.example.test'],
+  ['nothing', ''],
+] as const;
 
 describe('fileMailer', () => {
   let dir: string;
@@ -86,6 +96,48 @@ describe('fileMailer', () => {
     expect(await readOutbox(nested)).toHaveLength(1);
   });
 
+  it('makes the folder and the file for the user alone', async () => {
+    const nested = join(dir, 'outbox');
+
+    expect(await fileMailer(nested, captureLog().log).send(request)).toBe(true);
+
+    expect((await stat(nested)).mode & 0o077).toBe(0);
+    expect((await stat(join(nested, OUTBOX_FILE))).mode & 0o077).toBe(0);
+  });
+
+  it('puts the address where a name shows nothing', async () => {
+    const mailer = fileMailer(dir, captureLog().log);
+
+    expect(await mailer.send({ ...request, toName: ' \r\n\u202e ' })).toBe(true);
+
+    expect((await readOutbox(dir))[0]?.text).toBe(
+      buildEmail('invitation', 'nl', { name: request.to, link: request.link }).text,
+    );
+  });
+
+  it.each(addressesNotBare)('writes nothing for an address with %s', async (_case, to) => {
+    const { log, entries } = captureLog();
+
+    expect(await fileMailer(dir, log).send({ ...request, to })).toBe(false);
+
+    expect(await readOutbox(dir)).toEqual([]);
+    expect(entries).toEqual([
+      { event: 'email not sent', template: 'invitation', error: 'AddressRefusedError' },
+    ]);
+  });
+
+  it('answers false, without throwing, for a template that does not exist', async () => {
+    const { log, entries } = captureLog();
+    const forged = { ...request, template: 'not-a-template' } as unknown as EmailRequest;
+
+    expect(await fileMailer(dir, log).send(forged)).toBe(false);
+
+    expect(await readOutbox(dir)).toEqual([]);
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({ event: 'email not sent', template: 'not-a-template' });
+    expect(JSON.stringify(entries)).not.toMatch(/anna|vries|example\.test|token/i);
+  });
+
   it('answers false, and logs no address, name or link, when it cannot write', async () => {
     const { log, entries } = captureLog();
     const blocked = join(dir, 'a-file');
@@ -100,14 +152,49 @@ describe('fileMailer', () => {
 });
 
 describe('readOutbox', () => {
+  let dir: string;
+
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), 'herstelcoach-outbox-'));
+  });
+
+  afterEach(async () => {
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  const line = {
+    ...request,
+    ...buildEmail('invitation', 'nl', { name: request.toName, link: request.link }),
+  };
+
   it('gives an empty list when nothing has been sent', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'herstelcoach-outbox-'));
-    try {
-      expect(await readOutbox(dir)).toEqual([]);
-      expect(await readOutbox(join(dir, 'absent'))).toEqual([]);
-    } finally {
-      await rm(dir, { recursive: true, force: true });
-    }
+    expect(await readOutbox(dir)).toEqual([]);
+    expect(await readOutbox(join(dir, 'absent'))).toEqual([]);
+  });
+
+  it('gives an empty list for an empty file', async () => {
+    await writeFile(join(dir, OUTBOX_FILE), '');
+
+    expect(await readOutbox(dir)).toEqual([]);
+  });
+
+  it.each([
+    ['is not JSON', 'not json'],
+    ['is cut off', JSON.stringify(line).slice(0, -10)],
+    ['holds a field the mailer does not write', JSON.stringify({ ...line, extra: 'x' })],
+    ['names a template that does not exist', JSON.stringify({ ...line, template: 'other' })],
+    ['lacks the link', JSON.stringify({ ...line, link: undefined })],
+  ])('fails for a line that %s, also after a good one', async (_case, bad) => {
+    await writeFile(join(dir, OUTBOX_FILE), `${JSON.stringify(line)}\n${bad}\n`);
+
+    await expect(readOutbox(dir)).rejects.toThrow();
+  });
+
+  it('fails when the outbox cannot be read for another reason than its absence', async () => {
+    const aFile = join(dir, 'a-file');
+    await writeFile(aFile, '');
+
+    await expect(readOutbox(aFile)).rejects.toMatchObject({ code: 'ENOTDIR' });
   });
 });
 
@@ -133,7 +220,6 @@ async function startSmtpServer(options: SMTPServerOptions): Promise<TestSmtpServ
   const server = new SMTPServer({
     logger: false,
     authOptional: true,
-    ...options,
     onMailFrom(_address: SMTPServerAddress, _session: SMTPServerSession, callback) {
       mailFromCount += 1;
       callback();
@@ -151,6 +237,7 @@ async function startSmtpServer(options: SMTPServerOptions): Promise<TestSmtpServ
         callback();
       });
     },
+    ...options,
   });
   // A connection the client gives up on can make the server emit an error; the test reads the
   // client's answer instead.
@@ -266,6 +353,11 @@ async function libraryFailure(options: SMTPTransportOptions): Promise<string> {
   throw new Error('The library delivered the message');
 }
 
+// The codes these tests expect in a log line are nodemailer's own (https://nodemailer.com/errors):
+// ESOCKET for a connection that cannot be made — nothing listening, as in the research findings
+// of the phase's spec, or a certificate that cannot be verified — ETLS for a STARTTLS the server
+// does not give, EENVELOPE for a refused recipient and EABORT for a send that was aborted. Each
+// was observed against nodemailer 10.6.4 and an in-process smtp-server 3.21.11.
 describe('smtpMailer', () => {
   const servers: TestSmtpServer[] = [];
 
@@ -393,6 +485,77 @@ describe('smtpMailer', () => {
     expect(subject).toBe(buildEmail('invitation', 'nl', { name: '', link: '' }).subject);
   });
 
+  it('keeps a name that tries to end the message and start another inside the one body', async () => {
+    const smtp = await server({ disabledCommands: ['STARTTLS', 'AUTH'] });
+    const toName =
+      'Eve\r\n.\r\nMAIL FROM:<a@example.test>\r\nRCPT TO:<other@example.test>\r\nDATA\r\nx';
+
+    expect(
+      await smtpMailer(development(smtp.port), captureLog().log).send({ ...request, toName }),
+    ).toBe(true);
+
+    expect(smtp.mailFromCount()).toBe(1);
+    expect(smtp.received).toHaveLength(1);
+    expect(smtp.received[0]?.recipients).toEqual(['anna@example.test']);
+    const email = buildEmail('invitation', 'nl', {
+      name: 'Eve . MAIL FROM:<a@example.test> RCPT TO:<other@example.test> DATA x',
+      link: request.link,
+    });
+    expect(bodyOf(smtp.received[0]?.raw ?? '')).toBe(email.text.replaceAll('\n', '\r\n'));
+  });
+
+  it('delivers a body whose lines begin with a dot as it was built', async () => {
+    const smtp = await server({ disabledCommands: ['STARTTLS', 'AUTH'] });
+    const link = 'https://app.example.test/invitation#.';
+
+    expect(
+      await smtpMailer(development(smtp.port), captureLog().log).send({
+        ...request,
+        toName: '.',
+        link,
+      }),
+    ).toBe(true);
+
+    expect(smtp.received).toHaveLength(1);
+    const email = buildEmail('invitation', 'nl', { name: '.', link });
+    expect(bodyOf(smtp.received[0]?.raw ?? '')).toBe(email.text.replaceAll('\n', '\r\n'));
+  });
+
+  it.each(addressesNotBare)('sends nothing to an address with %s', async (_case, to) => {
+    const smtp = await server({ disabledCommands: ['STARTTLS', 'AUTH'] });
+    const { log, entries } = captureLog();
+
+    expect(await smtpMailer(development(smtp.port), log).send({ ...request, to })).toBe(false);
+
+    expect(smtp.mailFromCount()).toBe(0);
+    expect(smtp.received).toEqual([]);
+    expect(entries).toEqual([
+      { event: 'email not sent', template: 'invitation', error: 'AddressRefusedError' },
+    ]);
+  });
+
+  it('gives up on a server that never answers the message, at its deadline', async () => {
+    const smtp = await server({
+      disabledCommands: ['STARTTLS', 'AUTH'],
+      onData(stream) {
+        // Takes the message and never says so.
+        stream.resume();
+      },
+    });
+    const { log, entries } = captureLog();
+    const started = performance.now();
+
+    expect(await smtpMailer(development(smtp.port), log, { deadlineMs: 300 }).send(request)).toBe(
+      false,
+    );
+
+    // Well under the 10 seconds after which the silent connection would have ended by itself.
+    expect(performance.now() - started).toBeLessThan(5000);
+    expect(entries).toEqual([
+      { event: 'email not sent', template: 'invitation', error: 'Error', code: 'EABORT' },
+    ]);
+  });
+
   it('refuses, in the production shape, a server that offers no STARTTLS', async () => {
     const smtp = await server({ disabledCommands: ['STARTTLS', 'AUTH'] });
     const { log, entries } = captureLog();
@@ -407,25 +570,27 @@ describe('smtpMailer', () => {
     ]);
   });
 
-  it('refuses, in the production shape, a STARTTLS certificate it cannot verify', async () => {
-    const smtp = await server({ disabledCommands: ['AUTH'] });
+  // smtp-server makes a certificate of its own that no client can verify. The mailer logs only a
+  // code for it, the same as for a server that is not there, so each case also asks the library
+  // itself, with the same options, what it refuses: the certificate.
+  it.each<[string, SMTPServerOptions, Partial<SmtpConfig>, SMTPTransportOptions]>([
+    [
+      'a STARTTLS certificate, in the production shape',
+      { disabledCommands: ['AUTH'] },
+      { requireTls: true },
+      { secure: false, requireTLS: true },
+    ],
+    [
+      'the certificate of a server that starts with TLS, when the settings say secure',
+      { secure: true, disabledCommands: ['AUTH'] },
+      { secure: true },
+      { secure: true },
+    ],
+  ])('refuses %s, when it cannot verify it', async (_case, serverOptions, settings, direct) => {
+    const smtp = await server(serverOptions);
     const { log, entries } = captureLog();
-    const production = { ...development(smtp.port), requireTls: true };
 
-    expect(await smtpMailer(production, log).send(request)).toBe(false);
-
-    expect(smtp.mailFromCount()).toBe(0);
-    expect(smtp.received).toEqual([]);
-    expect(entries).toEqual([
-      { event: 'email not sent', template: 'invitation', error: 'Error', code: 'ESOCKET' },
-    ]);
-  });
-
-  it('refuses a TLS server whose certificate it cannot verify when the settings say secure', async () => {
-    const smtp = await server({ secure: true, disabledCommands: ['AUTH'] });
-    const { log, entries } = captureLog();
-
-    expect(await smtpMailer({ ...development(smtp.port), secure: true }, log).send(request)).toBe(
+    expect(await smtpMailer({ ...development(smtp.port), ...settings }, log).send(request)).toBe(
       false,
     );
 
@@ -434,27 +599,10 @@ describe('smtpMailer', () => {
     expect(entries).toEqual([
       { event: 'email not sent', template: 'invitation', error: 'Error', code: 'ESOCKET' },
     ]);
+    expect(await libraryFailure({ host: '127.0.0.1', port: smtp.port, ...direct })).toMatch(
+      /certificate/i,
+    );
   });
-
-  // The two refusals above log only a code; these show, through the library itself, that what it
-  // refuses there is the certificate.
-  it.each<[string, SMTPServerOptions, SMTPTransportOptions]>([
-    ['STARTTLS', { disabledCommands: ['AUTH'] }, { secure: false, requireTLS: true }],
-    ['TLS from the start', { secure: true, disabledCommands: ['AUTH'] }, { secure: true }],
-  ])(
-    'the library refuses the test server’s own certificate over %s',
-    async (_case, serverOptions, clientOptions) => {
-      const smtp = await server(serverOptions);
-
-      const failure = await libraryFailure({
-        host: '127.0.0.1',
-        port: smtp.port,
-        ...clientOptions,
-      });
-
-      expect(failure).toMatch(/certificate/i);
-    },
-  );
 
   it('answers false, and logs the class and code, when nothing listens', async () => {
     const { log, entries } = captureLog();
@@ -466,61 +614,48 @@ describe('smtpMailer', () => {
     ]);
   });
 
-  describe('when the server refuses the recipient with a reply that repeats it', () => {
-    async function refusingServer(): Promise<TestSmtpServer> {
-      return server({
-        disabledCommands: ['STARTTLS'],
-        allowInsecureAuth: true,
-        onAuth(auth, _session, callback) {
-          callback(null, { user: auth.username });
-        },
-        onRcptTo(address, _session, callback) {
-          callback(new Error(`No mailbox for ${address.address} at 127.0.0.1`));
-        },
-      });
+  it('answers false and logs no address, name, link, password or host, when the server’s refusal repeats them', async () => {
+    // The reply is made up for this test: a server may put anything in a refusal, and nodemailer
+    // puts the reply in its error's message.
+    const smtp = await server({
+      disabledCommands: ['STARTTLS'],
+      allowInsecureAuth: true,
+      onAuth(auth, _session, callback) {
+        callback(null, { user: auth.username });
+      },
+      onRcptTo(address, _session, callback) {
+        callback(new Error(`No mailbox for ${address.address} at 127.0.0.1`));
+      },
+    });
+    const auth = { user: 'mailer', password: 'a-mail-password' };
+    const { log, entries } = captureLog();
+
+    expect(await smtpMailer({ ...development(smtp.port), auth }, log).send(request)).toBe(false);
+
+    expect(entries).toEqual([
+      { event: 'email not sent', template: 'invitation', error: 'Error', code: 'EENVELOPE' },
+    ]);
+    const line = JSON.stringify(entries);
+    for (const part of [
+      'anna',
+      'example.test',
+      'Vries',
+      'a-token-of-the-test',
+      'invitation#',
+      'a-mail-password',
+      'mailer',
+      '127.0.0.1',
+    ]) {
+      expect(line).not.toContain(part);
     }
-
-    const config = (port: number): SmtpConfig => ({
-      ...development(port),
-      auth: { user: 'mailer', password: 'a-mail-password' },
+    // What the log line left out was there to leave out: the library's own message holds it.
+    const failure = await libraryFailure({
+      host: '127.0.0.1',
+      port: smtp.port,
+      secure: false,
+      auth: { user: auth.user, pass: auth.password },
     });
-
-    it("finds the address and the host in the library's own error message", async () => {
-      const smtp = await refusingServer();
-
-      const failure = await libraryFailure({
-        host: '127.0.0.1',
-        port: smtp.port,
-        secure: false,
-        auth: { user: 'mailer', pass: 'a-mail-password' },
-      });
-
-      expect(failure).toContain('anna@example.test');
-      expect(failure).toContain('127.0.0.1');
-    });
-
-    it('answers false and logs no address, name, link, password or host', async () => {
-      const smtp = await refusingServer();
-      const { log, entries } = captureLog();
-
-      expect(await smtpMailer(config(smtp.port), log).send(request)).toBe(false);
-
-      expect(entries).toEqual([
-        { event: 'email not sent', template: 'invitation', error: 'Error', code: 'EENVELOPE' },
-      ]);
-      const line = JSON.stringify(entries);
-      for (const part of [
-        'anna',
-        'example.test',
-        'Vries',
-        'a-token-of-the-test',
-        'invitation#',
-        'a-mail-password',
-        'mailer',
-        '127.0.0.1',
-      ]) {
-        expect(line).not.toContain(part);
-      }
-    });
+    expect(failure).toContain('anna@example.test');
+    expect(failure).toContain('127.0.0.1');
   });
 });

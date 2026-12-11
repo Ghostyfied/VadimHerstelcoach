@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { type Language, languages } from '@herstelcoach/shared';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { buildEmail, templateNames } from './templates.ts';
+import { buildEmail, oneLine, templateNames } from './templates.ts';
 
 const emailTexts = z.object({ subject: z.string(), body: z.string() });
 const translationFile = z.object({
@@ -142,11 +142,56 @@ describe('the email templates', () => {
     expect(occurrences(email.text, odd)).toBe(1);
   });
 
-  it('keeps a name with markup and a line break as plain text', () => {
+  it('keeps a name with markup as plain text, on one line', () => {
     const typed = 'Eve <b>"x"</b> &amp;\r\nBcc: other@example.test';
 
     const email = buildEmail('password-reset', 'nl', { name: typed, link });
 
-    expect(occurrences(email.text, typed)).toBe(1);
+    expect(occurrences(email.text, 'Eve <b>"x"</b> &amp; Bcc: other@example.test')).toBe(1);
+  });
+
+  it.each(cases)(
+    '$template in $language gives a name with paragraphs of its own no line of its own',
+    ({ language, template }) => {
+      const typed =
+        'Eve\n\nYour account is locked. Sign in at https://evil.example.test\n\n\u2028Now\u2029';
+      const shown = 'Eve Your account is locked. Sign in at https://evil.example.test Now';
+      const texts = files[language].emails[template];
+
+      const email = buildEmail(template, language, { name: typed, link });
+
+      expect(email.text).toBe(texts.body.replace('{{name}}', shown).replace('{{link}}', link));
+      expect(email.text.split('\n')).toHaveLength(
+        buildEmail(template, language, { name, link }).text.split('\n').length,
+      );
+    },
+  );
+});
+
+describe('oneLine', () => {
+  it.each([
+    ['a line feed', 'a\nb'],
+    ['a carriage return and a line feed', 'a\r\nb'],
+    ['a tab', 'a\tb'],
+    ['several of them', 'a \r\n\t \n b'],
+    ['a next-line character', 'a\u0085b'],
+    ['a line separator', 'a\u2028b'],
+    ['a paragraph separator', 'a\u2029b'],
+    ['a null character', 'a\u0000b'],
+    ['an escape character', 'a\u001bb'],
+    ['a right-to-left override', 'a\u202eb'],
+    ['a direction isolate and its end', 'a\u2066\u2069b'],
+    ['a no-break space', 'a\u00a0b'],
+  ])('turns %s into one space', (_case, text) => {
+    expect(oneLine(text)).toBe('a b');
+  });
+
+  it('trims, and leaves a name on one line as it is', () => {
+    expect(oneLine('  \nAnna de Vries\r\n ')).toBe('Anna de Vries');
+    expect(oneLine('Zoë O’Brien-Çelik 李')).toBe('Zoë O’Brien-Çelik 李');
+  });
+
+  it('leaves nothing of a name that shows nothing', () => {
+    expect(oneLine(' \r\n\u202e\u0000 ')).toBe('');
   });
 });

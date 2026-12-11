@@ -93,7 +93,7 @@ const transportSchema = z.enum(['smtp', 'file']);
 // angle brackets, quotes, brackets, a comma, a colon, a semicolon, a backslash. A host without a
 // dot, such as a mail viewer's on the same machine, is an address too.
 const senderPart = String.raw`[^\s\p{Cc}@<>"(),:;[\]\\]+`;
-const senderSchema = z.string().regex(new RegExp(`^${senderPart}@${senderPart}$`, 'u'));
+export const bareAddressSchema = z.string().regex(new RegExp(`^${senderPart}@${senderPart}$`, 'u'));
 const secureSchema = z.enum(['true', 'false']).transform((value) => value === 'true');
 
 function read<T>(env: Environment, name: string, schema: z.ZodType<T>, issues: Issues) {
@@ -164,7 +164,7 @@ function readMail(
   const host = read(env, 'SMTP_HOST', textSchema, issues);
   const port = read(env, 'SMTP_PORT', portSchema, issues);
   const secure = read(env, 'SMTP_SECURE', secureSchema, issues);
-  const from = read(env, 'MAIL_FROM', senderSchema, issues);
+  const from = read(env, 'MAIL_FROM', bareAddressSchema, issues);
   const user = read(env, 'SMTP_USER', textSchema.optional(), issues);
   const password = read(env, 'SMTP_PASSWORD', textSchema.optional(), issues);
   if ((user === undefined) !== (password === undefined)) {
