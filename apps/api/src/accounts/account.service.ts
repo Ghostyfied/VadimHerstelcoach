@@ -44,7 +44,9 @@ const changingPassword = new Set<string>();
  * opened, with nothing checked or counted. Changes of one account would only wait on its row one
  * after the other, each holding a database connection while it waits, so that a person who sent
  * many at once could keep every connection of the server busy; one at a time holds one. The
- * bound is this process's own: several server processes each allow one.
+ * bound is this process's own: several server processes each allow one. A re-confirmation is
+ * left to wait on the row: its check hashes nothing, a wrong code is counted and the fifth ends
+ * the session, and a right code can be used once.
  */
 export async function onePasswordChangeAtATime<T>(
   accountId: string,

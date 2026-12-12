@@ -444,19 +444,21 @@ check and the tests that need no database.
 
 ## Task 17: The account routes and re-confirmation
 
-**Status:** NOT STARTED
+**Status:** COMPLETE — Database tests not run: the integration tests of this task are written and type-checked only (`decisions.md`, entry [2026-12-12][b])
+**Cost:** class=C3+security · reviewers=tqg,pg,sc,sr · promotions=0 · waivers=0 · dispatches=10 · runtime=n/a
 **Class:** C3 +security
 **Reviewers (declared):** tqg, pg, sc, sr
 **Files affected:**
 - `apps/api/src/accounts/account.service.ts`, `account.routes.ts` and their tests (new)
-- `apps/api/src/accounts/second-step.service.ts` (modified: `reconfirm`), `second-step.rules.ts` (modified: whether an account may still reconfirm) and its test, `sessions.data.ts` (modified: the session-row lock, taken after the account's row is locked — by `lockAccountWithSecondStep` in `reconfirm`, which reads the stored second step under that lock, by `lockAccount` elsewhere — and the atomic count), `accounts.data.ts` (modified: language; the password is set with `setActiveAccountPassword`, the reset links ended with `endOpenPasswordResets` and the new password judged and hashed with `hashNewPassword`, all built by Task 16)
-- `apps/api/src/app.ts`, `apps/api/src/app.int.test.ts` (modified: `account.routes.ts` mounted)
+- `apps/api/src/accounts/second-step.service.ts` (modified: `reconfirm`; `startSetup` reads its session with `lockSession`), `second-step.rules.ts` (modified: whether an account may still reconfirm) and its test, `sessions.data.ts` (modified: the session-row lock, taken after the account's row is locked — by `lockAccountWithSecondStep` in `reconfirm`, which reads the stored second step under that lock, by `lockAccount` elsewhere — and the atomic count), `accounts.data.ts` (modified: language; the password is set with `setActiveAccountPassword`, the reset links ended with `endOpenPasswordResets` and the new password judged and hashed with `hashNewPassword`, all built by Task 16)
+- `apps/api/src/accounts/sessions.service.ts` (modified: `SessionCheck`, `lockSessionForAnswers`, `countWrongAnswer` — what the two services share) and the tests of `sessions.data` and `accounts.data`; `account.routes.test.ts` and `account.service.test.ts` (new: what needs no database)
+- `apps/api/src/app.ts`, `apps/api/src/app.int.test.ts` (modified: `account.routes.ts` mounted); `apps/api/src/http/session-kinds.int.test.ts` (modified: its made-up route is no longer `GET /me`)
 
 **Acceptance criteria:**
 - `GET /me` gives name, role, owner mark and language for a full session and `not_signed_in` without one; `PUT /me/language` changes the language of the next answer and the next email.
 - `POST /me/password` refuses a new password that is too short, too long, not well-formed Unicode (all three `invalid_input`) or common; with the right current password it sets a valid new one, ends the other sessions, the open reset links and the open second-step setup links, and leaves the wrong-answer count as it is; a wrong current password is `current_password_wrong`.
-- `POST /me/reconfirm` for the owner: a correct code sets `second_step_at`, is refused when sent again, and sets the count to zero; a recovery code or a wrong code counts; a caller who is not the owner is `not_allowed`.
-- Wrong answers from both routes share one count on the session; the fifth ends the session and is answered `not_signed_in`; ten wrong answers sent at once check at most five before the session ends. The captured log holds no password or code.
+- `POST /me/reconfirm` for the owner: a correct code sets `second_step_at`, is refused when sent again, and sets the count to zero; a recovery code or a wrong code counts, and the recovery code is not used up; a caller who is not the owner is `not_allowed`.
+- Wrong answers from both routes share one count on the session; the fifth ends the session and is answered `not_signed_in`; ten wrong answers sent at once check at most five before the session ends — ten wrong codes are checked one after the other, five of them; of ten wrong passwords one is checked and the other nine are `too_many_attempts`, since one change of an account runs at a time. The captured log holds no password or code.
 
 **Test plan:**
 - Integration through the in-process app, with `signInAs` for each kind of caller.
@@ -548,7 +550,7 @@ check and the tests that need no database.
 
 **Acceptance criteria:**
 - The forgot-password screen sends the request and shows the same message whatever the address; the reset page takes the token from the fragment as in Task 20 and sets a new password.
-- Settings change the language — the next page follows it — and the password, showing `current_password_wrong` and `password_too_common` texts.
+- Settings change the language — the next page follows it — and the password, showing `current_password_wrong` and `password_too_common` texts, a text for `too_many_attempts` (nothing was judged; try again) and for `invalid_input`, and sending the person to sign in after `not_signed_in`.
 - Browser tests: a forgotten password reset from the outbox, then sign-in with the new one; settings changing language and password; a signed-out person sent to sign-in from every protected address; every form keeping what was typed when saving fails; each of these screens in both languages with no text equal to a key.
 
 **Test plan:**
