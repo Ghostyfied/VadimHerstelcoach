@@ -11,6 +11,13 @@ phase-start commit, so there was no built code to check this list against. The
 first task opens with the pre-dispatch checks of `/implement`, which read the
 skeleton as it shipped.
 
+Since 2026-12-12 the database on the owner's machine is down (Docker is not
+running), and by the owner's ruling the tests that need it — the integration
+tests and the browser tests — are not run until it is back, before the push
+(`decisions.md`, entry [2026-12-12][b]). A task closed in that time says
+"Database tests not run" under its status; its commits passed lint, the type
+check and the tests that need no database.
+
 ## Backward-traceability tables (M+ only)
 
 **Coverage map: spec P1 requirements → tasks**
@@ -340,23 +347,24 @@ skeleton as it shipped.
 
 ## Task 13: Sign-in and second-step setup links
 
-**Status:** NOT STARTED
+**Status:** COMPLETE — Database tests not run since the round of fixes: the integration tests that round changed or added are written and type-checked only (`decisions.md`, entry [2026-12-12][b])
+**Cost:** class=C3+security · reviewers=tqg,pg,sc,sr · promotions=0 · waivers=0 · dispatches=11 · runtime=n/a
 **Class:** C3 +security
 **Reviewers (declared):** tqg, pg, sc, sr
 **Files affected:**
 - `apps/api/src/accounts/sign-in.service.ts`, `second-step-links.data.ts` and their tests (new)
 - `apps/api/src/accounts/accounts.data.ts` and its test (modified: the stored password hash read with the account's row locked)
 - `apps/api/src/accounts/auth.routes.ts` (modified: `POST /auth/sign-in`), `links.routes.ts` (new: `POST /links/setup/open`)
-- `apps/api/src/accounts/second-step.service.ts` (new: `sendSetupLink`, `openSetupLink`)
-- `apps/api/src/accounts/passwords.ts` (modified: `withSlot(fn)`, the slot `signIn` holds for record-first, lookup and check; inside it `signIn` calls `check`, which Task 3 built as `verify` without a slot of its own, and a test runs four sign-ins at once and sees all four answered)
+- `apps/api/src/accounts/second-step.service.ts` (new: `sendSetupLink`, `queueSetupLinkEmail`, `openSetupLink`)
+- `apps/api/src/accounts/passwords.ts` (modified: `withSlot(fn)`, the slot `signIn` holds for record-first, lookup and check; inside it `signIn` calls `checkWithinSlot` — planned as `check`, which Task 3 built as `verify` without a slot of its own —, and a test runs four sign-ins at once and sees all four answered)
 - `apps/api/src/app.ts`, `apps/api/src/app.int.test.ts` (modified: `links.routes.ts` mounted)
-- `apps/api/test-support/source-rules.ts`, `apps/api/src/source-rules.test.ts` (modified: `check` of `accounts/passwords.ts` named only there and in `accounts/sign-in.service.ts`, with an example)
-- `apps/api/src/http/request-body.ts` (new: the body parser the routes of Tasks 13 to 17 share), `apps/api/src/accounts/second-step.service.int.test.ts`, `links.routes.int.test.ts` (new), `apps/api/test-support/databases.ts` (modified: `impatientDatabase`, `failingLastDatabase`, `ownerRows` for setup links)
+- `apps/api/test-support/source-rules.ts`, `apps/api/src/source-rules.test.ts` (modified: rule 12 — `checkWithinSlot` of `accounts/passwords.ts` named only there and in `accounts/sign-in.service.ts`, the hashing library and `passwordSlots` only in `accounts/passwords.ts`, with examples)
+- `apps/api/src/http/request-body.ts` (new: the body parser the routes of Tasks 13 to 17 share), `apps/api/src/accounts/second-step.service.int.test.ts`, `links.routes.int.test.ts` (new), `apps/api/test-support/databases.ts` (modified: `impatientDatabase`, `failingLastDatabase`, `ownerRows` for setup links), `apps/api/src/accounts/invitations.service.int.test.ts` (modified: uses the shared `impatientDatabase`)
 
 **Acceptance criteria:**
 - A wrong address, a wrong password, and an account that is invited, withdrawn or deactivated all get `sign_in_failed`, and the dummy hash is checked for them.
 - A correct password: removes its own attempt row; ends the session the request's cookie names, in a transaction of its own in that session's organisation with that session's account's row locked first; for a client makes a full session and clears the address; for a practitioner with a confirmed second step makes a second-step session; for one without, makes no session, queues a setup link email and answers `setup-link-sent`.
-- A password changed after it was checked and before the session is made gives `sign_in_failed` and no session: with the account's row locked, the stored hash is read again and must be the one that was checked (`decisions.md`, entry [2026-12-11][m]).
+- A password changed after it was checked and before the session is made gives `sign_in_failed` and no session — the attempt's row is by then forgotten and the cookie's session ended, and neither is undone —: with the account's row locked, the stored hash is read again and must be the one that was checked (`decisions.md`, entry [2026-12-11][m]).
 - One password slot is taken once per sign-in, before the attempt is recorded; when none frees within 2 seconds the request is `too_many_attempts` and nothing is recorded. Four sign-ins sent at once are all answered: inside its slot `signIn` checks the password with `checkWithinSlot` (planned as `check`), which takes no slot of its own and refuses to run outside one, and the source rules let only `accounts/passwords.ts` and `accounts/sign-in.service.ts` name it outside test files, and only `accounts/passwords.ts` the hashing library and the slots (`decisions.md`, entry [2026-12-11][d]).
 - The sixth attempt within 15 minutes is `too_many_attempts` for a known and an unknown address; a correct password alone does not clear a practitioner's earlier failures.
 - A setup link lasts one hour; a second sign-in within 5 minutes sends none, and a later one makes a new link that ends the earlier ones (`decisions.md`, entry [2026-12-12][a]); opening it consumes it once, gives a setup session, ends the account's other setup links, and gives `link_invalid` for a confirmed second step or an inactive account. The sign-in that sent it leaves earlier failures unchanged. The setup link is stored only as a hash, its email holds it after `#` in a `linkTo` address, and a failed send leaves the link stored and is logged by class.
@@ -381,7 +389,7 @@ skeleton as it shipped.
 - `startSetup` is refused for a confirmed second step; it stores the secret encrypted, replacing an unconfirmed one, and returns the `otpauth://` address and the key text.
 - `confirmSetup` with a correct code confirms by one conditional update of the account's row — which locks that row before any session row is touched —, stores ten new recovery codes as hashes (the earlier ones stop working), ends the account's other setup sessions and this one, and makes a full session that records the code's time; the ten codes are in the answer once and never again.
 - On the second screen: an authenticator code within one step is accepted once — also when two requests send it at once — and gives a full session with the code's time; a recovery code works once and gives a full session with no time; a wrong code is `code_not_accepted` and counts toward the address's five; the pending session is ended by a conditional update, after the account's row is locked and before the full one is made; success clears the address.
-- `resetSecondStep` leaves no secret, no working recovery code and no session; the next correct password sends a setup link.
+- `resetSecondStep` leaves no secret, no working recovery code, no session and no open setup link; the next correct password sends a setup link.
 - The captured log holds no code, recovery code, secret or address.
 
 **Test plan:**
@@ -420,7 +428,7 @@ skeleton as it shipped.
 
 **Acceptance criteria:**
 - The request answers 202 with no body for a known and an unknown address, at the same speed; its work runs on the queue: for an active account with no link in the last 5 minutes it makes a 1-hour link and sends the email; two requests at once send one.
-- Completing checks the token before hashing; refuses a new password that is too short, too long, not well-formed Unicode (all three `invalid_input`) or common; consumes the link once; sets the password; ends the account's other links and all its sessions; clears the address's failed attempts — also while the address is blocked; does nothing for an invited, withdrawn or deactivated account. A new request leaves an earlier link working.
+- Completing checks the token before hashing; refuses a new password that is too short, too long, not well-formed Unicode (all three `invalid_input`) or common; consumes the link once; sets the password; ends the account's other reset links, its open second-step setup links and all its sessions; clears the address's failed attempts — also while the address is blocked; does nothing for an invited, withdrawn or deactivated account. A new request leaves an earlier link working.
 - A second organisation's links are neither read nor changed; the reset token is stored only as a hash and its email holds it after `#`; a failed send leaves the link stored and is logged by class; the captured log holds no address, password or token.
 
 **Test plan:**
@@ -440,7 +448,7 @@ skeleton as it shipped.
 
 **Acceptance criteria:**
 - `GET /me` gives name, role, owner mark and language for a full session and `not_signed_in` without one; `PUT /me/language` changes the language of the next answer and the next email.
-- `POST /me/password` refuses a new password that is too short, too long, not well-formed Unicode (all three `invalid_input`) or common; with the right current password it sets a valid new one, ends the other sessions and the open reset links, and leaves the wrong-answer count as it is; a wrong current password is `current_password_wrong`.
+- `POST /me/password` refuses a new password that is too short, too long, not well-formed Unicode (all three `invalid_input`) or common; with the right current password it sets a valid new one, ends the other sessions, the open reset links and the open second-step setup links, and leaves the wrong-answer count as it is; a wrong current password is `current_password_wrong`.
 - `POST /me/reconfirm` for the owner: a correct code sets `second_step_at`, is refused when sent again, and sets the count to zero; a recovery code or a wrong code counts; a caller who is not the owner is `not_allowed`.
 - Wrong answers from both routes share one count on the session; the fifth ends the session and is answered `not_signed_in`; ten wrong answers sent at once check at most five before the session ends. The captured log holds no password or code.
 
@@ -512,7 +520,7 @@ skeleton as it shipped.
 - `e2e/invitation.spec.ts`, `e2e/setup-link.spec.ts`, `e2e/run-cli.ts` (new: runs `pnpm cli setup` against the browser-test database with the owner's local address, `APP_ENV=test` and the server's outbox)
 
 **Acceptance criteria:**
-- A token page copies the fragment into memory first, removes it from the address bar, and never stores it; the invitation page shows the name and sets the password.
+- A token page copies the fragment into memory first, removes it from the address bar, and never stores it; the invitation page shows the name and sets the password. A page uses its link up only when the person presses a button, never when it loads, so that software which opens the links in an email cannot spend one (`open-questions.md`, the bullet from task-13).
 - The setup screen draws the code with `qrcode`'s `toCanvas`, shows the key in groups of four, confirms a code, then shows the ten recovery codes with a "saved them" button; component tests replace `qrcode` with a stub.
 - Browser tests: the owner made by the setup service follows the invitation link from the outbox, sets a password, sets up the second step with a code from the shown key, sees ten recovery codes once and lands on the signed-in page; a practitioner without a second step signs in, opens the setup link from the outbox and sets up the second step; a used link shows the `link_invalid` text; each of these screens in both languages with no text equal to a key.
 
