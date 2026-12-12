@@ -9,10 +9,10 @@ import { openHostContext } from '../db/host-context.ts';
 import { createOwnerPool } from '../db/owner-pool.ts';
 import { mailerFor } from '../mail/mailer.ts';
 import {
+  classAndCode,
   DONE,
   FAILED,
   failureLine,
-  failureOf,
   hostSettings,
   notSentLog,
   type Output,
@@ -82,13 +82,13 @@ export async function runOwnerRecovery(
       return DONE;
     }
     output.stdout(
-      "Reset the owner's second step and ended their sessions; their next sign-in sends a setup link.",
+      "Reset the owner's second step and ended their sessions. Their next sign-in sends a setup link by email; if none arrives, one was made in the last 5 minutes: sign in again after that.",
     );
     try {
       await clearOwnerAttempts(ownerPool, recovery.email, config.addressHashKey);
     } catch (error) {
       output.stderr(
-        `Failed sign-in attempts not cleared (${failureOf(error)}); the reset stands, and running owner-recovery again clears them.`,
+        `Failed sign-in attempts not cleared (${classAndCode(error)}); the reset stands. They lapse within 15 minutes; run owner-recovery again only while the owner has not signed in since, as it resets the second step again.`,
       );
       return FAILED;
     }

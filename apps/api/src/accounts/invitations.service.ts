@@ -101,17 +101,26 @@ function storedAddress(email: string): string {
 }
 
 /**
+ * Whether a name can be stored and shown: well-formed text of at most 100 characters that holds
+ * a letter or a digit and no control or direction character. A person's name is judged by it,
+ * and the organisation's.
+ */
+export function isStorableName(name: string): boolean {
+  return (
+    name.isWellFormed() &&
+    [...name].length <= longestName &&
+    name.trim() !== '' &&
+    !refusedInName.test(name) &&
+    letterOrDigit.test(name)
+  );
+}
+
+/**
  * Refuses with `invalid_input` a name the table's checks would refuse with an error, and one
  * without a single letter or digit, which would show as nothing.
  */
 function checkName(name: string): void {
-  if (
-    !name.isWellFormed() ||
-    [...name].length > longestName ||
-    name.trim() === '' ||
-    refusedInName.test(name) ||
-    !letterOrDigit.test(name)
-  ) {
+  if (!isStorableName(name)) {
     throw new InvalidInputError(nameRefused);
   }
 }

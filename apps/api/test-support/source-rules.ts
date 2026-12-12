@@ -52,11 +52,18 @@ export const mayNameMakeActor = ['access/actor.ts', 'http/session.ts'];
 export const hostContextFile = 'db/host-context.ts';
 export const mayNameOpenHostContext = ['db/host-context.ts', 'cli/'];
 // The one way to a source for an organisation's id under a host context: the setup service gets
-// one for the organisation it inserted.
-export const mayNameHostOrganisationSource = [
-  'db/host-context.ts',
-  'accounts/host.service.ts',
-  'cli/',
+// one for the organisation it inserted. No command names it: a command holds no organisation's id.
+export const mayNameHostOrganisationSource = ['db/host-context.ts', 'accounts/host.service.ts'];
+// The host commands reach the database through the host service and the context and pool it runs
+// on, and through nothing else; the migration command is the one file of cli that works on the
+// database itself.
+export const hostCommandsMayImportOfAccounts = ['accounts/host.service.ts'];
+export const hostCommandsMayImportOfDb = ['db/host-context.ts', 'db/owner-pool.ts'];
+export const cliFilesOnTheDatabaseItself = ['cli/migrate.ts'];
+// An account is inserted by the invitation service and no other: that is where an owner is made.
+export const mayNameInsertInvitedAccount = [
+  'accounts/accounts.data.ts',
+  'accounts/invitations.service.ts',
 ];
 export const errorsFile = 'errors.ts';
 export const passwordsFile = 'accounts/passwords.ts';
@@ -84,6 +91,10 @@ const actorCastPattern = /\bas\s+Actor(?![\w$])/g;
 const openHostContextPattern = /\bopenHostContext\b/g;
 const hostContextCastPattern = /\bas\s+HostContext(?![\w$])/g;
 const hostOrganisationSourcePattern = /\bhostOrganisationSource\b/g;
+const insertInvitedAccountPattern = /\binsertInvitedAccount\b/g;
+const databaseLibraryPattern = /^(?:pg|drizzle-orm)(?:\/|$)/;
+// A statement written out, or the transaction of a context, in a host command.
+const statementInCommandPattern = /\bsql`|\.query\(|\.tx\b/g;
 const errorClassPattern = /\bexport\s+class\s+([A-Za-z_$][\w$]*)/g;
 const checkWithinSlotPattern = /\bcheckWithinSlot\b/g;
 const hashingLibraryPattern = /@node-rs\/argon2/g;
@@ -156,6 +167,15 @@ function violationsIn(file: SourceFile, errorClasses: readonly string[]): Source
       13,
       report,
     );
+    checkWords(
+      file.text,
+      insertInvitedAccountPattern,
+      path,
+      mayNameInsertInvitedAccount,
+      15,
+      report,
+    );
+    checkHostCommand(file.text, path, imports, report);
     checkWords(file.text, checkWithinSlotPattern, path, mayNameCheckWithinSlot, 12, report);
     checkWords(file.text, hashingLibraryPattern, path, mayReachPasswordHashing, 12, report);
     checkWords(file.text, passwordSlotsPattern, path, mayReachPasswordHashing, 12, report);
@@ -204,6 +224,42 @@ function checkDirections(path: string, imports: readonly Import[], report: Repor
     if (to !== from && !free && !allowed.includes(to)) {
       report(1, index, `imports ${to}, which ${from} may not import`);
     }
+  }
+}
+
+/** Rule 14: what a host command — a file of cli that is not the migration command — may reach. */
+function checkHostCommand(
+  text: string,
+  path: string,
+  imports: readonly Import[],
+  report: Report,
+): void {
+  if (!path.startsWith('cli/') || cliFilesOnTheDatabaseItself.includes(path)) {
+    return;
+  }
+  for (const { index, specifier, resolved } of imports) {
+    if (resolved === undefined) {
+      if (databaseLibraryPattern.test(specifier)) {
+        report(14, index, `a host command imports ${specifier}, a database library`);
+      }
+      continue;
+    }
+    if (!resolved.startsWith(sourceRoot)) {
+      continue;
+    }
+    const to = partOf(resolved.slice(sourceRoot.length));
+    const allowed =
+      to === 'accounts'
+        ? hostCommandsMayImportOfAccounts
+        : to === 'db'
+          ? hostCommandsMayImportOfDb
+          : undefined;
+    if (allowed !== undefined && !allowed.some((file) => landsOn(resolved, file))) {
+      report(14, index, `a host command imports ${specifier}, past the host service`);
+    }
+  }
+  for (const match of text.matchAll(statementInCommandPattern)) {
+    report(14, match.index, `a host command holds "${match[0]}"`);
   }
 }
 

@@ -5,14 +5,18 @@ import {
   actorFile,
   apiPackageName,
   applicationPool,
+  cliFilesOnTheDatabaseItself,
   errorClassesIn,
   errorsFile,
   findSourceViolations,
+  hostCommandsMayImportOfAccounts,
+  hostCommandsMayImportOfDb,
   hostContextFile,
   mayCastToAppPool,
   mayHoldOrganisationSetting,
   mayNameCheckWithinSlot,
   mayNameHostOrganisationSource,
+  mayNameInsertInvitedAccount,
   mayNameMakeActor,
   mayNameMintOrganisationRef,
   mayNameOpenHostContext,
@@ -322,9 +326,10 @@ describe('findSourceViolations, on the directions (rule 1)', () => {
   );
 
   it.each(pairs)('$from importing $to: allowed $allowed', ({ from, to, allowed }) => {
-    expect(rulesBroken(file(fileOf(from), importing(pathTo(from, to))))).toEqual(
-      allowed ? [] : [1],
-    );
+    // Rule 14 narrows what a file of cli may import of db and accounts, and has its own cases.
+    const broken = rulesBroken(file(fileOf(from), importing(pathTo(from, to))));
+
+    expect(broken.filter((rule) => rule !== 14)).toEqual(allowed ? [] : [1]);
   });
 
   it.each(modules)('reports nothing for %s importing a file of its own', (module) => {
@@ -915,11 +920,10 @@ describe('findSourceViolations, on opening a host context (rule 11)', () => {
 });
 
 describe('findSourceViolations, on naming an organisation under a host context (rule 13)', () => {
-  it('lets db/host-context.ts, accounts/host.service.ts and the files under cli name hostOrganisationSource, and no other file', () => {
+  it('lets db/host-context.ts and accounts/host.service.ts name hostOrganisationSource, and no other file', () => {
     expect(mayNameHostOrganisationSource).toEqual([
       'db/host-context.ts',
       'accounts/host.service.ts',
-      'cli/',
     ]);
   });
 
@@ -945,25 +949,26 @@ describe('findSourceViolations, on naming an organisation under a host context (
       'db/identity.ts',
       'http/routes.ts',
       'server.ts',
+      // A command holds no organisation's id to name.
+      'cli/setup.ts',
+      'cli/owner-recovery.ts',
     ]) {
       expect(rulesBroken(file(path, text)), path).toEqual([13]);
     }
   });
 
-  it.each([
-    'db/host-context.ts',
-    'accounts/host.service.ts',
-    'cli/setup.ts',
-    'cli/owner-recovery.ts',
-  ])('reports nothing for hostOrganisationSource in %s', (path) => {
-    const text = [
-      "import { hostOrganisationSource } from '../db/host-context.ts';",
-      'export async function hostOrganisationSource(context: HostContext, id: string) {',
-      'const source = await hostOrganisationSource(ctx, inserted.id);',
-    ].join('\n');
+  it.each(['db/host-context.ts', 'accounts/host.service.ts'])(
+    'reports nothing for hostOrganisationSource in %s',
+    (path) => {
+      const text = [
+        "import { hostOrganisationSource } from '../db/host-context.ts';",
+        'export async function hostOrganisationSource(context: HostContext, id: string) {',
+        'const source = await hostOrganisationSource(ctx, inserted.id);',
+      ].join('\n');
 
-    expect(rulesBroken(file(path, text))).toEqual([]);
-  });
+      expect(rulesBroken(file(path, text))).toEqual([]);
+    },
+  );
 
   it('reports nothing for a longer name, or for the source helper of test support', () => {
     const text = [
@@ -972,6 +977,123 @@ describe('findSourceViolations, on naming an organisation under a host context (
     ].join('\n');
 
     expect(rulesBroken(file('accounts/invitations.service.ts', text))).toEqual([]);
+  });
+});
+
+describe('findSourceViolations, on what a host command reaches (rule 14)', () => {
+  const commands = [
+    'cli/setup.ts',
+    'cli/owner-recovery.ts',
+    'cli/command-io.ts',
+    'cli/host-commands.ts',
+    'cli/a-later-command.ts',
+  ];
+
+  it('lets a host command import of accounts the host service alone, and of db the host context and the owner pool; the migration command is the one file of cli on the database itself', () => {
+    expect(hostCommandsMayImportOfAccounts).toEqual(['accounts/host.service.ts']);
+    expect(hostCommandsMayImportOfDb).toEqual(['db/host-context.ts', 'db/owner-pool.ts']);
+    expect(cliFilesOnTheDatabaseItself).toEqual(['cli/migrate.ts']);
+  });
+
+  it.each([
+    ['a data file of accounts', importing('../accounts/accounts.data.ts')],
+    ['another service of accounts', importing('../accounts/invitations.service.ts')],
+    ['the database object', importing('../db/database.ts')],
+    ['the attempt store', importing('../db/attempts.ts')],
+    ['the tables', importing('../db/schema.ts')],
+    ['the database driver', importing('pg')],
+    ['the query builder', importing('drizzle-orm')],
+    ['a part of the query builder', importing('drizzle-orm/node-postgres')],
+    ['a statement sent on a pool', 'await ownerPool.query(statement);'],
+    ['a statement written out', 'const one = sql`select 1`;'],
+    ['the transaction of the host context', 'await ctx.tx.execute(statement);'],
+  ])('reports %s in a host command', (_what, text) => {
+    for (const path of commands) {
+      expect(rulesBroken(file(path, text)), path).toEqual([14]);
+    }
+  });
+
+  it.each([
+    ['the host service', importing('../accounts/host.service.ts')],
+    ['the host context', importing('../db/host-context.ts')],
+    ['the owner pool', importing('../db/owner-pool.ts')],
+    ['the mailer', importing('../mail/mailer.ts')],
+    [
+      'the settings, the clock, the log and the errors',
+      ['../config.ts', '../clock.ts', '../log.ts', '../errors.ts'].map(importing).join('\n'),
+    ],
+    ['another file of cli', importing('./command-io.ts')],
+    ['a package that is no database library', importing('node:util')],
+  ])('reports nothing for a host command importing %s', (_what, text) => {
+    for (const path of commands) {
+      expect(rulesBroken(file(path, text)), path).toEqual([]);
+    }
+  });
+
+  it('leaves the migration command, the test files of cli and every file outside cli as they were', () => {
+    const text = [
+      importing('pg'),
+      importing('../db/schema.ts'),
+      'await client.query(statement);',
+      'await ctx.tx.execute(statement);',
+    ].join('\n');
+
+    expect(rulesBroken(file('cli/migrate.ts', text))).toEqual([]);
+    expect(rulesBroken(file('cli/setup.int.test.ts', text))).toEqual([]);
+    expect(
+      rulesBroken(
+        file(
+          'accounts/host.service.ts',
+          [importing('./accounts.data.ts'), 'const rows = await ctx.tx.select();'].join('\n'),
+        ),
+      ),
+    ).toEqual([]);
+  });
+});
+
+describe('findSourceViolations, on inserting an account (rule 15)', () => {
+  it('lets accounts/accounts.data.ts and accounts/invitations.service.ts name insertInvitedAccount, and no other file', () => {
+    expect(mayNameInsertInvitedAccount).toEqual([
+      'accounts/accounts.data.ts',
+      'accounts/invitations.service.ts',
+    ]);
+  });
+
+  it.each([
+    ['the name insertInvitedAccount', 'await insertInvitedAccount(ctx, organisationId, account);'],
+    [
+      'insertInvitedAccount reached through a namespace',
+      'await data.insertInvitedAccount(ctx, organisationId, account);',
+    ],
+  ])('reports %s outside those files', (_what, text) => {
+    for (const path of [
+      'accounts/host.service.ts',
+      'accounts/sign-in.service.ts',
+      'accounts/organisations.data.ts',
+      'cli/setup.ts',
+      'http/routes.ts',
+      'server.ts',
+    ]) {
+      expect(rulesBroken(file(path, text)), path).toEqual([15]);
+    }
+  });
+
+  it.each(['accounts/accounts.data.ts', 'accounts/invitations.service.ts'])(
+    'reports nothing for insertInvitedAccount in %s',
+    (path) => {
+      const text = [
+        'export async function insertInvitedAccount(ctx: Context, id: string) {',
+        'const { id } = await insertInvitedAccount(ctx, organisationId, account);',
+      ].join('\n');
+
+      expect(rulesBroken(file(path, text))).toEqual([]);
+    },
+  );
+
+  it('reports nothing for a longer name', () => {
+    expect(
+      rulesBroken(file('accounts/host.service.ts', 'function insertInvitedAccounts() {}')),
+    ).toEqual([]);
   });
 });
 
@@ -1065,6 +1187,8 @@ describe('findSourceViolations, on test files', () => {
     ['openHostContext (rule 11)', 'await openHostContext(workerOwnerPool(), run);'],
     ['as HostContext (rule 11)', 'return value as HostContext;'],
     ['hostOrganisationSource (rule 13)', 'const source = await hostOrganisationSource(ctx, id);'],
+    ['a statement in a test of a host command (rule 14)', 'await ctx.tx.execute(statement);'],
+    ['insertInvitedAccount (rule 15)', 'await insertInvitedAccount(ctx, id, account);'],
     ['checkWithinSlot (rule 12)', "import { checkWithinSlot } from '../accounts/passwords.ts';"],
     ['the hashing library (rule 12)', "import { verify } from '@node-rs/argon2';"],
     ['passwordSlots (rule 12)', 'expect(passwordSlots.inUse).toBe(4);'],

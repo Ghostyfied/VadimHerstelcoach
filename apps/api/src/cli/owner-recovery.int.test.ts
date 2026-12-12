@@ -15,6 +15,7 @@ import {
   type Organisation,
 } from '../../test-support/factories.ts';
 import {
+  type CommandRun,
   commandPublicBaseUrl,
   commandSettings,
   runCommand,
@@ -273,6 +274,9 @@ describe('pnpm cli owner-recovery, for an invited owner', { timeout: 30_000 }, (
   });
 });
 
+const resetLine =
+  "Reset the owner's second step and ended their sessions. Their next sign-in sends a setup link by email; if none arrives, one was made in the last 5 minutes: sign in again after that.";
+
 describe('pnpm cli owner-recovery, for an active owner', { timeout: 30_000 }, () => {
   it("resets the second step, ends every session and setup link, clears the address's failed attempts, sends nothing, prints two lines and exits with 0", async () => {
     const { organisation, owner, colleague } = await organisationWithOwner('Praktijk Een', {
@@ -289,8 +293,7 @@ describe('pnpm cli owner-recovery, for an active owner', { timeout: 30_000 }, ()
 
     expect(run).toEqual({
       status: 0,
-      stdout:
-        "Reset the owner's second step and ended their sessions; their next sign-in sends a setup link.\nCleared the failed sign-in attempts for the owner's address.\n",
+      stdout: `${resetLine}\nCleared the failed sign-in attempts for the owner's address.\n`,
       stderr: '',
     });
     const after = await rowsOf(organisation);
@@ -349,6 +352,55 @@ describe('pnpm cli owner-recovery, for an active owner', { timeout: 30_000 }, ()
   });
 });
 
+describe('pnpm cli owner-recovery, when the failed attempts cannot be cleared', {
+  timeout: 30_000,
+}, () => {
+  it('says so by class and code, exits with 1 and leaves the reset standing; run again, it clears them', async () => {
+    const { organisation, owner } = await organisationWithOwner('Praktijk Een', {
+      email: 'olga@example.test',
+      secondStep: { secret, confirmedAt: longAgo },
+    });
+    await recordAttempts('olga@example.test');
+    const pool = workerOwnerPool();
+    // A rule added for this test alone, and dropped first in case a stopped run left it behind:
+    // no failed attempt can be removed while it stands.
+    const dropRule = async (): Promise<void> => {
+      await pool.query('drop trigger if exists test_no_clearing on sign_in_attempts');
+      await pool.query('drop function if exists test_no_clearing()');
+    };
+    await dropRule();
+    await pool.query(
+      "create function test_no_clearing() returns trigger language plpgsql as $$ begin raise exception 'marker text of the test rule'; end $$",
+    );
+    await pool.query(
+      'create trigger test_no_clearing before delete on sign_in_attempts for each row execute function test_no_clearing()',
+    );
+    let failed: CommandRun;
+    try {
+      failed = await runCommand(['owner-recovery'], commandSettings(newOutbox()));
+    } finally {
+      await dropRule();
+    }
+
+    expect(failed).toEqual({
+      status: 1,
+      stdout: `${resetLine}\n`,
+      stderr:
+        'Failed sign-in attempts not cleared (DatabaseError, code P0001); the reset stands. They lapse within 15 minutes; run owner-recovery again only while the owner has not signed in since, as it resets the second step again.\n',
+    });
+    expectNoneOf(failed.stdout + failed.stderr, ['marker text', 'olga@', 'Olga']);
+    expect(
+      (await ownerRows('accounts', organisation)).find((row) => row.id === owner.id),
+    ).toMatchObject({ second_step_secret: null, second_step_confirmed_at: null });
+    expect(await attemptsFor('olga@example.test', addressHashKey)).toHaveLength(1);
+
+    const again = await runCommand(['owner-recovery'], commandSettings(newOutbox()));
+
+    expect(again.status).toBe(0);
+    expect(await attemptsFor('olga@example.test', addressHashKey)).toEqual([]);
+  });
+});
+
 describe('pnpm cli owner-recovery, refusing', { timeout: 30_000 }, () => {
   it('refuses when no organisation exists', async () => {
     const run = await runCommand(['owner-recovery'], commandSettings(newOutbox()));
@@ -389,7 +441,8 @@ describe('pnpm cli owner-recovery, refusing', { timeout: 30_000 }, () => {
     },
   );
 
-  it.each(['withdrawn', 'deactivated'] as const)(
+  // Each state that is refused is the service's to show; here, what the command says of one.
+  it.each(['deactivated'] as const)(
     'refuses an owner who is %s, and changes nothing',
     async (state) => {
       const { organisation, owner } = await organisationWithOwner('Praktijk Een', { state });

@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -7,24 +6,14 @@ import { captureLog } from '../../test-support/log-capture.ts';
 import { readOutbox } from '../../test-support/outbox.ts';
 import { newToken } from '../access/tokens.ts';
 import type { HostContext } from '../db/host-context.ts';
-import {
-  type AppError,
-  ConflictError,
-  EmailUnavailableError,
-  InvalidInputError,
-  NotFoundError,
-} from '../errors.ts';
 import { fileMailer } from '../mail/mailer.ts';
 import { buildEmail } from '../mail/templates.ts';
 import {
   createOrganisationWithOwner,
-  type HostRefusal,
-  hostRefusalOf,
   recoverOwner,
   type SetupInput,
   sendOwnerInvitation,
 } from './host.service.ts';
-import { addressRefused, nameRefused } from './invitations.service.ts';
 
 const clock = { now: () => new Date('2026-12-12T09:00:00.000Z') };
 
@@ -59,51 +48,6 @@ describe('the host services, given what is not a host context', () => {
     await expect(recoverOwner(pretender(), {}, clock)).rejects.toThrow(
       'The host services run only under a host context.',
     );
-  });
-});
-
-describe('host.service.ts, read as text', () => {
-  const text = readFileSync(join(import.meta.dirname, 'host.service.ts'), 'utf8');
-
-  it('makes the owner through createInvitedOwner, and writes no account itself', () => {
-    expect(text).toMatch(/\bcreateInvitedOwner\(/);
-    for (const other of ['insertInvitedAccount', 'createInvitedAccount', '.insert(', 'accounts)']) {
-      expect(text).not.toContain(other);
-    }
-  });
-});
-
-describe('hostRefusalOf', () => {
-  // Each refusal the two commands must say in their own words, made as the services make it.
-  const cases: readonly (readonly [HostRefusal, AppError])[] = [
-    ['organisation-exists', new ConflictError('An organisation already exists.')],
-    ['no-organisation', new ConflictError('No organisation exists.')],
-    ['several-organisations', new ConflictError('More than one organisation exists.')],
-    ['owner-not-recoverable', new ConflictError('The owner is neither invited nor active.')],
-    [
-      'active-owner-address',
-      new ConflictError("An active owner's address is not corrected by a recovery."),
-    ],
-    ['address-refused', new InvalidInputError(addressRefused)],
-    ['name-refused', new InvalidInputError(nameRefused)],
-    ['address-unavailable', new EmailUnavailableError('The address is not available.')],
-  ];
-
-  it.each(cases)('names %s', (refusal, error) => {
-    expect(hostRefusalOf(error)).toBe(refusal);
-  });
-
-  it.each([
-    [
-      'a conflict with another text',
-      new ConflictError('Only an invited account is sent a new invitation.'),
-    ],
-    ['an invalid input with another text', new InvalidInputError('Something else.')],
-    ['another class with a known text', new NotFoundError('No organisation exists.')],
-    ['a plain error with a known text', new Error('An organisation already exists.')],
-    ['a value that is no error', 'An organisation already exists.'],
-  ])('names nothing for %s', (_what, error) => {
-    expect(hostRefusalOf(error)).toBeUndefined();
   });
 });
 

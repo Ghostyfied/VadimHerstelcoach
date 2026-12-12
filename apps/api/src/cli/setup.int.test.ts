@@ -2,7 +2,12 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { ownerRows, workerOwnerPool } from '../../test-support/databases.ts';
+import {
+  inHostContext,
+  ownerRows,
+  untilALockIsAwaited,
+  workerOwnerPool,
+} from '../../test-support/databases.ts';
 import { makeAccount, makeOrganisation } from '../../test-support/factories.ts';
 import {
   commandPublicBaseUrl,
@@ -204,19 +209,24 @@ describe('pnpm cli setup', { timeout: 30_000 }, () => {
     expect(await readOutbox(outbox)).toEqual([]);
   });
 
-  it('makes one organisation when two runs start at once', async () => {
+  it('makes one organisation when two runs start at once: each waits for the host lock, and the second finds what the first made', async () => {
     const outbox = newOutbox();
+    let settled = false;
+    const start = (org: string, email: string) =>
+      runCommand(setupArgs({ org, email }), commandSettings(outbox)).finally(() => {
+        settled = true;
+      });
 
-    const runs = await Promise.all([
-      runCommand(
-        setupArgs({ org: 'Praktijk Een', email: 'een@example.test' }),
-        commandSettings(outbox),
-      ),
-      runCommand(
-        setupArgs({ org: 'Praktijk Twee', email: 'twee@example.test' }),
-        commandSettings(outbox),
-      ),
-    ]);
+    // The test holds the host lock until both runs wait for it, so that neither goes on alone.
+    const started = await inHostContext(async () => {
+      const both = [
+        start('Praktijk Een', 'een@example.test'),
+        start('Praktijk Twee', 'twee@example.test'),
+      ];
+      await untilALockIsAwaited(() => settled, 2);
+      return both;
+    });
+    const runs = await Promise.all(started);
 
     expect(runs.map((run) => run.status).sort()).toEqual([0, 1]);
     expect(runs.find((run) => run.status === 1)?.stderr).toBe(
@@ -227,13 +237,8 @@ describe('pnpm cli setup', { timeout: 30_000 }, () => {
     expect(await readOutbox(outbox)).toHaveLength(1);
   });
 
-  it.each([
-    ['a letter outside ASCII', 'olgä@example.test'],
-    ['a host of numbers', 'olga@192.168.20.1'],
-    ['a dot at the end of the host', 'olga@example.test.'],
-    ['a host that is no host name', 'olga@exa_mple.test'],
-    ['two dots in a row', 'olga..eigenaar@example.test'],
-  ])(
+  // Which addresses and names are refused is the service's to show; here, what the command says.
+  it.each([['a letter outside ASCII', 'olgä@example.test']])(
     'refuses an address with %s, says the address was refused without repeating it, and keeps nothing',
     async (_what, email) => {
       const outbox = newOutbox();
@@ -252,11 +257,7 @@ describe('pnpm cli setup', { timeout: 30_000 }, () => {
     },
   );
 
-  it.each([
-    ['without a letter or digit', '-- ..'],
-    ['of 101 characters', `Olga${'a'.repeat(97)}`],
-    ['with a direction character', 'Olga‮Eigenaar'],
-  ])(
+  it.each([['without a letter or digit', '.. ..']])(
     'refuses a name %s, says the name was refused without repeating it, and keeps nothing',
     async (_what, name) => {
       const outbox = newOutbox();
@@ -273,6 +274,19 @@ describe('pnpm cli setup', { timeout: 30_000 }, () => {
       expect(await rowCounts()).toEqual({});
     },
   );
+
+  it("refuses an organisation's name without a letter or digit, says which name was refused without repeating it, and keeps nothing", async () => {
+    const run = await runCommand(setupArgs({ org: '.. ..' }), commandSettings(newOutbox()));
+
+    expect(run).toEqual({
+      status: 1,
+      stdout: '',
+      stderr:
+        "Nothing changed: the organisation's name was refused: it must hold a letter or digit, and at most 100 characters with no line breaks or control characters.\n",
+    });
+    expectNoneOf(run.stderr, secretsAnd('olga@', 'Olga'));
+    expect(await rowCounts()).toEqual({});
+  });
 
   it.each([
     ['a role label outside the three', setupArgs({ role: 'chiropractor' })],
@@ -297,6 +311,10 @@ describe('pnpm cli setup', { timeout: 30_000 }, () => {
   it("prints of a refusal by a table's rule its class and code alone, without the address or the name the statement held, and keeps no organisation", async () => {
     // A rule the services cannot know of, added for this test alone: the owner's insert fails as
     // it would on the one-owner rule, and the database's error carries the statement's values.
+    // Dropped first as well, in case a run that was stopped left it behind.
+    await workerOwnerPool().query(
+      'alter table accounts drop constraint if exists accounts_test_refusal',
+    );
     await workerOwnerPool().query(
       "alter table accounts add constraint accounts_test_refusal check (email <> 'olga@example.test') not valid",
     );

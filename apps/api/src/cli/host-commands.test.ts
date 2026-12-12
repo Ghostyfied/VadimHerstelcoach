@@ -1,8 +1,11 @@
-import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { collectOutput } from '../../test-support/command-output.ts';
+import { E2E_APP_ENV, localServerSettings } from '../../test-support/local-settings.ts';
+import { neverAnsweringListener } from '../../test-support/test-servers.ts';
 import { runHostCommand } from './host-commands.ts';
 
 const usage = [
@@ -11,6 +14,9 @@ const usage = [
 ];
 
 const entry = join(import.meta.dirname, 'host-commands.ts');
+const throwOnSignal = pathToFileURL(
+  join(import.meta.dirname, '..', '..', 'test-support', 'throw-on-signal.preload.ts'),
+).href;
 
 describe('runHostCommand', () => {
   it.each([
@@ -65,48 +71,55 @@ describe('the entry file, started as a process', () => {
   });
 });
 
-describe('the host commands, read as text', () => {
-  const files = ['host-commands.ts', 'setup.ts', 'owner-recovery.ts', 'command-io.ts'];
-  // What the commands may import from the server's source: the host service, which reaches the
-  // database through the data files it calls; the context and the pool it runs on; the settings,
-  // the mailer they choose, the clock, the log's helpers and the error classes; and each other.
-  const allowed = new Set([
-    '../accounts/host.service.ts',
-    '../db/host-context.ts',
-    '../db/owner-pool.ts',
-    '../config.ts',
-    '../mail/mailer.ts',
-    '../clock.ts',
-    '../log.ts',
-    '../errors.ts',
-    './setup.ts',
-    './owner-recovery.ts',
-    './command-io.ts',
-  ]);
+describe('the entry file, when an error is thrown where nothing catches it', () => {
+  it.each([
+    ['thrown', 'exception'],
+    ['rejected', 'rejection'],
+  ])(
+    'prints the class of an error that is %s, never its message, and exits with 1',
+    async (_how, how) => {
+      const marker = `MARKER-UNCAUGHT-${how}-3d9e`;
+      let connected = (): void => {};
+      const reached = new Promise<void>((resolve) => {
+        connected = resolve;
+      });
+      // A database that takes the connection and never answers: the command waits on it.
+      const database = await neverAnsweringListener(connected);
+      // The real entry file, with a preload that throws when it is signalled.
+      const child = spawn(process.execPath, ['--import', throwOnSignal, entry, 'owner-recovery'], {
+        env: {
+          APP_ENV: E2E_APP_ENV,
+          MIGRATION_DATABASE_URL: database.url,
+          PUBLIC_BASE_URL: 'http://localhost:5173',
+          ...localServerSettings(join(tmpdir(), 'not-used')),
+          THROW_ON_SIGNAL: how,
+          THROW_MARKER: marker,
+        },
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
+      let stdout = '';
+      let stderr = '';
+      child.stdout.setEncoding('utf8').on('data', (chunk: string) => {
+        stdout += chunk;
+      });
+      child.stderr.setEncoding('utf8').on('data', (chunk: string) => {
+        stderr += chunk;
+      });
+      const exited = new Promise<number | null>((resolve) => {
+        child.on('close', resolve);
+      });
+      try {
+        await Promise.race([reached, exited]);
+        child.kill('SIGUSR2');
 
-  it.each(files)(
-    '%s imports nothing of the server beyond that, and no database library',
-    (name) => {
-      const text = readFileSync(join(import.meta.dirname, name), 'utf8');
-      const imported = [...text.matchAll(/\bfrom\s+'([^']+)'/g)].map((match) => match[1] ?? '');
-
-      expect(imported.filter((module) => module.startsWith('.') && !allowed.has(module))).toEqual(
-        [],
-      );
-      expect(imported.filter((module) => /^(?:pg|drizzle-orm)(?:\/|$)/.test(module))).toEqual([]);
-      expect(text).not.toMatch(/\bsql`|\.query\(|\.tx\b/);
+        expect(await exited).toBe(1);
+      } finally {
+        child.kill();
+        await database.close();
+      }
+      expect(stderr).toBe('Failed with MarkerCarryingError.\n');
+      expect(stdout).toBe('');
+      expect(stdout + stderr).not.toContain(marker);
     },
   );
-
-  it('the commands open the host context and hand it to the host service, which alone holds the steps', () => {
-    for (const [name, service] of [
-      ['setup.ts', 'createOrganisationWithOwner'],
-      ['owner-recovery.ts', 'recoverOwner'],
-    ]) {
-      const text = readFileSync(join(import.meta.dirname, name ?? ''), 'utf8');
-      expect(text, name).toMatch(
-        new RegExp(`openHostContext\\(ownerPool, \\(ctx\\) =>\\s*${service}\\(ctx, `),
-      );
-    }
-  });
 });

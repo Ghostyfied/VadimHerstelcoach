@@ -19,13 +19,22 @@ import {
 } from '../../test-support/factories.ts';
 import { tokenHash } from '../access/tokens.ts';
 import { createAttemptStore } from '../db/attempts.ts';
+import { AppError, EmailUnavailableError } from '../errors.ts';
+import { errorClass } from '../log.ts';
 import { addressHash } from './hashing.ts';
 import {
+  activeOwnerAddress,
+  addressRefused,
   clearOwnerAttempts,
   createOrganisationWithOwner,
-  hostRefusalOf,
+  nameRefused,
+  noOrganisation,
+  organisationExists,
+  organisationNameRefused,
+  ownerNotRecoverable,
   recoverOwner,
   type SetupInput,
+  severalOrganisations,
 } from './host.service.ts';
 
 const moment = new Date('2026-12-12T09:00:00.000Z');
@@ -59,11 +68,19 @@ async function rowsOf(organisation: { readonly id: string }): Promise<Rows> {
   };
 }
 
-/** The refusal the promise rejects with, as `hostRefusalOf` names it. */
-async function refusalOf(work: Promise<unknown>): Promise<string | undefined> {
+/**
+ * The refusal the promise rejects with: the fixed text of a refusal of the services, by which a
+ * command tells them apart — or its code, for an address an account already has.
+ */
+async function refusalOf(work: Promise<unknown>): Promise<string> {
   return work.then(
     () => 'done',
-    (error: unknown) => hostRefusalOf(error) ?? `unnamed ${String(error)}`,
+    (error: unknown) => {
+      if (error instanceof EmailUnavailableError) {
+        return error.code;
+      }
+      return error instanceof AppError ? error.message : `no refusal: ${errorClass(error)}`;
+    },
   );
 }
 
@@ -120,7 +137,7 @@ describe('createOrganisationWithOwner', () => {
       inHostContext((ctx) => createOrganisationWithOwner(ctx, setup(), testClock(moment))),
     );
 
-    expect(refusal).toBe('organisation-exists');
+    expect(refusal).toBe(organisationExists);
     expect({ organisations: await allOrganisations(), rows: await rowsOf(existing) }).toEqual(
       before,
     );
@@ -136,7 +153,7 @@ describe('createOrganisationWithOwner', () => {
       inHostContext((ctx) => createOrganisationWithOwner(ctx, setup(email), testClock(moment))),
     );
 
-    expect(refusal).toBe('address-refused');
+    expect(refusal).toBe(addressRefused);
     expect(await allOrganisations()).toEqual([]);
   });
 
@@ -152,13 +169,33 @@ describe('createOrganisationWithOwner', () => {
       ),
     );
 
-    expect(refusal).toBe('name-refused');
+    expect(refusal).toBe(nameRefused);
+    expect(await allOrganisations()).toEqual([]);
+  });
+
+  it.each([
+    ['without a letter or digit', '.. ..'],
+    ['that is blank', '   '],
+    ['of 101 characters', 'a'.repeat(101)],
+    ['with a line break', 'Praktijk\nEen'],
+  ])("refuses an organisation's name %s, before anything is read or made", async (_what, name) => {
+    const refusal = await refusalOf(
+      inHostContext((ctx) =>
+        createOrganisationWithOwner(ctx, { ...setup(), organisationName: name }, testClock(moment)),
+      ),
+    );
+
+    expect(refusal).toBe(organisationNameRefused);
     expect(await allOrganisations()).toEqual([]);
   });
 
   it('passes on a refusal of the owner by a rule of the table, and keeps no organisation', async () => {
     // A rule the services cannot know of, added for this test alone: the owner's insert fails as
     // it would on the one-owner rule, after the organisation was inserted.
+    // Dropped first as well, in case a run that was stopped left it behind.
+    await workerOwnerPool().query(
+      'alter table accounts drop constraint if exists accounts_test_refusal',
+    );
     await workerOwnerPool().query(
       "alter table accounts add constraint accounts_test_refusal check (email <> 'olga@example.test') not valid",
     );
@@ -169,7 +206,7 @@ describe('createOrganisationWithOwner', () => {
 
       await expect(outcome).rejects.toSatisfy(
         (error: unknown) =>
-          hostRefusalOf(error) === undefined &&
+          !(error instanceof AppError) &&
           error instanceof Error &&
           (error.cause as { code?: unknown } | undefined)?.code === '23514',
       );
@@ -281,8 +318,8 @@ describe('recoverOwner, for an invited owner', () => {
   });
 
   it.each([
-    ['an address the service refuses', 'olgä@example.test', 'address-refused'],
-    ["the colleague's address", 'colleague', 'address-unavailable'],
+    ['an address the service refuses', 'olgä@example.test', addressRefused],
+    ["the colleague's address", 'colleague', 'email_unavailable'],
   ])('refuses %s as the corrected address, and changes nothing', async (_what, email, named) => {
     const { organisation, owner, colleague } = await organisationWithOwner('Praktijk Een', {
       state: 'invited',
@@ -357,7 +394,7 @@ describe('recoverOwner, for an active owner', () => {
       ),
     );
 
-    expect(refusal).toBe('active-owner-address');
+    expect(refusal).toBe(activeOwnerAddress);
     expect(await rowsOf(organisation)).toEqual(before);
   });
 });
@@ -365,7 +402,7 @@ describe('recoverOwner, for an active owner', () => {
 describe('recoverOwner, refusing', () => {
   it('refuses when no organisation exists', async () => {
     expect(await refusalOf(inHostContext((ctx) => recoverOwner(ctx, {}, testClock(moment))))).toBe(
-      'no-organisation',
+      noOrganisation,
     );
   });
 
@@ -384,7 +421,7 @@ describe('recoverOwner, refusing', () => {
         inHostContext((ctx) => recoverOwner(ctx, {}, testClock(moment))),
       );
 
-      expect(refusal).toBe('several-organisations');
+      expect(refusal).toBe(severalOrganisations);
       expect([await rowsOf(one.organisation), await rowsOf(two.organisation)]).toEqual(before);
     },
   );
@@ -400,7 +437,7 @@ describe('recoverOwner, refusing', () => {
         inHostContext((ctx) => recoverOwner(ctx, {}, testClock(moment))),
       );
 
-      expect(refusal).toBe('owner-not-recoverable');
+      expect(refusal).toBe(ownerNotRecoverable);
       expect(await rowsOf(organisation)).toEqual(before);
     },
   );
@@ -418,7 +455,7 @@ describe('recoverOwner, refusing', () => {
       inHostContext((ctx) => recoverOwner(ctx, {}, testClock(moment))),
     );
 
-    expect(refusal).toBe('owner-not-recoverable');
+    expect(refusal).toBe(ownerNotRecoverable);
     expect(await rowsOf(organisation)).toEqual(before);
   });
 });

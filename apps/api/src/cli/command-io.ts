@@ -1,7 +1,16 @@
 import { parseArgs } from 'node:util';
-import { type HostRefusal, hostRefusalOf } from '../accounts/host.service.ts';
+import {
+  activeOwnerAddress,
+  addressRefused,
+  nameRefused,
+  noOrganisation,
+  organisationExists,
+  organisationNameRefused,
+  ownerNotRecoverable,
+  severalOrganisations,
+} from '../accounts/host.service.ts';
 import { type HostConfig, loadHostConfig } from '../config.ts';
-import { AppError } from '../errors.ts';
+import { AppError, EmailUnavailableError } from '../errors.ts';
 import { errorClass, errorCode, type Log, type LogEntry } from '../log.ts';
 
 /** Where a command writes its lines: what it did, and what went wrong. */
@@ -85,24 +94,38 @@ export function hostSettings(
   }
 }
 
-// What a command says of each refusal: what typed text was refused, never the text itself.
-const refusals: Readonly<Record<HostRefusal, string>> = {
-  'organisation-exists': 'an organisation already exists, so setup has been run before.',
-  'no-organisation': 'no organisation exists; run setup first.',
-  'several-organisations':
+// What a command says of each refusal of the host services, by the refusal's fixed text: which
+// typed text was refused, never the text itself. A refusal that is not listed is named by its
+// code alone.
+const refusals: ReadonlyMap<string, string> = new Map([
+  [organisationExists, 'an organisation already exists, so setup has been run before.'],
+  [noOrganisation, 'no organisation exists; run setup first.'],
+  [
+    severalOrganisations,
     'more than one organisation exists, so it is not clear whose owner to recover.',
-  'owner-not-recoverable': "the organisation's owner is neither invited nor active.",
-  'active-owner-address':
+  ],
+  [ownerNotRecoverable, "the organisation's owner is neither invited nor active."],
+  [
+    activeOwnerAddress,
     'the owner has set a password, so their email address cannot be corrected here.',
-  'address-refused':
+  ],
+  [
+    addressRefused,
     'the email address was refused: it must be one plain address in ASCII, on a domain such as example.org.',
-  'name-refused':
+  ],
+  [
+    nameRefused,
     "the owner's name was refused: it must hold a letter or digit, and at most 100 characters with no line breaks or control characters.",
-  'address-unavailable': 'that email address cannot be used: an account already has it.',
-};
+  ],
+  [
+    organisationNameRefused,
+    "the organisation's name was refused: it must hold a letter or digit, and at most 100 characters with no line breaks or control characters.",
+  ],
+]);
+const addressUnavailable = 'that email address cannot be used: an account already has it.';
 
 /** The class of `error` and its short code, or that of the error it wraps; never its message. */
-function classAndCode(error: unknown): string {
+export function classAndCode(error: unknown): string {
   const code = errorCode(error) ?? (error instanceof Error ? errorCode(error.cause) : undefined);
   return code === undefined ? errorClass(error) : `${errorClass(error)}, code ${code}`;
 }
@@ -113,19 +136,14 @@ function classAndCode(error: unknown): string {
  * since a database error's message, cause and detail can hold the statement's values.
  */
 export function failureLine(error: unknown): string {
-  const refusal = hostRefusalOf(error);
-  if (refusal !== undefined) {
-    return `Nothing changed: ${refusals[refusal]}`;
+  if (error instanceof EmailUnavailableError) {
+    return `Nothing changed: ${addressUnavailable}`;
   }
   if (error instanceof AppError) {
-    return `Nothing changed: refused with ${error.code}.`;
+    const said = refusals.get(error.message);
+    return `Nothing changed: ${said ?? `refused with ${error.code}.`}`;
   }
   return `Failed with ${classAndCode(error)}.`;
-}
-
-/** What a step after the transaction failed with, as `failureLine` names it. */
-export function failureOf(error: unknown): string {
-  return classAndCode(error);
 }
 
 /**

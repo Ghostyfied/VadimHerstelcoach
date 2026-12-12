@@ -2,16 +2,15 @@ import type { Pool } from 'pg';
 import type { Clock } from '../clock.ts';
 import { createAttemptStore } from '../db/attempts.ts';
 import { type HostContext, hostOrganisationSource, isHostContext } from '../db/host-context.ts';
-import { ConflictError, EmailUnavailableError, InvalidInputError } from '../errors.ts';
+import { ConflictError, InvalidInputError } from '../errors.ts';
 import type { Mailer } from '../mail/mailer.ts';
 import { findOwner, lockAccount, type OwnerAccount } from './accounts.data.ts';
 import { addressHash } from './hashing.ts';
 import {
-  addressRefused,
   createInvitedOwner,
   type InvitedOwnerInput,
+  isStorableName,
   issueNewInvitation,
-  nameRefused,
 } from './invitations.service.ts';
 import { linkTo } from './links.ts';
 import { insertOrganisation, organisationIdsAtMostTwo } from './organisations.data.ts';
@@ -43,53 +42,17 @@ export type OwnerRecovery =
     }
   | { readonly done: 'second-step-reset'; readonly email: string };
 
-/** Each refusal of the host services that a command says in its own words. */
-export type HostRefusal =
-  | 'organisation-exists'
-  | 'no-organisation'
-  | 'several-organisations'
-  | 'owner-not-recoverable'
-  | 'active-owner-address'
-  | 'address-refused'
-  | 'name-refused'
-  | 'address-unavailable';
+// The fixed texts of the refusals a host command says in its own words: it tells them apart by
+// these, as it does the two of the invitation service, which are passed on here.
+export { addressRefused, nameRefused } from './invitations.service.ts';
+export const organisationExists = 'An organisation already exists.';
+export const noOrganisation = 'No organisation exists.';
+export const severalOrganisations = 'More than one organisation exists.';
+export const ownerNotRecoverable = 'The owner is neither invited nor active.';
+export const activeOwnerAddress = "An active owner's address is not corrected by a recovery.";
+export const organisationNameRefused = "The organisation's name is not valid.";
 
 const notAHostContext = 'The host services run only under a host context.';
-const organisationExists = 'An organisation already exists.';
-const noOrganisation = 'No organisation exists.';
-const severalOrganisations = 'More than one organisation exists.';
-const ownerNotRecoverable = 'The owner is neither invited nor active.';
-const activeOwnerAddress = "An active owner's address is not corrected by a recovery.";
-
-const conflicts: Readonly<Record<string, HostRefusal>> = {
-  [organisationExists]: 'organisation-exists',
-  [noOrganisation]: 'no-organisation',
-  [severalOrganisations]: 'several-organisations',
-  [ownerNotRecoverable]: 'owner-not-recoverable',
-  [activeOwnerAddress]: 'active-owner-address',
-};
-
-const invalidInputs: Readonly<Record<string, HostRefusal>> = {
-  [addressRefused]: 'address-refused',
-  [nameRefused]: 'name-refused',
-};
-
-/**
- * Which refusal of the host services `error` is, read from its class and its fixed text — the
- * two `invalid_input` refusals share a class and a code — or undefined for any other error.
- */
-export function hostRefusalOf(error: unknown): HostRefusal | undefined {
-  if (error instanceof EmailUnavailableError) {
-    return 'address-unavailable';
-  }
-  if (error instanceof ConflictError) {
-    return Object.hasOwn(conflicts, error.message) ? conflicts[error.message] : undefined;
-  }
-  if (error instanceof InvalidInputError) {
-    return Object.hasOwn(invalidInputs, error.message) ? invalidInputs[error.message] : undefined;
-  }
-  return undefined;
-}
 
 function refuseUnlessHostContext(ctx: HostContext): void {
   if (!isHostContext(ctx)) {
@@ -97,15 +60,11 @@ function refuseUnlessHostContext(ctx: HostContext): void {
   }
 }
 
-/** The organisation's owner as stored, who must be the account `accountId`. */
-async function ownerAsStored(
-  ctx: HostContext,
-  organisationId: string,
-  accountId: string,
-): Promise<OwnerAccount> {
+/** The organisation's owner as stored: the address in its one form, the name, the language. */
+async function ownerAsStored(ctx: HostContext, organisationId: string): Promise<OwnerAccount> {
   const owner = await findOwner(ctx, organisationId);
-  if (owner?.id !== accountId) {
-    throw new Error('The owner changed during the command.');
+  if (owner === null) {
+    throw new Error('The organisation has no owner.');
   }
   return owner;
 }
@@ -114,8 +73,9 @@ async function ownerAsStored(
  * Makes the first organisation and its owner, in the host context's one transaction, which the
  * host lock makes the only one running: refused when any organisation exists; otherwise the
  * organisation is inserted and its owner made by `createInvitedOwner`, the one way an owner is
- * made, with the source of the row just inserted. An address or a name the invitation service
- * refuses, and any failure of the database, end the transaction and keep nothing.
+ * made, with the source of the row just inserted. A name of the organisation that cannot be
+ * stored and shown, an address or a name the invitation service refuses, and any failure of the
+ * database, end the transaction and keep nothing.
  */
 export async function createOrganisationWithOwner(
   ctx: HostContext,
@@ -123,18 +83,22 @@ export async function createOrganisationWithOwner(
   clock: Clock,
 ): Promise<OwnerInvitation> {
   refuseUnlessHostContext(ctx);
+  if (!isStorableName(input.organisationName)) {
+    throw new InvalidInputError(organisationNameRefused);
+  }
   if ((await organisationIdsAtMostTwo(ctx)).length > 0) {
     throw new ConflictError(organisationExists);
   }
   const { id } = await insertOrganisation(ctx, input.organisationName);
-  const made = await createInvitedOwner(
+  const { token } = await createInvitedOwner(
     ctx,
     await hostOrganisationSource(ctx, id),
     input.owner,
     clock,
   );
-  const owner = await ownerAsStored(ctx, id, made.accountId);
-  return { to: owner.email, toName: owner.name, language: owner.language, token: made.token };
+  // Read back, since the address is stored in its one form and the email goes to that.
+  const owner = await ownerAsStored(ctx, id);
+  return { to: owner.email, toName: owner.name, language: owner.language, token };
 }
 
 /**
@@ -177,7 +141,8 @@ export async function recoverOwner(
       correctedEmail === undefined ? {} : { correctedEmail },
       clock,
     );
-    const owner = await ownerAsStored(ctx, organisationId, found.id);
+    // A corrected address is stored in its one form: the email goes to what was stored.
+    const owner = correctedEmail === undefined ? found : await ownerAsStored(ctx, organisationId);
     return {
       done: 'invitation',
       corrected: correctedEmail !== undefined,
@@ -191,8 +156,7 @@ export async function recoverOwner(
     throw new ConflictError(activeOwnerAddress);
   }
   await resetSecondStep(ctx, found.id, clock);
-  const owner = await ownerAsStored(ctx, organisationId, found.id);
-  return { done: 'second-step-reset', email: owner.email };
+  return { done: 'second-step-reset', email: found.email };
 }
 
 /**
