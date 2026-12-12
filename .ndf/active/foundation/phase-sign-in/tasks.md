@@ -494,13 +494,13 @@ check and the tests that need no database.
 **Status:** NOT STARTED
 **Class:** C3
 **Reviewers (declared):** tqg, pg, sc
-**Before dispatch:** the open question "How the browser tests of `sign-in` get their accounts and a database state of their own" (`open-questions.md`) is closed; closing it removes this line.
 **Files affected:**
 - `apps/web/src/session/session-provider.tsx`, `session/guards.tsx`, `layouts/signed-in-layout.tsx`, `screens/home/home-page.tsx`, `screens/sign-in/`, `screens/second-step/` and their tests (new); `screens/start/` (deleted)
 - `apps/web/src/api/api-client.ts`, `language/language-provider.tsx`, `router.tsx` and their tests (modified)
 - `apps/web/src/ui/button.tsx`, `ui/button.test.tsx` (modified: a `type`; `onClick` optional for a submit button); `apps/web/test-support/fake-api.ts` (modified: answers for the session, the signed-in person and the sign-in routes, each parsed with its shared schema); `apps/web/src/main.tsx` (modified: the session provider); `apps/web/src/screens/not-found/not-found-page.test.tsx` (modified: the start address sends a signed-out person to `/sign-in`)
 - `packages/shared/src/translations/nl.json`, `en.json` (modified)
-- `e2e/fixtures.ts` (modified: the outbox reader; the one expected `401` console line of `GET /api/auth/session` ignored), `e2e/sign-in.spec.ts` (new), `e2e/start-page.spec.ts` (deleted; its block "the shared fixture fails a test" moves to `e2e/fixtures.spec.ts` (new), run on the sign-in screen, and its test of the not-found page for an unknown address moves to `e2e/sign-in.spec.ts`), `e2e/look.spec.ts`, `e2e/language.spec.ts`, `e2e/built-files.spec.ts` (modified: the sign-in screen and its texts)
+- `apps/api/test-support/databases.ts` and its test (modified: `useBrowserTestDatabase()`, by which a Playwright process — and no Vitest worker — points the factories' owner pool at the browser-test database)
+- `e2e/prepare-database.ts` (modified: removes the emails earlier runs left in the browser tests' outbox, when it empties the database), `e2e/fixtures.ts` (modified: the outbox reader, which takes the newest email for a recipient; the factories' database, named before any factory is called, and their connections ended with the Playwright worker; the one expected `401` console line of `GET /api/auth/session` ignored), `e2e/sign-in.spec.ts` (new), `e2e/start-page.spec.ts` (deleted; its block "the shared fixture fails a test" moves to `e2e/fixtures.spec.ts` (new), run on the sign-in screen, and its test of the not-found page for an unknown address moves to `e2e/sign-in.spec.ts`), `e2e/look.spec.ts`, `e2e/language.spec.ts`, `e2e/built-files.spec.ts` (modified: the sign-in screen and its texts)
 
 **Acceptance criteria:**
 - `apiRequest` accepts `null` as the schema for a 202 or 204.
@@ -514,7 +514,7 @@ check and the tests that need no database.
   - Verification: rendered-output check — the recipe of that name in `.ndf/project/testing.md`, against `Herstelcoach-concept-v0.2.html` re-opened in Chromium at 1280 pixels wide.
 
 **Test plan:**
-- Component tests with the API answered by schema-checked fakes; browser tests with accounts made by the test-support factories. The start page, its browser test and the guards change together, because the guards take the start address over. After the rendered-output check, /implement records the run in `.ndf/project/testing.md` (Verification recipes); the implementer does not write that file.
+- Component tests with the API answered by schema-checked fakes; browser tests with accounts made by the test-support factories: each test makes an organisation and accounts of its own, counts and empties nothing of the whole database, and runs in parallel with the others (`design.md`, Browser tests' accounts and state). The start page, its browser test and the guards change together, because the guards take the start address over. After the rendered-output check, /implement records the run in `.ndf/project/testing.md` (Verification recipes); the implementer does not write that file.
 
 ---
 
@@ -523,11 +523,10 @@ check and the tests that need no database.
 **Status:** NOT STARTED
 **Class:** C3
 **Reviewers (declared):** tqg, pg, sc
-**Before dispatch:** the open question "How the browser tests of `sign-in` get their accounts and a database state of their own" (`open-questions.md`) is closed; closing it removes this line.
 **Files affected:**
 - `apps/web/src/screens/invitation/`, `screens/setup/`, `screens/setup-link/` and their tests (new)
 - `apps/web/src/router.tsx`, the two translation files (modified); `apps/web/package.json`, `pnpm-lock.yaml` (modified: `qrcode`, `@types/qrcode`)
-- `e2e/invitation.spec.ts`, `e2e/setup-link.spec.ts`, `e2e/run-cli.ts` (new: runs the setup command — `node` on the entry file `apps/api/src/cli/host-commands.ts`, with every setting passed by the runner itself, as the note from Task 18 in `open-questions.md` has it — against the browser-test database with the owner's local address, `APP_ENV=test` and the server's outbox)
+- `e2e/first-run.spec.ts` (new: the owner made by the setup command, from the invitation email to the signed-in page — the one test that needs a database with no organisation), `e2e/playwright.config.ts` (modified: a project `first-run` that matches that file alone (`testMatch`), with the `desktop` project's settings, and on which the `phone` and `desktop` projects depend; those two leave the file out (`testIgnore`)), `e2e/invitation.spec.ts`, `e2e/setup-link.spec.ts` (new: every other case, with invited accounts and links made by the factories), `e2e/run-cli.ts` (new: runs the setup command — `node` on the entry file `apps/api/src/cli/host-commands.ts`, with every setting passed by the runner itself, as the note from Task 18 in `open-questions.md` has it — with settings of its own, not the `commandSettings` of `apps/api/test-support/host-commands.ts`: the browser-test database with the owner role's local address from `local-settings.ts`, `APP_ENV=test`, the server's outbox, and as `PUBLIC_BASE_URL` the address at which the browser tests open the web app)
 
 **Acceptance criteria:**
 - A token page copies the fragment into memory first, removes it from the address bar, and never stores it; the invitation page shows the name and sets the password. A page uses its link up only when the person presses a button, never when it loads, so that software which opens the links in an email cannot spend one (`open-questions.md`, the bullet from task-13).
@@ -535,7 +534,7 @@ check and the tests that need no database.
 - Browser tests: the owner made by the setup service follows the invitation link from the outbox, sets a password, sets up the second step with a code from the shown key, sees ten recovery codes once and lands on the signed-in page; a practitioner without a second step signs in, opens the setup link from the outbox and sets up the second step; a used link shows the `link_invalid` text; each of these screens in both languages with no text equal to a key.
 
 **Test plan:**
-- Component and browser tests.
+- Component and browser tests. The first-run test runs once, in its own project, at one width and in one language, before every other browser test; when it fails, Playwright runs none of the others. An invited practitioner made by the factories goes the same way — invitation, password, second step, recovery codes — in `invitation.spec.ts`, at both widths and in both languages; the other tests make their accounts with the factories too. The practitioner's setup link is not made by a factory: that test signs in and opens the link of the newest email to the practitioner in the outbox, as the criterion has it. A factory makes a link only for a case that needs one in a given state, a used one for instance, and for these tests' invitations (`design.md`, Browser tests' accounts and state).
 
 ---
 
@@ -544,7 +543,6 @@ check and the tests that need no database.
 **Status:** NOT STARTED
 **Class:** C3
 **Reviewers (declared):** tqg, pg, sc
-**Before dispatch:** the open question "How the browser tests of `sign-in` get their accounts and a database state of their own" (`open-questions.md`) is closed; closing it removes this line.
 **Files affected:**
 - `apps/web/src/screens/password-reset/`, `screens/settings/` and their tests (new)
 - `apps/web/src/router.tsx`, the two translation files (modified)
@@ -556,7 +554,7 @@ check and the tests that need no database.
 - Browser tests: a forgotten password reset from the outbox, then sign-in with the new one; settings changing language and password; a signed-out person sent to sign-in from every protected address; every form keeping what was typed when saving fails; each of these screens in both languages with no text equal to a key.
 
 **Test plan:**
-- Component and browser tests.
+- Component and browser tests, the browser tests with accounts of their own made by the factories (`design.md`, Browser tests' accounts and state).
 
 ---
 
