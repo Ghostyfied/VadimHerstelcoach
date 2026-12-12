@@ -278,7 +278,7 @@ A pnpm workspace with three packages. `apps/api` is a Hono server that owns ever
 - **Data flows:**
   - A signed-in request: cookie → session resolution (identity function) → `Actor` → route validates input → `inOrganisation` opens the transaction → `authorise` → service → data access → the transaction commits → the route sends any email → response built from a shared schema.
   - A public request (sign-in, accepting an invitation, password reset): input → identity function by exact key → `inOrganisation` for the organisation that lookup returned → service.
-  - A host command: runs in its own short-lived container as the owner role and calls two service functions that only `cli` can call.
+  - A host command: runs in its own short-lived container as the owner role and calls two service functions that only `cli` can call, and after their transaction the service's two helpers that send the invitation and clear the owner's failed attempts.
 
 ### Proportionality (every design)
 
