@@ -114,7 +114,8 @@ export async function hash(password: string): Promise<string> {
  * `password_too_common`; a length outside 12 to 128 and a text that is not well-formed Unicode
  * are `invalid_input`. A password the rules refuse is refused before any slot is waited for.
  * The caller judges whatever gives the right to set a password — a link, a current password —
- * before it calls this, and calls it outside any transaction.
+ * before it calls this. The services that consume a link call it before they open their
+ * transaction.
  */
 export async function hashNewPassword(password: string): Promise<string> {
   const verdict = checkNewPassword(password, commonPasswords);

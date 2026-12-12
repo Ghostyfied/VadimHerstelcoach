@@ -358,7 +358,7 @@ The close writes the three pages from the shipped code; a part with less to say 
 
 **Logging (`apps/api/src/http`).** One line per request: method, route pattern, status, duration, and a request id the server generates itself. Never a path with its query, a header or a body. An error is logged by its class and code; a database error's message is never logged, because the research probe showed Drizzle's error message carries the statement and its parameter values.
 
-**Limits (`apps/api/src/http`).** A body limit on every route; a password longer than 128 characters is refused as invalid input. There is no limit per client address: behind some container networks every client appears under one address, and a limit keyed on it would then block everyone. The cap on simultaneous password verifications above is the protection instead.
+**Limits (`apps/api/src/http`).** A body limit on every route; a password longer than 128 characters is refused as invalid input. There is no limit per client address: behind some container networks every client appears under one address, and a limit keyed on it would then block everyone. The cap on simultaneous password verifications above is the protection instead; requests for a password reset take no such slot, and what bounds them is the size of the queue their work runs on (`decisions.md`, entry [2026-12-12][g], point (4)).
 
 **Routes and their access-matrix kind** (kinds as in `.ndf/project/testing.md`, Access matrix):
 

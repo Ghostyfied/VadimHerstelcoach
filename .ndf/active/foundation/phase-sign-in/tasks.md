@@ -422,17 +422,19 @@ check and the tests that need no database.
 
 ## Task 16: Password reset
 
-**Status:** NOT STARTED
+**Status:** COMPLETE — Database tests not run: the integration tests of this task are written and type-checked only (`decisions.md`, entry [2026-12-12][b])
+**Cost:** class=C3+security · reviewers=tqg,pg,sc,sr · promotions=0 · waivers=0 · dispatches=10 · runtime=n/a
 **Class:** C3 +security
 **Reviewers (declared):** tqg, pg, sc, sr
 **Files affected:**
 - `apps/api/src/accounts/password-resets.data.ts`, `password-reset.service.ts` and their tests (new)
-- `apps/api/src/accounts/links.routes.ts` (modified: `POST /password-resets` and `POST /links/password-reset/complete`); `accounts.data.ts` (modified: setting the password)
-- `apps/api/src/app.int.test.ts` (modified: the registry test lists the new routes)
+- `apps/api/src/accounts/links.routes.ts` (modified: `POST /password-resets` and `POST /links/password-reset/complete`) and `links.routes.test.ts` (new: what the two routes refuse and answer before anything is looked up, without a database); `accounts.data.ts` (modified: setting the password) and its test
+- `apps/api/src/accounts/passwords.ts` (modified: `hashNewPassword`) and its test; `invitations.service.ts` (modified: calls it); `packages/shared/src/auth.ts` (modified: the address in a reset request is at most 254 characters) and its test
+- `apps/api/src/app.int.test.ts` (modified: the registry test lists the new routes); `apps/api/src/server.int.test.ts` (modified: a started server sends a real reset email that fails); `apps/api/test-support/databases.ts`
 
 **Acceptance criteria:**
 - The request answers 202 with no body for a known and an unknown address, at the same speed; its work runs on the queue: for an active account with no link in the last 5 minutes it makes a 1-hour link and sends the email; two requests at once send one.
-- Completing checks the token before hashing; refuses a new password that is too short, too long, not well-formed Unicode (all three `invalid_input`) or common; consumes the link once; sets the password; ends the account's other reset links, its open second-step setup links and all its sessions; clears the address's failed attempts — also while the address is blocked; does nothing for an invited, withdrawn or deactivated account. A new request leaves an earlier link working.
+- Completing checks the token before hashing; refuses a new password that is too short, too long, not well-formed Unicode (all three `invalid_input`) or common; consumes the link once; sets the password; ends the account's other reset links, its open second-step setup links and all its sessions; clears the address's failed attempts — also while the address is blocked; does nothing for an invited, withdrawn or deactivated account. A new request leaves an earlier link working. A request whose address is longer than 254 characters is refused as `invalid_input`, whatever the address.
 - A second organisation's links are neither read nor changed; the reset token is stored only as a hash and its email holds it after `#`; a failed send leaves the link stored and is logged by class; the captured log holds no address, password or token.
 
 **Test plan:**
@@ -447,7 +449,7 @@ check and the tests that need no database.
 **Reviewers (declared):** tqg, pg, sc, sr
 **Files affected:**
 - `apps/api/src/accounts/account.service.ts`, `account.routes.ts` and their tests (new)
-- `apps/api/src/accounts/second-step.service.ts` (modified: `reconfirm`), `second-step.rules.ts` (modified: whether an account may still reconfirm) and its test, `sessions.data.ts` (modified: the session-row lock, taken after the account's row is locked — by `lockAccountWithSecondStep` in `reconfirm`, which reads the stored second step under that lock, by `lockAccount` elsewhere — and the atomic count), `accounts.data.ts` (modified: language and password)
+- `apps/api/src/accounts/second-step.service.ts` (modified: `reconfirm`), `second-step.rules.ts` (modified: whether an account may still reconfirm) and its test, `sessions.data.ts` (modified: the session-row lock, taken after the account's row is locked — by `lockAccountWithSecondStep` in `reconfirm`, which reads the stored second step under that lock, by `lockAccount` elsewhere — and the atomic count), `accounts.data.ts` (modified: language; the password is set with `setActiveAccountPassword`, the reset links ended with `endOpenPasswordResets` and the new password judged and hashed with `hashNewPassword`, all built by Task 16)
 - `apps/api/src/app.ts`, `apps/api/src/app.int.test.ts` (modified: `account.routes.ts` mounted)
 
 **Acceptance criteria:**
