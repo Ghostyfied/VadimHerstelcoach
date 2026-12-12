@@ -1,11 +1,17 @@
+import { randomUUID } from 'node:crypto';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { errorEnvelopeSchema, signInResponseSchema } from '@herstelcoach/shared';
+import {
+  errorEnvelopeSchema,
+  secondStepResponseSchema,
+  signInResponseSchema,
+} from '@herstelcoach/shared';
 import { verify as argon2Verify } from '@node-rs/argon2';
 import { Pool } from 'pg';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type TestClock, testClock } from '../../test-support/clock.ts';
+import { codeFor } from '../../test-support/codes.ts';
 import {
   failingLastDatabase,
   impatientDatabase,
@@ -20,9 +26,15 @@ import { testDependencies } from '../../test-support/dependencies.ts';
 import {
   type AccountOptions,
   makeAccount,
+  makeRecoveryCode,
+  makeSession,
   type Organisation,
   twoOrganisations,
 } from '../../test-support/factories.ts';
+import {
+  LOCAL_SECOND_STEP_KEY,
+  LOCAL_SECOND_STEP_KEY_ID,
+} from '../../test-support/local-settings.ts';
 import { captureLog } from '../../test-support/log-capture.ts';
 import { readOutbox } from '../../test-support/outbox.ts';
 import { signInAs } from '../../test-support/sign-in.ts';
@@ -34,8 +46,9 @@ import { createIdentity } from '../db/identity.ts';
 import type { HandlerSettings, RouteDependencies } from '../http/routes.ts';
 import type { Log } from '../log.ts';
 import { fileMailer } from '../mail/mailer.ts';
-import { addressHash } from './hashing.ts';
+import { addressHash, newRecoveryCode } from './hashing.ts';
 import { passwordSlots } from './passwords.ts';
+import { encryptSecret } from './second-step-secret.ts';
 
 // The library's own check, counted: which stored hash each sign-in checked, and how often.
 vi.mock('@node-rs/argon2', async (importOriginal) => {
@@ -46,7 +59,11 @@ vi.mock('@node-rs/argon2', async (importOriginal) => {
 const config: HandlerSettings = {
   appEnv: 'test',
   publicBaseUrl: 'http://localhost:5173',
-  secondStepKey: { id: 'not-used', key: Buffer.alloc(32, 1) },
+  // The key the factories encrypt a second-step secret with.
+  secondStepKey: {
+    id: LOCAL_SECOND_STEP_KEY_ID,
+    key: Buffer.from(LOCAL_SECOND_STEP_KEY, 'base64'),
+  },
   addressHashKey: Buffer.alloc(32, 2),
 };
 
@@ -117,6 +134,12 @@ async function setUp(clock: TestClock, parts: Parts = {}) {
         body: typeof body === 'string' ? body : JSON.stringify(body),
       }),
     session: (cookie: string) => app.request('/api/auth/session', { headers: { Cookie: cookie } }),
+    secondStep: async (cookie: string, body: unknown, path = '/api/auth/second-step') =>
+      app.request(path, {
+        method: 'POST',
+        headers: { ...fromOwnApp, Cookie: cookie },
+        body: typeof body === 'string' ? body : JSON.stringify(body),
+      }),
   };
 }
 
@@ -870,5 +893,582 @@ describe('POST /api/auth/sign-in, when the setup link email is not sent', () => 
     await routes.deps.background.drain();
 
     expect(await readOutbox(routes.outbox)).toHaveLength(1);
+  });
+});
+
+const step = 30_000;
+const stepOf = (time: Date): number => Math.floor(time.getTime() / step);
+
+/** The account's last accepted step, as the owner sees it. */
+async function lastStepOf(accountId: string): Promise<number | null> {
+  const { rows } = await workerOwnerPool().query<{ step: number | null }>(
+    'select second_step_last_counter as step from accounts where id = $1',
+    [accountId],
+  );
+  return rows[0]?.step ?? null;
+}
+
+/**
+ * A practitioner with a confirmed second step (`confirmedSecondStep.secret`) and a second-step
+ * session, in the first of two organisations; the second has one of its own.
+ */
+async function atSecondStep(clock: TestClock, fields: AccountOptions = {}) {
+  const [first, second] = await twoOrganisations();
+  const signedIn = await signInAs(first, 'practitioner', {
+    clock,
+    kind: 'second_step',
+    account: {
+      email: 'kim@example.test',
+      name: 'Kim Proef',
+      secondStep: confirmedSecondStep,
+      ...fields,
+    },
+  });
+  await signInAs(second, 'practitioner', {
+    clock,
+    kind: 'second_step',
+    account: { secondStep: confirmedSecondStep },
+  });
+  return { first, second, signedIn, account: signedIn.account };
+}
+
+/** Every session and recovery code of an organisation, and its accounts, as the owner sees them. */
+async function stateOf(organisation: Organisation) {
+  return {
+    accounts: await ownerRows('accounts', organisation),
+    recovery_codes: await ownerRows('recovery_codes', organisation),
+    sessions: await ownerRows('sessions', organisation),
+  };
+}
+
+describe('POST /api/auth/second-step, with a right code', () => {
+  it("turns a current authenticator code into a full session recording the code's time, ends the second-step session, clears the address's attempts, and sets the cookie", async () => {
+    const clock = testClock(moment);
+    const { first, second, signedIn, account } = await atSecondStep(clock);
+    const routes = await setUp(clock);
+    await failTimes(routes, clock, account.email, 2);
+    const before = await stateOf(second);
+    const now = clock.now();
+
+    const response = await routes.secondStep(signedIn.cookie, {
+      code: codeFor(confirmedSecondStep.secret, now),
+    });
+
+    expect(response.status).toBe(200);
+    expect(secondStepResponseSchema.parse(await response.json())).toEqual({ next: 'home' });
+    const token = cookieTokenOf(response);
+    expect(response.headers.get('Set-Cookie')).toBe(
+      `__Host-session=${token}; Max-Age=2592000; Path=/; HttpOnly; Secure; SameSite=Lax`,
+    );
+    const sessions = await ownerRows('sessions', first);
+    expect(sessions).toHaveLength(2);
+    expect(sessions).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: signedIn.session.id, kind: 'second_step', ended_at: now }),
+        expect.objectContaining({
+          account_id: account.id,
+          kind: 'full',
+          token_hash: tokenHash(token),
+          expires_at: new Date(now.getTime() + 30 * 24 * 60 * minute),
+          ended_at: null,
+          second_step_at: now,
+        }),
+      ]),
+    );
+    expect(await lastStepOf(account.id)).toBe(stepOf(now));
+    expect(await attemptsFor(account.email)).toEqual([]);
+    expect(await stateOf(second)).toEqual(before);
+    expect(await (await routes.session(`__Host-session=${token}`)).json()).toEqual({
+      kind: 'full',
+    });
+    expect((await routes.session(signedIn.cookie)).status).toBe(401);
+  });
+
+  it.each([
+    ['the step before', -step],
+    ['the step after', step],
+  ])('accepts a code of %s', async (_which, offset) => {
+    const clock = testClock(moment);
+    const { signedIn, account } = await atSecondStep(clock);
+    const routes = await setUp(clock);
+    const codeTime = new Date(moment.getTime() + offset);
+
+    const response = await routes.secondStep(signedIn.cookie, {
+      code: codeFor(confirmedSecondStep.secret, codeTime),
+    });
+
+    expect(response.status).toBe(200);
+    expect(await lastStepOf(account.id)).toBe(stepOf(codeTime));
+  });
+
+  it('accepts a code typed with a space between its groups', async () => {
+    const clock = testClock(moment);
+    const { signedIn } = await atSecondStep(clock);
+    const routes = await setUp(clock);
+    const code = codeFor(confirmedSecondStep.secret, moment);
+
+    const response = await routes.secondStep(signedIn.cookie, {
+      code: `${code.slice(0, 3)} ${code.slice(3)}`,
+    });
+
+    expect(response.status).toBe(200);
+  });
+
+  it("turns an unused recovery code, typed in lower case with the screen's separators, into a full session with no time, and uses it", async () => {
+    const clock = testClock(moment);
+    const { first, signedIn, account } = await atSecondStep(clock);
+    const recovery = await makeRecoveryCode(account, { code: 'ABCDEFGHJKMNPQRS' });
+    const routes = await setUp(clock);
+
+    const response = await routes.secondStep(signedIn.cookie, { code: 'abcd-efgh jkmn-pqrs' });
+
+    expect(response.status).toBe(200);
+    const token = cookieTokenOf(response);
+    expect(await ownerRows('sessions', first)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: signedIn.session.id, ended_at: moment }),
+        expect.objectContaining({
+          kind: 'full',
+          token_hash: tokenHash(token),
+          second_step_at: null,
+        }),
+      ]),
+    );
+    expect(await ownerRows('recovery_codes', first)).toEqual([
+      expect.objectContaining({ id: recovery.id, used_at: moment }),
+    ]);
+    expect(await lastStepOf(account.id)).toBeNull();
+    expect(await attemptsFor(account.email)).toEqual([]);
+  });
+});
+
+describe('POST /api/auth/second-step, a code accepted once', () => {
+  it.each([
+    ['an authenticator code', 'authenticator'],
+    ['a recovery code', 'recovery'],
+  ] as const)(
+    'refuses %s sent a second time, from another second-step session, as code_not_accepted, and counts it',
+    async (_what, kind) => {
+      const clock = testClock(moment);
+      const { first, signedIn, account } = await atSecondStep(clock);
+      const recovery = await makeRecoveryCode(account);
+      const code =
+        kind === 'authenticator' ? codeFor(confirmedSecondStep.secret, moment) : recovery.code;
+      const again = await makeSession(account, {
+        kind: 'second_step',
+        expiresAt: new Date(moment.getTime() + 10 * minute),
+      });
+      const routes = await setUp(clock);
+      expect((await routes.secondStep(signedIn.cookie, { code })).status).toBe(200);
+      const after = await stateOf(first);
+
+      const response = await routes.secondStep(`__Host-session=${again.token}`, { code });
+
+      expect(response.status).toBe(400);
+      expect(await codeOf(response)).toBe('code_not_accepted');
+      expect(response.headers.get('Set-Cookie')).toBeNull();
+      expect(await stateOf(first)).toEqual(after);
+      expect(await attemptsFor(account.email)).toHaveLength(1);
+    },
+  );
+
+  it('accepts a code sent by two requests at once for one of them: one full session, the other code_not_accepted', async () => {
+    const clock = testClock(moment);
+    const { first, signedIn, account } = await atSecondStep(clock);
+    const again = await makeSession(account, {
+      kind: 'second_step',
+      expiresAt: new Date(moment.getTime() + 10 * minute),
+    });
+    const routes = await setUp(clock);
+    const code = codeFor(confirmedSecondStep.secret, moment);
+
+    const responses = await Promise.all([
+      routes.secondStep(signedIn.cookie, { code }),
+      routes.secondStep(`__Host-session=${again.token}`, { code }),
+    ]);
+
+    expect(responses.map((response) => response.status).sort()).toEqual([200, 400]);
+    const refused = responses.find((response) => response.status === 400);
+    expect(await codeOf(refused as Response)).toBe('code_not_accepted');
+    const full = (await ownerRows('sessions', first)).filter((row) => row.kind === 'full');
+    expect(full).toHaveLength(1);
+    expect(await lastStepOf(account.id)).toBe(stepOf(moment));
+  });
+});
+
+describe('POST /api/auth/second-step, with a wrong code', () => {
+  it.each([
+    [
+      'a code two steps before',
+      codeFor(confirmedSecondStep.secret, new Date(moment.getTime() - 2 * step)),
+    ],
+    [
+      'a code two steps after',
+      codeFor(confirmedSecondStep.secret, new Date(moment.getTime() + 2 * step)),
+    ],
+    ['a recovery code the account does not have', newRecoveryCode()],
+    ['a text that is neither kind of code', '12345'],
+    ['a text longer than any code', '1'.repeat(65)],
+  ])(
+    'answers %s with code_not_accepted, counts one attempt, and changes nothing',
+    async (_what, code) => {
+      const clock = testClock(moment);
+      const { first, signedIn, account } = await atSecondStep(clock);
+      await makeRecoveryCode(account);
+      const routes = await setUp(clock);
+      const before = await stateOf(first);
+
+      const response = await routes.secondStep(signedIn.cookie, { code });
+
+      expect(response.status).toBe(400);
+      expect(await codeOf(response)).toBe('code_not_accepted');
+      expect(response.headers.get('Set-Cookie')).toBeNull();
+      expect(await stateOf(first)).toEqual(before);
+      expect(await attemptsFor(account.email)).toHaveLength(1);
+      expect((await routes.session(signedIn.cookie)).status).toBe(200);
+    },
+  );
+
+  it('logs a clock that is behind the last accepted step as one fixed line, and refuses the code', async () => {
+    const clock = testClock(moment);
+    const { signedIn } = await atSecondStep(clock, {
+      secondStep: { ...confirmedSecondStep, lastStep: stepOf(moment) + 2 },
+    });
+    const routes = await setUp(clock);
+
+    const response = await routes.secondStep(signedIn.cookie, {
+      code: codeFor(confirmedSecondStep.secret, moment),
+    });
+
+    expect(await codeOf(response)).toBe('code_not_accepted');
+    expect(routes.capture.entries).toContainEqual({ event: 'second-step clock behind' });
+  });
+
+  it.each([
+    [
+      'a secret encrypted for another account',
+      () => encryptSecret(confirmedSecondStep.secret, config.secondStepKey.key, randomUUID()),
+      LOCAL_SECOND_STEP_KEY_ID,
+      { event: 'second-step code not checked', error: 'Error' },
+    ],
+    [
+      'a key id no key has',
+      () => encryptSecret(confirmedSecondStep.secret, config.secondStepKey.key, randomUUID()),
+      'retired-1',
+      { event: 'second-step key not found' },
+    ],
+  ])(
+    'refuses a right code against %s, and logs one fixed line',
+    async (_what, stored, keyId, line) => {
+      const clock = testClock(moment);
+      const { signedIn, account } = await atSecondStep(clock, {
+        secondStep: undefined,
+        secondStepSecret: stored(),
+        secondStepKeyId: keyId,
+        secondStepConfirmedAt: confirmedSecondStep.confirmedAt,
+      });
+      const routes = await setUp(clock);
+
+      const response = await routes.secondStep(signedIn.cookie, {
+        code: codeFor(confirmedSecondStep.secret, moment),
+      });
+
+      expect(await codeOf(response)).toBe('code_not_accepted');
+      expect(routes.capture.entries).toContainEqual(line);
+      expect(await attemptsFor(account.email)).toHaveLength(1);
+    },
+  );
+});
+
+describe('POST /api/auth/second-step, and the limit of five failed attempts in 15 minutes', () => {
+  it.each([
+    ['five wrong codes', 0, 5],
+    ['three wrong passwords and two wrong codes', 3, 2],
+  ])(
+    'refuses the sixth attempt after %s as too_many_attempts, a right code too, checking and recording nothing',
+    async (_what, passwords, codes) => {
+      const clock = testClock(moment);
+      const { first, signedIn, account } = await atSecondStep(clock);
+      const routes = await setUp(clock);
+      await failTimes(routes, clock, account.email, passwords);
+      for (let attempt = 0; attempt < codes; attempt += 1) {
+        const wrong = await routes.secondStep(signedIn.cookie, { code: '12345' });
+        expect(await codeOf(wrong)).toBe('code_not_accepted');
+      }
+      expect(await attemptsFor(account.email)).toHaveLength(5);
+      const before = await stateOf(first);
+
+      const sixth = await routes.secondStep(signedIn.cookie, {
+        code: codeFor(confirmedSecondStep.secret, clock.now()),
+      });
+
+      expect(sixth.status).toBe(429);
+      const answer = errorEnvelopeSchema.parse(await sixth.json()).error;
+      expect(answer).toEqual({
+        code: 'too_many_attempts',
+        message: 'Too many attempts. Try again later.',
+      });
+      expect(await stateOf(first)).toEqual(before);
+      expect(await attemptsFor(account.email)).toHaveLength(5);
+    },
+  );
+
+  it("counts against the session's own address, whatever another address the request names", async () => {
+    const clock = testClock(moment);
+    const { signedIn, account } = await atSecondStep(clock);
+    const routes = await setUp(clock);
+
+    const response = await routes.secondStep(
+      signedIn.cookie,
+      { code: '12345' },
+      '/api/auth/second-step?email=robin%40example.test',
+    );
+
+    expect(await codeOf(response)).toBe('code_not_accepted');
+    expect(await attemptsFor(account.email)).toHaveLength(1);
+    expect(await attemptsFor('robin@example.test')).toEqual([]);
+  });
+
+  it("takes no password slot: with every slot held, a code is checked, and a burst for one address leaves another address's code answered", async () => {
+    const clock = testClock(moment);
+    const { signedIn } = await atSecondStep(clock);
+    const [elsewhere] = await twoOrganisations();
+    const other = await signInAs(elsewhere, 'practitioner', {
+      clock,
+      kind: 'second_step',
+      account: { email: 'robin@example.test', secondStep: confirmedSecondStep },
+    });
+    const routes = await setUp(clock);
+    let free = (): void => {};
+    const held = new Promise<void>((resolve) => {
+      free = resolve;
+    });
+    const holders = Array.from({ length: 4 }, () => passwordSlots.run(() => held));
+    try {
+      const burst = Array.from({ length: 6 }, () =>
+        routes.secondStep(signedIn.cookie, { code: '12345' }),
+      );
+      const answered = routes.secondStep(other.cookie, {
+        code: codeFor(confirmedSecondStep.secret, moment),
+      });
+
+      const statuses = (await Promise.all(burst)).map((response) => response.status).sort();
+      expect(statuses).toEqual([400, 400, 400, 400, 400, 429]);
+      expect((await answered).status).toBe(200);
+    } finally {
+      free();
+      await Promise.all(holders);
+    }
+  });
+});
+
+describe('POST /api/auth/second-step, when the account or the session changes meanwhile', () => {
+  it.each([
+    ['the account is deactivated', "update accounts set state = 'deactivated' where id = $1"],
+    [
+      'its second step is reset',
+      'update accounts set second_step_secret = null, second_step_key_id = null, second_step_confirmed_at = null, second_step_last_counter = null where id = $1',
+    ],
+    [
+      'the second-step session ends',
+      "update sessions set ended_at = '2026-12-11T09:00:00Z' where account_id = $1",
+    ],
+  ])(
+    "answers not_signed_in, accepting no code and making no session, when %s while the request waits for the account's row",
+    async (_what, statement) => {
+      const clock = testClock(moment);
+      const { first, signedIn, account } = await atSecondStep(clock);
+      const routes = await setUp(clock);
+      const elsewhere = await workerOwnerPool().connect();
+      let settled = false;
+      let response: Response;
+      try {
+        await elsewhere.query('begin');
+        await elsewhere.query('select id from accounts where id = $1 for update', [account.id]);
+
+        const sending = routes
+          .secondStep(signedIn.cookie, { code: codeFor(confirmedSecondStep.secret, moment) })
+          .finally(() => {
+            settled = true;
+          });
+        // The attempt is recorded; the request now waits for the account's row.
+        await untilALockIsAwaited(() => settled);
+        await elsewhere.query(statement, [account.id]);
+        await elsewhere.query('commit');
+        response = await sending;
+      } finally {
+        await elsewhere.query('rollback');
+        elsewhere.release();
+      }
+
+      expect(response.status).toBe(401);
+      expect(await codeOf(response)).toBe('not_signed_in');
+      expect(response.headers.get('Set-Cookie')).toBeNull();
+      const sessions = await ownerRows('sessions', first);
+      expect(sessions.filter((row) => row.kind === 'full')).toEqual([]);
+      expect(sessions).toEqual([expect.objectContaining({ id: signedIn.session.id })]);
+      expect(await lastStepOf(account.id)).toBeNull();
+      expect(await attemptsFor(account.email)).toHaveLength(1);
+    },
+  );
+
+  it('answers a general error, checking no code, when recording the attempt fails', async () => {
+    const clock = testClock(moment);
+    const { first, signedIn, account } = await atSecondStep(clock);
+    const recovery = await makeRecoveryCode(account);
+    const routes = await setUp(clock, { attempts: impatientAttemptStore() });
+    const before = await stateOf(first);
+    const holder = await workerOwnerPool().connect();
+    try {
+      await holder.query('begin');
+      await holder.query('lock table sign_in_attempts in access exclusive mode');
+
+      const response = await routes.secondStep(signedIn.cookie, { code: recovery.code });
+
+      expect(response.status).toBe(500);
+      expect(await codeOf(response)).toBe('unexpected');
+      expect(response.headers.get('Set-Cookie')).toBeNull();
+    } finally {
+      await holder.query('rollback');
+      holder.release();
+    }
+    expect(await stateOf(first)).toEqual(before);
+    expect(routes.capture.entries).toContainEqual(
+      expect.objectContaining({ error: 'DatabaseError', code: '55P03' }),
+    );
+  });
+
+  it('sets no cookie and keeps nothing when something fails after the full session was made', async () => {
+    const clock = testClock(moment);
+    const { first, signedIn } = await atSecondStep(clock);
+    const routes = await setUp(clock, { db: failingLastDatabase() });
+    const before = await stateOf(first);
+
+    const response = await routes.secondStep(signedIn.cookie, {
+      code: codeFor(confirmedSecondStep.secret, moment),
+    });
+
+    expect(response.status).toBe(500);
+    expect(response.headers.get('Set-Cookie')).toBeNull();
+    expect(await stateOf(first)).toEqual(before);
+  });
+
+  it('logs a failed clearing of the address by class and code, and still signs the practitioner in', async () => {
+    const clock = testClock(moment);
+    const { signedIn, account } = await atSecondStep(clock);
+    const routes = await setUp(clock, { attempts: impatientAttemptStore() });
+    await failTimes(routes, clock, account.email, 1);
+    const elsewhere = await workerOwnerPool().connect();
+    let release = async (): Promise<void> => {};
+    let settled = false;
+    let response: Response;
+    try {
+      await elsewhere.query('begin');
+      await elsewhere.query('select id from accounts where id = $1 for update', [account.id]);
+      const sending = routes
+        .secondStep(signedIn.cookie, { code: codeFor(confirmedSecondStep.secret, clock.now()) })
+        .finally(() => {
+          settled = true;
+        });
+      // The request waits for the account's row; the attempts table is taken before it may go on.
+      await untilALockIsAwaited(() => settled);
+      const holder = await workerOwnerPool().connect();
+      await holder.query('begin');
+      await holder.query('lock table sign_in_attempts in access exclusive mode');
+      release = async () => {
+        await holder.query('rollback');
+        holder.release();
+      };
+      await elsewhere.query('commit');
+      response = await sending;
+    } finally {
+      await release();
+      await elsewhere.query('rollback');
+      elsewhere.release();
+    }
+
+    expect(response.status).toBe(200);
+    cookieTokenOf(response);
+    expect(routes.capture.entries).toContainEqual({
+      event: 'sign-in attempt not forgotten',
+      error: 'DatabaseError',
+      code: '55P03',
+    });
+    expect(routes.capture.entries).toContainEqual({
+      event: 'sign-in attempts not cleared',
+      error: 'DatabaseError',
+      code: '55P03',
+    });
+    expect(await attemptsFor(account.email)).toHaveLength(2);
+  });
+});
+
+describe('POST /api/auth/second-step, on the request', () => {
+  it.each([
+    ['without a code', {}],
+    ['with a code that is not a text', { code: 246810 }],
+    ['with a field too many', { code: '246810', remember: true }],
+    ['with a body that is not JSON', 'code=246810'],
+  ])('answers invalid_input %s, before any attempt', async (_what, body) => {
+    const clock = testClock(moment);
+    const { first, signedIn, account } = await atSecondStep(clock);
+    const routes = await setUp(clock);
+    const before = await stateOf(first);
+
+    const response = await routes.secondStep(signedIn.cookie, body);
+
+    expect(response.status).toBe(400);
+    const answer = await response.text();
+    expect(errorEnvelopeSchema.parse(JSON.parse(answer)).error.code).toBe('invalid_input');
+    expect(await attemptsFor(account.email)).toEqual([]);
+    expect(await stateOf(first)).toEqual(before);
+    // Nothing that was typed comes back or is logged.
+    expect(`${answer}\n${JSON.stringify(routes.capture.entries)}`).not.toContain('246810');
+  });
+
+  it('takes the code from the body only', async () => {
+    const clock = testClock(moment);
+    const { signedIn, account } = await atSecondStep(clock);
+    const routes = await setUp(clock);
+    const code = codeFor(confirmedSecondStep.secret, moment);
+
+    const response = await routes.secondStep(
+      signedIn.cookie,
+      '',
+      `/api/auth/second-step?code=${code}`,
+    );
+
+    expect(response.status).toBe(400);
+    expect(await codeOf(response)).toBe('invalid_input');
+    expect(await lastStepOf(account.id)).toBeNull();
+  });
+
+  it('writes no code, recovery code, secret or address to the log', async () => {
+    const clock = testClock(moment);
+    const { signedIn, account } = await atSecondStep(clock);
+    const recovery = await makeRecoveryCode(account);
+    const again = await makeSession(account, {
+      kind: 'second_step',
+      expiresAt: new Date(moment.getTime() + 10 * minute),
+    });
+    const routes = await setUp(clock);
+    const code = codeFor(confirmedSecondStep.secret, moment);
+    const wrongRecovery = newRecoveryCode();
+
+    await routes.secondStep(signedIn.cookie, { code: wrongRecovery });
+    await routes.secondStep(signedIn.cookie, { code });
+    await routes.secondStep(`__Host-session=${again.token}`, { code: recovery.code });
+
+    const logged = JSON.stringify(routes.capture.entries);
+    for (const value of [
+      code,
+      recovery.code,
+      wrongRecovery,
+      confirmedSecondStep.secret,
+      account.email,
+      account.name,
+    ]) {
+      expect(logged).not.toContain(value);
+    }
   });
 });

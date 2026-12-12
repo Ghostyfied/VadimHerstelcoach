@@ -3,20 +3,52 @@ import { isTokenText, newToken, tokenHash } from '../access/tokens.ts';
 import type { Background } from '../background.ts';
 import type { Clock } from '../clock.ts';
 import type { Database, OrganisationContext } from '../db/database.ts';
+import type { HostContext } from '../db/host-context.ts';
 import type { Identity, TimedLinkLookup } from '../db/identity.ts';
 import { organisationIdOf } from '../db/organisation-ref.ts';
-import { LinkInvalidError, SignInFailedError } from '../errors.ts';
+import {
+  CodeNotAcceptedError,
+  LinkInvalidError,
+  NotFoundError,
+  NotSignedInError,
+  SignInFailedError,
+} from '../errors.ts';
+import { errorClass, type Log } from '../log.ts';
 import type { Mailer } from '../mail/mailer.ts';
-import { type LockedAccount, lockAccount } from './accounts.data.ts';
+import {
+  clearSecondStep,
+  confirmSecondStep,
+  type LockedAccount,
+  lockAccount,
+  lockAccountWithSecondStep,
+  type StoredSecondStep,
+  storeSecondStepSecret,
+} from './accounts.data.ts';
+import {
+  authenticatorAddress,
+  type CodeCheck,
+  checkAuthenticatorCode,
+  newAuthenticatorSecret,
+} from './authenticator.ts';
+import { newRecoveryCode, recoveryCodeHash } from './hashing.ts';
 import { isUsableLink } from './links.rules.ts';
 import { linkTo } from './links.ts';
+import { deleteRecoveryCodes, insertRecoveryCodes } from './recovery-codes.data.ts';
 import {
   consumeSecondStepLink,
   endOpenSecondStepLinks,
   insertSecondStepLink,
   secondStepLinkMadeAfter,
 } from './second-step-links.data.ts';
-import { createSession, type NewSession, type SessionHolder } from './sessions.service.ts';
+import { decryptSecret, encryptSecret } from './second-step-secret.ts';
+import { endOpenSessionsOfKind } from './sessions.data.ts';
+import {
+  createSession,
+  endAllSessions,
+  endSession,
+  type NewSession,
+  type SessionHolder,
+} from './sessions.service.ts';
 
 type LinkDependencies = {
   readonly db: Database;
@@ -150,4 +182,163 @@ export async function openSetupLink(
     await endOpenSecondStepLinks(ctx, found.account.id, clock.now());
     return createSession(ctx, found, 'setup', {}, clock);
   });
+}
+
+/** The key second-step secrets are encrypted with, and the id stored beside each secret. */
+export type SecondStepKey = { readonly id: string; readonly key: Buffer };
+
+/** What a service that checks a code against the stored secret needs besides the context. */
+export type CodeCheckDependencies = { readonly secondStepKey: SecondStepKey; readonly log: Log };
+
+/** A pending session's account, with its organisation beside it and the address on its row. */
+export type PendingAccount = SessionHolder & {
+  readonly account: { readonly id: string; readonly email: string };
+};
+
+export const codeNotAccepted = 'The code was not accepted.';
+// The account the pending session stands for can no longer do what the session is for: it was
+// deactivated, or its second step changed, since the session was resolved.
+export const sessionCannotGoOn = 'The session cannot go on.';
+
+const recoveryCodesMade = 10;
+
+const refused: CodeCheck = { accepted: false, clockBehind: false };
+
+/**
+ * Checks a typed authenticator code at `at` against the account's stored secret, decrypted with
+ * the key its stored key id names. No stored secret is a refusal. A secret that cannot be read —
+ * no key with its id, or a key it does not decrypt under — and a check that fails are refusals
+ * too, each logged as a fixed line, a failure by its class and never its message; so is a
+ * refusal because the clock is behind the last accepted step, with no step, time or address.
+ */
+export async function checkStoredCode(
+  { secondStepKey, log }: CodeCheckDependencies,
+  accountId: string,
+  stored: StoredSecondStep,
+  code: string,
+  at: Date,
+): Promise<CodeCheck> {
+  const { secondStepSecret, secondStepKeyId, secondStepLastCounter } = stored;
+  if (secondStepSecret === null || secondStepKeyId === null) {
+    return refused;
+  }
+  if (secondStepKeyId !== secondStepKey.id) {
+    log({ event: 'second-step key not found' });
+    return refused;
+  }
+  let check: CodeCheck;
+  try {
+    const secret = decryptSecret(secondStepSecret, secondStepKey.key, accountId);
+    check = await checkAuthenticatorCode({ secret, code, at, lastStep: secondStepLastCounter });
+  } catch (error) {
+    log({ event: 'second-step code not checked', error: errorClass(error) });
+    return refused;
+  }
+  if (!check.accepted && check.clockBehind) {
+    log({ event: 'second-step clock behind' });
+  }
+  return check;
+}
+
+/**
+ * Starts setting up the second step for a setup session's account: makes a new secret and stores
+ * it encrypted under the key, the account's id bound in, in place of an unconfirmed one; returns
+ * the `otpauth://` address an authenticator app scans and the secret as text to type in. An
+ * account that is no longer an active practitioner without a confirmed second step is
+ * `not_signed_in`, and nothing is stored.
+ */
+export async function startSetup(
+  ctx: OrganisationContext,
+  pending: PendingAccount,
+  secondStepKey: SecondStepKey,
+): Promise<{ uri: string; key: string }> {
+  const accountId = pending.account.id;
+  const account = await lockAccount(ctx, accountId);
+  if (account === null || !needsSetup(account)) {
+    throw new NotSignedInError(sessionCannotGoOn);
+  }
+  const secret = newAuthenticatorSecret();
+  const stored = await storeSecondStepSecret(ctx, accountId, {
+    secret: encryptSecret(secret, secondStepKey.key, accountId),
+    keyId: secondStepKey.id,
+  });
+  if (!stored) {
+    throw new NotSignedInError(sessionCannotGoOn);
+  }
+  return { uri: authenticatorAddress(pending.account.email, secret), key: secret };
+}
+
+/**
+ * Confirms the second step of a setup session's account with a code of the secret `startSetup`
+ * stored, in the context's one transaction: with the account's row locked, the code is checked
+ * and the second step confirmed by one conditional update that also stores the code's step, so
+ * the same code is refused at the next sign-in; the account's recovery codes are replaced by ten
+ * new ones, stored as hashes; this setup session and the account's other ones are ended, and its
+ * open setup links; and a full session is made that records the code's time. Answers the session
+ * and the ten codes, which are returned here once and stored nowhere as text. A wrong code, or no
+ * secret to check it against, is `code_not_accepted` and changes nothing; an account that is no
+ * longer an active practitioner without a confirmed second step, or a setup session that has
+ * ended meanwhile, is `not_signed_in`.
+ */
+export async function confirmSetup(
+  ctx: OrganisationContext,
+  pending: PendingAccount & { readonly session: { readonly id: string } },
+  code: string,
+  deps: CodeCheckDependencies,
+  clock: Clock,
+): Promise<{ session: NewSession; recoveryCodes: string[] }> {
+  const at = clock.now();
+  const accountId = pending.account.id;
+  const account = await lockAccountWithSecondStep(ctx, accountId);
+  if (account === null || !needsSetup(account)) {
+    throw new NotSignedInError(sessionCannotGoOn);
+  }
+  const check = await checkStoredCode(deps, accountId, account, code, at);
+  if (!check.accepted || account.secondStepSecret === null) {
+    throw new CodeNotAcceptedError(codeNotAccepted);
+  }
+  const confirmed = await confirmSecondStep(ctx, accountId, {
+    secret: account.secondStepSecret,
+    step: check.step,
+    at,
+  });
+  if (!confirmed) {
+    throw new NotSignedInError(sessionCannotGoOn);
+  }
+  const recoveryCodes = Array.from({ length: recoveryCodesMade }, newRecoveryCode);
+  await deleteRecoveryCodes(ctx, accountId);
+  await insertRecoveryCodes(
+    ctx,
+    organisationIdOf(pending.organisation),
+    accountId,
+    recoveryCodes.map(recoveryCodeHash),
+  );
+  if (!(await endSession(ctx, pending.session.id, clock))) {
+    throw new NotSignedInError(sessionCannotGoOn);
+  }
+  await endOpenSessionsOfKind(ctx, accountId, 'setup', at);
+  await endOpenSecondStepLinks(ctx, accountId, at);
+  const session = await createSession(ctx, pending, 'full', { secondStepAt: at }, clock);
+  return { session, recoveryCodes };
+}
+
+/**
+ * Resets the account's second step, with its row locked first: clears the secret, its key id,
+ * the confirmation and the last accepted step in one statement, removes the recovery codes, and
+ * ends every session and open setup link of the account, so that its next correct password sends
+ * a setup link. Under a host context the account's id alone bounds each statement; an id the
+ * context cannot read is `not_found`, and nothing is changed.
+ */
+export async function resetSecondStep(
+  ctx: OrganisationContext | HostContext,
+  accountId: string,
+  clock: Clock,
+): Promise<void> {
+  if ((await lockAccount(ctx, accountId)) === null) {
+    throw new NotFoundError('No such account.');
+  }
+  await clearSecondStep(ctx, accountId);
+  await deleteRecoveryCodes(ctx, accountId);
+  await endAllSessions(ctx, accountId, {}, clock);
+  await endOpenSecondStepLinks(ctx, accountId, clock.now());
 }

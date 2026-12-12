@@ -70,3 +70,23 @@ export async function endOpenSessionsOfAccount(
     .returning({ id: sessions.id });
   return rows.length;
 }
+
+/**
+ * Ends at `at` every session of the account of `kind` that has not ended; answers how many it
+ * ended.
+ */
+export async function endOpenSessionsOfKind(
+  ctx: OrganisationContext,
+  accountId: string,
+  kind: SessionRow['kind'],
+  at: Date,
+): Promise<number> {
+  const rows = await ctx.tx
+    .update(sessions)
+    .set({ endedAt: at })
+    .where(
+      and(eq(sessions.accountId, accountId), eq(sessions.kind, kind), isNull(sessions.endedAt)),
+    )
+    .returning({ id: sessions.id });
+  return rows.length;
+}

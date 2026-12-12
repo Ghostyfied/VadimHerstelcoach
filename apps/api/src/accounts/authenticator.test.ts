@@ -3,7 +3,11 @@ import { generateSecret, ScureBase32Plugin, verify } from 'otplib';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { testClock } from '../../test-support/clock.ts';
 import { codeFor } from '../../test-support/codes.ts';
-import { checkAuthenticatorCode } from './authenticator.ts';
+import {
+  authenticatorAddress,
+  checkAuthenticatorCode,
+  newAuthenticatorSecret,
+} from './authenticator.ts';
 
 const second = 1000;
 const step = 30 * second;
@@ -285,5 +289,41 @@ describe('checkAuthenticatorCode', () => {
     const result = await checkAuthenticatorCode({ secret, code, at: clock.now(), lastStep: null });
 
     expect(result).toEqual({ accepted: true, step: startStep });
+  });
+});
+
+describe('newAuthenticatorSecret', () => {
+  it('makes a secret of 20 random bytes, written as 32 characters of base32, new each time', () => {
+    const secrets = [newAuthenticatorSecret(), newAuthenticatorSecret()];
+
+    for (const made of secrets) {
+      expect(made).toMatch(/^[A-Z2-7]{32}$/);
+      expect(new ScureBase32Plugin().decode(made)).toHaveLength(20);
+    }
+    expect(secrets[0]).not.toBe(secrets[1]);
+  });
+
+  it('makes a secret whose codes, as an app shows them, the check accepts', async () => {
+    const made = newAuthenticatorSecret();
+    const at = new Date('2026-12-11T09:00:00.000Z');
+
+    const result = await checkAuthenticatorCode({
+      secret: made,
+      code: codeFor(made, at),
+      at,
+      lastStep: null,
+    });
+
+    expect(result).toEqual({ accepted: true, step: Math.floor(at.getTime() / step) });
+  });
+});
+
+describe('authenticatorAddress', () => {
+  it("is the otpauth address of a time-based code, labelled with the app's name and the address, holding the secret and no algorithm, digits or period", () => {
+    const uri = authenticatorAddress('kim@example.test', 'JBSWY3DPEHPK3PXP');
+
+    expect(uri).toBe(
+      'otpauth://totp/Herstelcoach:kim%40example.test?secret=JBSWY3DPEHPK3PXP&issuer=Herstelcoach',
+    );
   });
 });

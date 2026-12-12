@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { inOrganisation, ownerRows } from '../../test-support/databases.ts';
+import { inHostContext, inOrganisation, ownerRows } from '../../test-support/databases.ts';
 import { makeAccount, makeSecondStepLink, twoOrganisations } from '../../test-support/factories.ts';
 import { newToken, tokenHash } from '../access/tokens.ts';
 import {
@@ -144,6 +144,26 @@ describe('endOpenSecondStepLinks', () => {
     expect(await ownerRows('second_step_links', first)).toEqual([
       expect.objectContaining({ id: ownLink.id, ended_at: later }),
     ]);
+  });
+
+  it("ends under a host context the open links of the one account named, and nothing of the other organisation's", async () => {
+    const [first, second] = await twoOrganisations();
+    const own = await makeAccount(first, practitioner);
+    const ownLink = await makeSecondStepLink(own, { createdAt: moment, expiresAt: inAnHour });
+    const sibling = await makeAccount(first, practitioner);
+    const siblings = await makeSecondStepLink(sibling, { createdAt: moment, expiresAt: inAnHour });
+    const other = await makeAccount(second, practitioner);
+    await makeSecondStepLink(other, { createdAt: moment, expiresAt: inAnHour });
+    const before = await ownerRows('second_step_links', second);
+
+    const count = await inHostContext((ctx) => endOpenSecondStepLinks(ctx, own.id, later));
+
+    expect(count).toBe(1);
+    expect(await ownerRows('second_step_links', second)).toEqual(before);
+    const ends = Object.fromEntries(
+      (await ownerRows('second_step_links', first)).map((row) => [row.id, row.ended_at]),
+    );
+    expect(ends).toEqual({ [ownLink.id]: later, [siblings.id]: null });
   });
 });
 

@@ -1,5 +1,6 @@
 import { and, eq, gt, isNull } from 'drizzle-orm';
 import type { OrganisationContext } from '../db/database.ts';
+import type { HostContext } from '../db/host-context.ts';
 import { secondStepLinks } from '../db/schema.ts';
 
 export type NewSecondStepLinkRow = {
@@ -41,10 +42,10 @@ export async function secondStepLinkMadeAfter(
 
 /**
  * Ends at `at` every link of the account that is neither used nor ended, whether it has expired
- * or not; answers how many it ended.
+ * or not; answers how many it ended. Under a host context the account's id alone bounds it.
  */
 export async function endOpenSecondStepLinks(
-  ctx: OrganisationContext,
+  ctx: OrganisationContext | HostContext,
   accountId: string,
   at: Date,
 ): Promise<number> {

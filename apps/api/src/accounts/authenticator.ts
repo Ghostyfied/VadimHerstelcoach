@@ -1,4 +1,5 @@
-import { verify } from 'otplib';
+import { createTranslator } from '@herstelcoach/shared';
+import { generateSecret, generateURI, verify } from 'otplib';
 import { authenticatorCodeForm } from './codes.rules.ts';
 
 export type CodeCheck =
@@ -65,4 +66,22 @@ export async function checkAuthenticatorCode({
     throw new Error('The authenticator check accepted a code without its step.');
   }
   return { accepted: true, step: result.timeStep };
+}
+
+/** A new second-step secret: 20 random bytes, as the base32 text an authenticator app is given. */
+export function newAuthenticatorSecret(): string {
+  return generateSecret({ length: 20 });
+}
+
+// The name an authenticator app shows beside the codes: the app's title, the same in both
+// translation files.
+const issuer = createTranslator('nl').t('app.title');
+
+/**
+ * The `otpauth://` address an authenticator app scans for `secret`, labelled with the app's name
+ * and the account's address. It names no algorithm, digits or period, which leaves an app at the
+ * defaults the check uses.
+ */
+export function authenticatorAddress(email: string, secret: string): string {
+  return generateURI({ issuer, label: email, secret });
 }

@@ -1,4 +1,4 @@
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
 import type { OrganisationContext } from '../db/database.ts';
 import type { HostContext } from '../db/host-context.ts';
 import { accounts } from '../db/schema.ts';
@@ -65,6 +65,119 @@ export async function lockAccountWithPasswordHash(
     .where(eq(accounts.id, accountId))
     .for('update');
   return row ?? null;
+}
+
+/** The second step as an account's row stores it: the encrypted secret, its key id, the last step. */
+export type StoredSecondStep = {
+  readonly secondStepSecret: Buffer | null;
+  readonly secondStepKeyId: string | null;
+  readonly secondStepLastCounter: number | null;
+};
+
+/**
+ * `lockAccount`, with the stored second step beside the rest: for the services that check a code
+ * against the secret, which read it under the lock so that it cannot change before they act on it.
+ */
+export async function lockAccountWithSecondStep(
+  ctx: OrganisationContext,
+  accountId: string,
+): Promise<(LockedAccount & StoredSecondStep) | null> {
+  const [row] = await ctx.tx
+    .select({
+      ...lockedFields,
+      secondStepSecret: accounts.secondStepSecret,
+      secondStepKeyId: accounts.secondStepKeyId,
+      secondStepLastCounter: accounts.secondStepLastCounter,
+    })
+    .from(accounts)
+    .where(eq(accounts.id, accountId))
+    .for('update');
+  return row ?? null;
+}
+
+/**
+ * Puts a new encrypted secret and its key id in place of the account's unconfirmed one, with no
+ * last accepted step, since a step belongs to the secret it was accepted for; false, changing
+ * nothing, when the account's second step is confirmed.
+ */
+export async function storeSecondStepSecret(
+  ctx: OrganisationContext,
+  accountId: string,
+  { secret, keyId }: { readonly secret: Buffer; readonly keyId: string },
+): Promise<boolean> {
+  const rows = await ctx.tx
+    .update(accounts)
+    .set({ secondStepSecret: secret, secondStepKeyId: keyId, secondStepLastCounter: null })
+    .where(and(eq(accounts.id, accountId), isNull(accounts.secondStepConfirmedAt)))
+    .returning({ id: accounts.id });
+  return rows.length === 1;
+}
+
+/**
+ * Confirms the account's second step at `at` and stores the step of the code that confirmed it,
+ * when it is not confirmed and its secret is still `secret`; false, changing nothing, otherwise.
+ */
+export async function confirmSecondStep(
+  ctx: OrganisationContext,
+  accountId: string,
+  { secret, step, at }: { readonly secret: Buffer; readonly step: number; readonly at: Date },
+): Promise<boolean> {
+  const rows = await ctx.tx
+    .update(accounts)
+    .set({ secondStepConfirmedAt: at, secondStepLastCounter: step })
+    .where(
+      and(
+        eq(accounts.id, accountId),
+        isNull(accounts.secondStepConfirmedAt),
+        eq(accounts.secondStepSecret, secret),
+      ),
+    )
+    .returning({ id: accounts.id });
+  return rows.length === 1;
+}
+
+/**
+ * Stores `step` as the last accepted step of the account's confirmed second step when none is
+ * stored or the stored one is earlier; true only then. This update is what accepts a code: the
+ * same code sent twice, or by two requests at once, is accepted by one of them.
+ */
+export async function acceptAuthenticatorStep(
+  ctx: OrganisationContext,
+  accountId: string,
+  step: number,
+): Promise<boolean> {
+  const rows = await ctx.tx
+    .update(accounts)
+    .set({ secondStepLastCounter: step })
+    .where(
+      and(
+        eq(accounts.id, accountId),
+        isNotNull(accounts.secondStepConfirmedAt),
+        or(isNull(accounts.secondStepLastCounter), lt(accounts.secondStepLastCounter, step)),
+      ),
+    )
+    .returning({ id: accounts.id });
+  return rows.length === 1;
+}
+
+/**
+ * Clears the account's secret, its key id, the confirmation and the last accepted step in one
+ * statement: the table refuses any of them left without the secret. Under a host context the
+ * account's id alone bounds it.
+ */
+export async function clearSecondStep(
+  ctx: OrganisationContext | HostContext,
+  accountId: string,
+): Promise<void> {
+  await ctx.tx
+    .update(accounts)
+    .set({
+      secondStepSecret: null,
+      secondStepKeyId: null,
+      secondStepConfirmedAt: null,
+      secondStepLastCounter: null,
+    })
+    .where(eq(accounts.id, accountId));
 }
 
 export async function setAccountState(

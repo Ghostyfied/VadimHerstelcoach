@@ -7,13 +7,18 @@ import {
 } from '../../test-support/databases.ts';
 import { makeAccount, twoOrganisations } from '../../test-support/factories.ts';
 import {
+  acceptAuthenticatorStep,
   activateInvitedAccount,
+  clearSecondStep,
+  confirmSecondStep,
   insertInvitedAccount,
   lockAccount,
   lockAccountWithPasswordHash,
+  lockAccountWithSecondStep,
   type NewAccountRow,
   setAccountEmail,
   setAccountState,
+  storeSecondStepSecret,
 } from './accounts.data.ts';
 
 const newAccount = (email: string): NewAccountRow => ({
@@ -284,5 +289,304 @@ describe('setAccountEmail', () => {
     expect(await ownerRows('accounts', first)).toEqual([
       expect.objectContaining({ id: own.id, email: 'corrected@example.test' }),
     ]);
+  });
+});
+
+const moment = new Date('2026-12-11T09:00:00.000Z');
+const confirmedAt = new Date('2026-12-01T09:00:00.000Z');
+// Stand-ins for an encrypted secret: these functions store and compare bytes, never decrypt them.
+const storedSecret = Buffer.alloc(60, 7);
+const otherSecret = Buffer.alloc(60, 8);
+
+/** A practitioner with a stored secret, unconfirmed unless `confirmed`, and a last accepted step. */
+function withSecret(
+  organisation: { readonly id: string },
+  { confirmed = false, lastStep = null }: { confirmed?: boolean; lastStep?: number | null } = {},
+) {
+  return makeAccount(organisation, {
+    role: 'practitioner',
+    secondStepSecret: storedSecret,
+    secondStepKeyId: 'local-1',
+    secondStepConfirmedAt: confirmed ? confirmedAt : null,
+    secondStepLastCounter: lastStep,
+  });
+}
+
+/** The four second-step columns of one account, as the owner sees them. */
+async function secondStepOf(organisation: { readonly id: string }, accountId: string) {
+  const row = (await ownerRows('accounts', organisation)).find((one) => one.id === accountId);
+  return {
+    secret: row?.second_step_secret,
+    keyId: row?.second_step_key_id,
+    confirmedAt: row?.second_step_confirmed_at,
+    lastStep: row?.second_step_last_counter,
+  };
+}
+
+describe('lockAccountWithSecondStep', () => {
+  it("reads what lockAccount reads and the stored secret, its key id and the last accepted step, for its own organisation's account and nothing of the other's", async () => {
+    const [first, second] = await twoOrganisations();
+    const own = await withSecret(first, { confirmed: true, lastStep: 41 });
+    const other = await withSecret(second, { confirmed: true });
+
+    const read = await inOrganisation(first, async (ctx) => ({
+      other: await lockAccountWithSecondStep(ctx, other.id),
+      own: await lockAccountWithSecondStep(ctx, own.id),
+    }));
+
+    expect(read).toEqual({
+      other: null,
+      own: {
+        organisationId: first.id,
+        state: 'active',
+        role: 'practitioner',
+        isOwner: false,
+        secondStepConfirmed: true,
+        secondStepSecret: storedSecret,
+        secondStepKeyId: 'local-1',
+        secondStepLastCounter: 41,
+      },
+    });
+  });
+
+  it('reads an account without a secret as having none', async () => {
+    const [first] = await twoOrganisations();
+    const account = await makeAccount(first, { role: 'practitioner' });
+
+    const read = await inOrganisation(first, (ctx) => lockAccountWithSecondStep(ctx, account.id));
+
+    expect(read).toMatchObject({
+      secondStepConfirmed: false,
+      secondStepSecret: null,
+      secondStepKeyId: null,
+      secondStepLastCounter: null,
+    });
+  });
+
+  it('holds the row until its transaction ends, as lockAccount does', async () => {
+    const [first] = await twoOrganisations();
+    const account = await withSecret(first);
+    const client = await workerOwnerPool().connect();
+    try {
+      const changed = await inOrganisation(first, async (ctx) => {
+        await lockAccountWithSecondStep(ctx, account.id);
+        await client.query("set lock_timeout = '200ms'");
+        return client.query('update accounts set second_step_last_counter = 1 where id = $1', [
+          account.id,
+        ]);
+      }).catch((error: unknown) => error);
+
+      expect(changed).toMatchObject({ code: '55P03' });
+    } finally {
+      await client.query('reset lock_timeout');
+      client.release();
+    }
+  });
+});
+
+describe('storeSecondStepSecret', () => {
+  it('puts a new secret and its key id in place of an unconfirmed one and sets the last accepted step to null', async () => {
+    const [first] = await twoOrganisations();
+    const account = await withSecret(first, { lastStep: 12 });
+
+    const stored = await inOrganisation(first, (ctx) =>
+      storeSecondStepSecret(ctx, account.id, { secret: otherSecret, keyId: 'local-2' }),
+    );
+
+    expect(stored).toBe(true);
+    expect(await secondStepOf(first, account.id)).toEqual({
+      secret: otherSecret,
+      keyId: 'local-2',
+      confirmedAt: null,
+      lastStep: null,
+    });
+  });
+
+  it('stores a first secret for an account that had none', async () => {
+    const [first] = await twoOrganisations();
+    const account = await makeAccount(first, { role: 'practitioner' });
+
+    const stored = await inOrganisation(first, (ctx) =>
+      storeSecondStepSecret(ctx, account.id, { secret: otherSecret, keyId: 'local-1' }),
+    );
+
+    expect(stored).toBe(true);
+    expect(await secondStepOf(first, account.id)).toMatchObject({
+      secret: otherSecret,
+      keyId: 'local-1',
+    });
+  });
+
+  it('changes nothing of an account whose second step is confirmed, and answers false', async () => {
+    const [first] = await twoOrganisations();
+    const account = await withSecret(first, { confirmed: true, lastStep: 12 });
+    const before = await ownerRows('accounts', first);
+
+    const stored = await inOrganisation(first, (ctx) =>
+      storeSecondStepSecret(ctx, account.id, { secret: otherSecret, keyId: 'local-1' }),
+    );
+
+    expect(stored).toBe(false);
+    expect(await ownerRows('accounts', first)).toEqual(before);
+  });
+
+  it("changes nothing of the other organisation's account from this context, and its own", async () => {
+    const [first, second] = await twoOrganisations();
+    const own = await makeAccount(first, { role: 'practitioner' });
+    const other = await makeAccount(second, { role: 'practitioner' });
+    const before = await ownerRows('accounts', second);
+
+    const stored = await inOrganisation(first, async (ctx) => [
+      await storeSecondStepSecret(ctx, other.id, { secret: otherSecret, keyId: 'local-1' }),
+      await storeSecondStepSecret(ctx, own.id, { secret: otherSecret, keyId: 'local-1' }),
+    ]);
+
+    expect(stored).toEqual([false, true]);
+    expect(await ownerRows('accounts', second)).toEqual(before);
+  });
+});
+
+describe('confirmSecondStep', () => {
+  it('confirms at the time given and stores the accepted step, when unconfirmed and the secret is the one given', async () => {
+    const [first] = await twoOrganisations();
+    const account = await withSecret(first);
+
+    const confirmed = await inOrganisation(first, (ctx) =>
+      confirmSecondStep(ctx, account.id, { secret: storedSecret, step: 59_000_000, at: moment }),
+    );
+
+    expect(confirmed).toBe(true);
+    expect(await secondStepOf(first, account.id)).toEqual({
+      secret: storedSecret,
+      keyId: 'local-1',
+      confirmedAt: moment,
+      lastStep: 59_000_000,
+    });
+  });
+
+  it.each([
+    ['the secret has changed since it was read', {}, otherSecret],
+    ['the second step is already confirmed', { confirmed: true }, storedSecret],
+  ])('changes nothing and answers false when %s', async (_why, fields, secret) => {
+    const [first] = await twoOrganisations();
+    const account = await withSecret(first, fields);
+    const before = await ownerRows('accounts', first);
+
+    const confirmed = await inOrganisation(first, (ctx) =>
+      confirmSecondStep(ctx, account.id, { secret, step: 59_000_000, at: moment }),
+    );
+
+    expect(confirmed).toBe(false);
+    expect(await ownerRows('accounts', first)).toEqual(before);
+  });
+
+  it("changes nothing of the other organisation's account from this context, and its own", async () => {
+    const [first, second] = await twoOrganisations();
+    const own = await withSecret(first);
+    const other = await withSecret(second);
+    const before = await ownerRows('accounts', second);
+
+    const confirmed = await inOrganisation(first, async (ctx) => [
+      await confirmSecondStep(ctx, other.id, { secret: storedSecret, step: 1, at: moment }),
+      await confirmSecondStep(ctx, own.id, { secret: storedSecret, step: 1, at: moment }),
+    ]);
+
+    expect(confirmed).toEqual([false, true]);
+    expect(await ownerRows('accounts', second)).toEqual(before);
+  });
+});
+
+describe('acceptAuthenticatorStep', () => {
+  it('stores a step on a confirmed second step with none stored, then only a later one', async () => {
+    const [first] = await twoOrganisations();
+    const account = await withSecret(first, { confirmed: true });
+
+    const accepted = await inOrganisation(first, async (ctx) => [
+      await acceptAuthenticatorStep(ctx, account.id, 100),
+      await acceptAuthenticatorStep(ctx, account.id, 100),
+      await acceptAuthenticatorStep(ctx, account.id, 99),
+      await acceptAuthenticatorStep(ctx, account.id, 101),
+    ]);
+
+    expect(accepted).toEqual([true, false, false, true]);
+    expect(await secondStepOf(first, account.id)).toMatchObject({ lastStep: 101 });
+  });
+
+  it('stores nothing on a second step that is not confirmed', async () => {
+    const [first] = await twoOrganisations();
+    const account = await withSecret(first);
+    const before = await ownerRows('accounts', first);
+
+    const accepted = await inOrganisation(first, (ctx) =>
+      acceptAuthenticatorStep(ctx, account.id, 100),
+    );
+
+    expect(accepted).toBe(false);
+    expect(await ownerRows('accounts', first)).toEqual(before);
+  });
+
+  it("stores nothing on the other organisation's account from this context, and on its own", async () => {
+    const [first, second] = await twoOrganisations();
+    const own = await withSecret(first, { confirmed: true });
+    const other = await withSecret(second, { confirmed: true });
+    const before = await ownerRows('accounts', second);
+
+    const accepted = await inOrganisation(first, async (ctx) => [
+      await acceptAuthenticatorStep(ctx, other.id, 100),
+      await acceptAuthenticatorStep(ctx, own.id, 100),
+    ]);
+
+    expect(accepted).toEqual([false, true]);
+    expect(await ownerRows('accounts', second)).toEqual(before);
+  });
+});
+
+describe('clearSecondStep', () => {
+  it('clears the secret, its key id, the confirmation and the last accepted step together', async () => {
+    const [first] = await twoOrganisations();
+    const account = await withSecret(first, { confirmed: true, lastStep: 41 });
+
+    await inOrganisation(first, (ctx) => clearSecondStep(ctx, account.id));
+
+    expect(await secondStepOf(first, account.id)).toEqual({
+      secret: null,
+      keyId: null,
+      confirmedAt: null,
+      lastStep: null,
+    });
+  });
+
+  it("clears nothing of the other organisation's account from this context, and its own", async () => {
+    const [first, second] = await twoOrganisations();
+    const own = await withSecret(first, { confirmed: true });
+    await withSecret(second, { confirmed: true });
+    const before = await ownerRows('accounts', second);
+
+    await inOrganisation(first, async (ctx) => {
+      for (const { id } of await ownerRows('accounts', second)) {
+        await clearSecondStep(ctx, String(id));
+      }
+      await clearSecondStep(ctx, own.id);
+    });
+
+    expect(await ownerRows('accounts', second)).toEqual(before);
+    expect(await secondStepOf(first, own.id)).toMatchObject({ secret: null });
+  });
+
+  it('clears under a host context the one account named, and nothing of the other organisation', async () => {
+    const [first, second] = await twoOrganisations();
+    const own = await withSecret(first, { confirmed: true });
+    const sibling = await withSecret(first, { confirmed: true });
+    await withSecret(second, { confirmed: true });
+    const before = await ownerRows('accounts', second);
+
+    await inHostContext((ctx) => clearSecondStep(ctx, own.id));
+
+    expect(await ownerRows('accounts', second)).toEqual(before);
+    expect(await secondStepOf(first, own.id)).toMatchObject({ secret: null, confirmedAt: null });
+    expect(await secondStepOf(first, sibling.id)).toMatchObject({
+      secret: storedSecret,
+      confirmedAt,
+    });
   });
 });
