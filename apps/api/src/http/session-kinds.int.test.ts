@@ -98,10 +98,10 @@ describe('the session kinds, on every registered route that is not public', () =
   it.each<[string, RouteSet, string[]]>([
     [
       'a route the design gives a full session, registered for any session',
-      defineRoutes().anySession('GET', '/me', (c) => c.json({})),
+      defineRoutes().anySession('GET', '/clients', (c) => c.json({})),
       [
-        'GET /api/me did not refuse a second_step session',
-        'GET /api/me did not refuse a setup session',
+        'GET /api/clients did not refuse a second_step session',
+        'GET /api/clients did not refuse a setup session',
       ],
     ],
     [

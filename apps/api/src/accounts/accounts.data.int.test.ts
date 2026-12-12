@@ -18,6 +18,7 @@ import {
   lockAccountWithSecondStep,
   type NewAccountRow,
   setAccountEmail,
+  setAccountLanguage,
   setAccountState,
   setActiveAccountPassword,
   storeSecondStepSecret,
@@ -301,6 +302,29 @@ describe('setActiveAccountPassword', () => {
       expect(await ownerRows('accounts', first)).toEqual(before);
     },
   );
+});
+
+describe('setAccountLanguage', () => {
+  it("changes the language of its own organisation's account, no other account's, and nothing of the other organisation's", async () => {
+    const [first, second] = await twoOrganisations();
+    const own = await makeAccount(first, { language: 'nl' });
+    const sibling = await makeAccount(first, { language: 'nl' });
+    const other = await makeAccount(second, { language: 'nl' });
+    const before = await ownerRows('accounts', second);
+
+    await inOrganisation(first, async (ctx) => {
+      await setAccountLanguage(ctx, other.id, 'en');
+      await setAccountLanguage(ctx, own.id, 'en');
+    });
+
+    expect(await ownerRows('accounts', second)).toEqual(before);
+    expect(await ownerRows('accounts', first)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: own.id, language: 'en' }),
+        expect.objectContaining({ id: sibling.id, language: 'nl' }),
+      ]),
+    );
+  });
 });
 
 describe('setAccountEmail', () => {

@@ -235,6 +235,15 @@ export async function setActiveAccountPassword(
   return rows.length === 1;
 }
 
+/** Sets the language the account's screens and emails are in. */
+export async function setAccountLanguage(
+  ctx: OrganisationContext,
+  accountId: string,
+  language: AccountRow['language'],
+): Promise<void> {
+  await ctx.tx.update(accounts).set({ language }).where(eq(accounts.id, accountId));
+}
+
 /** Sets the account's address; the caller passes it in its one stored form. */
 export async function setAccountEmail(
   ctx: OrganisationContext | HostContext,

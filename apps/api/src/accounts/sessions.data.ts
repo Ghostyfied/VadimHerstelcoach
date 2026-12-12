@@ -1,4 +1,4 @@
-import { and, eq, isNull, ne } from 'drizzle-orm';
+import { and, eq, isNull, ne, sql } from 'drizzle-orm';
 import type { OrganisationContext } from '../db/database.ts';
 import type { HostContext } from '../db/host-context.ts';
 import { sessions } from '../db/schema.ts';
@@ -46,18 +46,61 @@ export async function endOpenSession(
   return rows.length === 1;
 }
 
+/** A session as it stands with its row locked: whether it has not ended, and its wrong answers. */
+export type LockedSession = { readonly open: boolean; readonly failedChecks: number };
+
 /**
- * Whether the session has not ended, with its row locked until the transaction ends, so that it
- * cannot be ended before the work that needs it open has been committed. The caller locks the
- * account's row first.
+ * The account's session `sessionId` — whether it has not ended, and its count of wrong answers —
+ * with its row locked until the transaction ends, so that it cannot be ended, nor its count
+ * changed, before the work that judged it has been committed; null when the account has no such
+ * session that the context may read. The caller locks the account's row first.
  */
-export async function sessionIsOpen(ctx: OrganisationContext, sessionId: string): Promise<boolean> {
-  const rows = await ctx.tx
-    .select({ id: sessions.id })
+export async function lockSession(
+  ctx: OrganisationContext,
+  accountId: string,
+  sessionId: string,
+): Promise<LockedSession | null> {
+  const [row] = await ctx.tx
+    .select({
+      open: sql<boolean>`${sessions.endedAt} is null`,
+      failedChecks: sessions.failedChecks,
+    })
     .from(sessions)
-    .where(and(eq(sessions.id, sessionId), isNull(sessions.endedAt)))
+    .where(and(eq(sessions.id, sessionId), eq(sessions.accountId, accountId)))
     .for('update');
-  return rows.length === 1;
+  return row ?? null;
+}
+
+/**
+ * Raises the session's count of wrong answers by one in one statement and answers the new count.
+ * The caller holds the session's row through `lockSession`, so that the count it judged is the
+ * one raised. A session the context cannot read is a fault of the calling code.
+ */
+export async function addFailedCheck(ctx: OrganisationContext, sessionId: string): Promise<number> {
+  const [row] = await ctx.tx
+    .update(sessions)
+    .set({ failedChecks: sql`${sessions.failedChecks} + 1` })
+    .where(eq(sessions.id, sessionId))
+    .returning({ failedChecks: sessions.failedChecks });
+  if (row === undefined) {
+    throw new Error('No count was raised: the session was not found.');
+  }
+  return row.failedChecks;
+}
+
+/**
+ * Records on the session that an authenticator code was accepted at `at`, and sets its count of
+ * wrong answers back to zero.
+ */
+export async function recordSecondStep(
+  ctx: OrganisationContext,
+  sessionId: string,
+  at: Date,
+): Promise<void> {
+  await ctx.tx
+    .update(sessions)
+    .set({ secondStepAt: at, failedChecks: 0 })
+    .where(eq(sessions.id, sessionId));
 }
 
 /**

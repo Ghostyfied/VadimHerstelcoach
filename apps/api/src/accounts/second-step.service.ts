@@ -1,4 +1,5 @@
 import type { Language } from '@herstelcoach/shared';
+import { isOwnerScope, type OwnerScope } from '../access/authorise.ts';
 import { isTokenText, newToken, tokenHash } from '../access/tokens.ts';
 import type { Background } from '../background.ts';
 import type { Clock } from '../clock.ts';
@@ -17,6 +18,7 @@ import type { PendingSession } from '../http/session.ts';
 import { errorClass, type Log } from '../log.ts';
 import type { Mailer } from '../mail/mailer.ts';
 import {
+  acceptAuthenticatorStep,
   clearSecondStep,
   confirmSecondStep,
   lockAccount,
@@ -30,11 +32,12 @@ import {
   checkAuthenticatorCode,
   newAuthenticatorSecret,
 } from './authenticator.ts';
+import { kindOf } from './codes.rules.ts';
 import { newRecoveryCode, recoveryCodeHash } from './hashing.ts';
 import { isUsableLink } from './links.rules.ts';
 import { linkTo } from './links.ts';
 import { deleteRecoveryCodes, insertRecoveryCodes } from './recovery-codes.data.ts';
-import { needsSetup } from './second-step.rules.ts';
+import { mayReconfirm, needsSetup } from './second-step.rules.ts';
 import {
   consumeSecondStepLink,
   endOpenSecondStepLinks,
@@ -42,13 +45,16 @@ import {
   secondStepLinkMadeAfter,
 } from './second-step-links.data.ts';
 import { decryptSecret, encryptSecret } from './second-step-secret.ts';
-import { endOpenSessionsOfKind, sessionIsOpen } from './sessions.data.ts';
+import { endOpenSessionsOfKind, lockSession, recordSecondStep } from './sessions.data.ts';
 import {
+  countWrongAnswer,
   createSession,
   endAllSessions,
   endSession,
   type NewSession,
+  type SessionCheck,
   type SessionHolder,
+  sessionTakesAnswers,
 } from './sessions.service.ts';
 
 type LinkDependencies = {
@@ -259,7 +265,11 @@ export async function startSetup(
   requireKind(pending, 'setup');
   const accountId = pending.account.id;
   const account = await lockAccount(ctx, accountId);
-  if (account === null || !needsSetup(account) || !(await sessionIsOpen(ctx, pending.session.id))) {
+  if (
+    account === null ||
+    !needsSetup(account) ||
+    (await lockSession(ctx, accountId, pending.session.id))?.open !== true
+  ) {
     throw new NotSignedInError(sessionCannotGoOn);
   }
   const secret = newAuthenticatorSecret();
@@ -359,4 +369,47 @@ export async function resetSecondStep(
   await deleteRecoveryCodes(ctx, accountId);
   await endAllSessions(ctx, accountId, {}, clock);
   await endOpenSecondStepLinks(ctx, accountId, clock.now());
+}
+
+/**
+ * Re-confirms the owner's second step on the owner's full session `sessionId` with an
+ * authenticator code, in the context's one transaction: the account's row is locked first, with
+ * the stored second step read under the lock, and must still be an owner whose second step is
+ * confirmed; then the session's row, which must still be open with fewer than five wrong answers;
+ * otherwise the session is over and nothing is checked. A current code of a later step than the
+ * last accepted one is accepted by the same conditional update as at sign-in — so the same code,
+ * or one used at sign-in, is refused — and the session records the clock's time as its second
+ * step, with its count of wrong answers set to zero. Any other code — a recovery code, which is
+ * not used up here, or a text that is no code — is a wrong answer, counted on the session, the
+ * fifth ending it. Returns the outcome; the route answers it once the transaction has committed.
+ */
+export async function reconfirm(
+  ctx: OrganisationContext,
+  owner: OwnerScope,
+  sessionId: string,
+  code: string,
+  deps: CodeCheckDependencies,
+  clock: Clock,
+): Promise<SessionCheck> {
+  if (!isOwnerScope(owner)) {
+    throw new Error('Not an owner scope.');
+  }
+  const at = clock.now();
+  const accountId = owner.account.id;
+  const account = await lockAccountWithSecondStep(ctx, accountId);
+  if (
+    account === null ||
+    !mayReconfirm(account) ||
+    !(await sessionTakesAnswers(ctx, accountId, sessionId))
+  ) {
+    return 'session_over';
+  }
+  if (kindOf(code) === 'authenticator') {
+    const check = await checkStoredCode(deps, accountId, account, code, at);
+    if (check.accepted && (await acceptAuthenticatorStep(ctx, accountId, check.step))) {
+      await recordSecondStep(ctx, sessionId, at);
+      return 'right';
+    }
+  }
+  return countWrongAnswer(ctx, sessionId, clock);
 }

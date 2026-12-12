@@ -8,11 +8,13 @@ import {
 import { makeAccount, makeSession, twoOrganisations } from '../../test-support/factories.ts';
 import { newToken, tokenHash } from '../access/tokens.ts';
 import {
+  addFailedCheck,
   endOpenSession,
   endOpenSessionsOfAccount,
   endOpenSessionsOfKind,
   insertSession,
-  sessionIsOpen,
+  lockSession,
+  recordSecondStep,
 } from './sessions.data.ts';
 
 const earlier = new Date('2026-12-11T08:00:00.000Z');
@@ -236,33 +238,48 @@ describe('endOpenSessionsOfKind', () => {
   });
 });
 
-describe('sessionIsOpen', () => {
-  it("is true for its own organisation's session that has not ended, false for one that has, and false for the other organisation's open session", async () => {
+describe('lockSession', () => {
+  it("reads its own organisation's session of the account named, ended or not, with its count, and nothing of the other organisation's", async () => {
     const [first, second] = await twoOrganisations();
     const own = await makeAccount(first);
     const other = await makeAccount(second);
-    const open = await makeSession(own, { expiresAt: inAWeek });
-    const ended = await makeSession(own, { expiresAt: inAWeek, endedAt: earlier });
+    const open = await makeSession(own, { expiresAt: inAWeek, failedChecks: 3 });
+    const ended = await makeSession(own, { expiresAt: inAWeek, endedAt: earlier, failedChecks: 5 });
     const others = await makeSession(other, { expiresAt: inAWeek });
     const before = await ownerRows('sessions', second);
 
     const read = await inOrganisation(first, async (ctx) => ({
-      open: await sessionIsOpen(ctx, open.id),
-      ended: await sessionIsOpen(ctx, ended.id),
-      others: await sessionIsOpen(ctx, others.id),
+      open: await lockSession(ctx, own.id, open.id),
+      ended: await lockSession(ctx, own.id, ended.id),
+      others: await lockSession(ctx, other.id, others.id),
     }));
 
-    expect(read).toEqual({ open: true, ended: false, others: false });
+    expect(read).toEqual({
+      open: { open: true, failedChecks: 3 },
+      ended: { open: false, failedChecks: 5 },
+      others: null,
+    });
     expect(await ownerRows('sessions', second)).toEqual(before);
+  });
+
+  it("reads nothing for a session of another account of the organisation, though named by the session's id", async () => {
+    const [first] = await twoOrganisations();
+    const own = await makeAccount(first);
+    const someoneElses = await makeSession(await makeAccount(first), { expiresAt: inAWeek });
+
+    const read = await inOrganisation(first, (ctx) => lockSession(ctx, own.id, someoneElses.id));
+
+    expect(read).toBeNull();
   });
 
   it('holds the session until its transaction ends, so that an end from elsewhere waits', async () => {
     const [first] = await twoOrganisations();
-    const session = await makeSession(await makeAccount(first), { expiresAt: inAWeek });
+    const account = await makeAccount(first);
+    const session = await makeSession(account, { expiresAt: inAWeek });
     const client = await workerOwnerPool().connect();
     try {
       const ended = await inOrganisation(first, async (ctx) => {
-        await sessionIsOpen(ctx, session.id);
+        await lockSession(ctx, account.id, session.id);
         await client.query("set lock_timeout = '200ms'");
         return client.query('update sessions set ended_at = $2 where id = $1', [
           session.id,
@@ -276,5 +293,69 @@ describe('sessionIsOpen', () => {
       client.release();
     }
     expect(await endsOf(first)).toEqual({ [session.id]: null });
+  });
+});
+
+describe('addFailedCheck', () => {
+  it('raises the count of its own session by one and answers the new count, changing nothing else of it', async () => {
+    const [first] = await twoOrganisations();
+    const session = await makeSession(await makeAccount(first), {
+      expiresAt: inAWeek,
+      failedChecks: 3,
+    });
+    const [before] = await ownerRows('sessions', first);
+
+    const counts = await inOrganisation(first, async (ctx) => [
+      await addFailedCheck(ctx, session.id),
+      await addFailedCheck(ctx, session.id),
+    ]);
+
+    expect(counts).toEqual([4, 5]);
+    expect(await ownerRows('sessions', first)).toEqual([{ ...before, failed_checks: 5 }]);
+  });
+
+  it("raises nothing of the other organisation's session, refusing it, and raises its own", async () => {
+    const [first, second] = await twoOrganisations();
+    const own = await makeSession(await makeAccount(first), { expiresAt: inAWeek });
+    const other = await makeSession(await makeAccount(second), { expiresAt: inAWeek });
+    const before = await ownerRows('sessions', second);
+
+    const refused = inOrganisation(first, (ctx) => addFailedCheck(ctx, other.id));
+    await expect(refused).rejects.toThrow('No count was raised: the session was not found.');
+    const raised = await inOrganisation(first, (ctx) => addFailedCheck(ctx, own.id));
+
+    expect(raised).toBe(1);
+    expect(await ownerRows('sessions', second)).toEqual(before);
+    expect(await ownerRows('sessions', first)).toEqual([
+      expect.objectContaining({ id: own.id, failed_checks: 1 }),
+    ]);
+  });
+});
+
+describe('recordSecondStep', () => {
+  it("sets the time of the second step on its own session and its count to zero, and changes nothing of the other organisation's", async () => {
+    const [first, second] = await twoOrganisations();
+    const own = await makeSession(await makeAccount(first, { role: 'practitioner' }), {
+      expiresAt: inAWeek,
+      secondStepAt: earlier,
+      failedChecks: 4,
+    });
+    const other = await makeSession(await makeAccount(second, { role: 'practitioner' }), {
+      expiresAt: inAWeek,
+      secondStepAt: earlier,
+      failedChecks: 4,
+    });
+    const before = await ownerRows('sessions', second);
+    const [ownBefore] = await ownerRows('sessions', first);
+
+    await inOrganisation(first, async (ctx) => {
+      await recordSecondStep(ctx, other.id, moment);
+      await recordSecondStep(ctx, own.id, moment);
+    });
+
+    expect(await ownerRows('sessions', second)).toEqual(before);
+    expect(await ownerRows('sessions', first)).toEqual([
+      { ...ownBefore, second_step_at: moment, failed_checks: 0 },
+    ]);
   });
 });

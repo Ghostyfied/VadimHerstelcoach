@@ -6,7 +6,14 @@ import type { HostContext } from '../db/host-context.ts';
 import { organisationIdOf } from '../db/organisation-ref.ts';
 import { ConflictError, NotFoundError, SignInFailedError } from '../errors.ts';
 import { lockAccount, setAccountState } from './accounts.data.ts';
-import { endOpenSession, endOpenSessionsOfAccount, insertSession } from './sessions.data.ts';
+import { endsSession } from './codes.rules.ts';
+import {
+  addFailedCheck,
+  endOpenSession,
+  endOpenSessionsOfAccount,
+  insertSession,
+  lockSession,
+} from './sessions.data.ts';
 
 /**
  * The account a session is made for, with its organisation beside it: what every identity
@@ -104,4 +111,43 @@ export async function deactivateAccount(
   }
   await setAccountState(ctx, accountId, 'deactivated');
   await endOpenSessionsOfAccount(ctx, accountId, clock.now());
+}
+
+/**
+ * What a password or a code given on a signed-in session came to: right; wrong, and counted; or
+ * the session is over — it had ended or reached five wrong answers before anything was checked,
+ * or this wrong answer was its fifth and ended it. The service returns it once its work is done,
+ * so that the count is committed with the transaction, and the route answers it.
+ */
+export type SessionCheck = 'right' | 'wrong' | 'session_over';
+
+/**
+ * With the account's row locked by the caller: locks the session's row and answers whether the
+ * session may still be asked for a password or a code — it is the account's, it has not ended,
+ * and it has fewer wrong answers than end a session. Read under the lock, so that answers sent
+ * at once are judged one after the other, each on the count the one before left.
+ */
+export async function sessionTakesAnswers(
+  ctx: OrganisationContext,
+  accountId: string,
+  sessionId: string,
+): Promise<boolean> {
+  const session = await lockSession(ctx, accountId, sessionId);
+  return session?.open === true && !endsSession(session.failedChecks);
+}
+
+/**
+ * Counts a wrong answer on the session whose row the caller holds through `sessionTakesAnswers`;
+ * the answer that brings the count to five ends the session, in the same transaction.
+ */
+export async function countWrongAnswer(
+  ctx: OrganisationContext,
+  sessionId: string,
+  clock: Clock,
+): Promise<Exclude<SessionCheck, 'right'>> {
+  if (!endsSession(await addFailedCheck(ctx, sessionId))) {
+    return 'wrong';
+  }
+  await endOpenSession(ctx, sessionId, clock.now());
+  return 'session_over';
 }
