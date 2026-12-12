@@ -381,13 +381,15 @@ check and the tests that need no database.
 **Class:** C3 +security
 **Reviewers (declared):** tqg, pg, sc, sr
 **Files affected:**
-- `apps/api/src/accounts/second-step.service.ts`, `sign-in.service.ts` (modified: `completeSecondStep`), `accounts.data.ts`, `sessions.data.ts` (modified: the secret, its confirmation and step; ending the account's other setup sessions), `recovery-codes.data.ts` (new), and their tests
+- `apps/api/src/accounts/second-step.service.ts`, `sign-in.service.ts` (modified: `completeSecondStep`), `accounts.data.ts`, `sessions.data.ts` (modified: the secret, its confirmation and step; ending the account's other setup sessions; whether a session is still open), `recovery-codes.data.ts` (new), `second-step.rules.ts` (new: `needsSetup`, `givesCodes`), and their tests
+- `apps/api/src/accounts/second-step-links.data.ts` (modified: `endOpenSecondStepLinks` also takes a host context), `authenticator.ts` (modified: `newAuthenticatorSecret`, `authenticatorAddress`), and their tests
 - `apps/api/src/accounts/auth.routes.ts` (modified: `POST /auth/second-step`, `POST /auth/setup/start`, `POST /auth/setup/confirm`)
 - `apps/api/src/app.int.test.ts` (modified: the registry test lists the new routes)
+- `apps/api/test-support/` (modified: `databases.ts`, `sign-in.ts`; new: `attempts.ts`, `responses.ts` — helpers the tests of several files share), and the tests of `links.routes`, `auth.routes` that now use them
 
 **Acceptance criteria:**
-- `startSetup` is refused for a confirmed second step; it stores the secret encrypted, replacing an unconfirmed one, and returns the `otpauth://` address and the key text.
-- `confirmSetup` with a correct code confirms by one conditional update of the account's row — which locks that row before any session row is touched —, stores ten new recovery codes as hashes (the earlier ones stop working), ends the account's other setup sessions and this one, and makes a full session that records the code's time; the ten codes are in the answer once and never again.
+- `startSetup` is refused for a confirmed second step, and for a setup session that has ended; it stores the secret encrypted, replacing an unconfirmed one, and returns the `otpauth://` address and the key text.
+- `confirmSetup` with a correct code locks the account's row before any session row is touched — reading under that lock the secret the code is checked against —, confirms by one conditional update of that row, stores ten new recovery codes as hashes (the earlier ones stop working), ends the account's other setup sessions and this one, and makes a full session that records the code's time; the ten codes are in the answer once and never again. A wrong code there is `code_not_accepted` and counts toward nothing.
 - On the second screen: an authenticator code within one step is accepted once — also when two requests send it at once — and gives a full session with the code's time; a recovery code works once and gives a full session with no time; a wrong code is `code_not_accepted` and counts toward the address's five; the pending session is ended by a conditional update, after the account's row is locked and before the full one is made; success clears the address.
 - `resetSecondStep` leaves no secret, no working recovery code, no session and no open setup link; the next correct password sends a setup link.
 - The captured log holds no code, recovery code, secret or address.
