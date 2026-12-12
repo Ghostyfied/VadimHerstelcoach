@@ -1,5 +1,18 @@
 <!-- Append new entries at top. Newest first. -->
 
+## [2026-12-12][f] — Task 15 of sign-in: what the invitation routes do around the services [affects: phase-sign-in, phase-people-and-teams, phase-hosting]
+
+**Author:** task-implementer and /implement (ghosty session)
+**Decision.** What `[foundation/sign-in][task-15]` built, where the plan left it open:
+(1) `POST /links/invitation/inspect` and `POST /links/invitation/accept` are public routes of `links.routes.ts`; each reads its body with the shared strict schema that already existed (`tokenRequestSchema`; `tokenPasswordRequestSchema`, which bounds the password to 12 to 128 characters), so the token and the password come from the body alone. Inspect answers the invited account's name and language and nothing else.
+(2) Accept hands `acceptInvitation` the database, the lookup, the token, the password and the clock, and relays what it throws. After a client's accept — a full session — the route clears the address's failed attempts with `clearAttempts`, for the address the service returned, after the service's transaction and before the cookie; a failure of the clearing is logged and the accept stands. After a practitioner's accept — a setup session — nothing is cleared. The cookie is set last.
+(3) A session the browser held before is not ended by either route: its cookie is replaced, and it expires by itself, as when a setup link is opened (entry [2026-12-12][c], point (4)).
+Who chose what: all three are the implementer's, following the dispatch's notes; the round of fixes after the reviews changed tests only.
+**Rationale.** (2) is what A16 says — the count is cleared only when a full session is created — and what the notes of Tasks 8 and 14 asked of this route. The address cannot be chosen by the caller: the request carries none, and the one cleared is the invited account's own. (3): the note of Task 13 asked that this route do as the setup-link route does, or that both be changed together; the new session's token is made by the server and the cookie replaced, so the earlier session is out of this browser's reach; it stays valid until it expires for whoever else holds its token, as it did before the accept, so little is gained by ending it here.
+**Alternatives considered.** Ending the browser's earlier session on accept, as sign-in does: not built, for the reason given for (3).
+**Impact.** `apps/api/src/accounts/links.routes.ts`, `links.routes.int.test.ts`; `apps/api/src/app.int.test.ts`. The database tests of this task were written and type-checked but not run (entry [2026-12-12][b]). Both reviews of the tests found, by reading, that the cases shared by both routes sent inspect a body its schema refuses — eleven cases that would have failed at the first run; corrected in the round of fixes. For Tasks 16 and 20, for `people-and-teams` and for `hosting`, the bullets "From `[foundation/sign-in][task-15]`" in the two open questions carry what each must respect.
+**Open questions created.** none; two open questions each gained one bullet.
+
 ## [2026-12-12][e] — The owner rules: a wrong code typed while the second step is being set up is not counted [affects: phase-sign-in]
 
 **Author:** ghosty

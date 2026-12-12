@@ -402,7 +402,8 @@ check and the tests that need no database.
 
 ## Task 15: The invitation routes
 
-**Status:** NOT STARTED
+**Status:** COMPLETE — Database tests not run: the integration tests of this task are written and type-checked only (`decisions.md`, entry [2026-12-12][b])
+**Cost:** class=C2+security · reviewers=tqg,pg,sr · promotions=0 · waivers=0 · dispatches=7 · runtime=n/a
 **Class:** C2 +security
 **Reviewers (declared):** tqg, pg, sr
 **Files affected:**
@@ -411,7 +412,7 @@ check and the tests that need no database.
 
 **Acceptance criteria:**
 - Inspect answers name and language for a valid token and `link_invalid` otherwise, using nothing up.
-- Accept answers what `acceptInvitation` decides on the new password's rules (`invalid_input` — also for a text that is not well-formed Unicode, such as a lone surrogate — and `password_too_common`; the service checks them, the route relays), sets the cookie of the session the service made, and answers `next: home` for a client and `next: setup` for a practitioner.
+- Accept answers what `acceptInvitation` decides on the new password's rules (`invalid_input` — also for a text that is not well-formed Unicode, such as a lone surrogate — and `password_too_common`; the service checks them, the route relays; a length outside 12 to 128 is refused by the route's schema first), sets the cookie of the session the service made, and answers `next: home` for a client and `next: setup` for a practitioner.
 - Both are public, pass the cross-site check, and take the token only in the body; the captured log holds no token or password.
 
 **Test plan:**
