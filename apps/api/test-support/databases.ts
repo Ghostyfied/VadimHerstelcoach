@@ -186,7 +186,13 @@ export async function whileAccountRowIsHeld<const S extends readonly (() => Prom
  * test compares before and after to show that an organisation's rows were left as they were.
  */
 export async function ownerRows(
-  table: 'accounts' | 'invitations' | 'recovery_codes' | 'second_step_links' | 'sessions',
+  table:
+    | 'accounts'
+    | 'invitations'
+    | 'password_resets'
+    | 'recovery_codes'
+    | 'second_step_links'
+    | 'sessions',
   organisation: { readonly id: string },
 ): Promise<Record<string, unknown>[]> {
   const { rows } = await workerOwnerPool().query(

@@ -19,6 +19,7 @@ import {
   type NewAccountRow,
   setAccountEmail,
   setAccountState,
+  setActiveAccountPassword,
   storeSecondStepSecret,
 } from './accounts.data.ts';
 
@@ -261,6 +262,42 @@ describe('activateInvitedAccount', () => {
       );
 
       expect(activated).toBe(false);
+      expect(await ownerRows('accounts', first)).toEqual(before);
+    },
+  );
+});
+
+describe('setActiveAccountPassword', () => {
+  it("sets the password hash of an active account, and changes nothing of the other organisation's", async () => {
+    const [first, second] = await twoOrganisations();
+    const own = await makeAccount(first, { passwordHash: '$argon2id$earlier' });
+    const other = await makeAccount(second, { passwordHash: '$argon2id$elsewhere' });
+    const before = await ownerRows('accounts', second);
+
+    const set = await inOrganisation(first, async (ctx) => [
+      await setActiveAccountPassword(ctx, other.id, '$argon2id$stand-in'),
+      await setActiveAccountPassword(ctx, own.id, '$argon2id$stand-in'),
+    ]);
+
+    expect(set).toEqual([false, true]);
+    expect(await ownerRows('accounts', second)).toEqual(before);
+    expect(await ownerRows('accounts', first)).toEqual([
+      expect.objectContaining({ id: own.id, state: 'active', password_hash: '$argon2id$stand-in' }),
+    ]);
+  });
+
+  it.each(['invited', 'withdrawn', 'deactivated'] as const)(
+    'changes nothing of an account that is %s',
+    async (state) => {
+      const [first] = await twoOrganisations();
+      const account = await makeAccount(first, { state, passwordHash: '$argon2id$earlier' });
+      const before = await ownerRows('accounts', first);
+
+      const set = await inOrganisation(first, (ctx) =>
+        setActiveAccountPassword(ctx, account.id, '$argon2id$stand-in'),
+      );
+
+      expect(set).toBe(false);
       expect(await ownerRows('accounts', first)).toEqual(before);
     },
   );

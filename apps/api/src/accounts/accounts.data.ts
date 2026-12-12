@@ -218,6 +218,23 @@ export async function activateInvitedAccount(
   return rows.length === 1;
 }
 
+/**
+ * Sets the password hash of an active account; false, changing nothing, when the account is in
+ * any other state or the context cannot read it.
+ */
+export async function setActiveAccountPassword(
+  ctx: OrganisationContext,
+  accountId: string,
+  passwordHash: string,
+): Promise<boolean> {
+  const rows = await ctx.tx
+    .update(accounts)
+    .set({ passwordHash })
+    .where(and(eq(accounts.id, accountId), eq(accounts.state, 'active')))
+    .returning({ id: accounts.id });
+  return rows.length === 1;
+}
+
 /** Sets the account's address; the caller passes it in its one stored form. */
 export async function setAccountEmail(
   ctx: OrganisationContext | HostContext,
