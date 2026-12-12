@@ -491,15 +491,17 @@ check and the tests that need no database.
 
 ## Task 19: Session, guards, the signed-in page, and the sign-in screens
 
-**Status:** NOT STARTED
+**Status:** COMPLETE — Browser tests not run, and the rendered-output check of the last criterion not run: the browser tests of this task are written and type-checked only, and the comparison of the sign-in screen with the concept waits with them for the database (`decisions.md`, entry [2026-12-12][b]); the component tests ran
+**Cost:** class=C3+security · reviewers=tqg,pg,sc,sr · promotions=1 · waivers=0 · dispatches=13 · runtime=n/a
 **Class:** C3
 **Reviewers (declared):** tqg, pg, sc
 **Files affected:**
 - `apps/web/src/session/session-provider.tsx`, `session/guards.tsx`, `layouts/signed-in-layout.tsx`, `screens/home/home-page.tsx`, `screens/sign-in/`, `screens/second-step/` and their tests (new); `screens/start/` (deleted)
-- `apps/web/src/api/api-client.ts`, `language/language-provider.tsx`, `router.tsx` and their tests (modified)
+- `apps/web/src/api/api-client.ts`, `language/language-provider.tsx`, `language/language-switch.tsx`, `router.tsx` and their tests (modified)
+- `apps/web/src/ui/text-field.tsx` with its style sheet and test (new: the labelled input of the two screens); `apps/web/test-support/render-app.tsx` (new: renders the app as `main.tsx` puts it together, for the component tests); style sheets of the signed-in layout and the two screens (new)
 - `apps/web/src/ui/button.tsx`, `ui/button.test.tsx` (modified: a `type`; `onClick` optional for a submit button); `apps/web/test-support/fake-api.ts` (modified: answers for the session, the signed-in person and the sign-in routes, each parsed with its shared schema); `apps/web/src/main.tsx` (modified: the session provider); `apps/web/src/screens/not-found/not-found-page.test.tsx` (modified: the start address sends a signed-out person to `/sign-in`)
 - `packages/shared/src/translations/nl.json`, `en.json` (modified)
-- `apps/api/test-support/databases.ts` and its test (modified: `useBrowserTestDatabase()`, by which a Playwright process — and no Vitest worker — points the factories' owner pool at the browser-test database)
+- `apps/api/test-support/databases.ts` and its test (modified: `useBrowserTestDatabase()`, by which a Playwright process — and no Vitest worker — points the factories' owner pool at the browser-test database); `apps/api/test-support/outbox.ts` (modified: `emptyOutbox`, which `e2e/prepare-database.ts` calls) and `outbox.test.ts` (new)
 - `e2e/prepare-database.ts` (modified: removes the emails earlier runs left in the browser tests' outbox, when it empties the database), `e2e/fixtures.ts` (modified: the outbox reader, which takes the newest email for a recipient; the factories' database, named before any factory is called, and their connections ended with the Playwright worker; the one expected `401` console line of `GET /api/auth/session` ignored), `e2e/sign-in.spec.ts` (new), `e2e/start-page.spec.ts` (deleted; its block "the shared fixture fails a test" moves to `e2e/fixtures.spec.ts` (new), run on the sign-in screen, and its test of the not-found page for an unknown address moves to `e2e/sign-in.spec.ts`), `e2e/look.spec.ts`, `e2e/language.spec.ts`, `e2e/built-files.spec.ts` (modified: the sign-in screen and its texts)
 
 **Acceptance criteria:**
