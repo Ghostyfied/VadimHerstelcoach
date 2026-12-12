@@ -63,7 +63,7 @@ test.describe('signing in', () => {
     language,
     text,
   }) => {
-    pageWatch.expectConsoleError(/the server responded with a status of 401/);
+    pageWatch.expectConsoleError(/the server responded with a status of 401/, '/api/auth/sign-in');
     const client = await makePerson('client', language);
     await page.goto('/sign-in');
 

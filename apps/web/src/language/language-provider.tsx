@@ -31,24 +31,27 @@ function storeLanguage(language: Language): void {
 }
 
 interface LanguageContextValue {
-  /** The language every text is shown in: the account's while one is followed, else the browser's choice. */
+  /** The language every text is shown in: the account's while one is given, else the browser's choice. */
   language: Language;
   /** Whether the language is an account's, which no switch on the page changes. */
   followsAccount: boolean;
-  /** The choice on a public screen: stored in the browser, and shown while no account is followed. */
+  /** The choice on a public screen: stored in the browser, and shown while no account is given. */
   setLanguage: (language: Language) => void;
-  /** The signed-in account's language, or `null` when nobody is signed in; nothing is stored. */
-  followAccount: (language: Language | null) => void;
+}
+
+interface LanguageProviderProps {
+  /** The signed-in account's language, or `null` when nobody is signed in; it is never stored. */
+  account?: Language | null;
+  children: ReactNode;
 }
 
 const LanguageContext = createContext<LanguageContextValue | null>(null);
 
-export function LanguageProvider({ children }: { children: ReactNode }) {
+export function LanguageProvider({ account = null, children }: LanguageProviderProps) {
   const [picked] = useState(() => pickLanguage(navigator.languages, readStoredLanguage()));
   const [translator] = useState(() => createTranslator(picked));
   const [chosen, setChosen] = useState(picked);
-  const [accountLanguage, followAccount] = useState<Language | null>(null);
-  const language = accountLanguage ?? chosen;
+  const language = account ?? chosen;
 
   // Before the browser paints, so that no text is shown in the language it is leaving.
   useLayoutEffect(() => {
@@ -65,8 +68,8 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const value = useMemo(
-    () => ({ language, followsAccount: accountLanguage !== null, setLanguage, followAccount }),
-    [language, accountLanguage, setLanguage],
+    () => ({ language, followsAccount: account !== null, setLanguage }),
+    [language, account, setLanguage],
   );
 
   return (

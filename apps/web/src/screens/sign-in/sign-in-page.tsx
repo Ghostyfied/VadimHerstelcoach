@@ -15,7 +15,8 @@ type Outcome = { kind: 'failed'; code: ApiErrorCode } | { kind: 'setup-link-sent
 
 /**
  * Email address and password. A session made by the sign-in is learnt by asking for the session
- * again, after which the guards send the person on; a failure keeps what was typed.
+ * again, after which the guards send the person on; a failure keeps what was typed, and the
+ * message that a setup link was sent keeps the address alone.
  */
 export function SignInPage() {
   const { t } = useTranslation();
@@ -39,6 +40,8 @@ export function SignInPage() {
       });
       if (next === 'setup-link-sent') {
         setOutcome({ kind: 'setup-link-sent' });
+        // Nothing follows on this screen, which may stay open: the password does not stay in it.
+        setPassword('');
       } else {
         setOutcome(null);
         await refresh();

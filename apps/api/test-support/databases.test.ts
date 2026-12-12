@@ -64,6 +64,8 @@ describe('workerDatabaseName', () => {
   });
 });
 
+// `TEST_WORKER_INDEX` is Playwright's: each of its worker processes has its number there
+// (https://playwright.dev/docs/test-parallel#worker-index-and-parallel-index).
 describe('useBrowserTestDatabase', () => {
   afterEach(async () => {
     await closeWorkerConnections();

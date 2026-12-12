@@ -1,10 +1,9 @@
 import { createTranslator } from '@herstelcoach/shared';
 import { render, screen } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
-import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { LanguageProvider, useLanguage } from './language-provider.tsx';
+import { LanguageProvider } from './language-provider.tsx';
 import { LanguageSwitch } from './language-switch.tsx';
 
 const dutch = createTranslator('nl');
@@ -13,12 +12,6 @@ const english = createTranslator('en');
 function ShowsText() {
   const { t } = useTranslation();
   return <p data-testid="text">{t('errors.unexpected')}</p>;
-}
-
-function FollowsDutchAccount() {
-  const { followAccount } = useLanguage();
-  useEffect(() => followAccount('nl'), [followAccount]);
-  return null;
 }
 
 function renderPage() {
@@ -108,8 +101,7 @@ describe('LanguageSwitch', () => {
 
   it('is not shown while the language is an account’s', () => {
     render(
-      <LanguageProvider>
-        <FollowsDutchAccount />
+      <LanguageProvider account="nl">
         <LanguageSwitch />
       </LanguageProvider>,
     );

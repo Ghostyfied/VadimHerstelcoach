@@ -40,30 +40,16 @@ export function errorAnswer(status: number, body: ErrorEnvelope): Answer {
   return jsonAnswer(status, errorEnvelopeSchema.parse(body));
 }
 
-/** The status the server answers each error code with (`statusOf` in `apps/api/src/errors.ts`). */
-const errorStatuses: Readonly<Record<ErrorCode, number>> = {
-  not_signed_in: 401,
-  not_found: 404,
-  not_allowed: 403,
-  invalid_input: 400,
-  conflict: 409,
-  sign_in_failed: 401,
-  too_many_attempts: 429,
-  link_invalid: 400,
-  email_unavailable: 409,
-  second_step_required: 403,
-  code_not_accepted: 400,
-  current_password_wrong: 400,
-  password_too_common: 400,
-  unexpected: 500,
-};
+// The web app shows an error by its code and never reads its status, so one status that is no
+// success stands for every code here; a test of a status's own handling names it with `errorAnswer`.
+const anErrorStatus = 400;
 
-/** The error answer the server gives for `code`, with its status and a developer's message. */
+/** An error answer with `code` and a developer's message, as the server's one error shape. */
 export function errorOf(code: ErrorCode, message = 'A message for developers only'): Answer {
-  return errorAnswer(errorStatuses[code], { error: { code, message } });
+  return errorAnswer(anErrorStatus, { error: { code, message } });
 }
 
-/** `GET /api/auth/session` without a usable session: 401 `not_signed_in`. */
+/** `GET /api/auth/session` without a usable session: `not_signed_in`. */
 export const signedOutAnswer: Answer = errorOf('not_signed_in');
 
 /** `GET /api/auth/session`, parsed with `sessionResponseSchema`. */

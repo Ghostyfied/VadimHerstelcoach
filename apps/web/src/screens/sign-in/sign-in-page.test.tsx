@@ -127,7 +127,7 @@ describe('the sign-in screen', () => {
   });
 
   it.each(['nl', 'en'] as const)(
-    'says a setup link was sent after "setup-link-sent", stays, and keeps the address, in %s',
+    'says a setup link was sent after "setup-link-sent", stays, keeps the address and empties the password, in %s',
     async (language) => {
       const page = await signInScreen(language, signInAnswer({ next: 'setup-link-sent' }));
 
@@ -136,6 +136,8 @@ describe('the sign-in screen', () => {
       expect(await within(page.main).findByText(page.t('signIn.setupLinkSent'))).toBeVisible();
       expect(page.router.state.location.pathname).toBe('/sign-in');
       expect(page.emailField).toHaveValue(email);
+      // The password was right and has done its work: it does not stay on a screen left open.
+      expect(page.passwordField).toHaveValue('');
       expect(page.fake).toHaveBeenCalledTimes(2);
     },
   );

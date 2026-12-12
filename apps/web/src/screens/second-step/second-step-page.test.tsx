@@ -9,6 +9,7 @@ import {
   meAnswer,
   noAnswer,
   noContentAnswer,
+  pendingAnswer,
   requestsTo,
   secondStepAnswer,
   sessionAnswer,
@@ -123,6 +124,35 @@ describe('the second screen', () => {
       page.t('errors.unreachable'),
     );
     expect(page.codeField).toHaveValue('123456');
+  });
+
+  it('takes the error away when the next try starts', async () => {
+    const user = userEvent.setup();
+    const page = await secondScreen('nl', errorOf('code_not_accepted'), pendingAnswer);
+    await user.type(page.codeField, '123456');
+    await user.click(page.submit);
+    expect(await within(page.main).findByRole('alert')).toBeVisible();
+
+    await user.click(page.submit);
+
+    await waitFor(() => expect(within(page.main).queryByRole('alert')).toBeNull());
+    expect(page.fake).toHaveBeenCalledTimes(3);
+  });
+
+  // A code sent twice is refused the second time as already used, and counted as a wrong answer.
+  it('sends one request for a second press while the first is awaited', async () => {
+    const user = userEvent.setup();
+    const page = await secondScreen('nl', pendingAnswer);
+    await user.type(page.codeField, '123456');
+    await user.click(page.submit);
+
+    await user.click(page.submit);
+    await user.click(within(page.main).getByRole('button', { name: page.t('secondStep.cancel') }));
+
+    expect(requestsTo(page.fake)).toEqual([
+      { method: 'GET', path: '/api/auth/session', body: undefined },
+      { method: 'POST', path: '/api/auth/second-step', body: { code: '123456' } },
+    ]);
   });
 
   it('sends the person to sign in again when the session is over (not_signed_in)', async () => {

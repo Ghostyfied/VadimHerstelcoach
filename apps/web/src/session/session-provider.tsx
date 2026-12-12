@@ -5,13 +5,12 @@ import {
   useCallback,
   useContext,
   useEffect,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from 'react';
 import { type ApiErrorCode, apiErrorCodeOf, apiRequest } from '../api/api-client.ts';
-import { useLanguage } from '../language/language-provider.tsx';
+import { LanguageProvider } from '../language/language-provider.tsx';
 
 /**
  * What the server said of the browser's session: nothing yet, none, a pending session of one of
@@ -49,12 +48,12 @@ async function askServer(): Promise<SessionState> {
 
 /**
  * Holds what the server says of the browser's session. It asks on load and whenever a screen
- * calls `refresh` — after each sign-in step and after sign-out — and while the session is full,
- * every text follows the account's language.
+ * calls `refresh` — after each sign-in step and after sign-out. It holds the language provider
+ * too, which it gives the account's language while the session is full: every text then follows
+ * the account, and the browser's own choice otherwise.
  */
 export function SessionProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<SessionState>({ status: 'checking' });
-  const { followAccount } = useLanguage();
   const latest = useRef(0);
 
   const refresh = useCallback(async () => {
@@ -72,14 +71,15 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     void refresh();
   }, [refresh]);
 
-  const accountLanguage = state.status === 'full' ? state.me.language : null;
-  useLayoutEffect(() => {
-    followAccount(accountLanguage);
-  }, [accountLanguage, followAccount]);
-
   const value = useMemo(() => ({ state, refresh }), [state, refresh]);
 
-  return <SessionContext value={value}>{children}</SessionContext>;
+  return (
+    <SessionContext value={value}>
+      <LanguageProvider account={state.status === 'full' ? state.me.language : null}>
+        {children}
+      </LanguageProvider>
+    </SessionContext>
+  );
 }
 
 export function useSession(): SessionContextValue {

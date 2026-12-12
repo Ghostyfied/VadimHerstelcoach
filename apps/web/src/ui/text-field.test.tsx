@@ -36,6 +36,20 @@ describe('TextField', () => {
     expect(input).not.toHaveAttribute('style');
   });
 
+  // An address, a password and a code are typed exactly: a keyboard that corrects or capitalises
+  // would change them, and a spelling checker may send what is typed to its maker.
+  it.each(['text', 'email', 'password'] as const)(
+    'leaves what is typed in a field of type %s as typed',
+    (type) => {
+      render(<TextField label={label} type={type} value="" onChange={() => {}} />);
+
+      const input = screen.getByLabelText(label);
+      expect(input).toHaveAttribute('spellcheck', 'false');
+      expect(input).toHaveAttribute('autocapitalize', 'off');
+      expect(input).toHaveAttribute('autocorrect', 'off');
+    },
+  );
+
   it('hands each change to onChange', async () => {
     const onChange = vi.fn();
     render(<Controlled onChange={onChange} />);

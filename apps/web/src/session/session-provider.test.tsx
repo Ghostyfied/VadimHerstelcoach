@@ -13,7 +13,6 @@ import {
   sessionAnswer,
   signedOutAnswer,
 } from '../../test-support/fake-api.ts';
-import { LanguageProvider } from '../language/language-provider.tsx';
 import { SessionProvider, type SessionState, useMe, useSession } from './session-provider.tsx';
 
 const dutchClient: MeResponse = {
@@ -50,11 +49,9 @@ function summaryOf(state: SessionState): string {
 
 function renderProvider() {
   render(
-    <LanguageProvider>
-      <SessionProvider>
-        <ShowsSession />
-      </SessionProvider>
-    </LanguageProvider>,
+    <SessionProvider>
+      <ShowsSession />
+    </SessionProvider>,
   );
 }
 
@@ -240,12 +237,10 @@ describe('useMe', () => {
   it('gives the signed-in person under a full session', async () => {
     fakeApi(sessionAnswer({ kind: 'full' }), meAnswer(dutchClient));
     render(
-      <LanguageProvider>
-        <SessionProvider>
-          <ShowsSession />
-          <MeWhenFull />
-        </SessionProvider>
-      </LanguageProvider>,
+      <SessionProvider>
+        <ShowsSession />
+        <MeWhenFull />
+      </SessionProvider>,
     );
 
     expect(await screen.findByTestId('me')).toHaveTextContent('Sam Proef');
@@ -257,11 +252,9 @@ describe('useMe', () => {
 
     expect(() =>
       render(
-        <LanguageProvider>
-          <SessionProvider>
-            <ShowsMe />
-          </SessionProvider>
-        </LanguageProvider>,
+        <SessionProvider>
+          <ShowsMe />
+        </SessionProvider>,
       ),
     ).toThrow('full session');
   });

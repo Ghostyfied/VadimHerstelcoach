@@ -19,9 +19,10 @@ export { expect };
 export type PageWatch = {
   /**
    * Names a console error the test expects: a line matching `line` then passes, and the test
-   * fails when no such line appeared. Every other console error fails the test.
+   * fails when no such line appeared. Every other console error fails the test. With `path`, only
+   * a line about a request to that address of the app is the expected one.
    */
-  expectConsoleError(line: RegExp): void;
+  expectConsoleError(line: RegExp, path?: string): void;
   /** What fails the test, as far as it has been seen. */
   problems(): string[];
 };
@@ -167,6 +168,12 @@ export async function newestEmailTo(address: string): Promise<OutboxEmail> {
 
 type ViolationReport = (directive: string, blocked: string) => void;
 
+/** A console error: its text, and the address the browser gives as where it arose. */
+type ConsoleError = { line: string; address: string };
+
+/** A console error a test named: the text's pattern, and the request's address when it gave one. */
+type ExpectedError = { line: RegExp; address: string | undefined };
+
 export const test = base.extend<Fixtures, WorkerFixtures>({
   browserTestDatabase: [
     // biome-ignore lint/correctness/noEmptyPattern: Playwright reads a fixture's needs from this pattern.
@@ -189,10 +196,12 @@ export const test = base.extend<Fixtures, WorkerFixtures>({
       const appHost = new URL(baseURL).host;
       const sessionAddress = new URL(SESSION_PATH, baseURL).href;
       const otherHosts: string[] = [];
-      const consoleErrors: string[] = [];
+      const consoleErrors: ConsoleError[] = [];
       const pageErrors: string[] = [];
       const violations: string[] = [];
-      const expected: RegExp[] = [];
+      const expected: ExpectedError[] = [];
+      const isExpected = (found: ConsoleError, { line, address }: ExpectedError): boolean =>
+        line.test(found.line) && (address === undefined || found.address === address);
 
       page.on('request', (request) => {
         const url = new URL(request.url());
@@ -209,7 +218,7 @@ export const test = base.extend<Fixtures, WorkerFixtures>({
         if (message.location().url === sessionAddress && UNAUTHORISED_LINE.test(line)) {
           return;
         }
-        consoleErrors.push(line);
+        consoleErrors.push({ line, address: message.location().url });
       });
       page.on('pageerror', (error) => {
         pageErrors.push(error.name);
@@ -227,17 +236,25 @@ export const test = base.extend<Fixtures, WorkerFixtures>({
       const problems = (): string[] => [
         ...otherHosts.map((host) => `a request to another host than the app's own: ${host}`),
         ...consoleErrors
-          .filter((line) => !expected.some((pattern) => pattern.test(line)))
-          .map((line) => `a console error the test did not expect: ${line}`),
+          .filter((found) => !expected.some((named) => isExpected(found, named)))
+          .map(({ line }) => `a console error the test did not expect: ${line}`),
         ...pageErrors.map((name) => `an error nothing on the page caught: ${name}`),
         ...violations.map((violation) => `a content security policy violation: ${violation}`),
       ];
 
-      await use({ expectConsoleError: (line) => expected.push(line), problems });
+      await use({
+        expectConsoleError: (line, path) => {
+          expected.push({
+            line,
+            address: path === undefined ? undefined : new URL(path, baseURL).href,
+          });
+        },
+        problems,
+      });
 
       const missing = expected
-        .filter((pattern) => !consoleErrors.some((line) => pattern.test(line)))
-        .map((pattern) => `an expected console error that did not appear: ${pattern}`);
+        .filter((named) => !consoleErrors.some((found) => isExpected(found, named)))
+        .map(({ line }) => `an expected console error that did not appear: ${line}`);
       const found = [...problems(), ...missing];
       if (found.length > 0) {
         throw new Error(`The page watch found:\n${found.join('\n')}`);

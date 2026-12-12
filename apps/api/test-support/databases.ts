@@ -66,7 +66,12 @@ export function workerOwnerPool(): Pool {
  * Makes the owner pool the factories insert through a pool on the browser-test database, for a
  * Playwright worker, which has no worker database of its own; `closeWorkerConnections` ends it.
  * A Vitest worker — the one that has `VITEST_POOL_ID` — is refused, and so is any process that is
- * not a Playwright worker (`TEST_WORKER_INDEX`), so that no other test inserts into that database.
+ * not a Playwright worker, so that no other test inserts into that database. Playwright gives each
+ * of its worker processes its number as `TEST_WORKER_INDEX`
+ * (https://playwright.dev/docs/test-parallel#worker-index-and-parallel-index; in the installed
+ * 1.63, `lib/worker/workerProcessEntry.js` sets it and `types/test.d.ts` documents it under
+ * `workerIndex`). A Vitest worker has no such variable; its own is checked as well, for a Vitest
+ * run started from inside a Playwright worker.
  */
 export function useBrowserTestDatabase(env: Environment = process.env): void {
   if (env.VITEST_POOL_ID !== undefined || env.TEST_WORKER_INDEX === undefined) {
