@@ -74,7 +74,7 @@ describe('GET /api/health', () => {
 });
 
 describe('buildApp — registered routes', () => {
-  it('registers the health check, sign-in and the opening of a setup link as public routes, the second step for a second-step session, the two setup routes for a setup session, and the two account routes for any session', () => {
+  it('registers the health check, sign-in, the two invitation routes and the opening of a setup link as public routes, the second step for a second-step session, the two setup routes for a setup session, and the two account routes for any session', () => {
     const { routes } = buildApp(
       testDependencies({ config, db: workerDatabase(), log: captureLog().log }),
     );
@@ -87,6 +87,8 @@ describe('buildApp — registered routes', () => {
       { method: 'POST', path: '/api/auth/setup/confirm', kind: 'setup' },
       { method: 'GET', path: '/api/auth/session', kind: 'anySession' },
       { method: 'POST', path: '/api/auth/sign-out', kind: 'anySession' },
+      { method: 'POST', path: '/api/links/invitation/inspect', kind: 'public' },
+      { method: 'POST', path: '/api/links/invitation/accept', kind: 'public' },
       { method: 'POST', path: '/api/links/setup/open', kind: 'public' },
     ]);
   });
