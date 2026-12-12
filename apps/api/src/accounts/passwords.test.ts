@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { InvalidInputError, TooManyAttemptsError } from '../errors.ts';
 import { checkNewPassword } from './passwords.rules.ts';
 import {
-  check,
+  checkWithinSlot,
   commonPasswords,
   createSlots,
   hash,
@@ -367,13 +367,13 @@ describe('withSlot', () => {
     }
   });
 
-  it('lets four pieces of work at once each check a password with check inside it, and answers all four', async () => {
+  it('lets four pieces of work at once each check a password with checkWithinSlot inside it, and answers all four', async () => {
     const stored = await hash(password);
     const started = performance.now();
 
     const answers = await Promise.all(
       [password, password, 'een-ander-wachtwoord', password].map((given) =>
-        withSlot(() => check(stored, given)),
+        withSlot(() => checkWithinSlot(stored, given)),
       ),
     );
 
@@ -384,19 +384,50 @@ describe('withSlot', () => {
   });
 });
 
-describe('check', () => {
-  it('answers without taking a slot, so that work that holds a slot can call it', async () => {
+describe('checkWithinSlot', () => {
+  it('answers inside withSlot without taking a slot of its own', async () => {
     const stored = await hash(password);
-    const release = fill(passwordSlots, 4);
 
-    try {
-      expect(await check(stored, password)).toBe(true);
-      expect(await check(stored, 'een-ander-wachtwoord')).toBe(false);
-      expect(await check(null, password)).toBe(false);
-      expect(passwordSlots.waiting).toBe(0);
-    } finally {
-      await release();
-    }
+    const seen = await withSlot(async () => ({
+      right: await checkWithinSlot(stored, password),
+      wrong: await checkWithinSlot(stored, 'een-ander-wachtwoord'),
+      noHash: await checkWithinSlot(null, password),
+      inUse: passwordSlots.inUse,
+      waiting: passwordSlots.waiting,
+    }));
+
+    expect(seen).toEqual({ right: true, wrong: false, noHash: false, inUse: 1, waiting: 0 });
+    expect(passwordSlots.inUse).toBe(0);
+  });
+
+  it('refuses to run outside withSlot, where a check would not be bounded', async () => {
+    const stored = await hash(password);
+
+    await expect(checkWithinSlot(stored, password)).rejects.toThrow(
+      'checkWithinSlot is for work that holds a slot through withSlot.',
+    );
+  });
+});
+
+describe('work that holds a slot through withSlot', () => {
+  it.each([
+    ['verify', () => verify(null, password)],
+    ['hash', () => hash(password)],
+    ['a second withSlot', () => withSlot(async () => 'never run')],
+  ])('is refused %s, which would wait for a second slot', async (_what, nested) => {
+    const outcome = await withSlot(() => nested().catch((error: unknown) => error));
+
+    expect(outcome).toBeInstanceOf(Error);
+    expect((outcome as Error).message).toBe(
+      'This work already holds a password slot: it checks with checkWithinSlot.',
+    );
+    expect(passwordSlots.inUse).toBe(0);
+  });
+
+  it('leaves work outside it free to verify and hash as before', async () => {
+    await withSlot(async () => 'done');
+
+    expect(await verify(await hash(password), password)).toBe(true);
   });
 });
 

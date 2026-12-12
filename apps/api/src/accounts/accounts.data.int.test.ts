@@ -10,6 +10,7 @@ import {
   activateInvitedAccount,
   insertInvitedAccount,
   lockAccount,
+  lockAccountWithPasswordHash,
   type NewAccountRow,
   setAccountEmail,
   setAccountState,
@@ -25,7 +26,7 @@ const newAccount = (email: string): NewAccountRow => ({
 });
 
 describe('lockAccount', () => {
-  it("reads the organisation, state, role, owner mark, second step and stored password hash of its own organisation's account and nothing of the other's", async () => {
+  it("reads the organisation, state, role, owner mark and second step of its own organisation's account, without its password hash, and nothing of the other's", async () => {
     const [first, second] = await twoOrganisations();
     const own = await makeAccount(first, {
       role: 'practitioner',
@@ -48,7 +49,6 @@ describe('lockAccount', () => {
         role: 'practitioner',
         isOwner: true,
         secondStepConfirmed: false,
-        passwordHash: '$argon2id$stand-in',
       },
     });
   });
@@ -62,7 +62,7 @@ describe('lockAccount', () => {
 
     const read = await inOrganisation(first, (ctx) => lockAccount(ctx, account.id));
 
-    expect(read).toMatchObject({ secondStepConfirmed: true, passwordHash: null });
+    expect(read).toMatchObject({ secondStepConfirmed: true });
   });
 
   it("reads under a host context the account of the id given, with its own organisation's id", async () => {
@@ -75,7 +75,7 @@ describe('lockAccount', () => {
       await lockAccount(ctx, other.id),
     ]);
 
-    const unset = { isOwner: false, secondStepConfirmed: false, passwordHash: null };
+    const unset = { isOwner: false, secondStepConfirmed: false };
     expect(read).toEqual([
       { organisationId: first.id, state: 'invited', role: 'client', ...unset },
       { organisationId: second.id, state: 'active', role: 'client', ...unset },
@@ -101,6 +101,51 @@ describe('lockAccount', () => {
     expect(await ownerRows('accounts', first)).toEqual([
       expect.objectContaining({ id: account.id, state: 'active' }),
     ]);
+  });
+});
+
+describe('lockAccountWithPasswordHash', () => {
+  it("reads what lockAccount reads and the stored password hash beside it, for its own organisation's account and nothing of the other's", async () => {
+    const [first, second] = await twoOrganisations();
+    const own = await makeAccount(first, { passwordHash: '$argon2id$stand-in' });
+    const without = await makeAccount(first, { state: 'invited' });
+    const other = await makeAccount(second, { passwordHash: '$argon2id$elsewhere' });
+
+    const read = await inOrganisation(first, async (ctx) => ({
+      other: await lockAccountWithPasswordHash(ctx, other.id),
+      own: await lockAccountWithPasswordHash(ctx, own.id),
+      without: await lockAccountWithPasswordHash(ctx, without.id),
+    }));
+
+    const shared = {
+      organisationId: first.id,
+      role: 'client',
+      isOwner: false,
+      secondStepConfirmed: false,
+    };
+    expect(read).toEqual({
+      other: null,
+      own: { ...shared, state: 'active', passwordHash: '$argon2id$stand-in' },
+      without: { ...shared, state: 'invited', passwordHash: null },
+    });
+  });
+
+  it('holds the row until its transaction ends, as lockAccount does', async () => {
+    const [first] = await twoOrganisations();
+    const account = await makeAccount(first);
+    const client = await workerOwnerPool().connect();
+    try {
+      const changed = await inOrganisation(first, async (ctx) => {
+        await lockAccountWithPasswordHash(ctx, account.id);
+        await client.query("set lock_timeout = '200ms'");
+        return client.query("update accounts set state = 'withdrawn' where id = $1", [account.id]);
+      }).catch((error: unknown) => error);
+
+      expect(changed).toMatchObject({ code: '55P03' });
+    } finally {
+      await client.query('reset lock_timeout');
+      client.release();
+    }
   });
 });
 

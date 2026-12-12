@@ -1,7 +1,7 @@
-import { sql } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import { type TestClock, testClock } from '../../test-support/clock.ts';
 import {
+  impatientDatabase,
   inOrganisation,
   organisationSource,
   ownerRows,
@@ -19,7 +19,6 @@ import {
   twoOrganisations,
 } from '../../test-support/factories.ts';
 import { isTokenText, newToken, tokenHash } from '../access/tokens.ts';
-import type { Database } from '../db/database.ts';
 import { createIdentity } from '../db/identity.ts';
 import { LinkInvalidError, SignInFailedError } from '../errors.ts';
 import { openSetupLink, sendSetupLink } from './second-step.service.ts';
@@ -86,7 +85,7 @@ describe('sendSetupLink', () => {
     expect(await rowsOf(second)).toEqual(before);
   });
 
-  it('makes none while the last link was made less than 5 minutes before, one at 5 minutes, and ends no earlier link', async () => {
+  it('makes none while the last link was made less than 5 minutes before, and at 5 minutes makes one that ends the earlier link', async () => {
     const { first, account } = await practitionerWithout();
     const clock = testClock(moment);
     const firstLink = await send(first, account, clock);
@@ -104,10 +103,15 @@ describe('sendSetupLink', () => {
     expect(links).toHaveLength(2);
     expect(links).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ token_hash: tokenHash(firstLink?.token ?? ''), ended_at: null }),
+        expect.objectContaining({
+          token_hash: tokenHash(firstLink?.token ?? ''),
+          used_at: null,
+          ended_at: new Date(moment.getTime() + fiveMinutes),
+        }),
         expect.objectContaining({
           token_hash: tokenHash(second?.token ?? ''),
           created_at: new Date(moment.getTime() + fiveMinutes),
+          used_at: null,
           ended_at: null,
         }),
       ]),
@@ -298,15 +302,7 @@ describe('openSetupLink', () => {
     const { first, account, link } = await withLink();
     await makeSecondStepLink(account, { createdAt: earlier, expiresAt: inAnHour });
     const before = await rowsOf(first);
-    // The real database, giving up a wait for a lock after 200 ms instead of waiting on.
-    const impatient: Database = {
-      ...workerDatabase(),
-      inOrganisation: (source, fn) =>
-        workerDatabase().inOrganisation(source, async (ctx) => {
-          await ctx.tx.execute(sql`set local lock_timeout = '200ms'`);
-          return fn(ctx);
-        }),
-    };
+    const impatient = impatientDatabase();
     // Another transaction holds the sessions table, so that the session — the last step — waits.
     const holder = await workerOwnerPool().connect();
     try {

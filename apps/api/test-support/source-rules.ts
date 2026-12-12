@@ -49,7 +49,9 @@ export const hostContextFile = 'db/host-context.ts';
 export const mayNameOpenHostContext = ['db/host-context.ts', 'cli/'];
 export const errorsFile = 'errors.ts';
 export const passwordsFile = 'accounts/passwords.ts';
-export const mayNameCheck = ['accounts/passwords.ts', 'accounts/sign-in.service.ts'];
+export const mayNameCheckWithinSlot = ['accounts/passwords.ts', 'accounts/sign-in.service.ts'];
+// The hashing library and the slots are reached through passwords.ts and nothing else.
+export const mayReachPasswordHashing = ['accounts/passwords.ts'];
 
 // An import by this name, followed by a path, names a file under apps/api.
 export const apiPackageName = '@herstelcoach/api';
@@ -71,9 +73,9 @@ const actorCastPattern = /\bas\s+Actor(?![\w$])/g;
 const openHostContextPattern = /\bopenHostContext\b/g;
 const hostContextCastPattern = /\bas\s+HostContext(?![\w$])/g;
 const errorClassPattern = /\bexport\s+class\s+([A-Za-z_$][\w$]*)/g;
-// An import or export of names in braces from a module, a default import before them allowed.
-const namedFromPattern =
-  /\b(?:import|export)\s+(?:type\s+)?(?:[A-Za-z_$][\w$]*\s*,\s*)?\{([^}]*)\}\s*from\s*(['"])([^'"\n]*)\2/g;
+const checkWithinSlotPattern = /\bcheckWithinSlot\b/g;
+const hashingLibraryPattern = /@node-rs\/argon2/g;
+const passwordSlotsPattern = /\bpasswordSlots\b/g;
 // SQL that reads the database's own clock. A `now(` after a dot is a call on an object, such as
 // the injected clock or Date, unless the object is PostgreSQL's catalogue.
 const databaseClockPattern = new RegExp(
@@ -134,7 +136,9 @@ function violationsIn(file: SourceFile, errorClasses: readonly string[]): Source
     checkWords(file.text, actorCastPattern, path, [], 10, report);
     checkWords(file.text, openHostContextPattern, path, mayNameOpenHostContext, 11, report);
     checkWords(file.text, hostContextCastPattern, path, [], 11, report);
-    checkPasswordCheck(file.text, path, report);
+    checkWords(file.text, checkWithinSlotPattern, path, mayNameCheckWithinSlot, 12, report);
+    checkWords(file.text, hashingLibraryPattern, path, mayReachPasswordHashing, 12, report);
+    checkWords(file.text, passwordSlotsPattern, path, mayReachPasswordHashing, 12, report);
     if (isUnder(path, mayNotReadTheDatabaseClock)) {
       for (const match of file.text.matchAll(databaseClockPattern)) {
         report(9, match.index, `holds "${match[0]}"`);
@@ -191,36 +195,6 @@ function checkOrganisationRef(text: string, path: string, report: Report): void 
   for (const match of text.matchAll(wholeImportPattern)) {
     if (landsOn(resolve(path, match[2] ?? ''), organisationRefFile)) {
       report(4, match.index, `takes ${organisationRefFile} as a whole: ${match[0]}`);
-    }
-  }
-}
-
-/**
- * Reports `check` taken from `accounts/passwords.ts` — by name, under another name, or with the
- * file as a whole — in a file not on its list: it checks a password without taking a slot.
- */
-function checkPasswordCheck(text: string, path: string, report: Report): void {
-  if (isUnder(path, mayNameCheck)) {
-    return;
-  }
-  for (const match of text.matchAll(namedFromPattern)) {
-    if (!landsOn(resolve(path, match[3] ?? ''), passwordsFile)) {
-      continue;
-    }
-    const names = (match[1] ?? '').split(',').map(
-      (name) =>
-        name
-          .trim()
-          .replace(/^type\s+/, '')
-          .split(/\s+as\s+/)[0],
-    );
-    if (names.includes('check')) {
-      report(12, match.index, `takes check from ${passwordsFile}`);
-    }
-  }
-  for (const match of text.matchAll(wholeImportPattern)) {
-    if (landsOn(resolve(path, match[2] ?? ''), passwordsFile)) {
-      report(12, match.index, `takes ${passwordsFile} as a whole: ${match[0]}`);
     }
   }
 }

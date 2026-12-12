@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
-import { sql } from 'drizzle-orm';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { testClock } from '../../test-support/clock.ts';
 import {
+  impatientDatabase,
   inHostContext,
   inOrganisation,
   organisationSource,
@@ -14,7 +14,7 @@ import {
 } from '../../test-support/databases.ts';
 import { makeAccount, makeInvitation, twoOrganisations } from '../../test-support/factories.ts';
 import { isTokenText, newToken, tokenHash } from '../access/tokens.ts';
-import type { Database, OrganisationContext } from '../db/database.ts';
+import type { OrganisationContext } from '../db/database.ts';
 import type { HostContext } from '../db/host-context.ts';
 import { createIdentity } from '../db/identity.ts';
 import {
@@ -807,15 +807,7 @@ describe('acceptInvitation', () => {
   it('changes nothing when its last step fails: the link, the password, the state and the session are one transaction', async () => {
     const { first, invitation } = await invitedWithLink({ role: 'client' });
     const before = await rowsOf(first);
-    // The real database, giving up a wait for a lock after 200 ms instead of waiting on.
-    const impatient: Database = {
-      ...workerDatabase(),
-      inOrganisation: (source, fn) =>
-        workerDatabase().inOrganisation(source, async (ctx) => {
-          await ctx.tx.execute(sql`set local lock_timeout = '200ms'`);
-          return fn(ctx);
-        }),
-    };
+    const impatient = impatientDatabase();
     // Another transaction holds the sessions table so that no session can be stored: the
     // accept's last statement, after the link is used and the account made active.
     const holder = await workerOwnerPool().connect();

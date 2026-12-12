@@ -11,11 +11,12 @@ import {
   hostContextFile,
   mayCastToAppPool,
   mayHoldOrganisationSetting,
-  mayNameCheck,
+  mayNameCheckWithinSlot,
   mayNameMakeActor,
   mayNameMintOrganisationRef,
   mayNameOpenHostContext,
   mayNotReadTheDatabaseClock,
+  mayReachPasswordHashing,
   organisationRefFile,
   ownerPool,
   passwordsFile,
@@ -147,7 +148,8 @@ describe('the source rules, on the files under apps/api/src', () => {
     hostContextFile,
     ...mayNameOpenHostContext,
     passwordsFile,
-    ...mayNameCheck,
+    ...mayNameCheckWithinSlot,
+    ...mayReachPasswordHashing,
   ];
 
   it.each(pathsNamed)('reads %s, which a rule names', (path) => {
@@ -165,7 +167,7 @@ describe('the source rules, on the files under apps/api/src', () => {
     [organisationRefFile, 'mintOrganisationRef'],
     [actorFile, 'makeActor'],
     [hostContextFile, 'openHostContext'],
-    [passwordsFile, 'check'],
+    [passwordsFile, 'checkWithinSlot'],
   ])('finds %s exporting %s, which its rule is about', (path, name) => {
     const text = files.find((source) => source.path === `apps/api/src/${path}`)?.text ?? '';
 
@@ -877,59 +879,63 @@ describe('findSourceViolations, on opening a host context (rule 11)', () => {
   });
 });
 
-describe('findSourceViolations, on checking a password without a slot (rule 12)', () => {
-  it('lets accounts/passwords.ts and accounts/sign-in.service.ts name check of passwords.ts, and no other file', () => {
+describe('findSourceViolations, on password hashing outside its slots (rule 12)', () => {
+  it('lets accounts/passwords.ts and accounts/sign-in.service.ts name checkWithinSlot, and passwords.ts alone the hashing library and the slots', () => {
     expect(passwordsFile).toBe('accounts/passwords.ts');
-    expect(mayNameCheck).toEqual(['accounts/passwords.ts', 'accounts/sign-in.service.ts']);
+    expect(mayNameCheckWithinSlot).toEqual([
+      'accounts/passwords.ts',
+      'accounts/sign-in.service.ts',
+    ]);
+    expect(mayReachPasswordHashing).toEqual(['accounts/passwords.ts']);
   });
 
   it.each([
-    ['check imported', "import { check } from './passwords.ts';"],
-    ['check imported beside other names', "import { hash, check, verify } from './passwords.ts';"],
-    ['check imported under another name', "import { check as quietly } from './passwords.ts';"],
+    ['checkWithinSlot imported', "import { checkWithinSlot } from './passwords.ts';"],
     [
-      'check imported over several lines',
-      "import {\n  commonPasswords,\n  check,\n} from './passwords.ts';",
+      'checkWithinSlot imported under another name',
+      "import { checkWithinSlot as quietly } from './passwords.ts';",
     ],
-    ['check imported as a type', "import { type check } from './passwords.ts';"],
-    ['check passed on', "export { check } from './passwords.ts';"],
-    ['check passed on under another name', "export { check as quietly } from './passwords.ts';"],
-    ['passwords.ts taken as a whole', "import * as passwords from './passwords.ts';"],
-    ['passwords.ts passed on as a whole', "export * from './passwords.ts';"],
-  ])('reports %s outside those two files', (_what, text) => {
+    ['checkWithinSlot passed on', "export { checkWithinSlot } from './passwords.ts';"],
+    [
+      'checkWithinSlot reached through the whole file',
+      "import * as passwords from './passwords.ts';\nawait passwords.checkWithinSlot(stored, given);",
+    ],
+    ['the hashing library imported', "import { verify } from '@node-rs/argon2';"],
+    ['the slots imported', "import { passwordSlots } from './passwords.ts';"],
+    ['the slots used', 'await passwordSlots.run(work);'],
+  ])('reports %s in a file that is not on its list', (_what, text) => {
     expect(rulesBroken(file('accounts/account.service.ts', text))).toEqual([12]);
+    expect(rulesBroken(file('cli/setup.ts', text))).toEqual([12]);
   });
 
-  it.each([
-    ['cli/setup.ts', '../accounts/passwords.ts'],
-    ['accounts/inner/reset.service.ts', '../../accounts/passwords.ts'],
-    ['accounts/inner/reset.service.ts', '../passwords'],
-  ])('reports check imported into %s from %s', (path, module) => {
-    expect(rulesBroken(file(path, `import { check } from '${module}';`))).toEqual([12]);
+  it('reports the hashing library and the slots in accounts/sign-in.service.ts too, which may name checkWithinSlot alone', () => {
+    const path = 'accounts/sign-in.service.ts';
+
+    expect(
+      rulesBroken(file(path, "import { checkWithinSlot, withSlot } from './passwords.ts';")),
+    ).toEqual([]);
+    expect(rulesBroken(file(path, "import { verify } from '@node-rs/argon2';"))).toEqual([12]);
+    expect(rulesBroken(file(path, 'await passwordSlots.run(work);'))).toEqual([12]);
   });
 
-  it.each(['accounts/passwords.ts', 'accounts/sign-in.service.ts'])(
-    'reports nothing for check of passwords.ts in %s',
-    (path) => {
-      const text = [
-        "import { check, withSlot } from './passwords.ts';",
-        'export async function check(stored: string | null, password: string): Promise<boolean> {',
-        'const correct = await check(stored, password);',
-      ].join('\n');
+  it('reports nothing in accounts/passwords.ts itself', () => {
+    const text = [
+      "import { hash as argon2Hash } from '@node-rs/argon2';",
+      'export const passwordSlots = createSlots({ size: 4, waitMs: 2000 });',
+      'export async function checkWithinSlot(stored: string | null, password: string) {}',
+    ].join('\n');
 
-      expect(rulesBroken(file(path, text))).toEqual([]);
-    },
-  );
+    expect(rulesBroken(file('accounts/passwords.ts', text))).toEqual([]);
+  });
 
   it.each([
     [
       'other names of passwords.ts',
-      "import { commonPasswords, hash, verify } from './passwords.ts';",
+      "import { commonPasswords, hash, verify, withSlot } from './passwords.ts';",
     ],
-    ['a name that starts with check', "import { checkNewPassword } from './passwords.rules.ts';"],
-    ['a check of another module', "import { check } from './codes.rules.ts';"],
-    ['the word check in code', 'const check = (value: string) => value.length > 0;\ncheck(text);'],
-    ['the word check in a comment', '// check the address before it is stored'],
+    ['a name that starts the same', "import { checkNewPassword } from './passwords.rules.ts';"],
+    ['the word check', 'const check = (value: string) => value.length > 0;\ncheck(text);'],
+    ['the word slots', '// every hash runs in one of the four slots'],
   ])('reports nothing for %s', (_what, text) => {
     expect(rulesBroken(file('accounts/account.service.ts', text))).toEqual([]);
   });
@@ -962,7 +968,9 @@ describe('findSourceViolations, on test files', () => {
     ['as Actor (rule 10)', 'return value as Actor;'],
     ['openHostContext (rule 11)', 'await openHostContext(workerOwnerPool(), run);'],
     ['as HostContext (rule 11)', 'return value as HostContext;'],
-    ['check of passwords.ts (rule 12)', "import { check } from '../accounts/passwords.ts';"],
+    ['checkWithinSlot (rule 12)', "import { checkWithinSlot } from '../accounts/passwords.ts';"],
+    ['the hashing library (rule 12)', "import { verify } from '@node-rs/argon2';"],
+    ['passwordSlots (rule 12)', 'expect(passwordSlots.inUse).toBe(4);'],
   ])('reports nothing for %s', (_what, text) => {
     expect(rulesBroken(file('http/routes.test.ts', text))).toEqual([]);
     expect(rulesBroken(file('http/routes.int.test.ts', text))).toEqual([]);

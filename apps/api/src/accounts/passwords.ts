@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { hash as argon2Hash, verify as argon2Verify } from '@node-rs/argon2';
@@ -30,7 +31,7 @@ export function createSlots({ size, waitMs }: SlotOptions): Slots {
       };
       const timer = setTimeout(() => {
         waiters.splice(waiters.indexOf(grant), 1);
-        reject(new TooManyAttemptsError('No password slot became free in time.'));
+        reject(new TooManyAttemptsError('Too many attempts. Try again later.'));
       }, waitMs);
       waiters.push(grant);
     });
@@ -67,13 +68,25 @@ export function createSlots({ size, waitMs }: SlotOptions): Slots {
 /** Every password hash and check runs in one of these slots. */
 export const passwordSlots = createSlots({ size: 4, waitMs: 2000 });
 
+// Set for the work that runs inside `withSlot`, so that it can be told from work that holds no
+// slot: four pieces of work that each held one slot and waited for a second would wait for ever.
+const slotHeld = new AsyncLocalStorage<true>();
+
+function refuseASecondSlot(): void {
+  if (slotHeld.getStore() === true) {
+    throw new Error('This work already holds a password slot: it checks with checkWithinSlot.');
+  }
+}
+
 /**
  * Runs `fn` in one password slot, held for as long as `fn` runs, after waiting at most 2 seconds
  * for one; otherwise rejects with `TooManyAttemptsError` without running it. Work inside `fn`
- * checks a password with `check`, never with `verify`, which would wait for a second slot.
+ * checks a password with `checkWithinSlot`; `verify` and `hash`, which take a slot of their own,
+ * refuse to run there.
  */
-export function withSlot<T>(fn: () => Promise<T>): Promise<T> {
-  return passwordSlots.run(fn);
+export async function withSlot<T>(fn: () => Promise<T>): Promise<T> {
+  refuseASecondSlot();
+  return passwordSlots.run(() => slotHeld.run(true, fn));
 }
 
 /** The common-password list, lower-cased. */
@@ -92,6 +105,7 @@ export async function hash(password: string): Promise<string> {
   if (form === undefined) {
     throw new InvalidInputError('A password must be well-formed Unicode.');
   }
+  refuseASecondSlot();
   return passwordSlots.run(() => argon2Hash(form));
 }
 
@@ -101,15 +115,23 @@ export async function hash(password: string): Promise<string> {
  * makes is a wrong password. Rejects with `TooManyAttemptsError` when no slot frees in time, and
  * with the library's own error when it fails for another reason than a malformed stored string.
  */
-export function verify(stored: string | null, password: string): Promise<boolean> {
-  return passwordSlots.run(() => check(stored, password));
+export async function verify(stored: string | null, password: string): Promise<boolean> {
+  refuseASecondSlot();
+  return passwordSlots.run(() => matchesStored(stored, password));
 }
 
 /**
- * `verify` without a slot of its own, for work that already holds one: taking a second slot
- * inside the first would leave four such pieces of work waiting on each other.
+ * `verify` without a slot of its own, for work that holds one through `withSlot`, and for no
+ * other: called anywhere else it throws, since a check outside a slot is not bounded.
  */
-export async function check(stored: string | null, password: string): Promise<boolean> {
+export async function checkWithinSlot(stored: string | null, password: string): Promise<boolean> {
+  if (slotHeld.getStore() !== true) {
+    throw new Error('checkWithinSlot is for work that holds a slot through withSlot.');
+  }
+  return matchesStored(stored, password);
+}
+
+async function matchesStored(stored: string | null, password: string): Promise<boolean> {
   const form = passwordForm(password);
   if (form === undefined) {
     return false;

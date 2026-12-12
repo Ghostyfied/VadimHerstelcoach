@@ -1,14 +1,13 @@
-import type { Language } from '@herstelcoach/shared';
 import type { Clock } from '../clock.ts';
 import type { AttemptStore } from '../db/attempts.ts';
 import type { Database } from '../db/database.ts';
 import type { AccountLookup, Identity } from '../db/identity.ts';
 import { SignInFailedError, TooManyAttemptsError } from '../errors.ts';
 import { errorClass, errorCode, type Log } from '../log.ts';
-import { lockAccount } from './accounts.data.ts';
+import { lockAccount, lockAccountWithPasswordHash } from './accounts.data.ts';
 import { addressForm, addressHash } from './hashing.ts';
-import { check, withSlot } from './passwords.ts';
-import { sendSetupLink } from './second-step.service.ts';
+import { checkWithinSlot, withSlot } from './passwords.ts';
+import { type SetupLinkEmail, sendSetupLink } from './second-step.service.ts';
 import {
   createSession,
   endSession,
@@ -26,14 +25,6 @@ export type SignInDependencies = {
 
 /** The session the request's cookie names, of whatever kind, with its account and organisation. */
 export type CookieSession = SessionHolder & { readonly session: { readonly id: string } };
-
-/** A setup link to email: whom to, in which language, and the token its address carries. */
-export type SetupLinkEmail = {
-  readonly to: string;
-  readonly toName: string;
-  readonly language: Language;
-  readonly token: string;
-};
 
 export type SignInOutcome =
   | { readonly next: 'home' | 'second-step'; readonly session: NewSession }
@@ -78,11 +69,12 @@ function checkPassword(
     // Read once the slot is held, so that the window counted is the one this attempt is in.
     const recorded = await attempts.recordFirst(addressHash(email, addressHashKey), clock.now());
     if (!recorded.allowed) {
-      throw new TooManyAttemptsError('Too many sign-in attempts for this address.');
+      // The same text as for a sign-in that found no password slot: the two are not told apart.
+      throw new TooManyAttemptsError('Too many attempts. Try again later.');
     }
     const found = await identity.accountByEmail(addressForm(email));
     const stored = found?.account.state === 'active' ? found.account.passwordHash : null;
-    const correct = await check(stored, password);
+    const correct = await checkWithinSlot(stored, password);
     return found !== null && stored !== null && correct
       ? { found, passwordHash: stored, attemptId: recorded.attemptId }
       : null;
@@ -129,7 +121,7 @@ export async function signIn(
     await endCookieSession(deps.db, current, clock);
   }
   const outcome = await deps.db.inOrganisation(found, async (ctx): Promise<SignInOutcome> => {
-    const account = await lockAccount(ctx, found.account.id);
+    const account = await lockAccountWithPasswordHash(ctx, found.account.id);
     // A password change or reset may have been committed since the password was checked.
     if (account?.state !== 'active' || account.passwordHash !== passwordHash) {
       throw new SignInFailedError(signInFailed);

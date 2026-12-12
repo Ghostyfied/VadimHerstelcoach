@@ -1,3 +1,4 @@
+import { sql } from 'drizzle-orm';
 import { escapeIdentifier, type Pool } from 'pg';
 import {
   createDatabase,
@@ -90,6 +91,38 @@ export function inOrganisation<T>(
 /** Runs `fn` in a host context on this worker's database, as the owner role. */
 export function inHostContext<T>(fn: (ctx: HostContext) => Promise<T>): Promise<T> {
   return openHostContext(workerOwnerPool(), fn);
+}
+
+/**
+ * This worker's real database, except that a transaction gives up a wait for a lock after 200 ms
+ * instead of waiting on: for a test in which another connection holds what the work needs.
+ */
+export function impatientDatabase(): Database {
+  return {
+    ...workerDatabase(),
+    inOrganisation: (source, fn) =>
+      workerDatabase().inOrganisation(source, async (ctx) => {
+        await ctx.tx.execute(sql`set local lock_timeout = '200ms'`);
+        return fn(ctx);
+      }),
+  };
+}
+
+/**
+ * This worker's real database, except that every transaction fails at a last statement of its
+ * own, after the work has run: for showing that what the work did is undone and that nothing
+ * was answered before the commit.
+ */
+export function failingLastDatabase(): Database {
+  return {
+    ...workerDatabase(),
+    inOrganisation: (source, fn) =>
+      workerDatabase().inOrganisation(source, async (ctx) => {
+        const result = await fn(ctx);
+        await ctx.tx.execute(sql`select 1 / 0`);
+        return result;
+      }),
+  };
 }
 
 /**

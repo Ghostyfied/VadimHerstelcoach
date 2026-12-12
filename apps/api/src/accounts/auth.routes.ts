@@ -7,7 +7,7 @@ import { isActor } from '../access/actor.ts';
 import { requestBody } from '../http/request-body.ts';
 import { defineRoutes } from '../http/routes.ts';
 import { clearSessionCookie, setSessionCookie } from '../http/session.ts';
-import { linkTo } from './links.ts';
+import { queueSetupLinkEmail } from './second-step.service.ts';
 import { endSession } from './sessions.service.ts';
 import { signIn } from './sign-in.service.ts';
 
@@ -30,25 +30,14 @@ export const authRoutes = defineRoutes()
       clock,
     );
     const body: SignInResponse = { next: outcome.next };
-    if (outcome.next === 'setup-link-sent') {
-      const { email } = outcome;
-      const { publicBaseUrl } = config;
-      // The job waits for the send alone, which has a deadline of its own; the mailer logs a
-      // send that fails, and the link stays stored.
-      if (email !== null) {
-        background.run('second-step-setup-link', async () => {
-          await mailer.send({
-            to: email.to,
-            toName: email.toName,
-            template: 'second-step-setup',
-            language: email.language,
-            link: linkTo(publicBaseUrl, 'setup-link', email.token),
-          });
-        });
-      }
-      return c.json(body);
+    if (outcome.next !== 'setup-link-sent') {
+      setSessionCookie(c, outcome.session, clock);
+    } else if (outcome.email !== null) {
+      queueSetupLinkEmail(
+        { mailer, background, publicBaseUrl: config.publicBaseUrl },
+        outcome.email,
+      );
     }
-    setSessionCookie(c, outcome.session, clock);
     return c.json(body);
   })
   .anySession('GET', '/auth/session', (c, _deps, session) => {

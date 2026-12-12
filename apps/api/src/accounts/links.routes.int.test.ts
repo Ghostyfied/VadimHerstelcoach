@@ -1,8 +1,12 @@
 import { errorEnvelopeSchema, setupLinkOpenResponseSchema } from '@herstelcoach/shared';
-import { sql } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import { testClock } from '../../test-support/clock.ts';
-import { ownerRows, workerAppPool, workerDatabase } from '../../test-support/databases.ts';
+import {
+  failingLastDatabase,
+  ownerRows,
+  workerAppPool,
+  workerDatabase,
+} from '../../test-support/databases.ts';
 import { testDependencies } from '../../test-support/dependencies.ts';
 import {
   type AccountOptions,
@@ -43,11 +47,11 @@ function build(db: Database = workerDatabase()) {
   );
   return {
     capture,
-    open: (body: unknown, headers: Record<string, string> = fromOwnApp) =>
-      app.request('/api/links/setup/open', {
+    open: (body: unknown, headers: Record<string, string> = fromOwnApp, query = '') =>
+      app.request(`/api/links/setup/open${query}`, {
         method: 'POST',
         headers,
-        body: JSON.stringify(body),
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       }),
     session: (cookie: string) => app.request('/api/auth/session', { headers: { Cookie: cookie } }),
   };
@@ -130,11 +134,30 @@ describe('POST /api/links/setup/open', () => {
     ['without a token', {}],
     ['with a field too many', { token: 'x'.repeat(43), next: 'setup' }],
     ['with a token that is not a text', { token: 43 }],
-  ])('answers invalid_input %s', async (_what, body) => {
-    const response = await build().open(body);
+  ])('answers invalid_input %s, and shows what was sent nowhere', async (_what, body) => {
+    const routes = build();
+
+    const response = await routes.open(body);
+
+    expect(response.status).toBe(400);
+    const answer = await response.text();
+    expect(errorEnvelopeSchema.parse(JSON.parse(answer)).error.code).toBe('invalid_input');
+    expect(`${answer}\n${JSON.stringify(routes.capture.entries)}`).not.toContain('x'.repeat(43));
+  });
+
+  it('takes the token from the body only: one in the address is not read, and the link stays unused', async () => {
+    const { first, link } = await withLink();
+    const routes = build();
+
+    const response = await routes.open(undefined, fromOwnApp, `?token=${link.token}`);
 
     expect(response.status).toBe(400);
     expect(await codeOf(response)).toBe('invalid_input');
+    expect(response.headers.get('Set-Cookie')).toBeNull();
+    expect(await ownerRows('second_step_links', first)).toEqual([
+      expect.objectContaining({ id: link.id, used_at: null, ended_at: null }),
+    ]);
+    expect(await ownerRows('sessions', first)).toEqual([]);
   });
 
   it('is refused from another site, and uses nothing', async () => {
@@ -153,15 +176,7 @@ describe('POST /api/links/setup/open', () => {
   it('sets no cookie and keeps no session when something fails after the session was made', async () => {
     const { first, link } = await withLink();
     // The real database, failing a statement inside the transaction after the session's insert.
-    const failingLast: Database = {
-      ...workerDatabase(),
-      inOrganisation: (source, fn) =>
-        workerDatabase().inOrganisation(source, async (ctx) => {
-          const result = await fn(ctx);
-          await ctx.tx.execute(sql`select 1 / 0`);
-          return result;
-        }),
-    };
+    const failingLast = failingLastDatabase();
 
     const response = await build(failingLast).open({ token: link.token });
 

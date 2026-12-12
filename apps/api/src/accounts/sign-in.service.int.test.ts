@@ -3,11 +3,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { errorEnvelopeSchema, signInResponseSchema } from '@herstelcoach/shared';
 import { verify as argon2Verify } from '@node-rs/argon2';
-import { sql } from 'drizzle-orm';
 import { Pool } from 'pg';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type TestClock, testClock } from '../../test-support/clock.ts';
 import {
+  failingLastDatabase,
+  impatientDatabase,
   ownerRows,
   untilALockIsAwaited,
   workerAppPool,
@@ -29,7 +30,6 @@ import { tokenHash } from '../access/tokens.ts';
 import { buildApp } from '../app.ts';
 import { type Background, createBackground } from '../background.ts';
 import { createAttemptStore } from '../db/attempts.ts';
-import type { Database } from '../db/database.ts';
 import { createIdentity } from '../db/identity.ts';
 import type { HandlerSettings, RouteDependencies } from '../http/routes.ts';
 import type { Log } from '../log.ts';
@@ -84,16 +84,6 @@ function impatientAttemptStore() {
   pools.push(pool);
   return createAttemptStore(pool);
 }
-
-/** The real database, giving up a wait for a lock after 200 ms instead of waiting on. */
-const impatientDatabase: Database = {
-  ...workerDatabase(),
-  inOrganisation: (source, fn) =>
-    workerDatabase().inOrganisation(source, async (ctx) => {
-      await ctx.tx.execute(sql`set local lock_timeout = '200ms'`);
-      return fn(ctx);
-    }),
-};
 
 type Parts = Partial<Pick<RouteDependencies, 'db' | 'identity' | 'attempts' | 'mailer'>> & {
   readonly background?: (log: Log) => Background;
@@ -316,10 +306,11 @@ describe('POST /api/auth/sign-in, with a correct password', () => {
     await routes.deps.background.drain();
 
     expect(await nextOf(again)).toBe('setup-link-sent');
-    expect(await ownerRows('second_step_links', first)).toEqual([
-      expect.objectContaining({ ended_at: null }),
-      expect.objectContaining({ ended_at: null }),
-    ]);
+    // The second link ends the first: one link at a time can be opened.
+    const links = await ownerRows('second_step_links', first);
+    expect(links.map((link) => link.ended_at).sort()).toEqual(
+      [null, new Date(moment.getTime() + 5 * minute)].sort(),
+    );
     expect(await readOutbox(routes.outbox)).toHaveLength(2);
   });
 
@@ -332,6 +323,59 @@ describe('POST /api/auth/sign-in, with a correct password', () => {
     expect(await nextOf(response)).toBe('home');
     expect(account.email).toBe('kim@example.test');
   });
+
+  it.each([
+    [
+      'deactivated',
+      "update accounts set state = 'deactivated' where id = $1",
+      { role: 'client' },
+      401,
+    ],
+    [
+      'given a confirmed second step',
+      "update accounts set second_step_secret = '\\x00', second_step_key_id = 'k', second_step_confirmed_at = '2026-12-11T08:59:00Z' where id = $1",
+      { role: 'practitioner' },
+      200,
+    ],
+  ] as const)(
+    'judges the account as it stands once its row is locked: an account %s after its password was checked',
+    async (_change, statement, fields, status) => {
+      const { first, account } = await personWith(fields);
+      const routes = await setUp(testClock(moment));
+      const elsewhere = await workerOwnerPool().connect();
+      let settled = false;
+      let response: Response;
+      try {
+        await elsewhere.query('begin');
+        await elsewhere.query('select id from accounts where id = $1 for update', [account.id]);
+
+        const signingIn = routes.signIn({ email: account.email, password }).finally(() => {
+          settled = true;
+        });
+        // The password was checked; the sign-in now waits for the account's row.
+        await untilALockIsAwaited(() => settled);
+        await elsewhere.query(statement, [account.id]);
+        await elsewhere.query('commit');
+        response = await signingIn;
+      } finally {
+        await elsewhere.query('rollback');
+        elsewhere.release();
+      }
+
+      expect(response.status).toBe(status);
+      const sessions = await ownerRows('sessions', first);
+      if (status === 401) {
+        expect(await codeOf(response)).toBe('sign_in_failed');
+        expect(response.headers.get('Set-Cookie')).toBeNull();
+        expect(sessions).toEqual([]);
+      } else {
+        // Confirmed while the sign-in waited: a second-step session, and no setup link.
+        expect(await nextOf(response)).toBe('second-step');
+        expect(sessions).toEqual([expect.objectContaining({ kind: 'second_step' })]);
+        expect(await ownerRows('second_step_links', first)).toEqual([]);
+      }
+    },
+  );
 
   it('answers sign_in_failed and makes no session when the password changes after it was checked and before the account is locked', async () => {
     const { first, account } = await personWith({ role: 'client' });
@@ -409,7 +453,7 @@ describe("POST /api/auth/sign-in, and the session the request's cookie names", (
     const { first, second, account } = await personWith({ role: 'client' });
     const clock = testClock(moment);
     const earlier = await signInAs(second, 'client', { clock });
-    const routes = await setUp(clock, { db: impatientDatabase });
+    const routes = await setUp(clock, { db: impatientDatabase() });
     // Another transaction holds the old session's account, so ending that session gives up.
     const holder = await workerOwnerPool().connect();
     try {
@@ -435,15 +479,7 @@ describe("POST /api/auth/sign-in, and the session the request's cookie names", (
   it('sets no cookie and keeps no session when something fails after the session was made', async () => {
     const { first, account } = await personWith({ role: 'client' });
     // The real database, failing a statement inside the transaction after the session's insert.
-    const failingLast: Database = {
-      ...workerDatabase(),
-      inOrganisation: (source, fn) =>
-        workerDatabase().inOrganisation(source, async (ctx) => {
-          const result = await fn(ctx);
-          await ctx.tx.execute(sql`select 1 / 0`);
-          return result;
-        }),
-    };
+    const failingLast = failingLastDatabase();
     const routes = await setUp(testClock(moment), { db: failingLast });
 
     const response = await routes.signIn({ email: account.email, password });
@@ -707,9 +743,15 @@ describe('POST /api/auth/sign-in, on the request', () => {
     const response = await routes.signIn(body);
 
     expect(response.status).toBe(400);
-    expect(await codeOf(response)).toBe('invalid_input');
+    const answer = await response.text();
+    expect(errorEnvelopeSchema.parse(JSON.parse(answer)).error.code).toBe('invalid_input');
     expect(await attemptsFor('kim@example.test')).toEqual([]);
     expect(argon2Verify).not.toHaveBeenCalled();
+    // Nothing that was typed comes back or is logged.
+    const shown = `${answer}\n${JSON.stringify(routes.capture.entries)}`;
+    for (const typed of ['kim@example.test', password, 'a'.repeat(129)]) {
+      expect(shown).not.toContain(typed);
+    }
   });
 
   it('takes the address and password from the body only', async () => {
