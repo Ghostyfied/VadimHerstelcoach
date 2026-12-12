@@ -127,7 +127,7 @@ export type SessionCheck = 'right' | 'wrong' | 'session_over';
  * and it has fewer wrong answers than end a session. Read under the lock, so that answers sent
  * at once are judged one after the other, each on the count the one before left.
  */
-export async function sessionTakesAnswers(
+export async function lockSessionForAnswers(
   ctx: OrganisationContext,
   accountId: string,
   sessionId: string,
@@ -137,15 +137,17 @@ export async function sessionTakesAnswers(
 }
 
 /**
- * Counts a wrong answer on the session whose row the caller holds through `sessionTakesAnswers`;
+ * Counts a wrong answer on the account's session, whose row the caller holds through
+ * `lockSessionForAnswers`;
  * the answer that brings the count to five ends the session, in the same transaction.
  */
 export async function countWrongAnswer(
   ctx: OrganisationContext,
+  accountId: string,
   sessionId: string,
   clock: Clock,
 ): Promise<Exclude<SessionCheck, 'right'>> {
-  if (!endsSession(await addFailedCheck(ctx, sessionId))) {
+  if (!endsSession(await addFailedCheck(ctx, accountId, sessionId))) {
     return 'wrong';
   }
   await endOpenSession(ctx, sessionId, clock.now());

@@ -22,7 +22,8 @@ const fromOwnApp = { 'Content-Type': 'application/json', Origin: config.publicBa
 const typedPassword = 'paars-konijn-zingt-41';
 const typedCode = '246810';
 
-// Stands in for the database: these tests reach no data.
+// Stands in for the database: these tests reach no data, and a request that opened a
+// transaction would fail on it. It fakes nothing; it marks that the gate refuses first.
 const db: Database = {
   inOrganisation: () => Promise.reject(new Error('The stub database runs no transaction.')),
   isReachable: () => Promise.resolve(true),

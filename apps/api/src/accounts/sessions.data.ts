@@ -72,15 +72,20 @@ export async function lockSession(
 }
 
 /**
- * Raises the session's count of wrong answers by one in one statement and answers the new count.
- * The caller holds the session's row through `lockSession`, so that the count it judged is the
- * one raised. A session the context cannot read is a fault of the calling code.
+ * Raises the count of wrong answers of the account's session by one in one statement and answers
+ * the new count. The caller holds the session's row through `lockSession`, so that the count it
+ * judged is the one raised. A session that is not the account's, or that the context cannot
+ * read, is a fault of the calling code.
  */
-export async function addFailedCheck(ctx: OrganisationContext, sessionId: string): Promise<number> {
+export async function addFailedCheck(
+  ctx: OrganisationContext,
+  accountId: string,
+  sessionId: string,
+): Promise<number> {
   const [row] = await ctx.tx
     .update(sessions)
     .set({ failedChecks: sql`${sessions.failedChecks} + 1` })
-    .where(eq(sessions.id, sessionId))
+    .where(and(eq(sessions.id, sessionId), eq(sessions.accountId, accountId)))
     .returning({ failedChecks: sessions.failedChecks });
   if (row === undefined) {
     throw new Error('No count was raised: the session was not found.');
@@ -89,18 +94,19 @@ export async function addFailedCheck(ctx: OrganisationContext, sessionId: string
 }
 
 /**
- * Records on the session that an authenticator code was accepted at `at`, and sets its count of
- * wrong answers back to zero.
+ * Records on the account's session that an authenticator code was accepted at `at`, and sets its
+ * count of wrong answers back to zero. A session that is not the account's is left as it is.
  */
 export async function recordSecondStep(
   ctx: OrganisationContext,
+  accountId: string,
   sessionId: string,
   at: Date,
 ): Promise<void> {
   await ctx.tx
     .update(sessions)
     .set({ secondStepAt: at, failedChecks: 0 })
-    .where(eq(sessions.id, sessionId));
+    .where(and(eq(sessions.id, sessionId), eq(sessions.accountId, accountId)));
 }
 
 /**

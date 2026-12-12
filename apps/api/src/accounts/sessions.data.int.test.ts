@@ -299,30 +299,42 @@ describe('lockSession', () => {
 describe('addFailedCheck', () => {
   it('raises the count of its own session by one and answers the new count, changing nothing else of it', async () => {
     const [first] = await twoOrganisations();
-    const session = await makeSession(await makeAccount(first), {
-      expiresAt: inAWeek,
-      failedChecks: 3,
-    });
+    const account = await makeAccount(first);
+    const session = await makeSession(account, { expiresAt: inAWeek, failedChecks: 3 });
     const [before] = await ownerRows('sessions', first);
 
     const counts = await inOrganisation(first, async (ctx) => [
-      await addFailedCheck(ctx, session.id),
-      await addFailedCheck(ctx, session.id),
+      await addFailedCheck(ctx, account.id, session.id),
+      await addFailedCheck(ctx, account.id, session.id),
     ]);
 
     expect(counts).toEqual([4, 5]);
     expect(await ownerRows('sessions', first)).toEqual([{ ...before, failed_checks: 5 }]);
   });
 
+  it("raises nothing of another account's session of its own organisation, refusing it", async () => {
+    const [first] = await twoOrganisations();
+    const account = await makeAccount(first);
+    const sibling = await makeSession(await makeAccount(first), { expiresAt: inAWeek });
+    const before = await ownerRows('sessions', first);
+
+    const refused = inOrganisation(first, (ctx) => addFailedCheck(ctx, account.id, sibling.id));
+
+    await expect(refused).rejects.toThrow('No count was raised: the session was not found.');
+    expect(await ownerRows('sessions', first)).toEqual(before);
+  });
+
   it("raises nothing of the other organisation's session, refusing it, and raises its own", async () => {
     const [first, second] = await twoOrganisations();
-    const own = await makeSession(await makeAccount(first), { expiresAt: inAWeek });
-    const other = await makeSession(await makeAccount(second), { expiresAt: inAWeek });
+    const ownAccount = await makeAccount(first);
+    const otherAccount = await makeAccount(second);
+    const own = await makeSession(ownAccount, { expiresAt: inAWeek });
+    const other = await makeSession(otherAccount, { expiresAt: inAWeek });
     const before = await ownerRows('sessions', second);
 
-    const refused = inOrganisation(first, (ctx) => addFailedCheck(ctx, other.id));
+    const refused = inOrganisation(first, (ctx) => addFailedCheck(ctx, otherAccount.id, other.id));
     await expect(refused).rejects.toThrow('No count was raised: the session was not found.');
-    const raised = await inOrganisation(first, (ctx) => addFailedCheck(ctx, own.id));
+    const raised = await inOrganisation(first, (ctx) => addFailedCheck(ctx, ownAccount.id, own.id));
 
     expect(raised).toBe(1);
     expect(await ownerRows('sessions', second)).toEqual(before);
@@ -335,12 +347,14 @@ describe('addFailedCheck', () => {
 describe('recordSecondStep', () => {
   it("sets the time of the second step on its own session and its count to zero, and changes nothing of the other organisation's", async () => {
     const [first, second] = await twoOrganisations();
-    const own = await makeSession(await makeAccount(first, { role: 'practitioner' }), {
+    const ownAccount = await makeAccount(first, { role: 'practitioner' });
+    const otherAccount = await makeAccount(second, { role: 'practitioner' });
+    const own = await makeSession(ownAccount, {
       expiresAt: inAWeek,
       secondStepAt: earlier,
       failedChecks: 4,
     });
-    const other = await makeSession(await makeAccount(second, { role: 'practitioner' }), {
+    const other = await makeSession(otherAccount, {
       expiresAt: inAWeek,
       secondStepAt: earlier,
       failedChecks: 4,
@@ -349,13 +363,28 @@ describe('recordSecondStep', () => {
     const [ownBefore] = await ownerRows('sessions', first);
 
     await inOrganisation(first, async (ctx) => {
-      await recordSecondStep(ctx, other.id, moment);
-      await recordSecondStep(ctx, own.id, moment);
+      await recordSecondStep(ctx, otherAccount.id, other.id, moment);
+      await recordSecondStep(ctx, ownAccount.id, own.id, moment);
     });
 
     expect(await ownerRows('sessions', second)).toEqual(before);
     expect(await ownerRows('sessions', first)).toEqual([
       { ...ownBefore, second_step_at: moment, failed_checks: 0 },
     ]);
+  });
+
+  it("changes nothing of another account's session of its own organisation", async () => {
+    const [first] = await twoOrganisations();
+    const account = await makeAccount(first, { role: 'practitioner' });
+    const sibling = await makeSession(await makeAccount(first, { role: 'practitioner' }), {
+      expiresAt: inAWeek,
+      secondStepAt: earlier,
+      failedChecks: 4,
+    });
+    const before = await ownerRows('sessions', first);
+
+    await inOrganisation(first, (ctx) => recordSecondStep(ctx, account.id, sibling.id, moment));
+
+    expect(await ownerRows('sessions', first)).toEqual(before);
   });
 });

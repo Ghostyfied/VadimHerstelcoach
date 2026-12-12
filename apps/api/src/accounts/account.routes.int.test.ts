@@ -362,11 +362,11 @@ describe('POST /api/me/password, with the right current password', () => {
   });
 
   it.each([
-    ['on the common-password list', 'Password1234', 'password_too_common'],
-    ['not well-formed Unicode: a lone surrogate', `${newPassword}\ud800`, 'invalid_input'],
+    ['on the common-password list', 'password_too_common', 'Password1234'],
+    ['not well-formed Unicode: a lone surrogate', 'invalid_input', `${newPassword}\ud800`],
   ])(
     'refuses a new password %s with %s, after the current one is found right, counting nothing and changing nothing',
-    async (_what, next, code) => {
+    async (_what, code, next) => {
       const clock = testClock(moment);
       const { first, account, session, cookie } = await signedIn(clock, 'client');
       await makeSession(account, { expiresAt: inAWeek });
@@ -450,26 +450,31 @@ describe('POST /api/me/password, with a wrong current password', () => {
     expect(await stateOf(first)).toEqual(before);
   });
 
-  it('checks five of ten wrong answers sent at once, one after the other, and answers the other five not_signed_in unchecked', async () => {
+  it('checks one of ten wrong answers sent at once: while one change of the account runs, the other nine are too_many_attempts, unchecked and uncounted', async () => {
     const clock = testClock(moment);
     const { account, session, cookie } = await signedIn(clock, 'client');
     const routes = await setUp(clock);
     const wrong = { current: wrongPassword, next: newPassword };
+    let others: Response[] = [];
 
-    // All ten have passed the gate with the session open, and wait for the account's row.
-    const responses = await whileAccountRowIsHeld(
+    // The first has passed the gate and waits for the account's row; the nine are sent then.
+    const [first] = await whileAccountRowIsHeld(
       account.id,
-      Array.from({ length: 10 }, () => () => routes.password(cookie, wrong)),
+      [() => routes.password(cookie, wrong)],
+      async () => {
+        others = await Promise.all(Array.from({ length: 9 }, () => routes.password(cookie, wrong)));
+      },
     );
 
-    const codes = await Promise.all(responses.map((response) => errorCodeOf(response)));
-    expect(codes.sort()).toEqual([
-      ...Array<string>(4).fill('current_password_wrong'),
-      ...Array<string>(6).fill('not_signed_in'),
-    ]);
-    // Each check is one call of the library's verify: five ran, the fifth ended the session.
-    expect(vi.mocked(argon2Verify)).toHaveBeenCalledTimes(5);
-    expect(await sessionOf(session.id)).toMatchObject({ failed_checks: 5, ended_at: moment });
+    expect(await errorCodeOf(first)).toBe('current_password_wrong');
+    expect(others.map((response) => response.status)).toEqual(Array<number>(9).fill(429));
+    const codes = await Promise.all(others.map((response) => errorCodeOf(response)));
+    expect(codes).toEqual(Array<string>(9).fill('too_many_attempts'));
+    // Each check is one call of the library's verify: one ran, and one answer was counted.
+    expect(vi.mocked(argon2Verify)).toHaveBeenCalledTimes(1);
+    expect(await sessionOf(session.id)).toMatchObject({ failed_checks: 1, ended_at: null });
+    // The change that ran has ended, so the next one is taken again.
+    expect(await errorCodeOf(await routes.password(cookie, wrong))).toBe('current_password_wrong');
   });
 });
 
@@ -674,7 +679,9 @@ describe('POST /api/me/reconfirm, for the owner', () => {
     const { account, session, cookie } = await signedIn(clock, 'owner');
     const routes = await setUp(clock);
 
-    // All ten have passed the gate with the session open, and wait for the account's row.
+    // All ten have passed the gate with the session open, and wait for the account's row. Ten is
+    // also the size of the application's pool: each waiting request holds one connection and no
+    // second one. A request path that came to hold two would fail here on the pool's 2-second wait.
     const responses = await whileAccountRowIsHeld(
       account.id,
       Array.from({ length: 10 }, () => () => routes.reconfirm(cookie, { code: wrongCode })),

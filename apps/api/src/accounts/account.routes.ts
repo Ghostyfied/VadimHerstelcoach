@@ -13,7 +13,12 @@ import {
 } from '../errors.ts';
 import { requestBody } from '../http/request-body.ts';
 import { defineRoutes } from '../http/routes.ts';
-import { changeLanguage, changePassword, currentAccount } from './account.service.ts';
+import {
+  changeLanguage,
+  changePassword,
+  currentAccount,
+  onePasswordChangeAtATime,
+} from './account.service.ts';
 import { codeNotAccepted, reconfirm } from './second-step.service.ts';
 import type { SessionCheck } from './sessions.service.ts';
 
@@ -39,7 +44,8 @@ function answer(outcome: SessionCheck, wrong: () => AppError): void {
  * the account and the session of the gate's `Actor`, never on one a request names.
  * `GET /me`: the person's name, role, owner mark and language, and nothing else.
  * `PUT /me/language`: the language of the next answer and the next email; 204.
- * `POST /me/password`: a new password, given the current one; 204, and the cookie stays.
+ * `POST /me/password`: a new password, given the current one; 204, and the cookie stays. One
+ * change of an account runs at a time; another sent meanwhile is `too_many_attempts`, uncounted.
  * `POST /me/reconfirm`: the owner's authenticator code, which makes the session's second step
  * fresh; 204. Anyone else is `not_allowed`, before the body is read or anything is counted.
  * A wrong password or code is counted on the session, one count for both routes, and the fifth
@@ -57,12 +63,14 @@ export const accountRoutes = defineRoutes()
   })
   .full('POST', '/me/password', async (c, { db, clock }, actor) => {
     const passwords = await requestBody(c, passwordChangeRequestSchema);
-    const outcome = await db.inOrganisation(actor, (ctx) =>
-      changePassword(
-        ctx,
-        { accountId: actor.account.id, sessionId: actor.session.id },
-        passwords,
-        clock,
+    const outcome = await onePasswordChangeAtATime(actor.account.id, () =>
+      db.inOrganisation(actor, (ctx) =>
+        changePassword(
+          ctx,
+          { accountId: actor.account.id, sessionId: actor.session.id },
+          passwords,
+          clock,
+        ),
       ),
     );
     answer(outcome, () => new CurrentPasswordWrongError(currentPasswordWrong));

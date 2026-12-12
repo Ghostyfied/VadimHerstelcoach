@@ -51,10 +51,10 @@ import {
   createSession,
   endAllSessions,
   endSession,
+  lockSessionForAnswers,
   type NewSession,
   type SessionCheck,
   type SessionHolder,
-  sessionTakesAnswers,
 } from './sessions.service.ts';
 
 type LinkDependencies = {
@@ -400,16 +400,16 @@ export async function reconfirm(
   if (
     account === null ||
     !mayReconfirm(account) ||
-    !(await sessionTakesAnswers(ctx, accountId, sessionId))
+    !(await lockSessionForAnswers(ctx, accountId, sessionId))
   ) {
     return 'session_over';
   }
   if (kindOf(code) === 'authenticator') {
     const check = await checkStoredCode(deps, accountId, account, code, at);
     if (check.accepted && (await acceptAuthenticatorStep(ctx, accountId, check.step))) {
-      await recordSecondStep(ctx, sessionId, at);
+      await recordSecondStep(ctx, accountId, sessionId, at);
       return 'right';
     }
   }
-  return countWrongAnswer(ctx, sessionId, clock);
+  return countWrongAnswer(ctx, accountId, sessionId, clock);
 }

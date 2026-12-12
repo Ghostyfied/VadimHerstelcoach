@@ -1,6 +1,7 @@
 import type { Language, MeResponse } from '@herstelcoach/shared';
 import type { Clock } from '../clock.ts';
 import type { OrganisationContext } from '../db/database.ts';
+import { TooManyAttemptsError } from '../errors.ts';
 import {
   lockAccountWithPasswordHash,
   setAccountLanguage,
@@ -12,8 +13,8 @@ import { endOpenSecondStepLinks } from './second-step-links.data.ts';
 import {
   countWrongAnswer,
   endAllSessions,
+  lockSessionForAnswers,
   type SessionCheck,
-  sessionTakesAnswers,
 } from './sessions.service.ts';
 
 /**
@@ -32,6 +33,32 @@ export function changeLanguage(
   language: Language,
 ): Promise<void> {
   return setAccountLanguage(ctx, accountId, language);
+}
+
+// The accounts whose password this process is changing at the moment.
+const changingPassword = new Set<string>();
+
+/**
+ * Runs `change`, a change of the account's password, unless one for the same account is already
+ * running in this process: that one is refused as too many attempts, before any transaction is
+ * opened, with nothing checked or counted. Changes of one account would only wait on its row one
+ * after the other, each holding a database connection while it waits, so that a person who sent
+ * many at once could keep every connection of the server busy; one at a time holds one. The
+ * bound is this process's own: several server processes each allow one.
+ */
+export async function onePasswordChangeAtATime<T>(
+  accountId: string,
+  change: () => Promise<T>,
+): Promise<T> {
+  if (changingPassword.has(accountId)) {
+    throw new TooManyAttemptsError('Too many attempts. Try again later.');
+  }
+  changingPassword.add(accountId);
+  try {
+    return await change();
+  } finally {
+    changingPassword.delete(accountId);
+  }
 }
 
 /** The signed-in account and its full session, from the gate's `Actor`. */
@@ -57,11 +84,11 @@ export async function changePassword(
   clock: Clock,
 ): Promise<SessionCheck> {
   const account = await lockAccountWithPasswordHash(ctx, accountId);
-  if (account?.state !== 'active' || !(await sessionTakesAnswers(ctx, accountId, sessionId))) {
+  if (account?.state !== 'active' || !(await lockSessionForAnswers(ctx, accountId, sessionId))) {
     return 'session_over';
   }
   if (!(await verify(account.passwordHash, current))) {
-    return countWrongAnswer(ctx, sessionId, clock);
+    return countWrongAnswer(ctx, accountId, sessionId, clock);
   }
   const passwordHash = await hashNewPassword(next);
   if (!(await setActiveAccountPassword(ctx, accountId, passwordHash))) {
