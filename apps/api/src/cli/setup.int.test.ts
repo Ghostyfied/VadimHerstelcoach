@@ -218,16 +218,20 @@ describe('pnpm cli setup', { timeout: 30_000 }, () => {
       });
 
     // The test holds the host lock until both runs wait for it, so that neither goes on alone.
+    let waitedForBoth = false;
     const started = await inHostContext(async () => {
       const both = [
         start('Praktijk Een', 'een@example.test'),
         start('Praktijk Twee', 'twee@example.test'),
       ];
       await untilALockIsAwaited(() => settled, 2);
+      // The wait also ends when a run has ended: a run that took no lock would end without it.
+      waitedForBoth = !settled;
       return both;
     });
     const runs = await Promise.all(started);
 
+    expect(waitedForBoth).toBe(true);
     expect(runs.map((run) => run.status).sort()).toEqual([0, 1]);
     expect(runs.find((run) => run.status === 1)?.stderr).toBe(
       'Nothing changed: an organisation already exists, so setup has been run before.\n',
