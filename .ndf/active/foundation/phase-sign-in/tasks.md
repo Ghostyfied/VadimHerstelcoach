@@ -377,7 +377,8 @@ check and the tests that need no database.
 
 ## Task 14: The second step — setup, codes, recovery codes and reset
 
-**Status:** NOT STARTED
+**Status:** COMPLETE — Database tests not run: the integration tests of this task are written and type-checked only (`decisions.md`, entry [2026-12-12][b])
+**Cost:** class=C3+security · reviewers=tqg,pg,sc,sr · promotions=0 · waivers=0 · dispatches=12 · runtime=n/a
 **Class:** C3 +security
 **Reviewers (declared):** tqg, pg, sc, sr
 **Files affected:**
@@ -389,9 +390,9 @@ check and the tests that need no database.
 
 **Acceptance criteria:**
 - `startSetup` is refused for a confirmed second step, and for a setup session that has ended; it stores the secret encrypted, replacing an unconfirmed one, and returns the `otpauth://` address and the key text.
-- `confirmSetup` with a correct code locks the account's row before any session row is touched — reading under that lock the secret the code is checked against —, confirms by one conditional update of that row, stores ten new recovery codes as hashes (the earlier ones stop working), ends the account's other setup sessions and this one, and makes a full session that records the code's time; the ten codes are in the answer once and never again. A wrong code there is `code_not_accepted` and counts toward nothing.
+- `confirmSetup` with a correct code locks the account's row before any session row is touched — reading under that lock the secret the code is checked against —, confirms by one conditional update of that row, stores ten new recovery codes as hashes (the earlier ones stop working), ends the account's other setup sessions and this one, and its open setup links, and makes a full session that records the code's time; the ten codes are in the answer once and never again. A wrong code there is `code_not_accepted` and counts toward nothing.
 - On the second screen: an authenticator code within one step is accepted once — also when two requests send it at once — and gives a full session with the code's time; a recovery code works once and gives a full session with no time; a wrong code is `code_not_accepted` and counts toward the address's five; the pending session is ended by a conditional update, after the account's row is locked and before the full one is made; success clears the address.
-- `resetSecondStep` leaves no secret, no working recovery code, no session and no open setup link; the next correct password sends a setup link.
+- `resetSecondStep` leaves no secret, no working recovery code, no session and no open setup link; the next correct password sends a setup link (a link of the account made in the 5 minutes before keeps that sign-in from sending one).
 - The captured log holds no code, recovery code, secret or address.
 
 **Test plan:**
@@ -445,7 +446,7 @@ check and the tests that need no database.
 **Reviewers (declared):** tqg, pg, sc, sr
 **Files affected:**
 - `apps/api/src/accounts/account.service.ts`, `account.routes.ts` and their tests (new)
-- `apps/api/src/accounts/second-step.service.ts` (modified: `reconfirm`), `sessions.data.ts` (modified: the session-row lock, taken after the account's row is locked with `lockAccount`, and the atomic count), `accounts.data.ts` (modified: language and password)
+- `apps/api/src/accounts/second-step.service.ts` (modified: `reconfirm`), `second-step.rules.ts` (modified: whether an account may still reconfirm) and its test, `sessions.data.ts` (modified: the session-row lock, taken after the account's row is locked — by `lockAccountWithSecondStep` in `reconfirm`, which reads the stored second step under that lock, by `lockAccount` elsewhere — and the atomic count), `accounts.data.ts` (modified: language and password)
 - `apps/api/src/app.ts`, `apps/api/src/app.int.test.ts` (modified: `account.routes.ts` mounted)
 
 **Acceptance criteria:**
