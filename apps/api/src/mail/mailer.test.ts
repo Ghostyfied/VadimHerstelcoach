@@ -14,7 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { captureLog } from '../../test-support/log-capture.ts';
 import { readOutbox } from '../../test-support/outbox.ts';
 import type { MailConfig } from '../config.ts';
-import { type EmailRequest, fileMailer, OUTBOX_FILE, smtpMailer } from './mailer.ts';
+import { type EmailRequest, fileMailer, mailerFor, OUTBOX_FILE, smtpMailer } from './mailer.ts';
 import { buildEmail } from './templates.ts';
 
 const request: EmailRequest = {
@@ -657,5 +657,56 @@ describe('smtpMailer', () => {
     });
     expect(failure).toContain('anna@example.test');
     expect(failure).toContain('127.0.0.1');
+  });
+});
+
+describe('mailerFor, the choice the server and the host commands share', () => {
+  let dir: string;
+  let smtp: TestSmtpServer | undefined;
+
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), 'herstelcoach-outbox-'));
+  });
+
+  afterEach(async () => {
+    await rm(dir, { recursive: true, force: true });
+    await smtp?.close();
+    smtp = undefined;
+  });
+
+  it('writes to the outbox the file settings name, and nothing to an SMTP server', async () => {
+    const { log, entries } = captureLog();
+
+    expect(await mailerFor({ transport: 'file', outbox: dir }, log).send(request)).toBe(true);
+
+    expect(await readOutbox(dir)).toEqual([
+      {
+        ...request,
+        ...buildEmail('invitation', 'nl', { name: request.toName, link: request.link }),
+      },
+    ]);
+    expect(entries).toEqual([]);
+  });
+
+  it('sends through the SMTP server the settings name, and writes no outbox', async () => {
+    smtp = await startSmtpServer({ disabledCommands: ['STARTTLS', 'AUTH'] });
+    const { log, entries } = captureLog();
+
+    expect(await mailerFor(development(smtp.port), log).send(request)).toBe(true);
+
+    expect(smtp.received.map((message) => message.recipients)).toEqual([[request.to]]);
+    expect(await readdir(dir)).toEqual([]);
+    expect(entries).toEqual([]);
+  });
+
+  it('hands the mailer the log it is given, which hears a failed send', async () => {
+    const { log, entries } = captureLog();
+
+    const sent = await mailerFor(development(await closedPort()), log).send(request);
+
+    expect(sent).toBe(false);
+    expect(entries).toEqual([
+      expect.objectContaining({ event: 'email not sent', template: 'invitation' }),
+    ]);
   });
 });

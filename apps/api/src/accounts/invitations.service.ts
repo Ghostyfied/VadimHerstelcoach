@@ -61,6 +61,13 @@ const printableAscii = /^[\x21-\x7e]+$/;
 const hostLabel = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/;
 const digitsOnly = /^[0-9]+$/;
 
+/**
+ * The fixed texts of the two `invalid_input` refusals of what a person typed: they share a class
+ * and a code, and a host command tells them apart by these to say which was refused.
+ */
+export const addressRefused = 'The address is not a valid email address.';
+export const nameRefused = 'The name is not valid.';
+
 /** Whether the part after the `@` is a host's name: labels of letters, digits and hyphens. */
 function isHostName(host: string): boolean {
   const labels = host.split('.');
@@ -88,7 +95,7 @@ function storedAddress(email: string): string {
     local.includes('..') ||
     !isHostName(form.slice(at + 1))
   ) {
-    throw new InvalidInputError('The address is not a valid email address.');
+    throw new InvalidInputError(addressRefused);
   }
   return form;
 }
@@ -105,7 +112,7 @@ function checkName(name: string): void {
     refusedInName.test(name) ||
     !letterOrDigit.test(name)
   ) {
-    throw new InvalidInputError('The name is not valid.');
+    throw new InvalidInputError(nameRefused);
   }
 }
 

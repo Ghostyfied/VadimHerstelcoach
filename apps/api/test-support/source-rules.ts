@@ -21,7 +21,7 @@ const directions: Readonly<Record<string, readonly string[]>> = {
   mail: [],
   accounts: ['db', 'access', 'mail', 'http'],
   people: ['db', 'access', 'audit', 'http', 'accounts'],
-  cli: ['db', 'accounts'],
+  cli: ['db', 'accounts', 'mail'],
   'errors.ts': [],
   'config.ts': [],
   'log.ts': [],
@@ -39,7 +39,11 @@ const freeFiles = ['errors.ts', 'config.ts', 'log.ts', 'clock.ts', 'background.t
 export const ownerPool = 'db/owner-pool.ts';
 export const applicationPool = 'db/pool.ts';
 export const organisationRefFile = 'db/organisation-ref.ts';
-export const mayNameMintOrganisationRef = ['db/organisation-ref.ts', 'db/identity.ts'];
+export const mayNameMintOrganisationRef = [
+  'db/organisation-ref.ts',
+  'db/identity.ts',
+  'db/host-context.ts',
+];
 export const mayHoldOrganisationSetting = ['db/schema.ts', 'db/database.ts', 'db/migrations/'];
 export const mayCastToAppPool = ['db/pool.ts'];
 export const mayNotReadTheDatabaseClock = ['db/', 'accounts/'];
@@ -47,6 +51,13 @@ export const actorFile = 'access/actor.ts';
 export const mayNameMakeActor = ['access/actor.ts', 'http/session.ts'];
 export const hostContextFile = 'db/host-context.ts';
 export const mayNameOpenHostContext = ['db/host-context.ts', 'cli/'];
+// The one way to a source for an organisation's id under a host context: the setup service gets
+// one for the organisation it inserted.
+export const mayNameHostOrganisationSource = [
+  'db/host-context.ts',
+  'accounts/host.service.ts',
+  'cli/',
+];
 export const errorsFile = 'errors.ts';
 export const passwordsFile = 'accounts/passwords.ts';
 export const mayNameCheckWithinSlot = ['accounts/passwords.ts', 'accounts/sign-in.service.ts'];
@@ -72,6 +83,7 @@ const makeActorPattern = /\bmakeActor\b/g;
 const actorCastPattern = /\bas\s+Actor(?![\w$])/g;
 const openHostContextPattern = /\bopenHostContext\b/g;
 const hostContextCastPattern = /\bas\s+HostContext(?![\w$])/g;
+const hostOrganisationSourcePattern = /\bhostOrganisationSource\b/g;
 const errorClassPattern = /\bexport\s+class\s+([A-Za-z_$][\w$]*)/g;
 const checkWithinSlotPattern = /\bcheckWithinSlot\b/g;
 const hashingLibraryPattern = /@node-rs\/argon2/g;
@@ -136,6 +148,14 @@ function violationsIn(file: SourceFile, errorClasses: readonly string[]): Source
     checkWords(file.text, actorCastPattern, path, [], 10, report);
     checkWords(file.text, openHostContextPattern, path, mayNameOpenHostContext, 11, report);
     checkWords(file.text, hostContextCastPattern, path, [], 11, report);
+    checkWords(
+      file.text,
+      hostOrganisationSourcePattern,
+      path,
+      mayNameHostOrganisationSource,
+      13,
+      report,
+    );
     checkWords(file.text, checkWithinSlotPattern, path, mayNameCheckWithinSlot, 12, report);
     checkWords(file.text, hashingLibraryPattern, path, mayReachPasswordHashing, 12, report);
     checkWords(file.text, passwordSlotsPattern, path, mayReachPasswordHashing, 12, report);

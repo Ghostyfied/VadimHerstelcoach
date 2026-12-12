@@ -1,6 +1,8 @@
-import { sql } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import type { Pool } from 'pg';
-import { inTransaction, type Transaction } from './database.ts';
+import { inTransaction, type OrganisationSource, type Transaction } from './database.ts';
+import { mintOrganisationRef } from './organisation-ref.ts';
+import { organisations } from './schema.ts';
 
 /**
  * The host commands' advisory lock, in the form of two 32-bit keys: `host` in ASCII, and 1.
@@ -67,4 +69,33 @@ export function openHostContext<T>(
     },
     (tx) => fn(make(tx)),
   );
+}
+
+const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * A source for the organisation `organisationId` names, for a caller that holds a host context
+ * and for no one else: the organisation's row is read through that context's transaction, and the
+ * reference is made from the id the row gives. An id no organisation has, and a text that is not
+ * an id, are refused without a statement that could fail the transaction. A host command hands the
+ * source to a service for the organisation it inserted or read, and keeps it no longer than that.
+ */
+export async function hostOrganisationSource(
+  context: HostContext,
+  organisationId: string,
+): Promise<OrganisationSource> {
+  if (!isHostContext(context)) {
+    throw new Error('Only a host context is given a source for an organisation.');
+  }
+  const [row] =
+    typeof organisationId === 'string' && uuidPattern.test(organisationId)
+      ? await context.tx
+          .select({ id: organisations.id })
+          .from(organisations)
+          .where(eq(organisations.id, organisationId))
+      : [];
+  if (row === undefined) {
+    throw new Error('No such organisation.');
+  }
+  return { organisation: mintOrganisationRef(row.id) };
 }

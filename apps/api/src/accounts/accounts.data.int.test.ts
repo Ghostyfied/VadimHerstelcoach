@@ -12,6 +12,7 @@ import {
   activateInvitedAccount,
   clearSecondStep,
   confirmSecondStep,
+  findOwner,
   insertInvitedAccount,
   lockAccount,
   lockAccountWithPasswordHash,
@@ -646,6 +647,60 @@ describe('clearSecondStep', () => {
     expect(await secondStepOf(first, sibling.id)).toMatchObject({
       secret: storedSecret,
       confirmedAt,
+    });
+  });
+});
+
+describe('findOwner', () => {
+  it("finds, under a host context, the owner of the organisation named and never another organisation's", async () => {
+    const [first, second] = await twoOrganisations();
+    const firstOwner = await makeAccount(first, {
+      role: 'practitioner',
+      isOwner: true,
+      email: 'olga@example.test',
+      name: 'Olga Eigenaar',
+      language: 'en',
+      state: 'invited',
+    });
+    await makeAccount(first, { role: 'practitioner' });
+    const secondOwner = await makeAccount(second, { role: 'practitioner', isOwner: true });
+    const before = [await ownerRows('accounts', first), await ownerRows('accounts', second)];
+
+    const found = await inHostContext(async (ctx) => [
+      await findOwner(ctx, first.id),
+      await findOwner(ctx, second.id),
+    ]);
+
+    expect(found).toEqual([
+      { id: firstOwner.id, email: 'olga@example.test', name: 'Olga Eigenaar', language: 'en' },
+      {
+        id: secondOwner.id,
+        email: secondOwner.email,
+        name: secondOwner.name,
+        language: secondOwner.language,
+      },
+    ]);
+    expect([await ownerRows('accounts', first), await ownerRows('accounts', second)]).toEqual(
+      before,
+    );
+  });
+
+  it('finds nothing for an organisation whose practitioners and clients carry no owner mark, whatever another organisation has', async () => {
+    const [first, second] = await twoOrganisations();
+    await makeAccount(first, { role: 'practitioner' });
+    await makeAccount(first, { role: 'client' });
+    await makeAccount(second, { role: 'practitioner', isOwner: true });
+
+    expect(await inHostContext((ctx) => findOwner(ctx, first.id))).toBeNull();
+  });
+
+  it('is refused by the compiler for an organisation context', async () => {
+    const [first] = await twoOrganisations();
+
+    await inOrganisation(first, async (ctx: OrganisationContext) => {
+      // @ts-expect-error -- it takes the host context alone
+      const misuse = () => findOwner(ctx, first.id);
+      expect(misuse).toBeTypeOf('function');
     });
   });
 });

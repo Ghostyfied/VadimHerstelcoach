@@ -12,7 +12,7 @@ import { createIdentity } from './db/identity.ts';
 import { type AppPool, createAppPool } from './db/pool.ts';
 import type { AppEnv, RouteDependencies } from './http/routes.ts';
 import { errorClass, errorCode, type Log, writeLog } from './log.ts';
-import { fileMailer, smtpMailer } from './mail/mailer.ts';
+import { mailerFor } from './mail/mailer.ts';
 
 /**
  * Logs an error nothing caught, or a rejection nothing handled, by its class only, and ends the
@@ -42,10 +42,6 @@ export function createDependencies(
   log: Log,
 ): { deps: RouteDependencies; pool: AppPool } {
   const pool = createAppPool(config.databaseUrl, log);
-  const mailer =
-    config.mail.transport === 'smtp'
-      ? smtpMailer(config.mail, log)
-      : fileMailer(config.mail.outbox, log);
   return {
     pool,
     deps: {
@@ -53,7 +49,7 @@ export function createDependencies(
       identity: createIdentity(pool),
       attempts: createAttemptStore(pool),
       clock: systemClock,
-      mailer,
+      mailer: mailerFor(config.mail, log),
       background: createBackground({ concurrency: 2, maxQueued: 50, log }),
       // Named one by one: a handler is not given the database's address or the mail password.
       config: {

@@ -113,3 +113,11 @@ export function smtpMailer(
     },
   };
 }
+
+/**
+ * The mailer the settings choose: the SMTP server they name, or the file outbox. The server and
+ * the host commands both make theirs here, so that the two cannot choose differently.
+ */
+export function mailerFor(mail: MailConfig, log: Log): Mailer {
+  return mail.transport === 'smtp' ? smtpMailer(mail, log) : fileMailer(mail.outbox, log);
+}

@@ -1,8 +1,15 @@
 import { sql } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import { untilALockIsAwaited, workerOwnerPool } from '../../test-support/databases.ts';
-import { makeOrganisation } from '../../test-support/factories.ts';
-import { HOST_LOCK_KEY, HostContext, isHostContext, openHostContext } from './host-context.ts';
+import { makeOrganisation, twoOrganisations } from '../../test-support/factories.ts';
+import {
+  HOST_LOCK_KEY,
+  HostContext,
+  hostOrganisationSource,
+  isHostContext,
+  openHostContext,
+} from './host-context.ts';
+import { organisationIdOf } from './organisation-ref.ts';
 import { organisations } from './schema.ts';
 
 async function organisationNames(): Promise<string[]> {
@@ -144,6 +151,26 @@ describe('HostContext', () => {
     expect(isHostContext(value)).toBe(false);
   });
 
+  it('makes hostOrganisationSource refuse a copy of a real one, and an object made from one as its prototype', async () => {
+    const organisation = await makeOrganisation();
+
+    const refusals = await openHostContext(workerOwnerPool(), async (context) =>
+      Promise.all(
+        [{ ...context }, Object.create(context)].map((pretender) =>
+          hostOrganisationSource(pretender, organisation.id).then(
+            () => 'given',
+            (error: unknown) => (error instanceof Error ? error.message : 'not an error'),
+          ),
+        ),
+      ),
+    );
+
+    expect(refusals).toEqual([
+      'Only a host context is given a source for an organisation.',
+      'Only a host context is given a source for an organisation.',
+    ]);
+  });
+
   it('isHostContext refuses a copy of a real one, and an object made from one as its prototype', async () => {
     const refused = await openHostContext(workerOwnerPool(), async (context) => [
       isHostContext({ ...context }),
@@ -151,5 +178,62 @@ describe('HostContext', () => {
     ]);
 
     expect(refused).toEqual([false, false]);
+  });
+});
+
+describe('hostOrganisationSource', () => {
+  it("gives a source whose organisation is the row's own, for each of two organisations", async () => {
+    const [first, second] = await twoOrganisations();
+
+    const ids = await openHostContext(workerOwnerPool(), async (context) => [
+      organisationIdOf((await hostOrganisationSource(context, first.id)).organisation),
+      organisationIdOf((await hostOrganisationSource(context, second.id)).organisation),
+    ]);
+
+    expect(ids).toEqual([first.id, second.id]);
+  });
+
+  it("reads the row inside the host context's transaction: it finds an organisation inserted there and not yet committed", async () => {
+    const id = await openHostContext(workerOwnerPool(), async (context) => {
+      const [row] = await context.tx
+        .insert(organisations)
+        .values({ name: 'Praktijk Nieuw' })
+        .returning({ id: organisations.id });
+      const source = await hostOrganisationSource(context, row?.id ?? '');
+      return { inserted: row?.id, given: organisationIdOf(source.organisation) };
+    });
+
+    expect(id.given).toBe(id.inserted);
+  });
+
+  it('gives the id in the form the row holds it, also when it was asked for in capitals', async () => {
+    const organisation = await makeOrganisation();
+
+    const id = await openHostContext(workerOwnerPool(), async (context) =>
+      organisationIdOf(
+        (await hostOrganisationSource(context, organisation.id.toUpperCase())).organisation,
+      ),
+    );
+
+    expect(id).toBe(organisation.id);
+  });
+
+  it.each([
+    ['an id no organisation has', '00000000-0000-4000-8000-000000000000'],
+    ['a text that is not an id', "x' or true --"],
+    ['nothing', ''],
+  ])('refuses %s with a fixed text, and leaves the transaction usable', async (_what, id) => {
+    await makeOrganisation();
+
+    const outcome = await openHostContext(workerOwnerPool(), async (context) => {
+      const refusal = await hostOrganisationSource(context, id).then(
+        () => 'given',
+        (error: unknown) => (error instanceof Error ? error.message : 'not an error'),
+      );
+      const { rows } = await context.tx.execute<{ one: number }>(sql`select 1 as one`);
+      return { refusal, after: rows[0]?.one };
+    });
+
+    expect(outcome).toEqual({ refusal: 'No such organisation.', after: 1 });
   });
 });

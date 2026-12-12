@@ -244,6 +244,35 @@ export async function setAccountLanguage(
   await ctx.tx.update(accounts).set({ language }).where(eq(accounts.id, accountId));
 }
 
+/** The owner as a host command needs them: who they are, and where and how to write to them. */
+export type OwnerAccount = {
+  readonly id: string;
+  readonly email: string;
+  readonly name: string;
+  readonly language: AccountRow['language'];
+};
+
+/**
+ * The owner of the organisation `organisationId`, found by that organisation and the owner mark;
+ * null when it has none. Under a host context nothing else bounds the read, so a command finds
+ * the owner this way, in its own transaction, and never takes an account id from outside.
+ */
+export async function findOwner(
+  ctx: HostContext,
+  organisationId: string,
+): Promise<OwnerAccount | null> {
+  const [row] = await ctx.tx
+    .select({
+      id: accounts.id,
+      email: accounts.email,
+      name: accounts.name,
+      language: accounts.language,
+    })
+    .from(accounts)
+    .where(and(eq(accounts.organisationId, organisationId), eq(accounts.isOwner, true)));
+  return row ?? null;
+}
+
 /** Sets the account's address; the caller passes it in its one stored form. */
 export async function setAccountEmail(
   ctx: OrganisationContext | HostContext,
