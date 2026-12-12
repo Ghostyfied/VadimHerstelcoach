@@ -67,7 +67,7 @@ them.
 
 **Second-step setup links** — serves requirements 9 and 18, as the owner ruled (`decisions.md`, entry [2026-12-07][b]).
 
-- **A24.** When a practitioner without a confirmed second step gives a correct password, no session is created: a single-use setup link, valid for one hour, is emailed to them, unless one was sent in the last 5 minutes, and the sign-in screen says a link was sent. Opening the link gives a setup session; a link is consumed by one conditional update, works only for an active practitioner without a confirmed second step, and its use ends the account's other setup links. A used, expired, ended or unknown link is answered `link_invalid`. The attempt that sent the link is not counted as a failure, and does not clear the address's earlier failures.
+- **A24.** When a practitioner without a confirmed second step gives a correct password, no session is created: a single-use setup link, valid for one hour, is emailed to them, unless one was sent in the last 5 minutes, and the sign-in screen says a link was sent. A new link ends the account's earlier setup links, so one at a time can be opened (the owner's ruling, `decisions.md`, entry [2026-12-12][a]). Opening the link gives a setup session; a link is consumed by one conditional update, works only for an active practitioner without a confirmed second step, and its use ends the account's other setup links. A used, expired, ended or unknown link is answered `link_invalid`. The attempt that sent the link is not counted as a failure, and does not clear the address's earlier failures.
 
 ## Requirements (P2 — nice-to-have)
 
