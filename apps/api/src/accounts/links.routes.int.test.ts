@@ -36,6 +36,7 @@ import { createAttemptStore } from '../db/attempts.ts';
 import { createIdentity, type Identity } from '../db/identity.ts';
 import type { HandlerSettings, RouteDependencies } from '../http/routes.ts';
 import { addressHash } from './hashing.ts';
+import { verify } from './passwords.ts';
 
 const config: HandlerSettings = {
   appEnv: 'test',
@@ -340,13 +341,12 @@ describe('POST /api/links/invitation/accept', () => {
     expect(response.headers.get('Set-Cookie')).toBe(
       `__Host-session=${token}; Max-Age=${ninetyDaysInSeconds}; Path=/; HttpOnly; Secure; SameSite=Lax`,
     );
-    expect(await ownerRows('accounts', first)).toEqual([
-      expect.objectContaining({
-        id: account.id,
-        state: 'active',
-        password_hash: expect.any(String),
-      }),
-    ]);
+    const accounts = await ownerRows('accounts', first);
+    expect(accounts).toEqual([expect.objectContaining({ id: account.id, state: 'active' })]);
+    // The stored hash is of the password that was typed, and of nothing else the request held.
+    const stored = accounts[0]?.password_hash as string;
+    expect(await verify(stored, password)).toBe(true);
+    expect(await verify(stored, invitation.token)).toBe(false);
     expect(await ownerRows('invitations', first)).toEqual([
       expect.objectContaining({ id: invitation.id, used_at: moment, ended_at: null }),
     ]);
@@ -362,6 +362,18 @@ describe('POST /api/links/invitation/accept', () => {
     expect(await (await routes.session(`__Host-session=${token}`)).json()).toEqual({
       kind: 'full',
     });
+  });
+
+  it('judges the link before the password: a common password with a link that cannot be used is link_invalid, and nothing is changed', async () => {
+    const { first, invitation } = await invited({}, { usedAt: earlier });
+    const before = await rowsOf(first);
+
+    const response = await build().accept({ token: invitation.token, password: 'Password1234' });
+
+    expect(response.status).toBe(400);
+    expect(await errorCodeOf(response)).toBe('link_invalid');
+    expect(response.headers.get('Set-Cookie')).toBeNull();
+    expect(await rowsOf(first)).toEqual(before);
   });
 
   it("for a practitioner: answers next: setup with the cookie of a setup session of 30 minutes, and leaves the address's failed attempts counted", async () => {
@@ -380,9 +392,9 @@ describe('POST /api/links/invitation/accept', () => {
     expect(response.headers.get('Set-Cookie')).toBe(
       `__Host-session=${token}; Max-Age=${thirtyMinutesInSeconds}; Path=/; HttpOnly; Secure; SameSite=Lax`,
     );
-    expect(await ownerRows('accounts', first)).toEqual([
-      expect.objectContaining({ id: account.id, state: 'active' }),
-    ]);
+    const accounts = await ownerRows('accounts', first);
+    expect(accounts).toEqual([expect.objectContaining({ id: account.id, state: 'active' })]);
+    expect(await verify(accounts[0]?.password_hash as string, password)).toBe(true);
     expect(await ownerRows('sessions', first)).toEqual([
       expect.objectContaining({
         account_id: account.id,
@@ -524,6 +536,9 @@ describe('both invitation routes', () => {
     accept: (routes: ReturnType<typeof build>) => routes.accept,
   };
   const bothRoutes = ['inspect', 'accept'] as const;
+  /** The body each route takes: inspect the token alone, accept the token and a password. */
+  const bodyFor = (route: (typeof bothRoutes)[number], token: string) =>
+    route === 'accept' ? { token, password } : { token };
 
   it.each(
     bothRoutes.flatMap((route) =>
@@ -546,7 +561,7 @@ describe('both invitation routes', () => {
       const before = { first: await rowsOf(first), second: await rowsOf(second) };
       const routes = build();
 
-      const response = await routeOf[route](routes)({ token: invitation.token, password });
+      const response = await routeOf[route](routes)(bodyFor(route, invitation.token));
 
       expect(response.status).toBe(400);
       expect(await errorCodeOf(response)).toBe('link_invalid');
@@ -573,10 +588,9 @@ describe('both invitation routes', () => {
       const before = { first: await rowsOf(first), second: await rowsOf(second) };
       const counting = countingIdentity();
 
-      const response = await routeOf[route](build({ identity: counting.identity }))({
-        token,
-        password,
-      });
+      const response = await routeOf[route](build({ identity: counting.identity }))(
+        bodyFor(route, token),
+      );
 
       expect(response.status).toBe(400);
       expect(await errorCodeOf(response)).toBe('link_invalid');
@@ -643,10 +657,10 @@ describe('both invitation routes', () => {
     const { first, invitation } = await invited();
     const before = await rowsOf(first);
 
-    const response = await routeOf[route](build())(
-      { token: invitation.token, password },
-      { 'Content-Type': 'application/json', Origin: 'https://elsewhere.example' },
-    );
+    const response = await routeOf[route](build())(bodyFor(route, invitation.token), {
+      'Content-Type': 'application/json',
+      Origin: 'https://elsewhere.example',
+    });
 
     expect(response.status).toBe(403);
     expect(response.headers.get('Set-Cookie')).toBeNull();
