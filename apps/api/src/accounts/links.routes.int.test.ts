@@ -15,6 +15,7 @@ import {
   twoOrganisations,
 } from '../../test-support/factories.ts';
 import { captureLog } from '../../test-support/log-capture.ts';
+import { cookieTokenOf, errorCodeOf } from '../../test-support/responses.ts';
 import { tokenHash } from '../access/tokens.ts';
 import { buildApp } from '../app.ts';
 import type { Database } from '../db/database.ts';
@@ -57,10 +58,6 @@ function build(db: Database = workerDatabase()) {
   };
 }
 
-async function codeOf(response: Response): Promise<string> {
-  return errorEnvelopeSchema.parse(await response.json()).error.code;
-}
-
 /** A practitioner without a second step, and an open setup link of theirs. */
 async function withLink(fields: AccountOptions = {}) {
   const [first] = await twoOrganisations();
@@ -78,9 +75,8 @@ describe('POST /api/links/setup/open', () => {
 
     expect(response.status).toBe(200);
     expect(setupLinkOpenResponseSchema.parse(await response.json())).toEqual({ next: 'setup' });
-    const cookie = response.headers.get('Set-Cookie') ?? '';
-    const token = /^__Host-session=([^;]+);/.exec(cookie)?.[1] ?? '';
-    expect(cookie).toBe(
+    const token = cookieTokenOf(response);
+    expect(response.headers.get('Set-Cookie')).toBe(
       `__Host-session=${token}; Max-Age=1800; Path=/; HttpOnly; Secure; SameSite=Lax`,
     );
     expect(await ownerRows('sessions', first)).toEqual([
@@ -126,7 +122,7 @@ describe('POST /api/links/setup/open', () => {
     const response = await routes.open({ token: link.token });
 
     expect(response.status).toBe(400);
-    expect(await codeOf(response)).toBe('link_invalid');
+    expect(await errorCodeOf(response)).toBe('link_invalid');
     expect(response.headers.get('Set-Cookie')).toBeNull();
   });
 
@@ -152,7 +148,7 @@ describe('POST /api/links/setup/open', () => {
     const response = await routes.open(undefined, fromOwnApp, `?token=${link.token}`);
 
     expect(response.status).toBe(400);
-    expect(await codeOf(response)).toBe('invalid_input');
+    expect(await errorCodeOf(response)).toBe('invalid_input');
     expect(response.headers.get('Set-Cookie')).toBeNull();
     expect(await ownerRows('second_step_links', first)).toEqual([
       expect.objectContaining({ id: link.id, used_at: null, ended_at: null }),
@@ -197,9 +193,7 @@ describe('POST /api/links/setup/open', () => {
 
     const logged = JSON.stringify(routes.capture.entries);
     expect(logged).not.toContain(link.token);
-    expect(logged).not.toContain(
-      /^__Host-session=([^;]+);/.exec(response.headers.get('Set-Cookie') ?? '')?.[1],
-    );
+    expect(logged).not.toContain(cookieTokenOf(response));
     expect(routes.capture.entries).toEqual([
       expect.objectContaining({ method: 'POST', route: '/api/links/setup/open', status: 200 }),
       expect.objectContaining({ method: 'POST', route: '/api/links/setup/open', status: 400 }),

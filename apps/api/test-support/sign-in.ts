@@ -6,6 +6,7 @@ import {
   makeAccount,
   makeSession,
   type Session,
+  twoOrganisations,
 } from './factories.ts';
 
 /** Who is signed in: a client, a practitioner, or the practitioner with the owner mark. */
@@ -50,4 +51,20 @@ export async function signInAs(
     secondStepAt,
   });
   return { account, session, cookie: `__Host-session=${session.token}` };
+}
+
+/**
+ * A practitioner of the first of two organisations with a pending session of `kind`, and a
+ * practitioner of the second with the same of its own, which nothing a test does may reach.
+ */
+export async function pendingInTwoOrganisations(
+  clock: Clock,
+  kind: 'second_step' | 'setup',
+  account: AccountOptions,
+  other: AccountOptions = {},
+) {
+  const [first, second] = await twoOrganisations();
+  const signedIn = await signInAs(first, 'practitioner', { clock, kind, account });
+  await signInAs(second, 'practitioner', { clock, kind, account: other });
+  return { first, second, signedIn, account: signedIn.account };
 }

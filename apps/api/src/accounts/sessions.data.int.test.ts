@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { inHostContext, inOrganisation, ownerRows } from '../../test-support/databases.ts';
+import {
+  inHostContext,
+  inOrganisation,
+  ownerRows,
+  workerOwnerPool,
+} from '../../test-support/databases.ts';
 import { makeAccount, makeSession, twoOrganisations } from '../../test-support/factories.ts';
 import { newToken, tokenHash } from '../access/tokens.ts';
 import {
@@ -7,6 +12,7 @@ import {
   endOpenSessionsOfAccount,
   endOpenSessionsOfKind,
   insertSession,
+  sessionIsOpen,
 } from './sessions.data.ts';
 
 const earlier = new Date('2026-12-11T08:00:00.000Z');
@@ -227,5 +233,48 @@ describe('endOpenSessionsOfKind', () => {
     expect(ended).toEqual({ other: 0, own: 1 });
     expect(await ownerRows('sessions', second)).toEqual(before);
     expect(await endsOf(first)).toEqual({ [own.id]: later });
+  });
+});
+
+describe('sessionIsOpen', () => {
+  it("is true for its own organisation's session that has not ended, false for one that has, and false for the other organisation's open session", async () => {
+    const [first, second] = await twoOrganisations();
+    const own = await makeAccount(first);
+    const other = await makeAccount(second);
+    const open = await makeSession(own, { expiresAt: inAWeek });
+    const ended = await makeSession(own, { expiresAt: inAWeek, endedAt: earlier });
+    const others = await makeSession(other, { expiresAt: inAWeek });
+    const before = await ownerRows('sessions', second);
+
+    const read = await inOrganisation(first, async (ctx) => ({
+      open: await sessionIsOpen(ctx, open.id),
+      ended: await sessionIsOpen(ctx, ended.id),
+      others: await sessionIsOpen(ctx, others.id),
+    }));
+
+    expect(read).toEqual({ open: true, ended: false, others: false });
+    expect(await ownerRows('sessions', second)).toEqual(before);
+  });
+
+  it('holds the session until its transaction ends, so that an end from elsewhere waits', async () => {
+    const [first] = await twoOrganisations();
+    const session = await makeSession(await makeAccount(first), { expiresAt: inAWeek });
+    const client = await workerOwnerPool().connect();
+    try {
+      const ended = await inOrganisation(first, async (ctx) => {
+        await sessionIsOpen(ctx, session.id);
+        await client.query("set lock_timeout = '200ms'");
+        return client.query('update sessions set ended_at = $2 where id = $1', [
+          session.id,
+          moment,
+        ]);
+      }).catch((error: unknown) => error);
+
+      expect(ended).toMatchObject({ code: '55P03' });
+    } finally {
+      await client.query('reset lock_timeout');
+      client.release();
+    }
+    expect(await endsOf(first)).toEqual({ [session.id]: null });
   });
 });

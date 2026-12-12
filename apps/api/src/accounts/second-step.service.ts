@@ -13,12 +13,12 @@ import {
   NotSignedInError,
   SignInFailedError,
 } from '../errors.ts';
+import type { PendingSession } from '../http/session.ts';
 import { errorClass, type Log } from '../log.ts';
 import type { Mailer } from '../mail/mailer.ts';
 import {
   clearSecondStep,
   confirmSecondStep,
-  type LockedAccount,
   lockAccount,
   lockAccountWithSecondStep,
   type StoredSecondStep,
@@ -34,6 +34,7 @@ import { newRecoveryCode, recoveryCodeHash } from './hashing.ts';
 import { isUsableLink } from './links.rules.ts';
 import { linkTo } from './links.ts';
 import { deleteRecoveryCodes, insertRecoveryCodes } from './recovery-codes.data.ts';
+import { needsSetup } from './second-step.rules.ts';
 import {
   consumeSecondStepLink,
   endOpenSecondStepLinks,
@@ -41,7 +42,7 @@ import {
   secondStepLinkMadeAfter,
 } from './second-step-links.data.ts';
 import { decryptSecret, encryptSecret } from './second-step-secret.ts';
-import { endOpenSessionsOfKind } from './sessions.data.ts';
+import { endOpenSessionsOfKind, sessionIsOpen } from './sessions.data.ts';
 import {
   createSession,
   endAllSessions,
@@ -60,13 +61,6 @@ const setupLinkLifetimeMs = 60 * 60 * 1000;
 const setupLinkIntervalMs = 5 * 60 * 1000;
 
 const linkInvalid = 'The link is not valid.';
-
-/** Whether an account may be sent, or open, a setup link: an active practitioner without one. */
-function needsSetup(account: Pick<LockedAccount, 'state' | 'role' | 'secondStepConfirmed'>) {
-  return (
-    account.state === 'active' && account.role === 'practitioner' && !account.secondStepConfirmed
-  );
-}
 
 /**
  * Makes a setup link of one hour for an active practitioner without a confirmed second step and
@@ -190,15 +184,24 @@ export type SecondStepKey = { readonly id: string; readonly key: Buffer };
 /** What a service that checks a code against the stored secret needs besides the context. */
 export type CodeCheckDependencies = { readonly secondStepKey: SecondStepKey; readonly log: Log };
 
-/** A pending session's account, with its organisation beside it and the address on its row. */
-export type PendingAccount = SessionHolder & {
-  readonly account: { readonly id: string; readonly email: string };
-};
-
 export const codeNotAccepted = 'The code was not accepted.';
 // The account the pending session stands for can no longer do what the session is for: it was
 // deactivated, or its second step changed, since the session was resolved.
 export const sessionCannotGoOn = 'The session cannot go on.';
+
+/**
+ * Refuses, as `not_signed_in`, a pending session that is not of the kind the service is for. The
+ * gate hands each route a session of its own kind; a caller that hands over another is stopped
+ * here, before anything is read or counted.
+ */
+export function requireKind(
+  pending: PendingSession,
+  kind: PendingSession['session']['kind'],
+): void {
+  if (pending.session.kind !== kind) {
+    throw new NotSignedInError(sessionCannotGoOn);
+  }
+}
 
 const recoveryCodesMade = 10;
 
@@ -243,18 +246,20 @@ export async function checkStoredCode(
 /**
  * Starts setting up the second step for a setup session's account: makes a new secret and stores
  * it encrypted under the key, the account's id bound in, in place of an unconfirmed one; returns
- * the `otpauth://` address an authenticator app scans and the secret as text to type in. An
- * account that is no longer an active practitioner without a confirmed second step is
+ * the `otpauth://` address an authenticator app scans and the secret as text to type in. With the
+ * account's row locked, an account that is no longer an active practitioner without a confirmed
+ * second step, and a setup session that has ended since the gate let it through, are
  * `not_signed_in`, and nothing is stored.
  */
 export async function startSetup(
   ctx: OrganisationContext,
-  pending: PendingAccount,
+  pending: PendingSession,
   secondStepKey: SecondStepKey,
 ): Promise<{ uri: string; key: string }> {
+  requireKind(pending, 'setup');
   const accountId = pending.account.id;
   const account = await lockAccount(ctx, accountId);
-  if (account === null || !needsSetup(account)) {
+  if (account === null || !needsSetup(account) || !(await sessionIsOpen(ctx, pending.session.id))) {
     throw new NotSignedInError(sessionCannotGoOn);
   }
   const secret = newAuthenticatorSecret();
@@ -279,14 +284,21 @@ export async function startSetup(
  * secret to check it against, is `code_not_accepted` and changes nothing; an account that is no
  * longer an active practitioner without a confirmed second step, or a setup session that has
  * ended meanwhile, is `not_signed_in`.
+ *
+ * A wrong code here counts toward nothing, and nothing bounds how many are tried. That is safe
+ * only while this holds: whoever holds a setup session can read the secret itself, through
+ * `startSetup`, so a guessed code gives them nothing they could not compute. A change that shows
+ * the secret once only, or lets a setup session confirm a secret it cannot read, must bound the
+ * wrong codes here first.
  */
 export async function confirmSetup(
   ctx: OrganisationContext,
-  pending: PendingAccount & { readonly session: { readonly id: string } },
+  pending: PendingSession,
   code: string,
   deps: CodeCheckDependencies,
   clock: Clock,
 ): Promise<{ session: NewSession; recoveryCodes: string[] }> {
+  requireKind(pending, 'setup');
   const at = clock.now();
   const accountId = pending.account.id;
   const account = await lockAccountWithSecondStep(ctx, accountId);
@@ -326,8 +338,14 @@ export async function confirmSetup(
  * Resets the account's second step, with its row locked first: clears the secret, its key id,
  * the confirmation and the last accepted step in one statement, removes the recovery codes, and
  * ends every session and open setup link of the account, so that its next correct password sends
- * a setup link. Under a host context the account's id alone bounds each statement; an id the
- * context cannot read is `not_found`, and nothing is changed.
+ * a setup link. Under a host context the account's id alone bounds each statement. An id the
+ * context cannot read is `not_found`, and nothing is changed: under an organisation context that
+ * is an account of another organisation, under a host context only an id no account has.
+ *
+ * It checks nothing else about the account — not its role, its state or its owner mark — and
+ * ends the caller's own session with the rest. Who may reset whose second step is the caller's
+ * to decide before it calls: the owner's route by its scope, a host command by finding and
+ * judging the account itself, in the same transaction.
  */
 export async function resetSecondStep(
   ctx: OrganisationContext | HostContext,

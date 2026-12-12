@@ -8,17 +8,22 @@ import {
   signInResponseSchema,
 } from '@herstelcoach/shared';
 import { verify as argon2Verify } from '@node-rs/argon2';
-import { Pool } from 'pg';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  attemptsFor,
+  closeImpatientAttemptStores,
+  impatientAttemptStore,
+} from '../../test-support/attempts.ts';
 import { type TestClock, testClock } from '../../test-support/clock.ts';
 import { codeFor } from '../../test-support/codes.ts';
 import {
   failingLastDatabase,
   impatientDatabase,
+  organisationSource,
   ownerRows,
   untilALockIsAwaited,
+  whileAccountRowIsHeld,
   workerAppPool,
-  workerAppUrl,
   workerDatabase,
   workerOwnerPool,
 } from '../../test-support/databases.ts';
@@ -37,18 +42,21 @@ import {
 } from '../../test-support/local-settings.ts';
 import { captureLog } from '../../test-support/log-capture.ts';
 import { readOutbox } from '../../test-support/outbox.ts';
-import { signInAs } from '../../test-support/sign-in.ts';
+import { cookieTokenOf, errorCodeOf } from '../../test-support/responses.ts';
+import { pendingInTwoOrganisations, signInAs } from '../../test-support/sign-in.ts';
 import { tokenHash } from '../access/tokens.ts';
 import { buildApp } from '../app.ts';
 import { type Background, createBackground } from '../background.ts';
 import { createAttemptStore } from '../db/attempts.ts';
 import { createIdentity } from '../db/identity.ts';
+import { NotSignedInError } from '../errors.ts';
 import type { HandlerSettings, RouteDependencies } from '../http/routes.ts';
 import type { Log } from '../log.ts';
 import { fileMailer } from '../mail/mailer.ts';
-import { addressHash, newRecoveryCode } from './hashing.ts';
+import { newRecoveryCode } from './hashing.ts';
 import { passwordSlots } from './passwords.ts';
 import { encryptSecret } from './second-step-secret.ts';
+import { completeSecondStep } from './sign-in.service.ts';
 
 // The library's own check, counted: which stored hash each sign-in checked, and how often.
 vi.mock('@node-rs/argon2', async (importOriginal) => {
@@ -73,19 +81,19 @@ const password = 'paars-konijn-zingt-41';
 const wrongPassword = 'groen-paard-danst-17';
 const fromOwnApp = { 'Content-Type': 'application/json', Origin: config.publicBaseUrl };
 const confirmedSecondStep = {
-  secret: 'JBSWY3DPEHPK3PXP',
+  // 20 bytes: the library that makes the codes refuses a secret of fewer than 16.
+  secret: 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ',
   confirmedAt: new Date('2026-12-01T09:00:00.000Z'),
 };
 
 const directories: string[] = [];
-const pools: Pool[] = [];
 
 beforeEach(() => {
   vi.mocked(argon2Verify).mockClear();
 });
 
 afterEach(async () => {
-  await Promise.all(pools.splice(0).map((pool) => pool.end()));
+  await closeImpatientAttemptStores();
   await Promise.all(directories.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
 });
 
@@ -93,13 +101,6 @@ async function temporaryDirectory(): Promise<string> {
   const dir = await mkdtemp(join(tmpdir(), 'sign-in-test-'));
   directories.push(dir);
   return dir;
-}
-
-/** A real attempt store on the application role, whose statements give up a lock wait after 200 ms. */
-function impatientAttemptStore() {
-  const pool = new Pool({ connectionString: workerAppUrl(), options: '-c lock_timeout=200' });
-  pools.push(pool);
-  return createAttemptStore(pool);
 }
 
 type Parts = Partial<Pick<RouteDependencies, 'db' | 'identity' | 'attempts' | 'mailer'>> & {
@@ -143,31 +144,12 @@ async function setUp(clock: TestClock, parts: Parts = {}) {
   };
 }
 
-async function codeOf(response: Response): Promise<string> {
-  return errorEnvelopeSchema.parse(await response.json()).error.code;
-}
-
 async function nextOf(response: Response): Promise<string> {
   return signInResponseSchema.parse(await response.json()).next;
 }
 
-/** The session token a response's cookie carries. */
-function cookieTokenOf(response: Response): string {
-  const match = /^__Host-session=([^;]+);/.exec(response.headers.get('Set-Cookie') ?? '');
-  if (match?.[1] === undefined) {
-    throw new Error('The response sets no session cookie.');
-  }
-  return match[1];
-}
-
-/** The failed attempts counted for `email`, in whatever spelling. */
-async function attemptsFor(email: string): Promise<{ id: string; failed_at: Date }[]> {
-  const { rows } = await workerOwnerPool().query<{ id: string; failed_at: Date }>(
-    'select id, failed_at from sign_in_attempts where address_hash = $1 order by failed_at',
-    [addressHash(email, config.addressHashKey)],
-  );
-  return rows;
-}
+/** The failed attempts counted for `email`, in whatever spelling, under the test's key. */
+const attemptsOf = (email: string) => attemptsFor(email, config.addressHashKey);
 
 /** Signs in with a wrong password `times` times, the clock a millisecond on after each. */
 async function failTimes(
@@ -178,7 +160,7 @@ async function failTimes(
 ) {
   for (let attempt = 0; attempt < times; attempt += 1) {
     const response = await routes.signIn({ email, password: wrongPassword });
-    expect(await codeOf(response)).toBe('sign_in_failed');
+    expect(await errorCodeOf(response)).toBe('sign_in_failed');
     clock.advance(1);
   }
 }
@@ -212,7 +194,7 @@ describe('POST /api/auth/sign-in, with a correct password', () => {
     const clock = testClock(moment);
     const routes = await setUp(clock);
     await failTimes(routes, clock, account.email, 2);
-    expect(await attemptsFor(account.email)).toHaveLength(2);
+    expect(await attemptsOf(account.email)).toHaveLength(2);
 
     const response = await routes.signIn({ email: account.email, password });
 
@@ -231,7 +213,7 @@ describe('POST /api/auth/sign-in, with a correct password', () => {
         second_step_at: null,
       }),
     ]);
-    expect(await attemptsFor(account.email)).toEqual([]);
+    expect(await attemptsOf(account.email)).toEqual([]);
     expect(await rowsOf(second)).toEqual(before);
     expect(await (await routes.session(`__Host-session=${token}`)).json()).toEqual({
       kind: 'full',
@@ -246,7 +228,7 @@ describe('POST /api/auth/sign-in, with a correct password', () => {
     const clock = testClock(moment);
     const routes = await setUp(clock);
     await failTimes(routes, clock, account.email, 2);
-    const failures = await attemptsFor(account.email);
+    const failures = await attemptsOf(account.email);
 
     const response = await routes.signIn({ email: account.email, password });
 
@@ -261,7 +243,7 @@ describe('POST /api/auth/sign-in, with a correct password', () => {
         expires_at: new Date(moment.getTime() + 2 + 10 * minute),
       }),
     ]);
-    expect(await attemptsFor(account.email)).toEqual(failures);
+    expect(await attemptsOf(account.email)).toEqual(failures);
   });
 
   it('gives a practitioner without a confirmed second step no session, stores a link of one hour, and queues its email', async () => {
@@ -269,7 +251,7 @@ describe('POST /api/auth/sign-in, with a correct password', () => {
     const clock = testClock(moment);
     const routes = await setUp(clock);
     await failTimes(routes, clock, account.email, 2);
-    const failures = await attemptsFor(account.email);
+    const failures = await attemptsOf(account.email);
 
     const response = await routes.signIn({ email: account.email, password });
     await routes.deps.background.drain();
@@ -304,7 +286,7 @@ describe('POST /api/auth/sign-in, with a correct password', () => {
     expect(tokenHash(linkMatch?.[1] ?? '')).toEqual(link?.token_hash);
     expect(email?.text).toContain(email?.link);
     expect(email?.text).toContain('The link works once, for one hour.');
-    expect(await attemptsFor(account.email)).toEqual(failures);
+    expect(await attemptsOf(account.email)).toEqual(failures);
     expect(routes.capture.entries.map((entry) => entry.event)).not.toContain(
       'background job failed',
     );
@@ -388,7 +370,7 @@ describe('POST /api/auth/sign-in, with a correct password', () => {
       expect(response.status).toBe(status);
       const sessions = await ownerRows('sessions', first);
       if (status === 401) {
-        expect(await codeOf(response)).toBe('sign_in_failed');
+        expect(await errorCodeOf(response)).toBe('sign_in_failed');
         expect(response.headers.get('Set-Cookie')).toBeNull();
         expect(sessions).toEqual([]);
       } else {
@@ -422,7 +404,7 @@ describe('POST /api/auth/sign-in, with a correct password', () => {
 
       const response = await signingIn;
       expect(response.status).toBe(401);
-      expect(await codeOf(response)).toBe('sign_in_failed');
+      expect(await errorCodeOf(response)).toBe('sign_in_failed');
       expect(response.headers.get('Set-Cookie')).toBeNull();
     } finally {
       await elsewhere.query('rollback');
@@ -465,7 +447,7 @@ describe("POST /api/auth/sign-in, and the session the request's cookie names", (
 
     const response = await routes.signIn(body, earlier.cookie);
 
-    expect(await codeOf(response)).toBe('sign_in_failed');
+    expect(await errorCodeOf(response)).toBe('sign_in_failed');
     expect(response.headers.get('Set-Cookie')).toBeNull();
     expect(await ownerRows('sessions', second)).toEqual([
       expect.objectContaining({ id: earlier.session.id, ended_at: null }),
@@ -486,7 +468,7 @@ describe("POST /api/auth/sign-in, and the session the request's cookie names", (
       const response = await routes.signIn({ email: account.email, password }, earlier.cookie);
 
       expect(response.status).toBe(500);
-      expect(await codeOf(response)).toBe('unexpected');
+      expect(await errorCodeOf(response)).toBe('unexpected');
       expect(response.headers.get('Set-Cookie')).toBeNull();
     } finally {
       await holder.query('rollback');
@@ -541,7 +523,7 @@ describe('POST /api/auth/sign-in, answered the same way', () => {
 
       expect(await seen(response)).toEqual(await seen(wrong));
       expect(response.headers.get('Set-Cookie')).toBeNull();
-      expect(await attemptsFor(email)).toHaveLength(1);
+      expect(await attemptsOf(email)).toHaveLength(1);
       const checked = vi.mocked(argon2Verify).mock.calls;
       expect(checked).toHaveLength(1);
       expect(checked[0]?.[0]).toMatch(/^\$argon2id\$v=19\$m=19456,t=2,p=1\$/);
@@ -556,7 +538,7 @@ describe('POST /api/auth/sign-in, answered the same way', () => {
     const response = await routes.signIn({ email: account.email, password: wrongPassword });
 
     expect(response.status).toBe(401);
-    expect(await codeOf(response)).toBe('sign_in_failed');
+    expect(await errorCodeOf(response)).toBe('sign_in_failed');
     expect(vi.mocked(argon2Verify).mock.calls.map((call) => call[0])).toEqual([
       account.passwordHash,
     ]);
@@ -580,17 +562,17 @@ describe('POST /api/auth/sign-in, and the limit of five failed attempts in 15 mi
       await failTimes(routes, clock, 'kim@example.test', 3);
       await failTimes(routes, clock, 'KIM@example.test', 1);
       await failTimes(routes, clock, ' kim@Example.test ', 1);
-      expect(await attemptsFor('kim@example.test')).toHaveLength(5);
+      expect(await attemptsOf('kim@example.test')).toHaveLength(5);
       lookups.mockClear();
       vi.mocked(argon2Verify).mockClear();
 
       const sixth = await routes.signIn({ email: 'kim@example.test', password });
 
       expect(sixth.status).toBe(429);
-      expect(await codeOf(sixth)).toBe('too_many_attempts');
+      expect(await errorCodeOf(sixth)).toBe('too_many_attempts');
       expect(lookups).not.toHaveBeenCalled();
       expect(argon2Verify).not.toHaveBeenCalled();
-      expect(await attemptsFor('kim@example.test')).toHaveLength(5);
+      expect(await attemptsOf('kim@example.test')).toHaveLength(5);
     },
   );
 
@@ -601,12 +583,16 @@ describe('POST /api/auth/sign-in, and the limit of five failed attempts in 15 mi
 
     clock.advance(15 * minute - 1 - 5);
     expect(
-      await codeOf(await routes.signIn({ email: 'kim@example.test', password: wrongPassword })),
+      await errorCodeOf(
+        await routes.signIn({ email: 'kim@example.test', password: wrongPassword }),
+      ),
     ).toBe('too_many_attempts');
 
     clock.advance(1);
     expect(
-      await codeOf(await routes.signIn({ email: 'kim@example.test', password: wrongPassword })),
+      await errorCodeOf(
+        await routes.signIn({ email: 'kim@example.test', password: wrongPassword }),
+      ),
     ).toBe('sign_in_failed');
   });
 });
@@ -640,8 +626,8 @@ describe('POST /api/auth/sign-in, and the password slots', () => {
       const response = await routes.signIn({ email: account.email, password });
 
       expect(response.status).toBe(429);
-      expect(await codeOf(response)).toBe('too_many_attempts');
-      expect(await attemptsFor(account.email)).toEqual([]);
+      expect(await errorCodeOf(response)).toBe('too_many_attempts');
+      expect(await attemptsOf(account.email)).toEqual([]);
       expect(lookups).not.toHaveBeenCalled();
     } finally {
       free();
@@ -671,7 +657,7 @@ describe('POST /api/auth/sign-in, when the attempt store fails', () => {
       const response = await routes.signIn({ email: account.email, password });
 
       expect(response.status).toBe(500);
-      expect(await codeOf(response)).toBe('unexpected');
+      expect(await errorCodeOf(response)).toBe('unexpected');
       expect(response.headers.get('Set-Cookie')).toBeNull();
     } finally {
       await release();
@@ -709,7 +695,7 @@ describe('POST /api/auth/sign-in, when the attempt store fails', () => {
       error: 'DatabaseError',
       code: '55P03',
     });
-    expect(await attemptsFor(account.email)).toHaveLength(1);
+    expect(await attemptsOf(account.email)).toHaveLength(1);
   });
 
   it("logs a failed clearing of a client's address by class and code, and still signs the client in", async () => {
@@ -745,7 +731,7 @@ describe('POST /api/auth/sign-in, when the attempt store fails', () => {
       error: 'DatabaseError',
       code: '55P03',
     });
-    expect(await attemptsFor(account.email)).toHaveLength(1);
+    expect(await attemptsOf(account.email)).toHaveLength(1);
   });
 });
 
@@ -768,7 +754,7 @@ describe('POST /api/auth/sign-in, on the request', () => {
     expect(response.status).toBe(400);
     const answer = await response.text();
     expect(errorEnvelopeSchema.parse(JSON.parse(answer)).error.code).toBe('invalid_input');
-    expect(await attemptsFor('kim@example.test')).toEqual([]);
+    expect(await attemptsOf('kim@example.test')).toEqual([]);
     expect(argon2Verify).not.toHaveBeenCalled();
     // Nothing that was typed comes back or is logged.
     const shown = `${answer}\n${JSON.stringify(routes.capture.entries)}`;
@@ -789,7 +775,7 @@ describe('POST /api/auth/sign-in, on the request', () => {
     );
 
     expect(response.status).toBe(400);
-    expect(await codeOf(response)).toBe('invalid_input');
+    expect(await errorCodeOf(response)).toBe('invalid_input');
   });
 
   it('is refused from another site, and records nothing', async () => {
@@ -802,7 +788,7 @@ describe('POST /api/auth/sign-in, on the request', () => {
     });
 
     expect(response.status).toBe(403);
-    expect(await attemptsFor(account.email)).toEqual([]);
+    expect(await attemptsOf(account.email)).toEqual([]);
   });
 
   it('writes no address, password, name or token to the log, and the queue reports no failure', async () => {
@@ -912,24 +898,13 @@ async function lastStepOf(accountId: string): Promise<number | null> {
  * A practitioner with a confirmed second step (`confirmedSecondStep.secret`) and a second-step
  * session, in the first of two organisations; the second has one of its own.
  */
-async function atSecondStep(clock: TestClock, fields: AccountOptions = {}) {
-  const [first, second] = await twoOrganisations();
-  const signedIn = await signInAs(first, 'practitioner', {
+function atSecondStep(clock: TestClock, fields: AccountOptions = {}) {
+  return pendingInTwoOrganisations(
     clock,
-    kind: 'second_step',
-    account: {
-      email: 'kim@example.test',
-      name: 'Kim Proef',
-      secondStep: confirmedSecondStep,
-      ...fields,
-    },
-  });
-  await signInAs(second, 'practitioner', {
-    clock,
-    kind: 'second_step',
-    account: { secondStep: confirmedSecondStep },
-  });
-  return { first, second, signedIn, account: signedIn.account };
+    'second_step',
+    { email: 'kim@example.test', name: 'Kim Proef', secondStep: confirmedSecondStep, ...fields },
+    { secondStep: confirmedSecondStep },
+  );
 }
 
 /** Every session and recovery code of an organisation, and its accounts, as the owner sees them. */
@@ -976,7 +951,7 @@ describe('POST /api/auth/second-step, with a right code', () => {
       ]),
     );
     expect(await lastStepOf(account.id)).toBe(stepOf(now));
-    expect(await attemptsFor(account.email)).toEqual([]);
+    expect(await attemptsOf(account.email)).toEqual([]);
     expect(await stateOf(second)).toEqual(before);
     expect(await (await routes.session(`__Host-session=${token}`)).json()).toEqual({
       kind: 'full',
@@ -1038,7 +1013,7 @@ describe('POST /api/auth/second-step, with a right code', () => {
       expect.objectContaining({ id: recovery.id, used_at: moment }),
     ]);
     expect(await lastStepOf(account.id)).toBeNull();
-    expect(await attemptsFor(account.email)).toEqual([]);
+    expect(await attemptsOf(account.email)).toEqual([]);
   });
 });
 
@@ -1065,10 +1040,10 @@ describe('POST /api/auth/second-step, a code accepted once', () => {
       const response = await routes.secondStep(`__Host-session=${again.token}`, { code });
 
       expect(response.status).toBe(400);
-      expect(await codeOf(response)).toBe('code_not_accepted');
+      expect(await errorCodeOf(response)).toBe('code_not_accepted');
       expect(response.headers.get('Set-Cookie')).toBeNull();
       expect(await stateOf(first)).toEqual(after);
-      expect(await attemptsFor(account.email)).toHaveLength(1);
+      expect(await attemptsOf(account.email)).toHaveLength(1);
     },
   );
 
@@ -1082,14 +1057,15 @@ describe('POST /api/auth/second-step, a code accepted once', () => {
     const routes = await setUp(clock);
     const code = codeFor(confirmedSecondStep.secret, moment);
 
-    const responses = await Promise.all([
-      routes.secondStep(signedIn.cookie, { code }),
-      routes.secondStep(`__Host-session=${again.token}`, { code }),
+    // Both have recorded their attempt and wait for the account's row before either goes on.
+    const responses = await whileAccountRowIsHeld(account.id, [
+      () => routes.secondStep(signedIn.cookie, { code }),
+      () => routes.secondStep(`__Host-session=${again.token}`, { code }),
     ]);
 
     expect(responses.map((response) => response.status).sort()).toEqual([200, 400]);
     const refused = responses.find((response) => response.status === 400);
-    expect(await codeOf(refused as Response)).toBe('code_not_accepted');
+    expect(await errorCodeOf(refused as Response)).toBe('code_not_accepted');
     const full = (await ownerRows('sessions', first)).filter((row) => row.kind === 'full');
     expect(full).toHaveLength(1);
     expect(await lastStepOf(account.id)).toBe(stepOf(moment));
@@ -1121,10 +1097,10 @@ describe('POST /api/auth/second-step, with a wrong code', () => {
       const response = await routes.secondStep(signedIn.cookie, { code });
 
       expect(response.status).toBe(400);
-      expect(await codeOf(response)).toBe('code_not_accepted');
+      expect(await errorCodeOf(response)).toBe('code_not_accepted');
       expect(response.headers.get('Set-Cookie')).toBeNull();
       expect(await stateOf(first)).toEqual(before);
-      expect(await attemptsFor(account.email)).toHaveLength(1);
+      expect(await attemptsOf(account.email)).toHaveLength(1);
       expect((await routes.session(signedIn.cookie)).status).toBe(200);
     },
   );
@@ -1140,7 +1116,7 @@ describe('POST /api/auth/second-step, with a wrong code', () => {
       code: codeFor(confirmedSecondStep.secret, moment),
     });
 
-    expect(await codeOf(response)).toBe('code_not_accepted');
+    expect(await errorCodeOf(response)).toBe('code_not_accepted');
     expect(routes.capture.entries).toContainEqual({ event: 'second-step clock behind' });
   });
 
@@ -1173,9 +1149,9 @@ describe('POST /api/auth/second-step, with a wrong code', () => {
         code: codeFor(confirmedSecondStep.secret, moment),
       });
 
-      expect(await codeOf(response)).toBe('code_not_accepted');
+      expect(await errorCodeOf(response)).toBe('code_not_accepted');
       expect(routes.capture.entries).toContainEqual(line);
-      expect(await attemptsFor(account.email)).toHaveLength(1);
+      expect(await attemptsOf(account.email)).toHaveLength(1);
     },
   );
 });
@@ -1193,9 +1169,9 @@ describe('POST /api/auth/second-step, and the limit of five failed attempts in 1
       await failTimes(routes, clock, account.email, passwords);
       for (let attempt = 0; attempt < codes; attempt += 1) {
         const wrong = await routes.secondStep(signedIn.cookie, { code: '12345' });
-        expect(await codeOf(wrong)).toBe('code_not_accepted');
+        expect(await errorCodeOf(wrong)).toBe('code_not_accepted');
       }
-      expect(await attemptsFor(account.email)).toHaveLength(5);
+      expect(await attemptsOf(account.email)).toHaveLength(5);
       const before = await stateOf(first);
 
       const sixth = await routes.secondStep(signedIn.cookie, {
@@ -1209,7 +1185,7 @@ describe('POST /api/auth/second-step, and the limit of five failed attempts in 1
         message: 'Too many attempts. Try again later.',
       });
       expect(await stateOf(first)).toEqual(before);
-      expect(await attemptsFor(account.email)).toHaveLength(5);
+      expect(await attemptsOf(account.email)).toHaveLength(5);
     },
   );
 
@@ -1224,9 +1200,9 @@ describe('POST /api/auth/second-step, and the limit of five failed attempts in 1
       '/api/auth/second-step?email=robin%40example.test',
     );
 
-    expect(await codeOf(response)).toBe('code_not_accepted');
-    expect(await attemptsFor(account.email)).toHaveLength(1);
-    expect(await attemptsFor('robin@example.test')).toEqual([]);
+    expect(await errorCodeOf(response)).toBe('code_not_accepted');
+    expect(await attemptsOf(account.email)).toHaveLength(1);
+    expect(await attemptsOf('robin@example.test')).toEqual([]);
   });
 
   it("takes no password slot: with every slot held, a code is checked, and a burst for one address leaves another address's code answered", async () => {
@@ -1279,36 +1255,23 @@ describe('POST /api/auth/second-step, when the account or the session changes me
       const clock = testClock(moment);
       const { first, signedIn, account } = await atSecondStep(clock);
       const routes = await setUp(clock);
-      const elsewhere = await workerOwnerPool().connect();
-      let settled = false;
-      let response: Response;
-      try {
-        await elsewhere.query('begin');
-        await elsewhere.query('select id from accounts where id = $1 for update', [account.id]);
+      const code = codeFor(confirmedSecondStep.secret, moment);
 
-        const sending = routes
-          .secondStep(signedIn.cookie, { code: codeFor(confirmedSecondStep.secret, moment) })
-          .finally(() => {
-            settled = true;
-          });
-        // The attempt is recorded; the request now waits for the account's row.
-        await untilALockIsAwaited(() => settled);
-        await elsewhere.query(statement, [account.id]);
-        await elsewhere.query('commit');
-        response = await sending;
-      } finally {
-        await elsewhere.query('rollback');
-        elsewhere.release();
-      }
+      // The attempt is recorded; the request waits for the account's row while it changes.
+      const [response] = await whileAccountRowIsHeld(
+        account.id,
+        [() => routes.secondStep(signedIn.cookie, { code })],
+        (holder) => holder.query(statement, [account.id]),
+      );
 
       expect(response.status).toBe(401);
-      expect(await codeOf(response)).toBe('not_signed_in');
+      expect(await errorCodeOf(response)).toBe('not_signed_in');
       expect(response.headers.get('Set-Cookie')).toBeNull();
       const sessions = await ownerRows('sessions', first);
       expect(sessions.filter((row) => row.kind === 'full')).toEqual([]);
       expect(sessions).toEqual([expect.objectContaining({ id: signedIn.session.id })]);
       expect(await lastStepOf(account.id)).toBeNull();
-      expect(await attemptsFor(account.email)).toHaveLength(1);
+      expect(await attemptsOf(account.email)).toHaveLength(1);
     },
   );
 
@@ -1326,7 +1289,7 @@ describe('POST /api/auth/second-step, when the account or the session changes me
       const response = await routes.secondStep(signedIn.cookie, { code: recovery.code });
 
       expect(response.status).toBe(500);
-      expect(await codeOf(response)).toBe('unexpected');
+      expect(await errorCodeOf(response)).toBe('unexpected');
       expect(response.headers.get('Set-Cookie')).toBeNull();
     } finally {
       await holder.query('rollback');
@@ -1399,7 +1362,7 @@ describe('POST /api/auth/second-step, when the account or the session changes me
       error: 'DatabaseError',
       code: '55P03',
     });
-    expect(await attemptsFor(account.email)).toHaveLength(2);
+    expect(await attemptsOf(account.email)).toHaveLength(2);
   });
 });
 
@@ -1420,7 +1383,7 @@ describe('POST /api/auth/second-step, on the request', () => {
     expect(response.status).toBe(400);
     const answer = await response.text();
     expect(errorEnvelopeSchema.parse(JSON.parse(answer)).error.code).toBe('invalid_input');
-    expect(await attemptsFor(account.email)).toEqual([]);
+    expect(await attemptsOf(account.email)).toEqual([]);
     expect(await stateOf(first)).toEqual(before);
     // Nothing that was typed comes back or is logged.
     expect(`${answer}\n${JSON.stringify(routes.capture.entries)}`).not.toContain('246810');
@@ -1439,7 +1402,7 @@ describe('POST /api/auth/second-step, on the request', () => {
     );
 
     expect(response.status).toBe(400);
-    expect(await codeOf(response)).toBe('invalid_input');
+    expect(await errorCodeOf(response)).toBe('invalid_input');
     expect(await lastStepOf(account.id)).toBeNull();
   });
 
@@ -1470,5 +1433,43 @@ describe('POST /api/auth/second-step, on the request', () => {
     ]) {
       expect(logged).not.toContain(value);
     }
+  });
+});
+
+describe('completeSecondStep, handed a session that is not a second-step session', () => {
+  it('answers not_signed_in before anything is counted or checked, a right code too', async () => {
+    const clock = testClock(moment);
+    const [first] = await twoOrganisations();
+    const signedIn = await signInAs(first, 'practitioner', {
+      clock,
+      kind: 'setup',
+      account: { secondStep: confirmedSecondStep },
+    });
+    const before = await stateOf(first);
+
+    const refused = completeSecondStep(
+      {
+        db: workerDatabase(),
+        attempts: createAttemptStore(workerAppPool()),
+        addressHashKey: config.addressHashKey,
+        secondStepKey: config.secondStepKey,
+        log: captureLog().log,
+      },
+      {
+        ...organisationSource(first),
+        account: { id: signedIn.account.id, email: signedIn.account.email },
+        session: {
+          id: signedIn.session.id,
+          kind: 'setup',
+          expiresAt: signedIn.session.expiresAt,
+        },
+      },
+      codeFor(confirmedSecondStep.secret, moment),
+      clock,
+    );
+
+    await expect(refused).rejects.toBeInstanceOf(NotSignedInError);
+    expect(await attemptsOf(signedIn.account.email)).toEqual([]);
+    expect(await stateOf(first)).toEqual(before);
   });
 });

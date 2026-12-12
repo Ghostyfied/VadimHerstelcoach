@@ -6,6 +6,7 @@ import {
   workerOwnerPool,
 } from '../../test-support/databases.ts';
 import { makeAccount, twoOrganisations } from '../../test-support/factories.ts';
+import type { OrganisationContext } from '../db/database.ts';
 import {
   acceptAuthenticatorStep,
   activateInvitedAccount,
@@ -29,6 +30,28 @@ const newAccount = (email: string): NewAccountRow => ({
   language: 'en',
   isOwner: false,
 });
+
+/**
+ * What a change to the account's row from another connection meets while `lock` holds the row
+ * in a transaction: the error it gives up with after 200 ms.
+ */
+async function changeMeanwhile(
+  organisation: { readonly id: string },
+  accountId: string,
+  lock: (ctx: OrganisationContext) => Promise<unknown>,
+): Promise<unknown> {
+  const client = await workerOwnerPool().connect();
+  try {
+    return await inOrganisation(organisation, async (ctx) => {
+      await lock(ctx);
+      await client.query("set lock_timeout = '200ms'");
+      return client.query("update accounts set state = 'withdrawn' where id = $1", [accountId]);
+    }).catch((error: unknown) => error);
+  } finally {
+    await client.query('reset lock_timeout');
+    client.release();
+  }
+}
 
 describe('lockAccount', () => {
   it("reads the organisation, state, role, owner mark and second step of its own organisation's account, without its password hash, and nothing of the other's", async () => {
@@ -90,19 +113,10 @@ describe('lockAccount', () => {
   it('holds the row until its transaction ends, so a change from elsewhere waits', async () => {
     const [first] = await twoOrganisations();
     const account = await makeAccount(first);
-    const client = await workerOwnerPool().connect();
-    try {
-      const changed = await inOrganisation(first, async (ctx) => {
-        await lockAccount(ctx, account.id);
-        await client.query("set lock_timeout = '200ms'");
-        return client.query("update accounts set state = 'withdrawn' where id = $1", [account.id]);
-      }).catch((error: unknown) => error);
 
-      expect(changed).toMatchObject({ code: '55P03' });
-    } finally {
-      await client.query('reset lock_timeout');
-      client.release();
-    }
+    const changed = await changeMeanwhile(first, account.id, (ctx) => lockAccount(ctx, account.id));
+
+    expect(changed).toMatchObject({ code: '55P03' });
     expect(await ownerRows('accounts', first)).toEqual([
       expect.objectContaining({ id: account.id, state: 'active' }),
     ]);
@@ -138,19 +152,12 @@ describe('lockAccountWithPasswordHash', () => {
   it('holds the row until its transaction ends, as lockAccount does', async () => {
     const [first] = await twoOrganisations();
     const account = await makeAccount(first);
-    const client = await workerOwnerPool().connect();
-    try {
-      const changed = await inOrganisation(first, async (ctx) => {
-        await lockAccountWithPasswordHash(ctx, account.id);
-        await client.query("set lock_timeout = '200ms'");
-        return client.query("update accounts set state = 'withdrawn' where id = $1", [account.id]);
-      }).catch((error: unknown) => error);
 
-      expect(changed).toMatchObject({ code: '55P03' });
-    } finally {
-      await client.query('reset lock_timeout');
-      client.release();
-    }
+    const changed = await changeMeanwhile(first, account.id, (ctx) =>
+      lockAccountWithPasswordHash(ctx, account.id),
+    );
+
+    expect(changed).toMatchObject({ code: '55P03' });
   });
 });
 
@@ -366,21 +373,12 @@ describe('lockAccountWithSecondStep', () => {
   it('holds the row until its transaction ends, as lockAccount does', async () => {
     const [first] = await twoOrganisations();
     const account = await withSecret(first);
-    const client = await workerOwnerPool().connect();
-    try {
-      const changed = await inOrganisation(first, async (ctx) => {
-        await lockAccountWithSecondStep(ctx, account.id);
-        await client.query("set lock_timeout = '200ms'");
-        return client.query('update accounts set second_step_last_counter = 1 where id = $1', [
-          account.id,
-        ]);
-      }).catch((error: unknown) => error);
 
-      expect(changed).toMatchObject({ code: '55P03' });
-    } finally {
-      await client.query('reset lock_timeout');
-      client.release();
-    }
+    const changed = await changeMeanwhile(first, account.id, (ctx) =>
+      lockAccountWithSecondStep(ctx, account.id),
+    );
+
+    expect(changed).toMatchObject({ code: '55P03' });
   });
 });
 

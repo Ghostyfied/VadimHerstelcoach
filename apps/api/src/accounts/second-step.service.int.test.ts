@@ -3,7 +3,12 @@ import {
   setupConfirmResponseSchema,
   setupStartResponseSchema,
 } from '@herstelcoach/shared';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
+import {
+  attemptsFor,
+  closeImpatientAttemptStores,
+  impatientAttemptStore,
+} from '../../test-support/attempts.ts';
 import { type TestClock, testClock } from '../../test-support/clock.ts';
 import { codeFor } from '../../test-support/codes.ts';
 import {
@@ -14,6 +19,7 @@ import {
   organisationSource,
   ownerRows,
   untilALockIsAwaited,
+  whileAccountRowIsHeld,
   workerAppPool,
   workerDatabase,
   workerOwnerPool,
@@ -34,15 +40,22 @@ import {
   LOCAL_SECOND_STEP_KEY_ID,
 } from '../../test-support/local-settings.ts';
 import { captureLog } from '../../test-support/log-capture.ts';
-import { signInAs } from '../../test-support/sign-in.ts';
+import { cookieTokenOf, errorCodeOf } from '../../test-support/responses.ts';
+import { pendingInTwoOrganisations, signInAs } from '../../test-support/sign-in.ts';
 import { isTokenText, newToken, tokenHash } from '../access/tokens.ts';
 import { buildApp } from '../app.ts';
 import { createAttemptStore } from '../db/attempts.ts';
 import { createIdentity } from '../db/identity.ts';
-import { LinkInvalidError, NotFoundError, SignInFailedError } from '../errors.ts';
+import { LinkInvalidError, NotFoundError, NotSignedInError, SignInFailedError } from '../errors.ts';
 import type { HandlerSettings, RouteDependencies } from '../http/routes.ts';
 import { addressHash, recoveryCodeHash } from './hashing.ts';
-import { openSetupLink, resetSecondStep, sendSetupLink } from './second-step.service.ts';
+import {
+  confirmSetup,
+  openSetupLink,
+  resetSecondStep,
+  sendSetupLink,
+  startSetup,
+} from './second-step.service.ts';
 import { decryptSecret } from './second-step-secret.ts';
 import { signIn } from './sign-in.service.ts';
 
@@ -52,11 +65,14 @@ const anHour = 60 * 60_000;
 const fiveMinutes = 5 * 60_000;
 const inAnHour = new Date(moment.getTime() + anHour);
 const confirmedSecondStep = {
-  secret: 'JBSWY3DPEHPK3PXP',
+  // 20 bytes: the library that makes the codes refuses a secret of fewer than 16.
+  secret: 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ',
   confirmedAt: new Date('2026-12-01T09:00:00.000Z'),
 };
 
 const deps = () => ({ db: workerDatabase(), identity: createIdentity(workerAppPool()) });
+
+afterEach(closeImpatientAttemptStores);
 
 /** Every account, setup link and session of an organisation, every column, as the owner sees them. */
 async function rowsOf(organisation: Organisation): Promise<Record<string, unknown[]>> {
@@ -363,7 +379,7 @@ const thirtyDays = 30 * 24 * anHour;
 const password = 'paars-konijn-zingt-41';
 
 /** The app on this worker's database, with a real attempt store, and the setup routes. */
-function setUp(clock: TestClock, parts: Partial<Pick<RouteDependencies, 'db'>> = {}) {
+function setUp(clock: TestClock, parts: Partial<Pick<RouteDependencies, 'db' | 'attempts'>> = {}) {
   const capture = captureLog();
   const { app } = buildApp(
     testDependencies({
@@ -395,31 +411,28 @@ function setUp(clock: TestClock, parts: Partial<Pick<RouteDependencies, 'db'>> =
   };
 }
 
-async function errorCodeOf(response: Response): Promise<string> {
-  return errorEnvelopeSchema.parse(await response.json()).error.code;
-}
-
-/** The session token a response's cookie carries. */
-function cookieTokenOf(response: Response): string {
-  const match = /^__Host-session=([^;]+);/.exec(response.headers.get('Set-Cookie') ?? '');
-  if (match?.[1] === undefined) {
-    throw new Error('The response sets no session cookie.');
-  }
-  return match[1];
-}
-
 /** The account's row as the owner sees it. */
 async function accountRow(organisation: Organisation, accountId: string) {
   return (await ownerRows('accounts', organisation)).find((row) => row.id === accountId);
 }
 
-/** The failed attempts counted for an address. */
-async function attemptsFor(email: string): Promise<unknown[]> {
-  const { rows } = await workerOwnerPool().query(
-    'select id from sign_in_attempts where address_hash = $1',
-    [addressHash(email, config.addressHashKey)],
-  );
-  return rows;
+/** The failed attempts counted for an address, under the test's key. */
+const attemptsOf = (email: string) => attemptsFor(email, config.addressHashKey);
+
+/** Every row of the organisation that is not the account's own, as the owner sees them. */
+async function rowsBesides(organisation: Organisation, accountId: string) {
+  const [accounts, codes, links, sessions] = await Promise.all([
+    ownerRows('accounts', organisation),
+    ownerRows('recovery_codes', organisation),
+    ownerRows('second_step_links', organisation),
+    ownerRows('sessions', organisation),
+  ]);
+  return {
+    accounts: accounts.filter((row) => row.id !== accountId),
+    recovery_codes: codes.filter((row) => row.account_id !== accountId),
+    second_step_links: links.filter((row) => row.account_id !== accountId),
+    sessions: sessions.filter((row) => row.account_id !== accountId),
+  };
 }
 
 /** Every row an organisation holds of the tables these services change, as the owner sees them. */
@@ -436,15 +449,12 @@ async function everythingOf(organisation: Organisation): Promise<Record<string, 
  * A practitioner without a second step and a setup session, in the first of two organisations;
  * the second has the same of its own.
  */
-async function inSetup(clock: TestClock, fields: AccountOptions = {}) {
-  const [first, second] = await twoOrganisations();
-  const signedIn = await signInAs(first, 'practitioner', {
-    clock,
-    kind: 'setup',
-    account: { email: 'kim@example.test', name: 'Kim Proef', ...fields },
+function inSetup(clock: TestClock, fields: AccountOptions = {}) {
+  return pendingInTwoOrganisations(clock, 'setup', {
+    email: 'kim@example.test',
+    name: 'Kim Proef',
+    ...fields,
   });
-  await signInAs(second, 'practitioner', { clock, kind: 'setup' });
-  return { first, second, signedIn, account: signedIn.account };
 }
 
 /** `inSetup`, with the setup started: the key the start answered. */
@@ -513,6 +523,34 @@ describe('POST /api/auth/setup/start', () => {
     expect(await errorCodeOf(response)).toBe('not_signed_in');
     expect(await everythingOf(first)).toEqual(before);
   });
+
+  it.each([
+    ['the account is deactivated', "update accounts set state = 'deactivated' where id = $1"],
+    [
+      'the setup session ends',
+      "update sessions set ended_at = '2026-12-11T09:00:00Z' where account_id = $1",
+    ],
+  ])(
+    "answers not_signed_in, storing nothing, when %s while the request waits for the account's row",
+    async (_what, statement) => {
+      const clock = testClock(moment);
+      const { first, signedIn, account } = await inSetup(clock);
+      const routes = setUp(clock);
+
+      const [response] = await whileAccountRowIsHeld(
+        account.id,
+        [() => routes.start(signedIn.cookie)],
+        (holder) => holder.query(statement, [account.id]),
+      );
+
+      expect(response.status).toBe(401);
+      expect(await errorCodeOf(response)).toBe('not_signed_in');
+      expect(await accountRow(first, account.id)).toMatchObject({
+        second_step_secret: null,
+        second_step_key_id: null,
+      });
+    },
+  );
 
   it('writes neither the key nor the address to the log', async () => {
     const clock = testClock(moment);
@@ -587,7 +625,7 @@ describe('POST /api/auth/setup/confirm', () => {
     expect(await ownerRows('second_step_links', first)).toEqual([
       expect.objectContaining({ id: link.id, used_at: null, ended_at: moment }),
     ]);
-    expect(await attemptsFor(account.email)).toEqual([]);
+    expect(await attemptsOf(account.email)).toEqual([]);
     expect(await everythingOf(second)).toEqual(before);
     expect(await (await routes.session(`__Host-session=${token}`)).json()).toEqual({
       kind: 'full',
@@ -623,7 +661,7 @@ describe('POST /api/auth/setup/confirm', () => {
     expect(await errorCodeOf(response)).toBe('code_not_accepted');
     expect(response.headers.get('Set-Cookie')).toBeNull();
     expect(await everythingOf(first)).toEqual(before);
-    expect(await attemptsFor(account.email)).toEqual([]);
+    expect(await attemptsOf(account.email)).toEqual([]);
     expect(await (await routes.session(signedIn.cookie)).json()).toEqual({ kind: 'setup' });
   });
 
@@ -641,18 +679,89 @@ describe('POST /api/auth/setup/confirm', () => {
 
   it('confirms once for two confirmations sent at once: the second finds the second step confirmed', async () => {
     const clock = testClock(moment);
-    const { first, signedIn, routes, key } = await started(clock);
+    const { first, signedIn, account, routes, key } = await started(clock);
     const code = codeFor(key, moment);
 
-    const responses = await Promise.all([
-      routes.confirm(signedIn.cookie, { code }),
-      routes.confirm(signedIn.cookie, { code }),
+    // Both are past the gate and wait for the account's row before either goes on.
+    const responses = await whileAccountRowIsHeld(account.id, [
+      () => routes.confirm(signedIn.cookie, { code }),
+      () => routes.confirm(signedIn.cookie, { code }),
     ]);
 
     expect(responses.map((response) => response.status).sort()).toEqual([200, 401]);
+    const refused = responses.find((response) => response.status === 401);
+    expect(await errorCodeOf(refused as Response)).toBe('not_signed_in');
     const sessions = await ownerRows('sessions', first);
     expect(sessions.filter((row) => row.kind === 'full')).toHaveLength(1);
     expect(await ownerRows('recovery_codes', first)).toHaveLength(10);
+  });
+
+  it.each([
+    [
+      'the setup session ends',
+      "update sessions set ended_at = '2026-12-11T09:00:00Z' where account_id = $1",
+      null,
+    ],
+    ['the account is deactivated', "update accounts set state = 'deactivated' where id = $1", null],
+    [
+      'its second step is confirmed from elsewhere',
+      "update accounts set second_step_confirmed_at = '2026-12-11T09:00:00Z' where id = $1",
+      moment,
+    ],
+  ])(
+    "answers not_signed_in, confirming nothing and making no recovery code or session, when %s while the request waits for the account's row",
+    async (_what, statement, confirmedAt) => {
+      const clock = testClock(moment);
+      const { first, signedIn, account, routes, key } = await started(clock);
+      const code = codeFor(key, moment);
+
+      const [response] = await whileAccountRowIsHeld(
+        account.id,
+        [() => routes.confirm(signedIn.cookie, { code })],
+        (holder) => holder.query(statement, [account.id]),
+      );
+
+      expect(response.status).toBe(401);
+      expect(await errorCodeOf(response)).toBe('not_signed_in');
+      expect(response.headers.get('Set-Cookie')).toBeNull();
+      // Neither the confirmation nor the code's step is there: what the request did was undone.
+      expect(await accountRow(first, account.id)).toMatchObject({
+        second_step_confirmed_at: confirmedAt,
+        second_step_last_counter: null,
+      });
+      expect(await ownerRows('recovery_codes', first)).toEqual([]);
+      const sessions = await ownerRows('sessions', first);
+      expect(sessions.filter((row) => row.kind === 'full')).toEqual([]);
+    },
+  );
+
+  it('logs a failed clearing of the address by class and code, and still confirms and sets the cookie', async () => {
+    const clock = testClock(moment);
+    const { first, signedIn, account, key } = await started(clock);
+    const routes = setUp(clock, { attempts: impatientAttemptStore() });
+    // Another transaction holds the attempts table, which the confirmation itself never touches.
+    const holder = await workerOwnerPool().connect();
+    let response: Response;
+    try {
+      await holder.query('begin');
+      await holder.query('lock table sign_in_attempts in access exclusive mode');
+      response = await routes.confirm(signedIn.cookie, { code: codeFor(key, moment) });
+    } finally {
+      await holder.query('rollback');
+      holder.release();
+    }
+
+    expect(response.status).toBe(200);
+    expect(setupConfirmResponseSchema.parse(await response.json()).recoveryCodes).toHaveLength(10);
+    cookieTokenOf(response);
+    expect(routes.capture.entries).toContainEqual({
+      event: 'sign-in attempts not cleared',
+      error: 'DatabaseError',
+      code: '55P03',
+    });
+    expect(await accountRow(first, account.id)).toMatchObject({
+      second_step_confirmed_at: moment,
+    });
   });
 
   it('sets no cookie and keeps nothing when something fails after the full session was made', async () => {
@@ -783,15 +892,18 @@ describe('resetSecondStep', () => {
     expect(await everythingOf(second)).toEqual(otherAccount);
   });
 
-  it("does the same under a host context, bounded by the account's id, and changes nothing of the other organisation", async () => {
+  it("does the same under a host context, bounded by the account's id, and changes nothing of another account of its organisation or of the other organisation", async () => {
     const [first, second] = await twoOrganisations();
     const made = await withEverything(first);
+    await withEverything(first);
     await withEverything(second);
     const before = await everythingOf(second);
+    const siblings = await rowsBesides(first, made.account.id);
 
     await inHostContext((ctx) => resetSecondStep(ctx, made.account.id, testClock(moment)));
 
     await expectReset(first, made);
+    expect(await rowsBesides(first, made.account.id)).toEqual(siblings);
     expect(await everythingOf(second)).toEqual(before);
   });
 
@@ -831,5 +943,39 @@ describe('resetSecondStep', () => {
       inOrganisation(first, (ctx) => resetSecondStep(ctx, other.account.id, testClock(moment))),
     ).rejects.toBeInstanceOf(NotFoundError);
     expect(await everythingOf(second)).toEqual(before);
+  });
+});
+
+describe('startSetup and confirmSetup, handed a session that is not a setup session', () => {
+  it('answer not_signed_in and store nothing', async () => {
+    const clock = testClock(moment);
+    const [first] = await twoOrganisations();
+    const signedIn = await signInAs(first, 'practitioner', { clock, kind: 'second_step' });
+    const pending = {
+      ...organisationSource(first),
+      account: { id: signedIn.account.id, email: signedIn.account.email },
+      session: {
+        id: signedIn.session.id,
+        kind: 'second_step' as const,
+        expiresAt: signedIn.session.expiresAt,
+      },
+    };
+    const before = await everythingOf(first);
+
+    await expect(
+      inOrganisation(first, (ctx) => startSetup(ctx, pending, config.secondStepKey)),
+    ).rejects.toBeInstanceOf(NotSignedInError);
+    await expect(
+      inOrganisation(first, (ctx) =>
+        confirmSetup(
+          ctx,
+          pending,
+          '123456',
+          { secondStepKey: config.secondStepKey, log: captureLog().log },
+          clock,
+        ),
+      ),
+    ).rejects.toBeInstanceOf(NotSignedInError);
+    expect(await everythingOf(first)).toEqual(before);
   });
 });

@@ -47,6 +47,20 @@ export async function endOpenSession(
 }
 
 /**
+ * Whether the session has not ended, with its row locked until the transaction ends, so that it
+ * cannot be ended before the work that needs it open has been committed. The caller locks the
+ * account's row first.
+ */
+export async function sessionIsOpen(ctx: OrganisationContext, sessionId: string): Promise<boolean> {
+  const rows = await ctx.tx
+    .select({ id: sessions.id })
+    .from(sessions)
+    .where(and(eq(sessions.id, sessionId), isNull(sessions.endedAt)))
+    .for('update');
+  return rows.length === 1;
+}
+
+/**
  * Ends at `at` every session of the account that has not ended, except the session `except`
  * names; answers how many it ended. A value that is not a string excepts nothing, so that a
  * missing one can only end more sessions, never fewer.

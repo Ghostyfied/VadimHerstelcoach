@@ -1,4 +1,4 @@
-import { errorEnvelopeSchema, sessionResponseSchema } from '@herstelcoach/shared';
+import { sessionResponseSchema } from '@herstelcoach/shared';
 import { describe, expect, it } from 'vitest';
 import { type TestClock, testClock } from '../../test-support/clock.ts';
 import {
@@ -10,6 +10,7 @@ import {
 import { testDependencies } from '../../test-support/dependencies.ts';
 import { makeSession, twoOrganisations } from '../../test-support/factories.ts';
 import { captureLog } from '../../test-support/log-capture.ts';
+import { errorCodeOf } from '../../test-support/responses.ts';
 import { signInAs } from '../../test-support/sign-in.ts';
 import { buildApp } from '../app.ts';
 import type { Config } from '../config.ts';
@@ -52,10 +53,6 @@ function build(clock: TestClock, log: Log = captureLog().log) {
   };
 }
 
-async function codeOf(response: Response): Promise<string> {
-  return errorEnvelopeSchema.parse(await response.json()).error.code;
-}
-
 async function endedAtOf(sessionId: string): Promise<Date | null> {
   const { rows } = await workerOwnerPool().query<{ ended_at: Date | null }>(
     'select ended_at from sessions where id = $1',
@@ -91,7 +88,7 @@ describe('GET /api/auth/session', () => {
     const response = await build(testClock(start)).session();
 
     expect(response.status).toBe(401);
-    expect(await codeOf(response)).toBe('not_signed_in');
+    expect(await errorCodeOf(response)).toBe('not_signed_in');
   });
 });
 
@@ -152,7 +149,7 @@ describe('POST /api/auth/sign-out', () => {
     for (const cookie of [undefined, signedIn.cookie]) {
       const response = await routes.signOut(cookie);
       expect(response.status).toBe(401);
-      expect(await codeOf(response)).toBe('not_signed_in');
+      expect(await errorCodeOf(response)).toBe('not_signed_in');
       expect(response.headers.get('Set-Cookie')).toBeNull();
     }
     expect(await endedAtOf(signedIn.session.id)).toEqual(start);
@@ -172,7 +169,7 @@ describe('POST /api/auth/sign-out', () => {
     const response = await build(clock).signOut(signedIn.cookie, headers);
 
     expect(response.status).toBe(403);
-    expect(await codeOf(response)).toBe('not_allowed');
+    expect(await errorCodeOf(response)).toBe('not_allowed');
     expect(response.headers.get('Set-Cookie')).toBeNull();
     expect(await endedAtOf(signedIn.session.id)).toBeNull();
   });

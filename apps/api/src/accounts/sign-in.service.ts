@@ -12,7 +12,6 @@ import type { PendingSession } from '../http/session.ts';
 import { errorClass, errorCode, type Log } from '../log.ts';
 import {
   acceptAuthenticatorStep,
-  type LockedAccount,
   lockAccount,
   lockAccountWithPasswordHash,
   lockAccountWithSecondStep,
@@ -21,9 +20,11 @@ import { kindOf } from './codes.rules.ts';
 import { addressForm, addressHash, recoveryCodeHash } from './hashing.ts';
 import { checkWithinSlot, withSlot } from './passwords.ts';
 import { consumeRecoveryCode } from './recovery-codes.data.ts';
+import { givesCodes } from './second-step.rules.ts';
 import {
   checkStoredCode,
   codeNotAccepted,
+  requireKind,
   type SecondStepKey,
   type SetupLinkEmail,
   sendSetupLink,
@@ -192,19 +193,10 @@ export type SecondStepDependencies = {
 };
 
 /**
- * Whether the account may give a code on the second screen: an active practitioner whose second
- * step is confirmed.
- */
-function givesCodes(account: Pick<LockedAccount, 'state' | 'role' | 'secondStepConfirmed'>) {
-  return (
-    account.state === 'active' && account.role === 'practitioner' && account.secondStepConfirmed
-  );
-}
-
-/**
  * Completes a sign-in on the second screen with an authenticator code or a recovery code, for the
- * account of the second-step session the gate handed over — never an account the request names.
- * The attempt is recorded first against that account's address, sharing the count of failed
+ * account of the second-step session the gate handed over — never an account the request names;
+ * a pending session of another kind is `not_signed_in` before anything is counted. The attempt
+ * is recorded first against that account's address, sharing the count of failed
  * sign-ins but not the password slots; the sixth in 15 minutes is `too_many_attempts`, before
  * any code is checked. Then, in one transaction, with the account's row locked: the account must
  * still be an active practitioner with a confirmed second step, else `not_signed_in`; the code is
@@ -221,6 +213,7 @@ export async function completeSecondStep(
   code: string,
   clock: Clock,
 ): Promise<NewSession> {
+  requireKind(pending, 'second_step');
   const { db, attempts, log } = deps;
   const accountId = pending.account.id;
   // Read just before the attempt is recorded, so that the window counted is the one it is in.
