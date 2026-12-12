@@ -82,6 +82,30 @@ test.describe('the shared fixture fails a test', () => {
     test.fail();
   });
 
+  // The test names the 401 of the sign-in request; the one that comes is of another request. With
+  // the address left out of the comparison, the fixture would take the one for the other.
+  test('in which a 401 it expects of one request comes from another instead', async ({
+    page,
+    pageWatch,
+    text,
+  }) => {
+    pageWatch.expectConsoleError(/the server responded with a status of 401/, '/api/auth/sign-in');
+    await openSignIn(page, text);
+
+    await page.evaluate(async () => {
+      await fetch('/api/me');
+    });
+
+    await expect
+      .poll(() => pageWatch.problems())
+      .toEqual([
+        expect.stringMatching(
+          /^a console error the test did not expect: Failed to load resource: the server responded with a status of 401\b/,
+        ),
+      ]);
+    test.fail();
+  });
+
   test('in which an error nothing on the page catches is thrown', async ({
     page,
     pageWatch,
