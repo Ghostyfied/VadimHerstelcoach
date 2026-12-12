@@ -14,6 +14,7 @@ import { writeLog } from '../src/log.ts';
 import {
   APPLICATION_ROLE,
   E2E_DATABASE,
+  type Environment,
   localDatabaseUrl,
   OWNER_ROLE,
   WORKER_DATABASES,
@@ -59,6 +60,21 @@ let appDatabase: Database | undefined;
 export function workerOwnerPool(): Pool {
   ownerPool ??= createOwnerPool(workerOwnerUrl());
   return ownerPool;
+}
+
+/**
+ * Makes the owner pool the factories insert through a pool on the browser-test database, for a
+ * Playwright worker, which has no worker database of its own; `closeWorkerConnections` ends it.
+ * A Vitest worker — the one that has `VITEST_POOL_ID` — is refused, and so is any process that is
+ * not a Playwright worker (`TEST_WORKER_INDEX`), so that no other test inserts into that database.
+ */
+export function useBrowserTestDatabase(env: Environment = process.env): void {
+  if (env.VITEST_POOL_ID !== undefined || env.TEST_WORKER_INDEX === undefined) {
+    throw new Error(
+      'useBrowserTestDatabase is for a Playwright worker; a Vitest worker uses its own database.',
+    );
+  }
+  ownerPool ??= createOwnerPool(localDatabaseUrl(OWNER_ROLE, E2E_DATABASE, env));
 }
 
 /** The application pool on this worker's database: the connection the tests of server code use. */

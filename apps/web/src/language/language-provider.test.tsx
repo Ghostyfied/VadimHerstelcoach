@@ -1,5 +1,6 @@
 import { createTranslator } from '@herstelcoach/shared';
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
+import { userEvent } from '@testing-library/user-event';
 import { useTranslation } from 'react-i18next';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LanguageProvider, useLanguage } from './language-provider.tsx';
@@ -12,6 +13,23 @@ function ShowsText({ textKey }: { textKey: string }) {
 function ShowsLanguage() {
   const { language } = useLanguage();
   return <p data-testid="language">{language}</p>;
+}
+
+let follow: ((language: 'nl' | 'en' | null) => void) | undefined;
+
+/** Hands the test the function by which the session tells the provider the account's language. */
+function FollowsAccount() {
+  follow = useLanguage().followAccount;
+  return null;
+}
+
+function SwitchesTo({ language }: { language: 'nl' | 'en' }) {
+  const { setLanguage } = useLanguage();
+  return (
+    <button type="button" onClick={() => setLanguage(language)}>
+      {language}
+    </button>
+  );
 }
 
 function prefer(languages: string[]) {
@@ -105,5 +123,76 @@ describe('LanguageProvider', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
 
     expect(() => render(<ShowsLanguage />)).toThrow('LanguageProvider');
+  });
+
+  describe('while an account’s language is followed', () => {
+    function renderFollowing() {
+      render(
+        <LanguageProvider>
+          <ShowsText textKey="errors.unexpected" />
+          <ShowsLanguage />
+          <FollowsAccount />
+          <SwitchesTo language="en" />
+        </LanguageProvider>,
+      );
+    }
+
+    it.each([
+      [['en-GB'], null, 'nl'],
+      [['nl-NL'], 'en', 'nl'],
+      [['nl-NL'], null, 'en'],
+      [['en-GB'], 'en', 'nl'],
+    ] as const)(
+      'for a browser preferring %j with %j stored shows the account’s %s, and leaves the stored choice alone',
+      (preferred, stored, account) => {
+        prefer([...preferred]);
+        if (stored !== null) {
+          localStorage.setItem('herstelcoach.language', stored);
+        }
+        renderFollowing();
+
+        act(() => follow?.(account));
+
+        expect(screen.getByTestId('text')).toHaveTextContent(
+          createTranslator(account).t('errors.unexpected'),
+        );
+        expect(screen.getByTestId('language')).toHaveTextContent(account);
+        expect(document.documentElement.lang).toBe(account);
+        expect(localStorage.getItem('herstelcoach.language')).toBe(stored);
+      },
+    );
+
+    it('goes back to the browser’s choice when the account is no longer followed', () => {
+      prefer(['en-GB']);
+      renderFollowing();
+      act(() => follow?.('nl'));
+
+      act(() => follow?.(null));
+
+      expect(screen.getByTestId('text')).toHaveTextContent(
+        createTranslator('en').t('errors.unexpected'),
+      );
+      expect(document.documentElement.lang).toBe('en');
+      expect(localStorage.getItem('herstelcoach.language')).toBeNull();
+    });
+
+    it('stores a choice made meanwhile, and shows it only once the account is no longer followed', async () => {
+      prefer(['nl-NL']);
+      renderFollowing();
+      act(() => follow?.('nl'));
+
+      await userEvent.click(screen.getByRole('button', { name: 'en' }));
+
+      expect(screen.getByTestId('text')).toHaveTextContent(
+        createTranslator('nl').t('errors.unexpected'),
+      );
+      expect(localStorage.getItem('herstelcoach.language')).toBe('en');
+
+      act(() => follow?.(null));
+
+      expect(screen.getByTestId('text')).toHaveTextContent(
+        createTranslator('en').t('errors.unexpected'),
+      );
+    });
   });
 });

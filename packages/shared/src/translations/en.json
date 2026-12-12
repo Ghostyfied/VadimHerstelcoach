@@ -9,12 +9,31 @@
     "heading": "This page does not exist",
     "toStart": "To the start page"
   },
-  "start": {
-    "heading": "Welcome to Herstelcoach",
-    "checking": "Checking whether the server can be reached…",
-    "reachable": "The server can be reached.",
-    "notReachable": "The server cannot be reached right now.",
-    "checkAgain": "Check again"
+  "session": {
+    "checking": "Checking whether you are signed in…",
+    "retry": "Try again"
+  },
+  "signIn": {
+    "heading": "Sign in",
+    "email": "Email address",
+    "password": "Password",
+    "submit": "Sign in",
+    "forgotPassword": "Forgot your password?",
+    "setupLinkSent": "Your password is correct. Before you can continue, set up the second step. We have sent you an email with a link for that; it works once, for one hour. No email? Sign in again in 5 minutes for a new link."
+  },
+  "secondStep": {
+    "heading": "Second step",
+    "code": "Code",
+    "help": "Enter the code from your authenticator app, or one of your recovery codes.",
+    "submit": "Confirm",
+    "cancel": "Cancel"
+  },
+  "signedIn": {
+    "settings": "Settings",
+    "signOut": "Sign out"
+  },
+  "home": {
+    "greeting": "Hello {{name}}"
   },
   "errors": {
     "not_signed_in": "You are not signed in.",

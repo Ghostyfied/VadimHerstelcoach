@@ -1,0 +1,204 @@
+import type { ErrorCode, Language, MeResponse } from '@herstelcoach/shared';
+import { screen, waitFor, within } from '@testing-library/react';
+import { userEvent } from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  type Answer,
+  errorOf,
+  fakeApi,
+  meAnswer,
+  noAnswer,
+  pendingAnswer,
+  requestsTo,
+  sessionAnswer,
+  signedOutAnswer,
+  signInAnswer,
+} from '../../../test-support/fake-api.ts';
+import { renderApp } from '../../../test-support/render-app.tsx';
+
+const email = 'sam@example.test';
+const password = 'a password of some length';
+const leakedMessage = 'A developer message that must never reach the screen';
+
+const client: MeResponse = { name: 'Sam Proef', role: 'client', isOwner: false, language: 'nl' };
+
+/** The sign-in screen for a signed-out person: its form's fields and its button. */
+async function signInScreen(preferred: Language = 'nl', ...answers: Answer[]) {
+  const fake = fakeApi(signedOutAnswer, ...answers);
+  const rendered = renderApp('/sign-in', { preferred });
+  const { t } = rendered;
+  const main = await screen.findByRole('main');
+  const submit = await within(main).findByRole('button', { name: t('signIn.submit') });
+  return {
+    ...rendered,
+    fake,
+    main,
+    submit,
+    emailField: within(main).getByLabelText(t('signIn.email')),
+    passwordField: within(main).getByLabelText(t('signIn.password')),
+  };
+}
+
+async function fillAndSubmit(
+  fields: { emailField: HTMLElement; passwordField: HTMLElement; submit: HTMLElement },
+  user = userEvent.setup(),
+) {
+  await user.type(fields.emailField, email);
+  await user.type(fields.passwordField, password);
+  await user.click(fields.submit);
+}
+
+beforeEach(() => {
+  localStorage.clear();
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe('the sign-in screen', () => {
+  it.each(['nl', 'en'] as const)(
+    'shows its heading, the two fields, the language switch and "forgot password", in %s',
+    async (language) => {
+      const { main, t, emailField, passwordField } = await signInScreen(language);
+
+      expect(
+        within(main).getByRole('heading', { level: 1, name: t('signIn.heading') }),
+      ).toBeVisible();
+      expect(emailField).toHaveAttribute('type', 'email');
+      expect(emailField).toHaveAttribute('autocomplete', 'username');
+      expect(passwordField).toHaveAttribute('type', 'password');
+      expect(passwordField).toHaveAttribute('autocomplete', 'current-password');
+      expect(within(main).getByRole('link', { name: t('signIn.forgotPassword') })).toHaveAttribute(
+        'href',
+        '/forgot-password',
+      );
+      expect(
+        within(screen.getByRole('banner')).getByRole('button', { name: t('language.switch') }),
+      ).toBeVisible();
+    },
+  );
+
+  it('sends what was typed to the sign-in route, and asks for the session again after "home"', async () => {
+    const page = await signInScreen(
+      'nl',
+      signInAnswer({ next: 'home' }),
+      sessionAnswer({ kind: 'full' }),
+      meAnswer(client),
+    );
+
+    await fillAndSubmit(page);
+
+    await waitFor(() => expect(page.router.state.location.pathname).toBe('/'));
+    expect(requestsTo(page.fake)).toEqual([
+      { method: 'GET', path: '/api/auth/session', body: undefined },
+      { method: 'POST', path: '/api/auth/sign-in', body: { email, password } },
+      { method: 'GET', path: '/api/auth/session', body: undefined },
+      { method: 'GET', path: '/api/me', body: undefined },
+    ]);
+  });
+
+  it('submits with Enter in the password field', async () => {
+    const user = userEvent.setup();
+    const page = await signInScreen('nl', signInAnswer({ next: 'home' }), pendingAnswer);
+
+    await user.type(page.emailField, email);
+    await user.type(page.passwordField, `${password}{Enter}`);
+
+    await waitFor(() =>
+      expect(requestsTo(page.fake)[1]).toEqual({
+        method: 'POST',
+        path: '/api/auth/sign-in',
+        body: { email, password },
+      }),
+    );
+  });
+
+  it('goes to the second screen after "second-step"', async () => {
+    const page = await signInScreen(
+      'nl',
+      signInAnswer({ next: 'second-step' }),
+      sessionAnswer({ kind: 'second-step' }),
+    );
+
+    await fillAndSubmit(page);
+
+    await waitFor(() => expect(page.router.state.location.pathname).toBe('/sign-in/code'));
+  });
+
+  it.each(['nl', 'en'] as const)(
+    'says a setup link was sent after "setup-link-sent", stays, and keeps the address, in %s',
+    async (language) => {
+      const page = await signInScreen(language, signInAnswer({ next: 'setup-link-sent' }));
+
+      await fillAndSubmit(page);
+
+      expect(await within(page.main).findByText(page.t('signIn.setupLinkSent'))).toBeVisible();
+      expect(page.router.state.location.pathname).toBe('/sign-in');
+      expect(page.emailField).toHaveValue(email);
+      expect(page.fake).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  const codes: ErrorCode[] = [
+    'sign_in_failed',
+    'too_many_attempts',
+    'invalid_input',
+    'not_allowed',
+    'unexpected',
+  ];
+
+  it.each(codes)(
+    'shows the text for %s, never the envelope’s message, and keeps what was typed',
+    async (code) => {
+      const page = await signInScreen('nl', errorOf(code, leakedMessage));
+
+      await fillAndSubmit(page);
+
+      expect(await within(page.main).findByRole('alert')).toHaveTextContent(
+        page.t(`errors.${code}`),
+      );
+      expect(screen.queryByText(leakedMessage, { exact: false })).toBeNull();
+      expect(page.emailField).toHaveValue(email);
+      expect(page.passwordField).toHaveValue(password);
+      expect(page.router.state.location.pathname).toBe('/sign-in');
+    },
+  );
+
+  it('shows the text for unreachable when no answer came, and keeps what was typed', async () => {
+    const page = await signInScreen('en', noAnswer);
+
+    await fillAndSubmit(page);
+
+    expect(await within(page.main).findByRole('alert')).toHaveTextContent(
+      page.t('errors.unreachable'),
+    );
+    expect(page.passwordField).toHaveValue(password);
+  });
+
+  it('replaces the error with the outcome of the next try', async () => {
+    const user = userEvent.setup();
+    const page = await signInScreen(
+      'nl',
+      errorOf('sign_in_failed'),
+      signInAnswer({ next: 'setup-link-sent' }),
+    );
+    await fillAndSubmit(page, user);
+    expect(await within(page.main).findByRole('alert')).toBeVisible();
+
+    await user.click(page.submit);
+
+    expect(await within(page.main).findByText(page.t('signIn.setupLinkSent'))).toBeVisible();
+    expect(within(page.main).queryByRole('alert')).toBeNull();
+  });
+
+  it('sends one request for a second press while the first is awaited', async () => {
+    const user = userEvent.setup();
+    const page = await signInScreen('nl', pendingAnswer);
+    await fillAndSubmit(page, user);
+
+    await user.click(page.submit);
+
+    expect(page.fake).toHaveBeenCalledTimes(2);
+  });
+});

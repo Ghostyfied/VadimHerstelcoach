@@ -1,24 +1,45 @@
 import type { RouteObject } from 'react-router';
 import { PublicLayout } from './layouts/public-layout.tsx';
+import { SignedInLayout } from './layouts/signed-in-layout.tsx';
+import { HomePage } from './screens/home/home-page.tsx';
 import { NotFoundPage } from './screens/not-found/not-found-page.tsx';
-import { StartPage, StartPageChecking, startPageLoader } from './screens/start/start-page.tsx';
+import { SecondStepPage } from './screens/second-step/second-step-page.tsx';
+import { SignInPage } from './screens/sign-in/sign-in-page.tsx';
+import { RequireSession } from './session/guards.tsx';
 import { ErrorNotice } from './ui/error-notice.tsx';
 
+// Each layout holds a route without a path or element: an error in any of its pages is shown
+// inside it. The guards are layout routes too, inside the layout's main region.
 export const routes: RouteObject[] = [
   {
     element: <PublicLayout />,
     children: [
       {
-        // A route without a path or element: an error in any page is shown inside the layout.
         errorElement: <ErrorNotice code="unexpected" />,
         children: [
           {
-            index: true,
-            loader: startPageLoader,
-            element: <StartPage />,
-            hydrateFallbackElement: <StartPageChecking />,
+            element: <RequireSession status="signed-out" />,
+            children: [{ path: 'sign-in', element: <SignInPage /> }],
+          },
+          {
+            element: <RequireSession status="second-step" />,
+            children: [{ path: 'sign-in/code', element: <SecondStepPage /> }],
           },
           { path: '*', element: <NotFoundPage /> },
+        ],
+      },
+    ],
+  },
+  {
+    element: <SignedInLayout />,
+    children: [
+      {
+        errorElement: <ErrorNotice code="unexpected" />,
+        children: [
+          {
+            element: <RequireSession status="full" />,
+            children: [{ index: true, element: <HomePage /> }],
+          },
         ],
       },
     ],

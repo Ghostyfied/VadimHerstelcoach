@@ -1,5 +1,17 @@
+import { codeFor } from '@herstelcoach/api/test-support/codes.ts';
+import {
+  closeWorkerConnections,
+  useBrowserTestDatabase,
+} from '@herstelcoach/api/test-support/databases.ts';
+import {
+  type Account,
+  makeAccount,
+  makeOrganisation,
+} from '@herstelcoach/api/test-support/factories.ts';
+import { E2E_OUTBOX } from '@herstelcoach/api/test-support/local-settings.ts';
+import { readOutbox } from '@herstelcoach/api/test-support/outbox.ts';
 import { createTranslator, type Language } from '@herstelcoach/shared';
-import { test as base, expect } from '@playwright/test';
+import { test as base, expect, type Page } from '@playwright/test';
 
 export { expect };
 
@@ -16,18 +28,35 @@ export type PageWatch = {
 
 type Fixtures = {
   pageWatch: PageWatch;
+  /** The language the browser of this project prefers. */
+  language: Language;
   /** The text for `key` in the language the browser of this project prefers. */
   text: (key: string) => string;
+};
+
+type WorkerFixtures = {
+  /** The browser-test database, into which the factories insert for this worker. */
+  browserTestDatabase: undefined;
 };
 
 // The browser's own line for a request that got no answer.
 export const FAILED_REQUEST_LINE = /^Failed to load resource: net::ERR_FAILED$/;
 
+// The browser's own line for a 401 answer. The web app asks for the session on every load and
+// after sign-out, and a person who is not signed in is answered 401 there; that line, at that
+// address alone, is expected.
+const UNAUTHORISED_LINE = /^Failed to load resource: the server responded with a status of 401\b/;
+const SESSION_PATH = '/api/auth/session';
+
 const projectLanguages: Readonly<Record<string, Language>> = { 'nl-NL': 'nl', 'en-GB': 'en' };
 
 /** The text for `key` in `language`, from the app's own translation files. */
-export function textIn(language: Language, key: string): string {
-  return createTranslator(language).t(key);
+export function textIn(
+  language: Language,
+  key: string,
+  values: Record<string, string> = {},
+): string {
+  return createTranslator(language).t(key, values);
 }
 
 /** Every key of the translation files, as the app looks texts up. */
@@ -46,15 +75,119 @@ export function translationKeys(): string[] {
   return keys;
 }
 
+/** The password of every account the browser tests make. */
+export const PASSWORD = 'een wachtwoord alleen voor de browsertests';
+
+/**
+ * The second-step secret of every practitioner the browser tests make with a confirmed second
+ * step: 20 bytes in base32, as the code generator needs at least 16.
+ */
+export const SECOND_STEP_SECRET = 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ';
+
+/** The authenticator code an app holding `SECOND_STEP_SECRET` shows now. */
+export function currentCode(): string {
+  return codeFor(SECOND_STEP_SECRET, new Date());
+}
+
+/** Who a browser test signs in as; each is made in an organisation of its own. */
+export type Person = 'client' | 'practitioner' | 'practitioner without a second step';
+
+/** A new active account with `PASSWORD`, in a new organisation of its own. */
+export async function makePerson(person: Person, language: Language): Promise<Account> {
+  const organisation = await makeOrganisation({ name: 'Praktijk Browsertest' });
+  if (person === 'client') {
+    return makeAccount(organisation, { role: 'client', language, password: PASSWORD });
+  }
+  return makeAccount(organisation, {
+    role: 'practitioner',
+    language,
+    password: PASSWORD,
+    ...(person === 'practitioner'
+      ? { secondStep: { secret: SECOND_STEP_SECRET, confirmedAt: new Date() } }
+      : {}),
+  });
+}
+
+/** Fills in the sign-in screen, which the page shows in `language`, and presses "sign in". */
+export async function signIn(
+  page: Page,
+  account: { email: string },
+  language: Language,
+  password = PASSWORD,
+): Promise<void> {
+  await page.getByLabel(textIn(language, 'signIn.email'), { exact: true }).fill(account.email);
+  await page.getByLabel(textIn(language, 'signIn.password'), { exact: true }).fill(password);
+  await page.getByRole('button', { name: textIn(language, 'signIn.submit') }).click();
+}
+
+/** Gives the current code on the second screen, which the page shows in `language`. */
+export async function giveCode(page: Page, language: Language): Promise<void> {
+  await page.getByLabel(textIn(language, 'secondStep.code'), { exact: true }).fill(currentCode());
+  await page.getByRole('button', { name: textIn(language, 'secondStep.submit') }).click();
+}
+
+/** One email the server wrote to its outbox: the request, and the subject and text built from it. */
+export type OutboxEmail = Awaited<ReturnType<typeof readOutbox>>[number];
+
+/** The newest email in the server's outbox for `address`, if one is there yet. */
+async function newestInOutbox(address: string): Promise<OutboxEmail | undefined> {
+  let emails: OutboxEmail[];
+  try {
+    emails = await readOutbox(E2E_OUTBOX);
+  } catch (error) {
+    // A line the server is writing at this moment does not parse yet: it is read on the next try.
+    if (error instanceof SyntaxError) {
+      return undefined;
+    }
+    throw error;
+  }
+  return emails.filter((email) => email.to === address).at(-1);
+}
+
+/**
+ * The newest email the server wrote for `address`, read again until one is there; the test fails,
+ * naming the address, when none came within 10 seconds.
+ */
+export async function newestEmailTo(address: string): Promise<OutboxEmail> {
+  let newest: OutboxEmail | undefined;
+  await expect
+    .poll(
+      async () => {
+        newest = await newestInOutbox(address);
+        return newest !== undefined;
+      },
+      { message: `an email to ${address} in the outbox`, timeout: 10_000 },
+    )
+    .toBe(true);
+  if (newest === undefined) {
+    throw new Error(`No email to ${address} reached the outbox.`);
+  }
+  return newest;
+}
+
 type ViolationReport = (directive: string, blocked: string) => void;
 
-export const test = base.extend<Fixtures>({
+export const test = base.extend<Fixtures, WorkerFixtures>({
+  browserTestDatabase: [
+    // biome-ignore lint/correctness/noEmptyPattern: Playwright reads a fixture's needs from this pattern.
+    async ({}, use) => {
+      useBrowserTestDatabase();
+      try {
+        await use(undefined);
+      } finally {
+        await closeWorkerConnections();
+      }
+    },
+    { scope: 'worker', auto: true },
+  ],
+
   pageWatch: [
     async ({ page, baseURL }, use) => {
       if (baseURL === undefined) {
         throw new Error('The browser tests need a baseURL: the address of the app.');
       }
       const appHost = new URL(baseURL).host;
+      const sessionAddress = new URL(SESSION_PATH, baseURL).href;
       const otherHosts: string[] = [];
       const consoleErrors: string[] = [];
       const pageErrors: string[] = [];
@@ -68,9 +201,15 @@ export const test = base.extend<Fixtures>({
         }
       });
       page.on('console', (message) => {
-        if (message.type() === 'error') {
-          consoleErrors.push(message.text());
+        if (message.type() !== 'error') {
+          return;
         }
+        const line = message.text();
+        // The browser gives the address of the request a network line is about as its location.
+        if (message.location().url === sessionAddress && UNAUTHORISED_LINE.test(line)) {
+          return;
+        }
+        consoleErrors.push(line);
       });
       page.on('pageerror', (error) => {
         pageErrors.push(error.name);
@@ -107,11 +246,15 @@ export const test = base.extend<Fixtures>({
     { auto: true },
   ],
 
-  text: async ({ locale }, use) => {
+  language: async ({ locale }, use) => {
     const language = locale === undefined ? undefined : projectLanguages[locale];
     if (language === undefined) {
       throw new Error(`No language is expected for the browser locale ${locale}.`);
     }
+    await use(language);
+  },
+
+  text: async ({ language }, use) => {
     await use((key) => textIn(language, key));
   },
 });

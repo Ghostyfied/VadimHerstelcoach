@@ -6,8 +6,9 @@ import {
   healthAnswer,
   malformedAnswer,
   noAnswer,
+  noContentAnswer,
 } from '../../test-support/fake-api.ts';
-import { ApiError, apiRequest } from './api-client.ts';
+import { ApiError, apiErrorCodeOf, apiRequest } from './api-client.ts';
 
 async function failureOf(request: Promise<unknown>): Promise<ApiError> {
   try {
@@ -127,5 +128,45 @@ describe('apiRequest', () => {
     fakeApi(noAnswer);
 
     expect((await failureOf(apiRequest(healthResponseSchema, '/health'))).code).toBe('unreachable');
+  });
+
+  it.each([202, 204] as const)(
+    'takes null as the schema for a %s, and resolves with nothing',
+    async (status) => {
+      const fake = fakeApi(noContentAnswer(status));
+
+      await expect(apiRequest(null, '/auth/sign-out', { method: 'POST' })).resolves.toBeUndefined();
+
+      expect(requestOf(fake).input).toBe('/api/auth/sign-out');
+      expect(requestOf(fake).method).toBe('POST');
+    },
+  );
+
+  it('takes a 200 with a body as unexpected when the caller named no schema', async () => {
+    fakeApi(healthAnswer(200, { database: 'reachable' }));
+
+    expect((await failureOf(apiRequest(null, '/auth/sign-out', { method: 'POST' }))).code).toBe(
+      'unexpected',
+    );
+  });
+
+  it('throws the envelope’s code when the caller named no schema', async () => {
+    fakeApi(errorAnswer(401, { error: { code: 'not_signed_in', message: leakedMessage } }));
+
+    const failure = await failureOf(apiRequest(null, '/auth/sign-out', { method: 'POST' }));
+
+    expect(failure.code).toBe('not_signed_in');
+    expect(failure.message).not.toContain(leakedMessage);
+  });
+});
+
+describe('apiErrorCodeOf', () => {
+  it('gives an ApiError’s code', () => {
+    expect(apiErrorCodeOf(new ApiError('too_many_attempts'))).toBe('too_many_attempts');
+  });
+
+  it('gives unexpected for anything else that was thrown', () => {
+    expect(apiErrorCodeOf(new Error(leakedMessage))).toBe('unexpected');
+    expect(apiErrorCodeOf('a string')).toBe('unexpected');
   });
 });

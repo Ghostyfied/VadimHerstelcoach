@@ -100,8 +100,10 @@ test.describe('the built files', () => {
 
   test("hold none of the server's settings the build was given", () => {
     const files = builtFiles();
-    // The search reads the built texts: the app's heading is in them.
-    expect(files.some((file) => file.text.includes(textIn('nl', 'start.heading')))).toBe(true);
+    // The search reads the built texts: a text of the sign-in screen is in them.
+    expect(files.some((file) => file.text.includes(textIn('nl', 'signIn.forgotPassword')))).toBe(
+      true,
+    );
 
     for (const [name, value] of Object.entries(BUILD_ENVIRONMENT_MARKERS)) {
       const holding = files.filter((file) => file.text.includes(value)).map((file) => file.path);
@@ -116,7 +118,7 @@ test.describe('the built app', () => {
     expect(registering.map((file) => file.path)).toEqual([]);
 
     await page.goto('/');
-    await expect(page.getByText(text('start.reachable'))).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(text('signIn.heading'));
     const registrations = await page.evaluate(async () => {
       return (await navigator.serviceWorker.getRegistrations()).length;
     });

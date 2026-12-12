@@ -9,12 +9,31 @@
     "heading": "Deze pagina bestaat niet",
     "toStart": "Naar de startpagina"
   },
-  "start": {
-    "heading": "Welkom bij Herstelcoach",
-    "checking": "Controleren of de server bereikbaar is…",
-    "reachable": "De server is bereikbaar.",
-    "notReachable": "De server is op dit moment niet bereikbaar.",
-    "checkAgain": "Opnieuw controleren"
+  "session": {
+    "checking": "Even kijken of je bent ingelogd…",
+    "retry": "Opnieuw proberen"
+  },
+  "signIn": {
+    "heading": "Inloggen",
+    "email": "E-mailadres",
+    "password": "Wachtwoord",
+    "submit": "Inloggen",
+    "forgotPassword": "Wachtwoord vergeten?",
+    "setupLinkSent": "Je wachtwoord klopt. Voordat je verder kunt, stel je de tweede stap in. We hebben je daarvoor een e-mail met een link gestuurd; die werkt één keer, een uur lang. Geen e-mail gekregen? Log over 5 minuten opnieuw in voor een nieuwe link."
+  },
+  "secondStep": {
+    "heading": "Tweede stap",
+    "code": "Code",
+    "help": "Vul de code uit je authenticator-app in, of een van je herstelcodes.",
+    "submit": "Bevestigen",
+    "cancel": "Annuleren"
+  },
+  "signedIn": {
+    "settings": "Instellingen",
+    "signOut": "Uitloggen"
+  },
+  "home": {
+    "greeting": "Hallo {{name}}"
   },
   "errors": {
     "not_signed_in": "Je bent niet ingelogd.",

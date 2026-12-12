@@ -1,8 +1,8 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './fixtures.ts';
 
-// The readings of the concept that are binding on the start page; the brand colour is not among
-// them, because only its token is binding.
+// The readings of the concept that are binding on the sign-in screen (`cross-phase.md`, Design,
+// Verification ground truth); the brand colour is not among them, because only its token is.
 const INK = 'rgb(28, 33, 38)';
 const WHITE = 'rgb(255, 255, 255)';
 const LINE = 'rgb(231, 233, 236)';
@@ -50,12 +50,18 @@ const radiusOf = (radius: string): Style =>
     ]),
   );
 
-test.describe('the look of the start page at 1280 pixels wide', () => {
+/** The sign-in screen, once the session check has answered and the form is shown. */
+async function openSignIn(page: Page, text: (key: string) => string): Promise<void> {
+  await page.goto('/sign-in');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(text('signIn.heading'));
+  await expect(page.getByRole('button', { name: text('signIn.submit') })).toBeVisible();
+}
+
+test.describe('the look of the sign-in screen at 1280 pixels wide', () => {
   test.skip(({ viewport }) => viewport?.width !== 1280, 'The look is pinned at 1280 pixels wide.');
 
   test.beforeEach(async ({ page, text }) => {
-    await page.goto('/');
-    await expect(page.getByText(text('start.reachable'))).toBeVisible();
+    await openSignIn(page, text);
   });
 
   test('the text is Figtree, served by the app, 15px on a 22.5px line, in ink on a white page', async ({
@@ -90,7 +96,7 @@ test.describe('the look of the start page at 1280 pixels wide', () => {
     text,
   }) => {
     const brand = await brandColour(page);
-    const button = page.getByRole('button', { name: text('start.checkAgain') });
+    const button = page.getByRole('button', { name: text('signIn.submit') });
 
     await expectStyle(button, {
       'background-color': brand,
@@ -118,8 +124,11 @@ test.describe('the look of the start page at 1280 pixels wide', () => {
     });
   });
 
-  test('the panel: radius 16px, padding 18px by 20px', async ({ page, text }) => {
-    const panel = page.getByRole('button', { name: text('start.checkAgain') }).locator('..');
+  test('the panel around the form: radius 16px, padding 18px by 20px', async ({ page, text }) => {
+    // The form holds the primary button and is the panel's one child.
+    const form = page.locator('main form');
+    await expect(form.getByRole('button', { name: text('signIn.submit') })).toBeVisible();
+    const panel = form.locator('..');
 
     await expectStyle(panel, {
       ...radiusOf('16px'),
@@ -138,12 +147,11 @@ test.describe('the look of the start page at 1280 pixels wide', () => {
   });
 });
 
-test.describe('the start page at 390 pixels wide', () => {
+test.describe('the sign-in screen at 390 pixels wide', () => {
   test.skip(({ viewport }) => viewport?.width !== 390, 'This is the phone width.');
 
   test('fits without sideways scrolling', async ({ page, text }) => {
-    await page.goto('/');
-    await expect(page.getByText(text('start.reachable'))).toBeVisible();
+    await openSignIn(page, text);
 
     const widths = await page.evaluate(() => ({
       content: document.documentElement.scrollWidth,

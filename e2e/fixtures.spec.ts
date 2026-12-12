@@ -1,39 +1,23 @@
-import { expect, FAILED_REQUEST_LINE, test } from './fixtures.ts';
+import type { Page } from '@playwright/test';
+import { expect, test } from './fixtures.ts';
 
-test.describe('the start page', () => {
-  test('reports the server as reachable', async ({ page, text }) => {
-    await page.goto('/');
+/** Opens the sign-in screen, whose first request — the session — is answered 401. */
+async function openSignIn(page: Page, text: (key: string) => string): Promise<void> {
+  await page.goto('/sign-in');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(text('signIn.heading'));
+}
 
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText(text('start.heading'));
-    await expect(page.getByText(text('start.reachable'))).toBeVisible();
-  });
-
-  test('reports the server as not reachable when its request fails, and recovers on "check again"', async ({
+test.describe('the shared fixture', () => {
+  test('lets the 401 of the session request pass, on load and on a second load', async ({
     page,
     pageWatch,
     text,
   }) => {
-    pageWatch.expectConsoleError(FAILED_REQUEST_LINE);
-    await page.route('/api/health', (route) => route.abort());
+    await openSignIn(page, text);
+    await page.reload();
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(text('signIn.heading'));
 
-    await page.goto('/');
-    await expect(page.getByText(text('start.notReachable'))).toBeVisible();
-    await expect(page.getByText(text('start.reachable'))).toHaveCount(0);
-
-    await page.unroute('/api/health');
-    await page.getByRole('button', { name: text('start.checkAgain') }).click();
-
-    await expect(page.getByText(text('start.reachable'))).toBeVisible();
-    await expect(page.getByText(text('start.notReachable'))).toHaveCount(0);
-  });
-
-  test('is replaced by the not-found page for an unknown address', async ({ page, text }) => {
-    await page.goto('/no-such-page');
-
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText(text('notFound.heading'));
-    await page.getByRole('link', { name: text('notFound.toStart') }).click();
-    await expect(page).toHaveURL('/');
-    await expect(page.getByText(text('start.reachable'))).toBeVisible();
+    expect(pageWatch.problems()).toEqual([]);
   });
 });
 
@@ -46,8 +30,7 @@ test.describe('the shared fixture fails a test', () => {
     pageWatch,
     text,
   }) => {
-    await page.goto('/');
-    await expect(page.getByText(text('start.reachable'))).toBeVisible();
+    await openSignIn(page, text);
     // Answered by the browser itself, so nothing leaves this machine.
     await page.route('http://elsewhere.test/**', (route) => route.abort());
 
@@ -66,8 +49,7 @@ test.describe('the shared fixture fails a test', () => {
     pageWatch,
     text,
   }) => {
-    await page.goto('/');
-    await expect(page.getByText(text('start.reachable'))).toBeVisible();
+    await openSignIn(page, text);
 
     await page.evaluate(() => {
       console.error('a console error no test expects');
@@ -79,13 +61,33 @@ test.describe('the shared fixture fails a test', () => {
     test.fail();
   });
 
+  test('in which a 401 comes from another address than the session request', async ({
+    page,
+    pageWatch,
+    text,
+  }) => {
+    await openSignIn(page, text);
+
+    await page.evaluate(async () => {
+      await fetch('/api/me');
+    });
+
+    await expect
+      .poll(() => pageWatch.problems())
+      .toEqual([
+        expect.stringMatching(
+          /^a console error the test did not expect: Failed to load resource: the server responded with a status of 401\b/,
+        ),
+      ]);
+    test.fail();
+  });
+
   test('in which an error nothing on the page catches is thrown', async ({
     page,
     pageWatch,
     text,
   }) => {
-    await page.goto('/');
-    await expect(page.getByText(text('start.reachable'))).toBeVisible();
+    await openSignIn(page, text);
 
     await page.evaluate(() => {
       setTimeout(() => {
@@ -101,8 +103,7 @@ test.describe('the shared fixture fails a test', () => {
 
   test('in which a console error it names does not appear', async ({ page, pageWatch, text }) => {
     pageWatch.expectConsoleError(/a console error that never comes/);
-    await page.goto('/');
-    await expect(page.getByText(text('start.reachable'))).toBeVisible();
+    await openSignIn(page, text);
 
     expect(pageWatch.problems()).toEqual([]);
     test.fail();
@@ -114,8 +115,7 @@ test.describe('the shared fixture fails a test', () => {
     text,
   }) => {
     pageWatch.expectConsoleError(/Content Security Policy/);
-    await page.goto('/');
-    await expect(page.getByText(text('start.reachable'))).toBeVisible();
+    await openSignIn(page, text);
 
     await page.evaluate(() => {
       const style = document.createElement('style');

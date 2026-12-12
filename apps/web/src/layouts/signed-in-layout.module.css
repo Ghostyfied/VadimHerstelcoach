@@ -1,0 +1,22 @@
+.content {
+  max-width: 40rem;
+  margin-inline: auto;
+  padding: 24px 20px;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  min-width: 0;
+}
+
+.name {
+  overflow-wrap: anywhere;
+}
+
+.link {
+  color: var(--colour-on-brand);
+}

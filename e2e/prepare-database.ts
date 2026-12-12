@@ -2,11 +2,17 @@ import { failureCode, runMigrationCommand } from '@herstelcoach/api/src/cli/migr
 import { emptyTables } from '@herstelcoach/api/test-support/databases.ts';
 import {
   E2E_DATABASE,
+  E2E_OUTBOX,
   localDatabaseUrl,
   OWNER_ROLE,
 } from '@herstelcoach/api/test-support/local-settings.ts';
+import { emptyOutbox } from '@herstelcoach/api/test-support/outbox.ts';
 
-/** Brings the browser-test database up to the latest migration and empties it, as the owner role. */
+/**
+ * Brings the browser-test database up to the latest migration and empties it, as the owner role,
+ * and removes the emails earlier runs left in the server's outbox: their links are of accounts
+ * the emptied database no longer holds. A missing outbox is no failure; the server makes it.
+ */
 async function prepareDatabase(): Promise<number> {
   const migrated = await runMigrationCommand({
     MIGRATION_DATABASE_URL: localDatabaseUrl(OWNER_ROLE, E2E_DATABASE, process.env),
@@ -19,6 +25,12 @@ async function prepareDatabase(): Promise<number> {
   } catch (error) {
     // As the migration command does: a database error's message carries the statement.
     process.stderr.write(`Emptying the tables failed with error code ${failureCode(error)}.\n`);
+    return 1;
+  }
+  try {
+    await emptyOutbox(E2E_OUTBOX);
+  } catch (error) {
+    process.stderr.write(`Emptying the outbox failed with error code ${failureCode(error)}.\n`);
     return 1;
   }
   return 0;

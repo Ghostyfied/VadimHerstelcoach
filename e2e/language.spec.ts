@@ -1,12 +1,12 @@
 import type { Language } from '@herstelcoach/shared';
 import type { Page } from '@playwright/test';
-import { expect, test, textIn, translationKeys } from './fixtures.ts';
+import { expect, giveCode, makePerson, signIn, test, textIn, translationKeys } from './fixtures.ts';
 
-async function expectStartPageIn(page: Page, language: Language): Promise<void> {
+async function expectSignInScreenIn(page: Page, language: Language): Promise<void> {
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(
-    textIn(language, 'start.heading'),
+    textIn(language, 'signIn.heading'),
   );
-  await expect(page.getByText(textIn(language, 'start.reachable'))).toBeVisible();
+  await expect(page.getByLabel(textIn(language, 'signIn.email'), { exact: true })).toBeVisible();
   await expect(page.locator('html')).toHaveAttribute('lang', language);
   await expect(page).toHaveTitle(textIn(language, 'app.title'));
 }
@@ -35,10 +35,12 @@ for (const [locale, language] of preferences) {
   test.describe(`for a browser that prefers ${locale}`, () => {
     test.use({ locale });
 
-    test(`the start page is in ${language === 'nl' ? 'Dutch' : 'English'}`, async ({ page }) => {
+    test(`the sign-in screen is in ${language === 'nl' ? 'Dutch' : 'English'}`, async ({
+      page,
+    }) => {
       await page.goto('/');
 
-      await expectStartPageIn(page, language);
+      await expectSignInScreenIn(page, language);
     });
   });
 }
@@ -52,17 +54,17 @@ for (const [locale, from, to] of switches) {
   test.describe(`for a browser that prefers ${locale}`, () => {
     test.use({ locale });
 
-    test('after the switch the start page is in the other language, also after a reload', async ({
+    test('after the switch the sign-in screen is in the other language, also after a reload', async ({
       page,
     }) => {
-      await page.goto('/');
-      await expectStartPageIn(page, from);
+      await page.goto('/sign-in');
+      await expectSignInScreenIn(page, from);
 
       await page.getByRole('button', { name: textIn(from, 'language.switch') }).click();
-      await expectStartPageIn(page, to);
+      await expectSignInScreenIn(page, to);
 
       await page.reload();
-      await expectStartPageIn(page, to);
+      await expectSignInScreenIn(page, to);
     });
   });
 }
@@ -71,10 +73,43 @@ for (const language of ['nl', 'en'] as const) {
   test.describe(`in ${language === 'nl' ? 'Dutch' : 'English'}`, () => {
     test.use({ locale: language === 'nl' ? 'nl-NL' : 'en-GB' });
 
-    test('no visible text on the start page equals a translation key', async ({ page }) => {
-      await page.goto('/');
-      await expectStartPageIn(page, language);
+    test('no visible text on the sign-in screen equals a translation key', async ({ page }) => {
+      await page.goto('/sign-in');
+      await expectSignInScreenIn(page, language);
 
+      await expectNoTranslationKey(page);
+    });
+
+    test('no visible text on the message that a setup link was sent equals a translation key', async ({
+      page,
+    }) => {
+      const practitioner = await makePerson('practitioner without a second step', language);
+      await page.goto('/sign-in');
+
+      await signIn(page, practitioner, language);
+      await expect(page.getByRole('status')).toHaveText(textIn(language, 'signIn.setupLinkSent'));
+
+      await expectNoTranslationKey(page);
+    });
+
+    test('no visible text on the second screen and the signed-in page equals a translation key', async ({
+      page,
+    }) => {
+      const practitioner = await makePerson('practitioner', language);
+      await page.goto('/sign-in');
+      await signIn(page, practitioner, language);
+
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText(
+        textIn(language, 'secondStep.heading'),
+      );
+      await expect(page.locator('html')).toHaveAttribute('lang', language);
+      await expectNoTranslationKey(page);
+
+      await giveCode(page, language);
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText(
+        textIn(language, 'home.greeting', { name: practitioner.name }),
+      );
+      await expect(page.locator('html')).toHaveAttribute('lang', language);
       await expectNoTranslationKey(page);
     });
 
