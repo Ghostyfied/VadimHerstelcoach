@@ -34,7 +34,7 @@ import {
 import { captureLog } from '../../test-support/log-capture.ts';
 import { readOutbox } from '../../test-support/outbox.ts';
 import { errorCodeOf } from '../../test-support/responses.ts';
-import { tokenHash } from '../access/tokens.ts';
+import { newToken, tokenHash } from '../access/tokens.ts';
 import { buildApp } from '../app.ts';
 import { type Background, createBackground, type Job, type JobKind } from '../background.ts';
 import { createAttemptStore } from '../db/attempts.ts';
@@ -44,7 +44,7 @@ import type { Log } from '../log.ts';
 import { fileMailer, type OutboxEmail } from '../mail/mailer.ts';
 import { buildEmail } from '../mail/templates.ts';
 import { addressHash } from './hashing.ts';
-import { verify } from './passwords.ts';
+import { passwordSlots, verify } from './passwords.ts';
 
 const config: HandlerSettings = {
   appEnv: 'test',
@@ -627,7 +627,7 @@ describe('POST /api/links/password-reset/complete', () => {
     ['of an account that is withdrawn', { state: 'withdrawn' }, {}],
     ['of an account that is deactivated', { state: 'deactivated' }, {}],
   ] as const)(
-    'answers link_invalid for a link %s, and changes nothing',
+    'answers link_invalid for a link %s, whatever the password — a common one here — and changes nothing',
     async (_what, fields, times) => {
       const { first, second, account } = await person(fields);
       const link = await makePasswordReset(account, {
@@ -638,13 +638,68 @@ describe('POST /api/links/password-reset/complete', () => {
       const before = { first: await rowsOf(first), second: await rowsOf(second) };
       const routes = await setUp(testClock(moment));
 
-      const response = await routes.complete({ token: link.token, password });
+      // The link is judged before the password: a verdict on the password would be another code.
+      const response = await routes.complete({ token: link.token, password: 'Password1234' });
 
       expect(response.status).toBe(400);
       expect(await errorCodeOf(response)).toBe('link_invalid');
       expect({ first: await rowsOf(first), second: await rowsOf(second) }).toEqual(before);
     },
   );
+
+  it.each([
+    ['one the rules accept', password],
+    ['a common one', 'Password1234'],
+    ['one that is not well-formed Unicode', `${password}\ud800`],
+  ])(
+    'answers link_invalid for a token no link has, with a password that is %s, and changes nothing',
+    async (_what, typed) => {
+      const { first, second, account } = await person();
+      await makePasswordReset(account, { createdAt: earlier, expiresAt: inAnHour });
+      const before = { first: await rowsOf(first), second: await rowsOf(second) };
+      const routes = await setUp(testClock(moment));
+
+      const response = await routes.complete({ token: newToken(), password: typed });
+
+      expect(response.status).toBe(400);
+      expect(await errorCodeOf(response)).toBe('link_invalid');
+      expect({ first: await rowsOf(first), second: await rowsOf(second) }).toEqual(before);
+    },
+  );
+
+  it('judges the link before any password is hashed: with every password slot taken, a token no link has and a used link are link_invalid at once; a usable link waits for a slot, is too_many_attempts, and still works afterwards', async () => {
+    const { account } = await person();
+    const used = await makePasswordReset(account, {
+      createdAt: earlier,
+      expiresAt: inAnHour,
+      usedAt: earlier,
+    });
+    const usable = await makePasswordReset(account, { createdAt: earlier, expiresAt: inAnHour });
+    const routes = await setUp(testClock(moment));
+    let free = (): void => {};
+    const taken = new Promise<void>((resolve) => {
+      free = resolve;
+    });
+    const holders = Array.from({ length: 4 }, () => passwordSlots.run(() => taken));
+    try {
+      // A hash would wait 2 seconds for a slot; neither of these reaches one.
+      for (const token of [newToken(), used.token]) {
+        const refused = await routes.complete({ token, password });
+        expect(refused.status).toBe(400);
+        expect(await errorCodeOf(refused)).toBe('link_invalid');
+      }
+      expect(passwordSlots.waiting).toBe(0);
+
+      // The usable link's password is hashed: it waits for a slot and gets none.
+      const waited = await routes.complete({ token: usable.token, password });
+      expect(waited.status).toBe(429);
+      expect(await errorCodeOf(waited)).toBe('too_many_attempts');
+    } finally {
+      free();
+      await Promise.all(holders);
+    }
+    expect((await routes.complete({ token: usable.token, password })).status).toBe(204);
+  });
 
   it("answers link_invalid and changes nothing when the account is deactivated while the completion waits for the account's row", async () => {
     const { first, account } = await person();

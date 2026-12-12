@@ -3,7 +3,7 @@ import type { Clock } from '../clock.ts';
 import type { Database } from '../db/database.ts';
 import type { Identity, TimedLinkLookup } from '../db/identity.ts';
 import { organisationIdOf } from '../db/organisation-ref.ts';
-import { InvalidInputError, LinkInvalidError, PasswordTooCommonError } from '../errors.ts';
+import { LinkInvalidError } from '../errors.ts';
 import type { Mailer } from '../mail/mailer.ts';
 import { lockAccount, setActiveAccountPassword } from './accounts.data.ts';
 import { addressForm } from './hashing.ts';
@@ -15,8 +15,7 @@ import {
   insertPasswordReset,
   passwordResetMadeAfter,
 } from './password-resets.data.ts';
-import { checkNewPassword } from './passwords.rules.ts';
-import { commonPasswords, hash } from './passwords.ts';
+import { hashNewPassword } from './passwords.ts';
 import { endOpenSecondStepLinks } from './second-step-links.data.ts';
 import { endAllSessions } from './sessions.service.ts';
 
@@ -126,14 +125,7 @@ export async function completeReset(
   clock: Clock,
 ): Promise<{ email: string }> {
   const found = await usableReset(identity, token, clock.now());
-  const verdict = checkNewPassword(password, commonPasswords);
-  if (verdict === 'too_common') {
-    throw new PasswordTooCommonError('The password is too common.');
-  }
-  if (verdict !== 'ok') {
-    throw new InvalidInputError('The password does not meet the rules.');
-  }
-  const passwordHash = await hash(password);
+  const passwordHash = await hashNewPassword(password);
   await db.inOrganisation(found, async (ctx) => {
     const accountId = found.account.id;
     const account = await lockAccount(ctx, accountId);

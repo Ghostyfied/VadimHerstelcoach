@@ -8,7 +8,8 @@ import { pathToFileURL } from 'node:url';
 import { healthResponseSchema } from '@herstelcoach/shared';
 import type { Pool } from 'pg';
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
-import { workerAppUrl } from '../test-support/databases.ts';
+import { ownerRows, workerAppUrl } from '../test-support/databases.ts';
+import { makeAccount, twoOrganisations } from '../test-support/factories.ts';
 import {
   E2E_APP_ENV,
   LOCAL_ADDRESS_HASH_KEY,
@@ -305,6 +306,25 @@ describe('a started server whose app fails to answer an error', { timeout: 30_00
 // What the cross-site request check asks of a POST.
 const fromOwnApp = { 'Content-Type': 'application/json', Origin: publicBaseUrl };
 
+/** Fails when `output` holds the database password or a key of the settings, in any form. */
+function expectNoSettingsSecretIn(output: string): void {
+  expect(output).not.toContain(new URL(workerAppUrl()).password);
+  for (const key of [LOCAL_SECOND_STEP_KEY, LOCAL_ADDRESS_HASH_KEY]) {
+    const bytes = Buffer.from(key, 'base64');
+    const hex = bytes.toString('hex');
+    for (const form of [
+      key,
+      bytes.toString('base64url'),
+      hex,
+      // As a Buffer is shown when it is inspected, and when it is written as JSON.
+      (hex.match(/../g) ?? []).join(' '),
+      JSON.stringify(bytes),
+    ]) {
+      expect(output).not.toContain(form);
+    }
+  }
+}
+
 describe('a started server stopped while its queue has work', { timeout: 30_000 }, () => {
   // The test entry's routes queue a job that logs that it started, waits until the server has
   // closed, and then queries the pool: on a pool already closed that query fails.
@@ -356,21 +376,48 @@ describe('a started server stopped while its queue has work', { timeout: 30_000 
     const output = server.stdout() + server.stderr();
     expect(output).not.toContain(marker);
     expect(output).not.toContain(password);
-    expect(output).not.toContain(new URL(workerAppUrl()).password);
-    for (const key of [LOCAL_SECOND_STEP_KEY, LOCAL_ADDRESS_HASH_KEY]) {
-      const bytes = Buffer.from(key, 'base64');
-      const hex = bytes.toString('hex');
-      for (const form of [
-        key,
-        bytes.toString('base64url'),
-        hex,
-        // As a Buffer is shown when it is inspected, and when it is written as JSON.
-        (hex.match(/../g) ?? []).join(' '),
-        JSON.stringify(bytes),
-      ]) {
-        expect(output).not.toContain(form);
-      }
+    expectNoSettingsSecretIn(output);
+  });
+
+  it('sends a real reset email to a mail server that refuses it: the request is answered, the failed send is logged, the link stays stored, and the output holds neither the address, the name, nor a key or password of the settings', async () => {
+    const password = 'MARKER-SMTP-PASSWORD-8c3d';
+    const address = 'marker-address-5e9b@example.test';
+    const name = 'Marker Naam-2f6a';
+    const [organisation] = await twoOrganisations();
+    await makeAccount(organisation, { email: address, name });
+    const { port } = new URL(await unusedPortUrl());
+    const server = await startServing(serverEntry, workerAppUrl(), {
+      env: {
+        MAIL_TRANSPORT: 'smtp',
+        SMTP_HOST: '127.0.0.1',
+        SMTP_PORT: port,
+        SMTP_SECURE: 'false',
+        MAIL_FROM: 'herstelcoach@localhost',
+        SMTP_USER: 'herstelcoach',
+        SMTP_PASSWORD: password,
+      },
+    });
+
+    const response = await fetch(`${server.base}/api/password-resets`, {
+      method: 'POST',
+      headers: fromOwnApp,
+      body: JSON.stringify({ email: address }),
+    });
+    expect(response.status).toBe(202);
+    await untilLogged(server, 'email not sent');
+    server.child.kill('SIGTERM');
+    expect(await server.exited).toBe(0);
+
+    expect(events(server)).toContainEqual(
+      expect.objectContaining({ event: 'email not sent', template: 'password-reset' }),
+    );
+    expect(await ownerRows('password_resets', organisation)).toHaveLength(1);
+    // The whole output of a start, a request, a send that failed and a stop.
+    const output = server.stdout() + server.stderr();
+    for (const held of [address, name, password]) {
+      expect(output).not.toContain(held);
     }
+    expectNoSettingsSecretIn(output);
   });
 
   it('stops once, and as cleanly, when the other stop signal follows the first', async () => {

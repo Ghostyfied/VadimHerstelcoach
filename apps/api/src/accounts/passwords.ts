@@ -2,8 +2,8 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { hash as argon2Hash, verify as argon2Verify } from '@node-rs/argon2';
-import { InvalidInputError, TooManyAttemptsError } from '../errors.ts';
-import { passwordForm } from './passwords.rules.ts';
+import { InvalidInputError, PasswordTooCommonError, TooManyAttemptsError } from '../errors.ts';
+import { checkNewPassword, passwordForm } from './passwords.rules.ts';
 
 export type SlotOptions = { readonly size: number; readonly waitMs: number };
 
@@ -107,6 +107,24 @@ export async function hash(password: string): Promise<string> {
   }
   refuseASecondSlot();
   return passwordSlots.run(() => argon2Hash(form));
+}
+
+/**
+ * The stored form of a new password, once it has passed the rules: one on the common list is
+ * `password_too_common`; a length outside 12 to 128 and a text that is not well-formed Unicode
+ * are `invalid_input`. A password the rules refuse is refused before any slot is waited for.
+ * The caller judges whatever gives the right to set a password — a link, a current password —
+ * before it calls this, and calls it outside any transaction.
+ */
+export async function hashNewPassword(password: string): Promise<string> {
+  const verdict = checkNewPassword(password, commonPasswords);
+  if (verdict === 'too_common') {
+    throw new PasswordTooCommonError('The password is too common.');
+  }
+  if (verdict !== 'ok') {
+    throw new InvalidInputError('The password does not meet the rules.');
+  }
+  return hash(password);
 }
 
 /**

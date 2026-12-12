@@ -12,7 +12,6 @@ import {
   InvalidInputError,
   LinkInvalidError,
   NotFoundError,
-  PasswordTooCommonError,
 } from '../errors.ts';
 import {
   activateInvitedAccount,
@@ -23,8 +22,7 @@ import {
 import { addressForm } from './hashing.ts';
 import { consumeInvitation, endOpenInvitations, insertInvitation } from './invitations.data.ts';
 import { isUsableLink } from './links.rules.ts';
-import { checkNewPassword } from './passwords.rules.ts';
-import { commonPasswords, hash } from './passwords.ts';
+import { hashNewPassword } from './passwords.ts';
 import { createSession, type NewSession } from './sessions.service.ts';
 
 type AccountRow = typeof accounts.$inferSelect;
@@ -279,14 +277,7 @@ export async function acceptInvitation(
   clock: Clock,
 ): Promise<AcceptedInvitation> {
   const found = await usableInvitation(deps, token, clock.now());
-  const verdict = checkNewPassword(password, commonPasswords);
-  if (verdict === 'too_common') {
-    throw new PasswordTooCommonError('The password is too common.');
-  }
-  if (verdict !== 'ok') {
-    throw new InvalidInputError('The password does not meet the rules.');
-  }
-  const passwordHash = await hash(password);
+  const passwordHash = await hashNewPassword(password);
   return deps.db.inOrganisation(found, async (ctx) => {
     const account = await lockAccount(ctx, found.account.id);
     if (

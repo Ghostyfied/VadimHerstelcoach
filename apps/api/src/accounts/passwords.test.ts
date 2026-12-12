@@ -3,13 +3,14 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { hash as argon2Hash } from '@node-rs/argon2';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { InvalidInputError, TooManyAttemptsError } from '../errors.ts';
+import { InvalidInputError, PasswordTooCommonError, TooManyAttemptsError } from '../errors.ts';
 import { checkNewPassword } from './passwords.rules.ts';
 import {
   checkWithinSlot,
   commonPasswords,
   createSlots,
   hash,
+  hashNewPassword,
   passwordSlots,
   type Slots,
   verify,
@@ -428,6 +429,40 @@ describe('work that holds a slot through withSlot', () => {
     await withSlot(async () => 'done');
 
     expect(await verify(await hash(password), password)).toBe(true);
+  });
+});
+
+describe('hashNewPassword', () => {
+  it('answers the stored form of a password that meets the rules: one verify accepts', async () => {
+    const stored = await hashNewPassword(password);
+
+    expect(stored).toMatch(phcFormat);
+    expect(await verify(stored, password)).toBe(true);
+  });
+
+  it.each([
+    ['of 11 characters', 'kort-wachtw'],
+    ['of 129 characters', 'a'.repeat(129)],
+    ['that is not well-formed Unicode: a lone surrogate', `${password}\ud800`],
+  ])('refuses a password %s as invalid_input', async (_what, refused) => {
+    await expect(hashNewPassword(refused)).rejects.toBeInstanceOf(InvalidInputError);
+  });
+
+  it('refuses a password on the common list, in capitals too, as password_too_common', async () => {
+    await expect(hashNewPassword('Password1234')).rejects.toBeInstanceOf(PasswordTooCommonError);
+  });
+
+  it('refuses a password the rules refuse without waiting for a slot: with every slot taken, at once', async () => {
+    const releaseAll = fill(passwordSlots, 4);
+    try {
+      await settle();
+
+      await expect(hashNewPassword('Password1234')).rejects.toBeInstanceOf(PasswordTooCommonError);
+      await expect(hashNewPassword('kort-wachtw')).rejects.toBeInstanceOf(InvalidInputError);
+      expect(passwordSlots.waiting).toBe(0);
+    } finally {
+      await releaseAll();
+    }
   });
 });
 

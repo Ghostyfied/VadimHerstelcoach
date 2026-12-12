@@ -146,6 +146,7 @@ const cases: [string, z.ZodType, Record<string, unknown>, [string, unknown][]][]
     [
       ['an extra field', { email: 'sanne@example.org', language: 'nl' }],
       ['an email that is not a text', { email: true }],
+      ['an email of 255 characters', { email: `${'a'.repeat(243)}@example.org` }],
       ['no email', {}],
     ],
   ],
@@ -187,6 +188,13 @@ describe('what a request schema leaves to the server to judge', () => {
 
   it('emailRequestSchema accepts an email that is not an address', () => {
     expect(emailRequestSchema.safeParse({ email: 'not an address' }).success).toBe(true);
+  });
+
+  it('emailRequestSchema accepts an email of 254 characters, the longest a stored address is', () => {
+    const email = `${'a'.repeat(242)}@example.org`;
+
+    expect(email).toHaveLength(254);
+    expect(emailRequestSchema.safeParse({ email }).success).toBe(true);
   });
 
   it('signInRequestSchema accepts a password shorter than a new one may be', () => {

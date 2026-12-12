@@ -84,9 +84,12 @@ export const setupLinkOpenResponseSchema = z.strictObject({
 
 export type SetupLinkOpenResponse = z.infer<typeof setupLinkOpenResponseSchema>;
 
-/** `POST /api/password-resets`. */
+/**
+ * `POST /api/password-resets`. No stored address is longer than 254 characters, so a longer text
+ * names no account and is refused before any work is queued for it.
+ */
 export const emailRequestSchema = z.strictObject({
-  email: z.string(),
+  email: z.string().max(254),
 });
 
 export type EmailRequest = z.infer<typeof emailRequestSchema>;
