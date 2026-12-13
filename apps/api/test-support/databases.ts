@@ -5,6 +5,7 @@ import {
   type Database,
   type OrganisationContext,
   type OrganisationSource,
+  type Transaction,
 } from '../src/db/database.ts';
 import { type HostContext, openHostContext } from '../src/db/host-context.ts';
 import { mintOrganisationRef } from '../src/db/organisation-ref.ts';
@@ -223,6 +224,40 @@ export async function ownerRows(
     [organisation.id],
   );
   return rows;
+}
+
+/** One row of `table`, every column, read through the owner role. */
+export async function ownerRow(
+  table: string,
+  id: string,
+): Promise<Record<string, unknown> | undefined> {
+  const { rows } = await workerOwnerPool().query(
+    `select * from ${escapeIdentifier(table)} where id = $1`,
+    [id],
+  );
+  return rows[0];
+}
+
+/** The ids of the rows of `table` that the transaction can read, in order. */
+export async function idsOf(tx: Transaction, table: string): Promise<string[]> {
+  const { rows } = await tx.execute<{ id: string }>(
+    sql`select id from ${sql.identifier(table)} order by id`,
+  );
+  return rows.map((row) => row.id);
+}
+
+/**
+ * The error the database answered a refused statement with, read from the driver's error: its
+ * `code`, and where the database gives them its `constraint`, `column` and `message`. A statement
+ * that was not refused fails the test.
+ */
+export async function refusal(work: Promise<unknown>): Promise<Record<string, unknown>> {
+  try {
+    await work;
+  } catch (error) {
+    return ((error as { cause?: unknown }).cause ?? error) as Record<string, unknown>;
+  }
+  throw new Error('The statement was not refused.');
 }
 
 export async function closeWorkerConnections(): Promise<void> {

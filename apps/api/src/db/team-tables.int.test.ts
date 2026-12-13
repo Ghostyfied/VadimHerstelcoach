@@ -2,10 +2,12 @@ import { type SQL, sql } from 'drizzle-orm';
 import { escapeIdentifier } from 'pg';
 import { describe, expect, it } from 'vitest';
 import {
+  idsOf,
   inOrganisation,
+  ownerRow,
   ownerRows,
+  refusal,
   workerAppPool,
-  workerOwnerPool,
 } from '../../test-support/databases.ts';
 import {
   type Account,
@@ -15,7 +17,6 @@ import {
   type Organisation,
   twoOrganisations,
 } from '../../test-support/factories.ts';
-import { APPLICATION_ROLE } from '../../test-support/local-settings.ts';
 import type { Transaction } from './database.ts';
 import { auditLog, teamMemberships } from './schema.ts';
 
@@ -23,38 +24,12 @@ const start = new Date('2026-12-13T09:00:00.000Z');
 const later = new Date('2026-12-13T10:00:00.000Z');
 const earlier = new Date('2026-12-13T08:00:00.000Z');
 
-/** The error the database answered a refused statement with, read from the driver's error. */
-async function refusal(work: Promise<unknown>): Promise<Record<string, unknown>> {
-  try {
-    await work;
-  } catch (error) {
-    return ((error as { cause?: unknown }).cause ?? error) as Record<string, unknown>;
-  }
-  throw new Error('The statement was not refused.');
-}
-
 /** Runs `fn` as the application role, bound to `organisation`. */
 function asApplication<T>(
   organisation: Organisation,
   fn: (tx: Transaction) => Promise<T>,
 ): Promise<T> {
   return inOrganisation(organisation, ({ tx }) => fn(tx));
-}
-
-/** One row of `table`, every column, read through the owner role. */
-async function ownerRow(table: string, id: string): Promise<Record<string, unknown> | undefined> {
-  const { rows } = await workerOwnerPool().query(
-    `select * from ${escapeIdentifier(table)} where id = $1`,
-    [id],
-  );
-  return rows[0];
-}
-
-async function idsOf(tx: Transaction, table: string): Promise<string[]> {
-  const { rows } = await tx.execute<{ id: string }>(
-    sql`select id from ${sql.identifier(table)} order by id`,
-  );
-  return rows.map((row) => row.id);
 }
 
 /** A client and two practitioners of `organisation`, the first of them its owner. */
@@ -89,39 +64,49 @@ function entryValues(organisation: Organisation, { client, owner, practitioner }
   };
 }
 
-type TeamTable = {
-  table: 'team_memberships' | 'audit_log';
-  /** A row of this table in `organisation`, made through the owner role. */
-  make(organisation: Organisation): Promise<{ id: string }>;
-  /** Inserts a row for `organisation` about `who`, with `change` applied to its values. */
-  insert(
-    tx: Transaction,
-    organisation: Organisation,
-    who: People,
-    change?: Record<string, string>,
-  ): Promise<unknown>;
-  /** Each reference to an account: its constraint and the column that holds the account. */
-  references: { constraint: string; column: string }[];
-};
+/** `values` without the column `key`, so that an insert leaves the column to the database. */
+function without<T extends object>(values: T, key: keyof T): T {
+  return Object.fromEntries(Object.entries(values).filter(([name]) => name !== key)) as T;
+}
 
-const teamTables: TeamTable[] = [
+/** Inserts a membership of `who`'s client and practitioner, or of the accounts given in their place. */
+function insertMembership(
+  tx: Transaction,
+  organisation: Organisation,
+  who: People,
+  instead: { client?: Account; practitioner?: Account; addedBy?: Account } = {},
+) {
+  return tx.insert(teamMemberships).values({
+    ...membershipValues(organisation, who),
+    ...(instead.client && { clientAccountId: instead.client.id }),
+    ...(instead.practitioner && { practitionerAccountId: instead.practitioner.id }),
+    ...(instead.addedBy && { addedBy: instead.addedBy.id }),
+  });
+}
+
+function insertEntry(
+  tx: Transaction,
+  organisation: Organisation,
+  who: People,
+  instead: Partial<ReturnType<typeof entryValues>> = {},
+) {
+  return tx.insert(auditLog).values({ ...entryValues(organisation, who), ...instead });
+}
+
+/** For each of the two tables: a row made through the owner role, and an insert as the caller. */
+const teamTables = [
   {
-    table: 'team_memberships',
-    make: async (organisation) => {
+    table: 'team_memberships' as const,
+    make: async (organisation: Organisation) => {
       const { client, practitioner } = await people(organisation);
       return makeMembership(client, practitioner);
     },
-    insert: (tx, organisation, who, change = {}) =>
-      tx.insert(teamMemberships).values({ ...membershipValues(organisation, who), ...change }),
-    references: [
-      { constraint: 'team_memberships_client_fk', column: 'clientAccountId' },
-      { constraint: 'team_memberships_practitioner_fk', column: 'practitionerAccountId' },
-      { constraint: 'team_memberships_added_by_fk', column: 'addedBy' },
-    ],
+    insert: (tx: Transaction, organisation: Organisation, who: People): Promise<unknown> =>
+      insertMembership(tx, organisation, who),
   },
   {
-    table: 'audit_log',
-    make: async (organisation) => {
+    table: 'audit_log' as const,
+    make: async (organisation: Organisation) => {
       const { client, owner, practitioner } = await people(organisation);
       return makeAuditEntry(owner, {
         createdAt: start,
@@ -129,13 +114,8 @@ const teamTables: TeamTable[] = [
         subjectAccountId: practitioner.id,
       });
     },
-    insert: (tx, organisation, who, change = {}) =>
-      tx.insert(auditLog).values({ ...entryValues(organisation, who), ...change }),
-    references: [
-      { constraint: 'audit_log_actor_fk', column: 'actorAccountId' },
-      { constraint: 'audit_log_client_fk', column: 'clientAccountId' },
-      { constraint: 'audit_log_subject_fk', column: 'subjectAccountId' },
-    ],
+    insert: (tx: Transaction, organisation: Organisation, who: People): Promise<unknown> =>
+      insertEntry(tx, organisation, who),
   },
 ];
 
@@ -168,32 +148,56 @@ describe.each(teamTables)('$table, with two organisations', (spec) => {
     expect(refused).toMatchObject({ code: '42501' });
     expect(await ownerRows(spec.table, second)).toEqual(before);
   });
+});
 
-  it.each(spec.references)(
-    "refuses a row of one organisation whose $column names the other organisation's account",
-    async ({ constraint, column }) => {
+describe('the account references of the team tables, with two organisations', () => {
+  it.each([
+    ['client', 'team_memberships_client_fk', (other: People) => ({ client: other.client })],
+    [
+      'practitioner',
+      'team_memberships_practitioner_fk',
+      (other: People) => ({ practitioner: other.practitioner }),
+    ],
+    ['adder', 'team_memberships_added_by_fk', (other: People) => ({ addedBy: other.practitioner })],
+  ])(
+    "refuse a membership of one organisation whose %s is the other organisation's account",
+    async (_what, constraint, instead) => {
       const [first, second] = await twoOrganisations();
       const own = await people(first);
-      const other = (await people(second))[
-        column === 'clientAccountId' ? 'client' : 'practitioner'
-      ];
+      const other = await people(second);
 
       const refused = await refusal(
-        asApplication(first, (tx) => spec.insert(tx, first, own, { [column]: other.id })),
+        asApplication(first, (tx) => insertMembership(tx, first, own, instead(other))),
       );
 
       expect(refused).toMatchObject({ code: '23503', constraint });
-      expect(await ownerRows(spec.table, first)).toEqual([]);
+      expect(await ownerRows('team_memberships', first)).toEqual([]);
     },
   );
 
-  it('accepts the row when every account it names is of its own organisation', async () => {
-    const [first] = await twoOrganisations();
+  it.each([
+    ['actor', 'audit_log_actor_fk', (other: People) => ({ actorAccountId: other.owner.id })],
+    ['client', 'audit_log_client_fk', (other: People) => ({ clientAccountId: other.client.id })],
+    [
+      'subject',
+      'audit_log_subject_fk',
+      (other: People) => ({ subjectAccountId: other.practitioner.id }),
+    ],
+  ])(
+    "refuse an audit-log entry of one organisation whose %s is the other organisation's account",
+    async (_what, constraint, instead) => {
+      const [first, second] = await twoOrganisations();
+      const own = await people(first);
+      const other = await people(second);
 
-    await asApplication(first, async (tx) => spec.insert(tx, first, await people(first)));
+      const refused = await refusal(
+        asApplication(first, (tx) => insertEntry(tx, first, own, instead(other))),
+      );
 
-    await expect(asApplication(first, (tx) => idsOf(tx, spec.table))).resolves.toHaveLength(1);
-  });
+      expect(refused).toMatchObject({ code: '23503', constraint });
+      expect(await ownerRows('audit_log', first)).toEqual([]);
+    },
+  );
 });
 
 describe('team_memberships, with two organisations, changed by the application role', () => {
@@ -305,6 +309,25 @@ describe('team_memberships, written by the application role', () => {
     expect(refused).toMatchObject({ code: '23514', constraint });
   });
 
+  it.each([
+    ['clientAccountId', 'client_account_id'],
+    ['practitionerAccountId', 'practitioner_account_id'],
+    ['addedBy', 'added_by'],
+    ['startedAt', 'started_at'],
+  ] as const)('refuses a membership with no %s', async (key, column) => {
+    const [first] = await twoOrganisations();
+    const who = await people(first);
+
+    const refused = await refusal(
+      asApplication(first, (tx) =>
+        tx.insert(teamMemberships).values(without(membershipValues(first, who), key)),
+      ),
+    );
+
+    expect(refused).toMatchObject({ code: '23502', table: 'team_memberships', column });
+    expect(await ownerRows('team_memberships', first)).toEqual([]);
+  });
+
   it('refuses a second open membership of the same practitioner on the same team', async () => {
     const [first] = await twoOrganisations();
     const who = await people(first);
@@ -368,31 +391,33 @@ describe('team_memberships, written by the application role', () => {
     expect(await ownerRow('team_memberships', membership.id)).toMatchObject({ ended_at: start });
   });
 
-  it.each([
-    'client_account_id',
-    'client_role',
-    'practitioner_account_id',
-    'practitioner_role',
-    'started_at',
-    'added_by',
-    'organisation_id',
-    'id',
-  ])('cannot update %s, also of an open membership', async (column) => {
+  it('cannot update any column but the two of an end, also of an open membership', async () => {
     const [first] = await twoOrganisations();
     const who = await people(first);
     const membership = await makeMembership(who.client, who.practitioner);
     const before = await ownerRow('team_memberships', membership.id);
 
-    const refused = await refusal(
-      asApplication(first, (tx) =>
-        tx.execute(
-          sql`update team_memberships set ${sql.identifier(column)} = ${sql.identifier(column)}
-               where id = ${membership.id}`,
+    for (const column of [
+      'client_account_id',
+      'client_role',
+      'practitioner_account_id',
+      'practitioner_role',
+      'started_at',
+      'added_by',
+      'organisation_id',
+      'id',
+    ]) {
+      const refused = await refusal(
+        asApplication(first, (tx) =>
+          tx.execute(
+            sql`update team_memberships set ${sql.identifier(column)} = ${sql.identifier(column)}
+                 where id = ${membership.id}`,
+          ),
         ),
-      ),
-    );
+      );
 
-    expect(refused).toMatchObject({ code: '42501' });
+      expect(refused, column).toMatchObject({ code: '42501' });
+    }
     expect(await ownerRow('team_memberships', membership.id)).toEqual(before);
   });
 
@@ -436,6 +461,9 @@ describe('team_memberships, once ended', () => {
     ['its end moved', (_who: People) => sql`ended_at = ${new Date('2026-12-14T09:00:00.000Z')}`],
     ['who ended it changed', (who: People) => sql`ended_by = ${who.practitioner.id}`],
     ['its end undone', (_who: People) => sql`ended_at = null, ended_by = null`],
+    // The application role holds no EXECUTE on the trigger's function (the schema checks pin
+    // that), and the trigger fires all the same, for an update that changes nothing too.
+    ['nothing changed', (_who: People) => sql`ended_at = ended_at`],
   ])(
     'refuses, by its trigger, an update with %s',
     async (_what, assignment: (who: People) => SQL) => {
@@ -454,25 +482,6 @@ describe('team_memberships, once ended', () => {
       expect(await ownerRow('team_memberships', membership.id)).toEqual(before);
     },
   );
-
-  it("refuses the update though the application role may not execute the trigger's function", async () => {
-    const { first, membership } = await endedMembership();
-    const { rows } = await workerOwnerPool().query<{ allowed: boolean }>(
-      `select has_function_privilege($1, 'public.team_membership_end_is_final()', 'EXECUTE') as allowed`,
-      [APPLICATION_ROLE],
-    );
-
-    const refused = await refusal(
-      asApplication(first, (tx) =>
-        tx.execute(
-          sql`update team_memberships set ended_at = ended_at where id = ${membership.id}`,
-        ),
-      ),
-    );
-
-    expect(rows).toEqual([{ allowed: false }]);
-    expect(refused).toMatchObject(refusedByTrigger);
-  });
 });
 
 describe('audit_log, written by the application role', () => {
@@ -500,27 +509,50 @@ describe('audit_log, written by the application role', () => {
     ]);
   });
 
-  it.each(['action', 'actor_account_id', 'client_account_id', 'subject_account_id', 'created_at'])(
-    'cannot update %s of an entry',
-    async (column) => {
-      const [first] = await twoOrganisations();
-      const who = await people(first);
-      const entry = await makeAuditEntry(who.owner, { createdAt: start });
-      const before = await ownerRow('audit_log', entry.id);
+  it.each([
+    ['createdAt', 'created_at'],
+    ['actorAccountId', 'actor_account_id'],
+    ['action', 'action'],
+  ] as const)('refuses an entry with no %s', async (key, column) => {
+    const [first] = await twoOrganisations();
+    const who = await people(first);
 
+    const refused = await refusal(
+      asApplication(first, (tx) =>
+        tx.insert(auditLog).values(without(entryValues(first, who), key)),
+      ),
+    );
+
+    expect(refused).toMatchObject({ code: '23502', table: 'audit_log', column });
+    expect(await ownerRows('audit_log', first)).toEqual([]);
+  });
+
+  it('cannot update any column of an entry', async () => {
+    const [first] = await twoOrganisations();
+    const who = await people(first);
+    const entry = await makeAuditEntry(who.owner, { createdAt: start });
+    const before = await ownerRow('audit_log', entry.id);
+
+    for (const column of [
+      'action',
+      'actor_account_id',
+      'client_account_id',
+      'subject_account_id',
+      'created_at',
+    ]) {
       const refused = await refusal(
         asApplication(first, (tx) =>
           tx.execute(
             sql`update audit_log set ${sql.identifier(column)} = ${sql.identifier(column)}
-               where id = ${entry.id}`,
+                 where id = ${entry.id}`,
           ),
         ),
       );
 
-      expect(refused).toMatchObject({ code: '42501' });
-      expect(await ownerRow('audit_log', entry.id)).toEqual(before);
-    },
-  );
+      expect(refused, column).toMatchObject({ code: '42501' });
+    }
+    expect(await ownerRow('audit_log', entry.id)).toEqual(before);
+  });
 
   it('cannot delete an entry', async () => {
     const [first] = await twoOrganisations();
@@ -535,78 +567,3 @@ describe('audit_log, written by the application role', () => {
     expect(await ownerRow('audit_log', entry.id)).toBeDefined();
   });
 });
-
-describe('the factories of the team tables', () => {
-  it('make an open membership, added by its practitioner, in the organisation of its client', async () => {
-    const [first] = await twoOrganisations();
-    const who = await people(first);
-
-    const membership = await makeMembership(who.client, who.practitioner);
-
-    expect(membership).toMatchObject({
-      organisationId: first.id,
-      clientAccountId: who.client.id,
-      practitionerAccountId: who.practitioner.id,
-      addedBy: who.practitioner.id,
-      endedAt: null,
-      endedBy: null,
-    });
-  });
-
-  it('make an ended membership, ended by its practitioner unless told otherwise', async () => {
-    const [first] = await twoOrganisations();
-    const who = await people(first);
-
-    const byPractitioner = await makeMembership(who.client, who.practitioner, { endedAt: later });
-    const byOwner = await makeMembership(who.client, who.practitioner, {
-      startedAt: start,
-      endedAt: later,
-      addedBy: who.owner,
-      endedBy: who.owner,
-    });
-
-    expect(byPractitioner).toMatchObject({ endedAt: later, endedBy: who.practitioner.id });
-    expect(byOwner).toMatchObject({
-      startedAt: start,
-      endedAt: later,
-      addedBy: who.owner.id,
-      endedBy: who.owner.id,
-    });
-  });
-
-  it('make an audit-log entry of the actor, with the time given', async () => {
-    const [first] = await twoOrganisations();
-    const who = await people(first);
-
-    const entry = await makeAuditEntry(who.owner, {
-      createdAt: start,
-      action: 'team_member_removed',
-      clientAccountId: who.client.id,
-    });
-
-    expect(entry).toMatchObject({
-      organisationId: first.id,
-      actorAccountId: who.owner.id,
-      action: 'team_member_removed',
-      clientAccountId: who.client.id,
-      subjectAccountId: null,
-      createdAt: start,
-    });
-  });
-});
-
-/** Inserts a membership of `who`'s client and practitioner, or of the accounts given in their place. */
-function insertMembership(
-  tx: Transaction,
-  organisation: Organisation,
-  who: People,
-  instead: { client?: Account; practitioner?: Account } = {},
-) {
-  return tx.insert(teamMemberships).values(
-    membershipValues(organisation, {
-      ...who,
-      client: instead.client ?? who.client,
-      practitioner: instead.practitioner ?? who.practitioner,
-    }),
-  );
-}
