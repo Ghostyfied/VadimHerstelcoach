@@ -12,6 +12,10 @@ phase-start commit and the `sign-in` phase had no branch, so there was no built
 code to check this list against. The first task opens with the pre-dispatch
 checks of `/implement`, which read both phases as they shipped.
 
+Read against both phases as shipped on 2026-12-13, before Task 1: the list below
+is as that read left it (`decisions.md`, entries [2026-12-13][j] and
+[2026-12-13][k]).
+
 ## Backward-traceability tables (M+ only)
 
 **Coverage map: spec P1 requirements → tasks**
@@ -30,7 +34,7 @@ checks of `/implement`, which read both phases as they shipped.
 | T10 invite, reopen a withdrawn practitioner | 6, 7, 14 |
 | T11 resend and correct a practitioner's invitation | 6, 7, 14 |
 | T12 withdraw | 5, 7, 14 |
-| T13 deactivate and reactivate | 5, 7, 14 |
+| T13 deactivate (as the `sign-in` phase built it) and reactivate | 5, 7, 14 |
 | T14 reset another practitioner's second step | 7, 14 |
 | T15 `emailSent` | 7, 8, 13, 14 |
 | T16 create a client | 6, 8, 13 |
@@ -41,7 +45,7 @@ checks of `/implement`, which read both phases as they shipped.
 | T21 a client's invitation by a member | 8, 13 |
 | T22 team overview and the audit log | 10, 15 |
 | T23 screens | 11, 12, 13, 14, 15 |
-| T24 the look | 11, 12 |
+| T24 the look | 11, 12, 13 |
 
 **Design-stage verification map: V-fixtures → tasks**
 
@@ -49,6 +53,7 @@ checks of `/implement`, which read both phases as they shipped.
 |---|---|
 | The look of the practitioner screens (rendered-output check) | 11 |
 | The look of the client home screen (rendered-output check, token elements) | 12 |
+| The primary button on a practitioner screen (rendered-output check, that element alone) | 13 |
 
 ---
 
@@ -61,14 +66,14 @@ checks of `/implement`, which read both phases as they shipped.
 - `packages/shared/src/people.ts` and its test (new); `packages/shared/src/index.ts` (modified)
 - `packages/shared/src/account.ts` and its test (modified: `id` in `meResponseSchema`)
 - `apps/api/src/accounts/account.service.ts`, `account.routes.ts` and their tests (modified)
-- `apps/web/src/session/` tests and fixtures that build a `/me` answer (modified)
+- `apps/web/test-support/fake-api.ts` and the eleven web tests that build a `/me` answer (modified): `apps/web/src/session/session-provider.test.tsx`, `session/guards.test.tsx`, `layouts/signed-in-layout.test.tsx`, and under `screens/` the tests of `home`, `settings`, `sign-in`, `second-step`, `invitation`, `setup`, `setup-link` and `password-reset/reset-password-page`
 
 **Acceptance criteria:**
-- `people.ts` holds the request and answer schemas of every route in `design.md` (Routes), each an allow-list: a request schema rejects a body with an extra field or a wrong type, and the server builds each answer from the listed fields only.
+- `people.ts` holds the request and answer schemas of every route in `design.md` (Routes), each an allow-list: a request schema rejects a body with an extra field or a wrong type, and the server builds each answer from the listed fields only. The limits on a person's name and on an address stay where the `sign-in` phase built them, in the invitation service (`isStorableName`, `storedAddress`); the schemas repeat neither.
 - `GET /me` answers the account's `id` beside name, role, owner mark and language; the shared schema requires it, and every web test that fakes a `/me` answer carries it.
 
 **Test plan:**
-- Unit: each schema accepts its documented shape and rejects an extra field and a wrong type; `role_label` only `physio`, `strength_trainer`, `technique_analyst`.
+- Unit: each schema accepts its documented shape and rejects an extra field and a wrong type; `roleLabel` only `physio`, `strength_trainer`, `technique_analyst`.
 - Integration: `GET /me` for a client and a practitioner answers exactly the five fields.
 
 ---
@@ -79,20 +84,20 @@ checks of `/implement`, which read both phases as they shipped.
 **Class:** C3 +security
 **Reviewers (declared):** tqg, pg, sc, sr
 **Files affected:**
-- `apps/api/src/db/schema.ts` (modified); `apps/api/src/db/migrations/` (new: the generated migration and a hand-written one for grants and the trigger)
-- `apps/api/src/db/schema-checks.expected.ts` and the schema-checks test (modified)
-- `apps/api/src/db/team-tables.test.ts` (new)
+- `apps/api/src/db/schema.ts` (modified); `apps/api/src/db/migrations/` (new: the generated migration and a hand-written one for grants and the trigger, each with its journal entry and its snapshot under `meta/`)
+- `apps/api/src/db/schema-checks.expected.ts` and `schema-checks.int.test.ts` (modified)
+- `apps/api/src/db/team-tables.int.test.ts` (new)
 - `apps/api/test-support/factories.ts` (modified: `makeMembership`, `makeAuditEntry`)
 
 **Acceptance criteria:**
 - `team_memberships` and `audit_log` match `design.md` (Data model): columns, the two constant role columns with default and check, the two end-date checks, the four named foreign keys of `team_memberships` and those of `audit_log`, the partial unique index `team_memberships_one_open`, and `isolationPolicy` on both.
-- The application role has on `team_memberships` select, insert, and update of `ended_at` and `ended_by`; on `audit_log` select and insert; nothing else. The schema checks' expected description lists both tables, the grants and the trigger, and passes.
-- As the application role: updating or deleting an audit-log entry is refused; deleting a membership is refused; updating a membership that has ended is refused by the trigger; a membership naming a practitioner as its client, or a client as its practitioner, is refused by the foreign keys; a second open membership for the same pair is refused by the index.
+- The application role has on `team_memberships` select, insert, and update of `ended_at` and `ended_by`; on `audit_log` select and insert; nothing else. The schema checks' expected description lists both tables, the grants and the trigger's function, listed as not `SECURITY DEFINER` — it has a list of functions and no place for a trigger — and passes.
+- As the application role: updating or deleting an audit-log entry is refused; deleting a membership is refused; updating a membership that has ended is refused by the trigger, shown by three separate updates — of `ended_at`, of `ended_by`, and of both back to null; a membership naming a practitioner as its client, or a client as its practitioner, is refused by the foreign keys; a second open membership for the same pair is refused by the index.
 - With two organisations, the application role bound to the first reads and changes no row of the second in either table.
 - `drizzle-kit generate` after this task produces no new migration.
 
 **Test plan:**
-- Integration, against the worker database: one case per refusal above; the two-organisation cases; the no-new-migration check, as the `sign-in` phase's test does it.
+- Integration, against the worker database: one case per refusal above; the two-organisation cases. The no-new-migration check is the case the `sign-in` phase left in `apps/api/src/db/migrations.test.ts`, which compares the schema with the last migration's snapshot; it stays green and needs no new case.
 
 ---
 
@@ -111,10 +116,10 @@ checks of `/implement`, which read both phases as they shipped.
 - `authorise.client`, `authorise.clientAsPractitioner`, `authorise.practitioner` and `authorise.ownerChange` answer as `design.md` (Access) says, for: the client themself, an active member, a practitioner whose membership has ended, a practitioner never on the team, a member whose account is `deactivated` (counted as not active), the owner not on the team, the owner on the team, and a client of another organisation. Being the owner satisfies no client check.
 - `isFresh` is true at exactly 15 minutes after `secondStepAt` and false one millisecond later, and false when `secondStepAt` is null.
 - `membership.data.ts` is the only file that writes the conditions "open membership" and "active member"; `clientsOf`, `teamOf` and `allTeams` answer as the design says, with each member's active flag; with two organisations none reads the second organisation's rows.
-- Every scope class requires a value `authorise.ts` keeps to itself. The source rules fail on a scope made outside `access`, on a cast to a scope class, and on `isActiveMember` imported anywhere but `access/authorise.ts`.
+- Every scope class requires a value `authorise.ts` keeps to itself. `PractitionerScope` carries the actor's organisation, as `OwnerScope` and `OwnerChangeScope` do, so that a service inviting under it can name the organisation. The source rules fail on a scope made outside `access`, on a cast to a scope class, on `isActiveMember` imported anywhere but `access/authorise.ts`, and on a database library imported as a value where no pool may be made: `pg` outside `apps/api/src/db`, and `drizzle-orm/node-postgres` outside `apps/api/src/db` and `apps/api/src/cli`. Every form of import or re-export counts as a value import except a statement that begins `import type`, which `server.ts` and `accounts/host.service.ts` have; test files are left out.
 
 **Test plan:**
-- Unit: `isFresh` at the boundary; the scope-construction and cast rules against fixture files that break them.
+- Unit: `isFresh` at the boundary; the scope-construction and cast rules against fixture files that break them; the database-library rule against a value import of `pg` and one of `drizzle-orm/node-postgres` in another module (each fails), an `import type` (passes) and a test file (passes) — the existing case "reports nothing for another module taken as a whole" of `source-rules.test.ts` holds a namespace import of `pg` in `http/routes.ts` and changes with the rule.
 - Integration: the callers above against each `authorise` function; the three reads, with ended and deactivated members, and with two organisations.
 
 ---
@@ -125,14 +130,14 @@ checks of `/implement`, which read both phases as they shipped.
 **Class:** C3 +security
 **Reviewers (declared):** tqg, pg, sc, sr
 **Files affected:**
-- `apps/api/src/http/routes.ts` and its test (modified: `ownerRead`, `ownerChange`, the registry's `owner` mark)
+- `apps/api/src/http/routes.ts`, `create-app.ts` and their tests (modified: `ownerRead`, `ownerChange`; the registry's `owner` mark, which `createApp` adds where it makes the list of registered routes)
 - `apps/api/test-support/source-rules.ts`, `apps/api/src/source-rules.test.ts` (modified)
-- `apps/api/src/http/owner-routes.test.ts` (new: the stale-code test over the registry)
+- `apps/api/src/http/owner-routes.int.test.ts` (new: the stale-code test over the registry)
 
 **Acceptance criteria:**
 - `ownerRead` registers a GET for a full session, calls `authorise.owner` before the handler and passes it the actor and the `OwnerScope`; registering it for another method throws. `ownerChange` refuses GET at registration, calls `authorise.ownerChange(actor, deps.clock)` before the handler and passes it the actor and the `OwnerChangeScope`. Both mark the route in the registry.
 - A second-step session, a setup session, no session, a client and a practitioner who is not the owner are answered as the access matrix's kind D says, before the handler runs.
-- The stale-code test reads every `ownerChange` route from the app's registry and calls each with an owner session whose last code is 15 minutes and one millisecond old, and with one that never entered a code: each answers `second_step_required` and its handler did not run. It fails when the registry holds no `ownerChange` route outside this test's fixture, so it cannot pass empty once routes exist.
+- The stale-code test reads every `ownerChange` route from the app's registry and calls each with an owner session whose last code is 15 minutes and one millisecond old, and with one that never entered a code: each answers `second_step_required` and its handler did not run. In this task it runs on a fixture app; it carries a guard that fails it when the server's registry holds no `ownerChange` route, so that it cannot pass empty once routes exist, and task 7, which mounts the first such routes, turns that guard on.
 - The source rules fail on `authorise.owner` or `authorise.ownerChange` named outside `access/`, `http/routes.ts` and `accounts/account.routes.ts`.
 
 **Test plan:**
@@ -140,7 +145,7 @@ checks of `/implement`, which read both phases as they shipped.
 
 ---
 
-## Task 5: Account states — the practitioner check, withdrawal, deactivation, reactivation
+## Task 5: Account states — the practitioner check, withdrawal, reactivation, the client lock
 
 **Status:** NOT STARTED
 **Class:** C3 +security
@@ -148,17 +153,17 @@ checks of `/implement`, which read both phases as they shipped.
 **Files affected:**
 - `apps/api/src/accounts/account-states.service.ts` and its test (new)
 - `apps/api/src/accounts/accounts.data.ts` and its test (modified: `practitionerById`, `listPractitioners`, `listActivePractitioners`, `changeState`, `lockClient` with `LockedClient`)
-- `apps/api/src/accounts/sessions.service.ts` and its test (modified: `deactivateAccount` conditional on `active`)
 - `apps/api/test-support/source-rules.ts`, `apps/api/src/source-rules.test.ts` (modified)
 
 **Acceptance criteria:**
 - `requirePractitioner` gives the practitioner's fields for a practitioner of the organisation, and `NotFoundError` for a client's id, an unknown id and an id of another organisation.
-- `withdraw` moves `invited` to `withdrawn` and ends the open invitation links; `reactivate` moves `deactivated` to `active`; `deactivateAccount` moves `active` to `deactivated` and ends every session in the same transaction. Each refuses any other starting state with `ConflictError` and changes nothing; a withdrawn account cannot sign in.
-- `lockClient` takes a `ClientTeamScope` or the owner's team target, locks the client's row (`select … for update`) and returns a `LockedClient` holding the client's id and the acting account's id; it throws `NotFoundError` for an id that is not a client of the organisation. `LockedClient` is made only in `accounts.data.ts`, and the source rules fail on a cast to it, on making it elsewhere, and on `lockClient` imported anywhere but `people/teams.service.ts` and the tests.
+- `withdraw` moves `invited` to `withdrawn` and ends the open invitation links; `reactivate` moves `deactivated` to `active` and, in the same transaction, ends the account's open password-reset and setup links with the built `endOpenPasswordResets` and `endOpenSecondStepLinks`, so a link sent before the deactivation is answered as a link that no longer works; `deactivateAccount(ctx, accountId, clock)` moves `active` to `deactivated` and ends every session in the same transaction — as the `sign-in` phase built it in `sessions.service.ts`, where its tests already show it; this task changes nothing there. Each refuses any other starting state with `ConflictError` and changes nothing; a withdrawn account cannot sign in.
+- `lockClient` takes a `ClientTeamScope` or the owner's team target, locks the client's row (`select … for update`) and returns a `LockedClient` holding the client's id, the acting account's id and the organisation's id read from the locked row; it throws `NotFoundError` for an id that is not a client of the organisation. `LockedClient` is made only in `accounts.data.ts`, and the source rules fail on a cast to it, on making it elsewhere, and on `lockClient` imported anywhere but `people/teams.service.ts` and the tests.
+- The account functions that take a bare account id are imported outside `accounts/` only where a check stands in front of them, and the source rules fail on any other import (test files left out): `deactivateAccount`, `resetSecondStep`, `withdraw` and `reactivate` only by `people/practitioners.service.ts`; `issueNewInvitation` only by `people/practitioners.service.ts` and `people/clients.service.ts`; `changeState` and `reopenPractitioner` by no file outside `accounts/`.
 - `listPractitioners` takes an `OwnerScope`, `listActivePractitioners` a `PractitionerScope`; each answers only its listed fields. With two organisations no function here reads or changes the second organisation's rows.
 
 **Test plan:**
-- Integration: each function with each starting state; the three not-found ids; the lock held by one transaction making a second wait (shown with two connections); the two-organisation cases; the source-rule fixtures.
+- Integration: each function this task builds with each starting state; a reset link and a setup link made before a deactivation, refused after the reactivation; the three not-found ids; the lock held by one transaction making a second wait (shown with two connections); the two-organisation cases; the source-rule fixtures.
 
 ---
 
@@ -168,15 +173,15 @@ checks of `/implement`, which read both phases as they shipped.
 **Class:** C3 +security
 **Reviewers (declared):** tqg, pg, sc, sr
 **Files affected:**
-- `apps/api/src/accounts/invitations.service.ts` and its test (modified: `inviteAccount`, `NewClient`; `issueNewInvitation` returns `{ token, recipient }` and throws `ConflictError`)
+- `apps/api/src/accounts/invitations.service.ts` and its test (modified: `inviteAccount`, `NewClient`; `issueNewInvitation` returns `{ token, recipient }` — its `ConflictError`, `EmailUnavailableError` and `NotFoundError` are built already)
 - `apps/api/src/accounts/accounts.data.ts` and its test (modified: `accountByEmail`, `reopenPractitioner`)
 - `apps/api/src/accounts/host.service.ts` and its test (modified: reads the new return of `issueNewInvitation`)
 - `apps/api/test-support/source-rules.ts`, `apps/api/src/source-rules.test.ts` (modified)
 
 **Acceptance criteria:**
-- `inviteAccount` creates an `invited` account with its first link for a new address, and returns the account id, the token and the recipient; for a client it also returns a `NewClient` holding the new client's id, made only in `invitations.service.ts` (the source rules fail on a cast to it or on making it elsewhere).
+- `inviteAccount` takes an organisation context only, never the host context, and the organisation the way the built `createInvitedAccount` does — a source, which is the scope its caller invites under — creates an `invited` account with its first link for a new address, and returns the account id, the token and the recipient; for a client it also returns a `NewClient` holding the new client's id and the organisation's id, made only in `invitations.service.ts` (the source rules fail on a cast to it or on making it elsewhere).
 - Inviting the address of a `withdrawn` practitioner of the caller's organisation, as a practitioner, reopens it: `invited`, with the new name, role label and language, a new link, the earlier links ended. Any other existing address — in the caller's organisation or another, a client's or an active practitioner's — throws `EmailUnavailableError`, and the two cases' answers cannot be told apart. A client is never reopened.
-- `issueNewInvitation` returns the new token and the recipient (after any correction), and on an account that is not `invited` throws `ConflictError` and changes nothing; a corrected address that has an account, in the caller's organisation or another, throws `EmailUnavailableError` and changes nothing, the two cases alike. The owner-recovery command still works as the `sign-in` phase's tests say.
+- `issueNewInvitation` returns the new token and the recipient (after any correction), and — both as the `sign-in` phase built them — on an account that is not `invited` throws `ConflictError` and changes nothing; a corrected address that has an account, in the caller's organisation or another, throws `EmailUnavailableError` and changes nothing, the two cases alike. The owner-recovery command still works as the `sign-in` phase's tests say.
 
 **Test plan:**
 - Integration: a new practitioner and a new client; a withdrawn practitioner reopened, with the earlier link no longer accepted; each refused address, with the same error in both organisations; `issueNewInvitation` on `invited`, `active` and `withdrawn`, and with a corrected address held in each organisation; the host command's tests run unchanged apart from the return shape.
@@ -190,8 +195,8 @@ checks of `/implement`, which read both phases as they shipped.
 **Reviewers (declared):** tqg, pg, sc, sr
 **Files affected:**
 - `apps/api/src/people/practitioners.service.ts`, `practitioners.routes.ts` and their tests (new)
-- `apps/api/src/app.ts` (modified: the route set mounted)
-- `apps/api/src/http/owner-routes.test.ts` (modified: the "no routes" guard turned on)
+- `apps/api/src/app.ts` (modified: the route set mounted); `apps/api/src/app.int.test.ts` (modified: its list of registered routes)
+- `apps/api/src/http/owner-routes.int.test.ts` (modified: the "no routes" guard turned on)
 - `apps/api/test-support/source-rules.ts`, `apps/api/src/source-rules.test.ts` (modified)
 
 **Acceptance criteria:**
@@ -202,7 +207,7 @@ checks of `/implement`, which read both phases as they shipped.
 - Inviting, resending and correcting send the email after the transaction has committed and answer `emailSent`; with the email fake failing they answer `emailSent: false` and the invitation is stored. Deactivation ends every session of the practitioner at once; a reset second step leaves them with no session, and their next correct password sends a setup link.
 
 **Test plan:**
-- Integration through `createApp`: the kind-D callers for each route; the not-found ids; each conflict case; the email fake succeeding and failing; deactivation followed by the practitioner's next request answered `not_signed_in`; reset followed by sign-in reaching the setup-link answer.
+- Integration through the server's app, `buildApp` of `app.ts`, as the `sign-in` phase's route tests do: the kind-D callers for each route; the not-found ids; each conflict case; the email fake succeeding and failing, with the invitation email naming the lifetime of the link it carries; a name the invitation service refuses, answered `invalid_input` with nothing stored; deactivation followed by the practitioner's next request answered `not_signed_in`; reset followed by sign-in reaching the setup-link answer.
 
 ---
 
@@ -215,7 +220,7 @@ checks of `/implement`, which read both phases as they shipped.
 - `apps/api/src/people/clients.service.ts`, `clients.routes.ts` and their tests (new)
 - `apps/api/src/people/team-members.data.ts` and its test (new: `addFirstMember`)
 - `apps/api/src/accounts/accounts.data.ts` and its test (modified: `clientSummaryFields`)
-- `apps/api/src/app.ts` (modified)
+- `apps/api/src/app.ts` (modified); `apps/api/src/app.int.test.ts` (modified: its list of registered routes)
 - `apps/api/test-support/source-rules.ts`, `apps/api/src/source-rules.test.ts` (modified: `team-members.data` imported only by the two `people` services)
 
 **Acceptance criteria:**
@@ -227,7 +232,7 @@ checks of `/implement`, which read both phases as they shipped.
 - With two organisations, `team-members.data` and the reads used here neither read nor change the second organisation's rows.
 
 **Test plan:**
-- Integration through `createApp`: the matrix callers for each route; the created client's row, link and membership in one transaction (a failure after the account insert leaves none); the two address refusals; the email fake failing; ended and deactivated members; the two-organisation cases.
+- Integration through the server's app, `buildApp` of `app.ts`, as the `sign-in` phase's route tests do: the matrix callers for each route; the created client's row, link and membership in one transaction (a failure after the account insert leaves none); the two address refusals; the email fake failing, and the client's invitation email naming the lifetime of the link it carries; a name the invitation service refuses, answered `invalid_input` with nothing stored; ended and deactivated members; the two-organisation cases.
 
 ---
 
@@ -239,17 +244,17 @@ checks of `/implement`, which read both phases as they shipped.
 **Files affected:**
 - `apps/api/src/people/teams.rules.ts`, `teams.service.ts` and their tests (new)
 - `apps/api/src/people/team-members.data.ts` and its test (modified: `addMember`, `endMember`)
-- `apps/api/src/people/clients.routes.ts` and its test (modified: the two team-member routes)
+- `apps/api/src/people/clients.routes.ts` and its test (modified: the two team-member routes); `apps/api/src/app.int.test.ts` (modified: its list of registered routes)
 
 **Acceptance criteria:**
 - `canRemove` answers `ok`, `not_member` and `last_active` for: removing one of two active members, removing a non-member, removing the only active member, and removing the active member when the other member is deactivated.
 - `POST /clients/:clientId/team-members` and `DELETE /clients/:clientId/team-members/:practitionerId` answer as `design.md` says, each called by every caller of the access matrix's kind B, with nothing changed on a refusal.
-- Adding: an active practitioner of the organisation is added; a client's id, an unknown id or one of another organisation is `not_found`; an account that is not `active`, or one already a member, is `conflict`. Removing: the membership keeps its row with `ended_at` and `ended_by` set; a non-member is `not_found`; the removal that would leave no active member is `conflict`; after removal the practitioner is answered `not_found` on that client.
+- Adding: an active practitioner of the organisation is added; a client's id, an unknown id or one of another organisation is `not_found`; an account that is not `active`, or one already a member, is `conflict`. The time of a change is read from the clock once, after the client's lock is held, so that two changes of one team are stamped in the order they are made. Removing: the membership keeps its row with `ended_at` and `ended_by` set; a non-member is `not_found`; the removal that would leave no active member is `conflict`; after removal the practitioner is answered `not_found` on that client.
 - Two members removing each other at the same moment: exactly one removal happens, the other is `conflict`. Two requests adding the same practitioner at once: one adds, the other is `conflict`.
 
 **Test plan:**
 - Unit: `canRemove`'s cases.
-- Integration through `createApp`: the matrix callers; each refusal; the two races run on two connections at once, as the research probe did.
+- Integration through the server's app, `buildApp` of `app.ts`, as the `sign-in` phase's route tests do: the matrix callers; each refusal; the two races run on two connections at once, as the research probe did.
 
 ---
 
@@ -261,19 +266,19 @@ checks of `/implement`, which read both phases as they shipped.
 **Files affected:**
 - `apps/api/src/audit/audit.data.ts` and its test (new)
 - `apps/api/src/people/teams.service.ts` and its test (modified: `ownerAddMember`, `ownerRemoveMember`, `overview`)
-- `apps/api/src/people/team-overview.routes.ts` and its test (new); `apps/api/src/app.ts` (modified)
-- `apps/api/test-support/source-rules.ts`, `apps/api/src/source-rules.test.ts` (modified: `appendAuditEntry` imported only by `teams.service.ts`; `team-overview.routes.ts` registers only with the owner methods)
+- `apps/api/src/people/team-overview.routes.ts` and its test (new); `apps/api/src/app.ts` (modified); `apps/api/src/app.int.test.ts` (modified: its list of registered routes)
+- `apps/api/test-support/source-rules.ts`, `apps/api/src/source-rules.test.ts` (modified: `appendAuditEntry` imported only by `teams.service.ts`; the `audit_log` table of `db/schema.ts` named only by `audit/audit.data.ts`; `team-overview.routes.ts` registers only with the owner methods)
 
 **Acceptance criteria:**
 - `GET /team-overview` holds, for every client of the organisation, only `id` (the client's account id), `name`, `team` — each entry only `id` (the practitioner's account id), `name`, `roleLabel` and `active` — and `noActiveMember`, which is set exactly for clients with no active member — also when every member is deactivated.
-- The owner adds any active practitioner, themself included, to any client's team, and removes any member, the last included. Each change writes exactly one audit-log entry with the owner as actor, the client, the subject and a time from the database, in the same transaction; a refused change writes none. With the application role's insert on `audit_log` taken away for one test, the change is undone too; the right is given back in a `finally`.
+- The owner adds any active practitioner, themself included, to any client's team, and removes any member, the last included. Each change writes exactly one audit-log entry with the owner as actor, the client, the subject and the injected clock's time — the one value the membership's own write took, read after the client's lock is held — in the same transaction; a refused change writes none. With the application role's insert on `audit_log` taken away for one test, the change is undone too; the right is given back in a `finally`.
 - The owner routes answer as the access matrix's kind D says, with nothing changed on a refusal, and the two changes answer `second_step_required` with a stale code; a client's id that is unknown, of another organisation, or a practitioner's id is `not_found`.
 - After adding themself, the owner reaches the client's summary and sees the client in their own list; before, both answer `not_found` and the client is absent.
 - No other route of this phase writes to the audit log (the source rule, and the entry count after a run of every other route's test).
 - With two organisations, `audit.data.ts` neither reads nor changes the second organisation's rows.
 
 **Test plan:**
-- Integration through `createApp`: the overview's fields and mark; each change and its entry; a refused change with no entry; the revoked-grant case on a connection already open; the matrix callers; the summary before and after the owner adds themself.
+- Integration through the server's app, `buildApp` of `app.ts`, as the `sign-in` phase's route tests do: the overview's fields and mark; each change and its entry; a refused change with no entry; the revoked-grant case on a connection already open; the matrix callers; the summary before and after the owner adds themself.
 
 ---
 
@@ -286,19 +291,22 @@ checks of `/implement`, which read both phases as they shipped.
 - `apps/web/src/layouts/signed-in-layout.tsx`, `session/guards.tsx`, `router.tsx` and their tests (modified)
 - `apps/web/src/ui/navigation-rail.tsx` and its test (new)
 - `apps/web/src/screens/clients/client-list-page.tsx` and its test (new)
-- `apps/web/src/screens/home/` tests (modified: a practitioner no longer lands there)
+- `apps/web/src/screens/home/`, `screens/second-step/` and `screens/setup/` tests (modified: a practitioner no longer lands on the `sign-in` phase's page)
+- `apps/web/test-support/fake-api.ts` (modified: the answer of `GET /clients`); `apps/web/src/styles/tokens.css`, `styles/style-sheets.test.ts` (modified: the rail's width as a token); `layouts/signed-in-layout.module.css` (modified)
+- `e2e/protected-addresses.json` (modified: the four new addresses)
 - `packages/shared/src/translations/nl.json`, `en.json` (modified)
-- `e2e/sign-in.spec.ts`, `e2e/invitation.spec.ts`, `e2e/setup-link.spec.ts`, `e2e/language.spec.ts` (modified: a practitioner ends on the client list), `e2e/look.spec.ts` (modified)
+- `e2e/sign-in.spec.ts`, `e2e/invitation.spec.ts`, `e2e/setup-link.spec.ts`, `e2e/language.spec.ts`, `e2e/first-run.spec.ts` (modified: a practitioner ends on the client list), `e2e/look.spec.ts` (modified)
+- `README.md` (modified: "Make the practice and its owner", the step that says what the owner sees once signed in)
 
 **Acceptance criteria:**
-- `/` sends a practitioner to `/clients`; a guard shows `/clients` and `/clients/:clientId` only to practitioners, and `/practitioners` and `/team-overview` only to the owner. A client still sees the `sign-in` phase's page until task 12.
+- `/` sends a practitioner to `/clients`; a guard shows `/clients` and `/clients/:clientId` only to practitioners, and `/practitioners` and `/team-overview` only to the owner. A client still sees the `sign-in` phase's page until task 12; `/clients/:clientId`, `/practitioners` and `/team-overview` show the not-found page inside the signed-in layout until tasks 13, 14 and 15 put their pages there.
 - `SignedInLayout` shows the top bar with name, settings and sign-out for everyone, and for a practitioner the rail with "clients", and for the owner also "practitioners" and "team overview"; at 390 pixels wide the rail is a bar across the top of the content.
-- The client list shows each client's name and state from `GET /clients`, links each to its summary, and shows an empty state; every text comes from the translation files in both languages.
-- The client list and the layout follow the concept on the binding elements of `cross-phase.md` (Design, Verification ground truth): text, brand colour on the primary button, the secondary button, the panel, the page heading, the top bar and the rail.
+- The client list shows each client's name and state from `GET /clients`, links each to its summary, and shows an empty state; every text comes from the translation files in both languages. The README's walk-through of the owner's first sign-in says the owner lands on the client list, in the words the page shows.
+- The client list and the layout follow the concept on the binding elements of `cross-phase.md` (Design, Verification ground truth) that these screens hold at this task: text, the secondary button (sign-out in the top bar), the panel, the page heading, the top bar and the rail. They hold no primary button yet; its brand colour is read in task 13, which adds "create a client".
   - Verification: rendered-output check — the recipe of that name in `.ndf/project/testing.md`, against `Herstelcoach-concept-v0.2.html` re-opened in Chromium at 1280 and 390 pixels wide; incidental: the rail's entries, icons and order.
 
 **Test plan:**
-- Component: the guard's choices per role; the rail's entries per role; the list's rows and empty state, with `apiRequest` faked from the shared schema.
+- Component: the guard's choices per role; the rail's entries per role; the list's rows and empty state, answered by `fakeApi`, each answer parsed with its shared schema.
 - Browser: the `sign-in` phase's specs that ended on the signed-in page end on the client list for a practitioner; `look.spec.ts` reads the binding elements at both widths. The compatibility step — clients keeping the old page — is removed by task 12.
 
 ---
@@ -311,13 +319,14 @@ checks of `/implement`, which read both phases as they shipped.
 **Files affected:**
 - `apps/web/src/screens/client-home/client-home-page.tsx` and its test (new)
 - `apps/web/src/screens/home/` (deleted); `apps/web/src/router.tsx`, `session/guards.tsx` (modified)
+- `apps/web/test-support/fake-api.ts` (modified: the answer of `GET /clients/:clientId`); `screens/sign-in/` and `screens/invitation/` tests (modified: a client's start page asks for the summary)
 - `packages/shared/src/translations/nl.json`, `en.json` (modified)
-- `e2e/client-home.spec.ts` (new); `e2e/sign-in.spec.ts`, `e2e/invitation.spec.ts` (modified: a client ends on the client home screen); `e2e/look.spec.ts` (modified)
+- `e2e/client-home.spec.ts` (new); `e2e/sign-in.spec.ts`, `e2e/invitation.spec.ts`, `e2e/settings.spec.ts`, `e2e/password-reset.spec.ts` (modified: a client ends on the client home screen); `e2e/look.spec.ts` (modified)
 
 **Acceptance criteria:**
-- `/` shows a client the client home screen: a greeting with their name, their team (name and role label, an inactive member shown as such) from `GET /clients/:id` with the id from `/me`, and links to settings and sign-out. `screens/home/` no longer exists and nothing imports it.
+- `/` shows a client the client home screen: a greeting with their name, their team (name and role label, an inactive member shown as such) from `GET /clients/:id` with the id from `/me`; the links to settings and sign-out are the top bar's, which `SignedInLayout` shows every role. `screens/home/` no longer exists and nothing imports it.
 - A client accepts an invitation from the email fake and lands on the client home screen, at phone and desktop width, in both languages, with no text equal to a translation key.
-- The client home screen follows the concept on the token elements: text, brand colour on the primary button, the secondary button, the panel and the page heading.
+- The client home screen follows the concept on the token elements it holds: text, the brand colour on the top bar, the secondary button (sign-out in the top bar), the panel and the page heading. It has no primary button.
   - Verification: rendered-output check — the recipe of that name in `.ndf/project/testing.md`, against `Herstelcoach-concept-v0.2.html` re-opened in Chromium at 1280 and 390 pixels wide; incidental: the layout.
 
 **Test plan:**
@@ -334,19 +343,22 @@ checks of `/implement`, which read both phases as they shipped.
 **Files affected:**
 - `apps/web/src/screens/clients/client-summary-page.tsx`, `create-client-form.tsx`, `team-panel.tsx` and their tests (new)
 - `apps/web/src/ui/email-not-sent.tsx` and its test (new)
-- `apps/web/src/screens/clients/client-list-page.tsx` (modified: "create a client")
+- `apps/web/src/screens/clients/client-list-page.tsx` (modified: "create a client"); `apps/web/src/router.tsx` (modified: the summary in place of task 11's placeholder); `apps/web/test-support/fake-api.ts` (modified)
 - `packages/shared/src/translations/nl.json`, `en.json` (modified)
-- `e2e/clients.spec.ts` (new)
+- `e2e/clients.spec.ts` (new); `e2e/look.spec.ts` (modified: the primary button on the client list)
 
 **Acceptance criteria:**
+- "Create a client" on the client list is a primary button that follows the concept on the brand colour, which `look.spec.ts` also reads at both widths as it reads the sign-in screen's.
+  - Verification: rendered-output check — the recipe of that name in `.ndf/project/testing.md`, against `Herstelcoach-concept-v0.2.html` re-opened in Chromium at 1280 and 390 pixels wide; binding: the primary button's brand colour alone — the element task 11's check could not read, because the client list had no primary button then.
+- A practitioner who is not, or is no longer, on a client's team and opens that client's summary is shown the `not_found` text and no summary.
 - From the client list a practitioner creates a client (name, email address, language); on success they see the new client's summary; `email_unavailable` shows its text and keeps what was typed, also when correcting an invitation's address.
 - The summary shows the client's name and state and the team; the team panel adds an active practitioner chosen from `GET /active-practitioners` that is not already a member, and removes a member; removing the last active member is not offered.
 - For an `invited` client the summary offers "send the invitation again" and "correct the address"; an answer with `emailSent: false` shows `EmailNotSent`, which sends it again.
 - A `conflict` answer shows the sending action's own text and reloads the summary; every other error shows `ErrorNotice`. Every form keeps what was typed when saving fails; every text comes from the translation files in both languages.
 
 **Test plan:**
-- Component: each form's success and failure paths, with `apiRequest` faked from the shared schemas; `EmailNotSent`'s resend; the panel's choices.
-- Browser (`clients.spec.ts`, phone and desktop width): a practitioner creates a client, adds a colleague to the team and removes them; a failing save keeps the form's text; both languages with no text equal to a key.
+- Component: each form's success and failure paths, answered by `fakeApi`, each answer parsed with its shared schema; `EmailNotSent`'s resend; the panel's choices.
+- Browser (`clients.spec.ts`, phone and desktop width): a practitioner creates a client, adds a colleague to the team and removes them, and the removed colleague then opens the client's summary and is refused — critical path 5 of `.ndf/project/testing.md` (Suite execution); `look.spec.ts` reads the primary button; a failing save keeps the form's text; both languages with no text equal to a key.
 
 ---
 
@@ -357,7 +369,7 @@ checks of `/implement`, which read both phases as they shipped.
 **Reviewers (declared):** tqg, pg, sc, sr
 **Files affected:**
 - `apps/web/src/owner/use-owner-change.ts`, `owner/reconfirm-dialog.tsx` and their tests (new)
-- `apps/web/src/screens/practitioners/` and its tests (new)
+- `apps/web/src/screens/practitioners/` and its tests (new); `apps/web/src/router.tsx` (modified: the page in place of task 11's placeholder); `apps/web/test-support/fake-api.ts` (modified)
 - `packages/shared/src/translations/nl.json`, `en.json` (modified)
 - `e2e/practitioners.spec.ts` (new)
 
@@ -379,7 +391,7 @@ checks of `/implement`, which read both phases as they shipped.
 **Class:** C2
 **Reviewers (declared):** tqg, pg
 **Files affected:**
-- `apps/web/src/screens/team-overview/` and its tests (new)
+- `apps/web/src/screens/team-overview/` and its tests (new); `apps/web/src/router.tsx` (modified: the page in place of task 11's placeholder); `apps/web/test-support/fake-api.ts` (modified)
 - `packages/shared/src/translations/nl.json`, `en.json` (modified)
 - `e2e/team-overview.spec.ts` (new)
 
@@ -389,5 +401,5 @@ checks of `/implement`, which read both phases as they shipped.
 - A `conflict` answer shows the action's own text and reloads; every text comes from the translation files in both languages; a practitioner who is not the owner opening `/team-overview` sees no page, and the server refuses the request.
 
 **Test plan:**
-- Component: rows, the mark, the add and remove choices, with `apiRequest` faked from the shared schema.
+- Component: rows, the mark, the add and remove choices, answered by `fakeApi`, each answer parsed with its shared schema.
 - Browser (`team-overview.spec.ts`, phone and desktop width): the owner opens the overview, adds themself to a client's team and opens that client from the client list; another practitioner is refused; both languages with no text equal to a key.

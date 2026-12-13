@@ -137,17 +137,17 @@ isolation and on drizzle-kit hold here; nothing below corrects them.
 
 ## Impact analysis (brownfield only)
 
-No application code exists on this branch: the skeleton was being built and sign-in was planned when this plan was written, so the files below are those their plans create, and the plan is checked against them before tasks are written.
+No application code existed on this branch when this plan was written: the skeleton was being built and sign-in was planned, so the files below were those their plans create. Both phases have shipped since, and the plan was read against their code before this phase's first task (`tasks.md`, the note above its tables).
 
 This phase changes these files of the two plans:
 - `apps/api/src/db/schema.ts` and `apps/api/src/db/migrations/` — the two tables, their policies and grants.
 - `apps/api/src/db/schema-checks.expected.ts` — the extended expected description.
 - `apps/api/src/access/authorise.ts` — the four further checks and their scopes; `apps/api/src/access/membership.data.ts` (new).
-- `apps/api/src/accounts/invitations.service.ts` — a new `inviteAccount`, used for both roles, adds reopening a withdrawn practitioner (the `sign-in` design leaves this to this phase) and calls `createInvitedAccount`; `issueNewInvitation` names its refusal of an account that is not `invited` as `conflict` and returns the recipient.
-- `apps/api/src/accounts/sessions.service.ts` (`deactivateAccount`, which becomes conditional on `active`) and `apps/api/src/accounts/second-step.service.ts` (`resetSecondStep`) — called by the new routes; the reactivation and withdrawal services, and the check that an id is a practitioner of the organisation, join the accounts module.
+- `apps/api/src/accounts/invitations.service.ts` — a new `inviteAccount`, used for both roles, adds reopening a withdrawn practitioner (the `sign-in` design leaves this to this phase) and calls `createInvitedAccount`; `issueNewInvitation` returns the recipient beside the token — its refusal of an account that is not `invited` as `conflict` is built already; `apps/api/src/accounts/host.service.ts` reads the new return.
+- `apps/api/src/accounts/sessions.service.ts` (`deactivateAccount`, which the `sign-in` phase built to refuse every state but `active`, and the owner) and `apps/api/src/accounts/second-step.service.ts` (`resetSecondStep`) — called by the new routes and not changed; the reactivation and withdrawal services, and the check that an id is a practitioner of the organisation, join the accounts module.
 - `apps/api/src/accounts/accounts.data.ts` — the practitioner list, state changes, the client account lock.
-- `apps/api/src/app.ts` — the new routes mounted.
-- `apps/api/src/http/routes.ts` — `defineRoutes` gains `ownerRead` and `ownerChange`.
+- `apps/api/src/app.ts` — the new routes mounted; `apps/api/src/app.int.test.ts` lists every registered route and changes with each mount.
+- `apps/api/src/http/routes.ts` — `defineRoutes` gains `ownerRead` and `ownerChange`; `apps/api/src/http/create-app.ts`, which makes the list of registered routes, records the owner mark.
 - `apps/api/src/accounts/account.routes.ts`, `account.service.ts` and `packages/shared/src/account.ts` — the `GET /me` answer gains the account's `id`.
 - `apps/web/src/api/api-client.ts` — used as it is; the owner-change step and the screens call it.
 - `apps/api/test-support/factories.ts`, `source-rules.ts` and the sign-in helpers — factories for memberships and audit entries; the scope rules; helpers for each caller of kinds A to D.
