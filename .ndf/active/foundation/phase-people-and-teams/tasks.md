@@ -59,9 +59,10 @@ is as that read left it (`decisions.md`, entries [2026-12-13][j] and
 
 ## Task 1: Shared schemas and the account id in `GET /me`
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
 **Class:** C3 +security
 **Reviewers (declared):** tqg, pg, sc, sr
+**Cost:** class=C3+security · reviewers=tqg,pg,sc,sr · promotions=0 · waivers=0 · dispatches=8 · runtime=12m
 **Files affected:**
 - `packages/shared/src/people.ts` and its test (new); `packages/shared/src/index.ts` (modified)
 - `packages/shared/src/account.ts` and its test (modified: `id` in `meResponseSchema`)
