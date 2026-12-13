@@ -1,5 +1,5 @@
 import type { ErrorCode, Language, MeResponse } from '@herstelcoach/shared';
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -15,6 +15,7 @@ import {
   signInAnswer,
 } from '../../../test-support/fake-api.ts';
 import { renderApp } from '../../../test-support/render-app.tsx';
+import { passwordResetDone } from './sign-in-page.tsx';
 
 const email = 'sam@example.test';
 const password = 'a password of some length';
@@ -203,4 +204,31 @@ describe('the sign-in screen', () => {
 
     expect(page.fake).toHaveBeenCalledTimes(2);
   });
+
+  it('says nothing of a changed password when opened by itself', async () => {
+    const page = await signInScreen('nl');
+
+    expect(within(page.main).queryByRole('status')).toBeNull();
+  });
+
+  it.each(['nl', 'en'] as const)(
+    'says the password was changed when a reset sent the person here, in %s, until they try to sign in',
+    async (language) => {
+      const user = userEvent.setup();
+      const fake = fakeApi(signedOutAnswer, errorOf('sign_in_failed'));
+      const { router, t } = renderApp('/forgot-password', { preferred: language });
+      await screen.findByRole('main');
+      await waitFor(() => expect(fake).toHaveBeenCalledTimes(1));
+
+      await act(() => router.navigate('/sign-in', { replace: true, state: passwordResetDone }));
+
+      const main = screen.getByRole('main');
+      expect(await within(main).findByRole('status')).toHaveTextContent(t('signIn.passwordReset'));
+      await user.type(within(main).getByLabelText(t('signIn.email')), email);
+      await user.type(within(main).getByLabelText(t('signIn.password')), password);
+      await user.click(within(main).getByRole('button', { name: t('signIn.submit') }));
+      expect(await within(main).findByRole('alert')).toHaveTextContent(t('errors.sign_in_failed'));
+      expect(within(main).queryByRole('status')).toBeNull();
+    },
+  );
 });

@@ -1,9 +1,11 @@
 import { screen, within } from '@testing-library/react';
+import { isValidElement } from 'react';
 import type { RouteObject } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeApi, signedOutAnswer } from '../test-support/fake-api.ts';
 import { renderApp } from '../test-support/render-app.tsx';
 import { routes } from './router.tsx';
+import { RequireSession, type SettledStatus } from './session/guards.tsx';
 
 const thrownMessage = 'A thrown error’s own message';
 
@@ -36,7 +38,66 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+/** Each page of the table, by its address, with the status its guard asks for, or none. */
+function addressesOf(
+  table: RouteObject[],
+  guard: SettledStatus | null = null,
+): Array<[string, SettledStatus | null]> {
+  return table.flatMap((route): Array<[string, SettledStatus | null]> => {
+    const element = isValidElement<{ status: SettledStatus }>(route.element) ? route.element : null;
+    const inner = element?.type === RequireSession ? element.props.status : guard;
+    if (route.index === true) {
+      return [['/', inner]];
+    }
+    if (route.path !== undefined) {
+      return [[`/${route.path}`, inner]];
+    }
+    return addressesOf(route.children ?? [], inner);
+  });
+}
+
+// The addresses the browser tests open, signed out, to see each send the person to sign in
+// (`e2e/settings.spec.ts`); a page added under a guard for a session joins both lists.
+const protectedAddresses = ['/', '/settings', '/setup', '/sign-in/code'];
+
 describe('the route table', () => {
+  it('has exactly these addresses under a guard for a session, and every other page open without one', () => {
+    const addresses = addressesOf(routes);
+
+    expect(
+      addresses
+        .filter(([, guard]) => guard !== null && guard !== 'signed-out')
+        .map(([address]) => address)
+        .sort(),
+    ).toEqual(protectedAddresses);
+    expect(
+      addresses
+        .filter(([, guard]) => guard === null || guard === 'signed-out')
+        .map(([address]) => address)
+        .sort(),
+    ).toEqual([
+      '/*',
+      '/forgot-password',
+      '/invitation',
+      '/reset-password',
+      '/setup-link',
+      '/sign-in',
+    ]);
+  });
+
+  it.each(protectedAddresses)(
+    'sends a person who is not signed in from %s to sign in',
+    async (address) => {
+      const { router, t } = renderApp(address);
+
+      // The signed-in pages have a layout of their own, so the page's main region is replaced.
+      expect(
+        await screen.findByRole('heading', { level: 1, name: t('signIn.heading') }),
+      ).toBeVisible();
+      expect(router.state.location.pathname).toBe('/sign-in');
+    },
+  );
+
   it.each([
     ['its loader', { path: 'throws', loader: throwingPage, element: null }],
     ['its rendering', { path: 'throws', Component: throwingPage }],

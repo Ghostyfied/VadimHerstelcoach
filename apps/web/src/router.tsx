@@ -4,7 +4,10 @@ import { SignedInLayout } from './layouts/signed-in-layout.tsx';
 import { HomePage } from './screens/home/home-page.tsx';
 import { InvitationPage } from './screens/invitation/invitation-page.tsx';
 import { NotFoundPage } from './screens/not-found/not-found-page.tsx';
+import { ForgotPasswordPage } from './screens/password-reset/forgot-password-page.tsx';
+import { ResetPasswordPage } from './screens/password-reset/reset-password-page.tsx';
 import { SecondStepPage } from './screens/second-step/second-step-page.tsx';
+import { SettingsPage } from './screens/settings/settings-page.tsx';
 import { SetupPage } from './screens/setup/setup-page.tsx';
 import { SetupLinkPage } from './screens/setup-link/setup-link-page.tsx';
 import { SignInPage } from './screens/sign-in/sign-in-page.tsx';
@@ -14,7 +17,7 @@ import { ErrorNotice } from './ui/error-notice.tsx';
 // Each layout holds a route without a path or element: an error in any of its pages is shown
 // inside it. The guards are layout routes too, inside the layout's main region. The pages an
 // email's link opens are under no guard: a guard would send a signed-in person elsewhere, and the
-// link in the address would be lost.
+// link in the address would be lost. Asking for a reset link is open to anyone.
 export const routes: RouteObject[] = [
   {
     element: <PublicLayout />,
@@ -36,6 +39,8 @@ export const routes: RouteObject[] = [
           },
           { path: 'invitation', element: <InvitationPage /> },
           { path: 'setup-link', element: <SetupLinkPage /> },
+          { path: 'reset-password', element: <ResetPasswordPage /> },
+          { path: 'forgot-password', element: <ForgotPasswordPage /> },
           { path: '*', element: <NotFoundPage /> },
         ],
       },
@@ -49,7 +54,10 @@ export const routes: RouteObject[] = [
         children: [
           {
             element: <RequireSession status="full" />,
-            children: [{ index: true, element: <HomePage /> }],
+            children: [
+              { index: true, element: <HomePage /> },
+              { path: 'settings', element: <SettingsPage /> },
+            ],
           },
         ],
       },

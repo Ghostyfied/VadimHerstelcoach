@@ -19,7 +19,8 @@
     "password": "Wachtwoord",
     "submit": "Inloggen",
     "forgotPassword": "Wachtwoord vergeten?",
-    "setupLinkSent": "Je wachtwoord klopt. Voordat je verder kunt, stel je de tweede stap in. We hebben je daarvoor een e-mail met een link gestuurd; die werkt één keer, een uur lang. Geen e-mail gekregen? Log over 5 minuten opnieuw in voor een nieuwe link."
+    "setupLinkSent": "Je wachtwoord klopt. Voordat je verder kunt, stel je de tweede stap in. We hebben je daarvoor een e-mail met een link gestuurd; die werkt één keer, een uur lang. Geen e-mail gekregen? Log over 5 minuten opnieuw in voor een nieuwe link.",
+    "passwordReset": "Je wachtwoord is gewijzigd en je bent overal uitgelogd. Log in met je nieuwe wachtwoord."
   },
   "secondStep": {
     "heading": "Tweede stap",
@@ -77,6 +78,33 @@
     "codesHeading": "Je herstelcodes",
     "codesHelp": "Elke code werkt één keer, voor als je je authenticator-app niet kunt gebruiken. Schrijf ze op of bewaar ze nu op een veilige plek: ze worden niet nog eens getoond.",
     "saved": "Ik heb ze bewaard"
+  },
+  "forgotPassword": {
+    "heading": "Wachtwoord vergeten",
+    "help": "Vul het e-mailadres van je account in. We sturen je een e-mail met een link om een nieuw wachtwoord te kiezen.",
+    "email": "E-mailadres",
+    "submit": "Link versturen",
+    "sent": "Als dit e-mailadres bij een account hoort, hebben we er een e-mail naartoe gestuurd met een link om een nieuw wachtwoord te kiezen. Kijk in je mailbox: de link werkt één keer, een uur lang. Opnieuw vragen binnen 5 minuten stuurt geen nieuwe e-mail.",
+    "toSignIn": "Terug naar inloggen"
+  },
+  "resetPassword": {
+    "heading": "Kies een nieuw wachtwoord",
+    "password": "Nieuw wachtwoord",
+    "submit": "Wachtwoord opslaan",
+    "newLink": "Vraag een nieuwe link aan"
+  },
+  "settings": {
+    "heading": "Instellingen",
+    "toHome": "Terug naar de startpagina",
+    "language": "Taal",
+    "languageSubmit": "Taal opslaan",
+    "languageSaved": "Je taal is opgeslagen.",
+    "password": "Wachtwoord wijzigen",
+    "currentPassword": "Huidig wachtwoord",
+    "newPassword": "Nieuw wachtwoord",
+    "passwordSubmit": "Nieuw wachtwoord opslaan",
+    "passwordChanged": "Je wachtwoord is gewijzigd. Hier blijf je ingelogd; overal elders ben je uitgelogd.",
+    "passwordNotChecked": "Je wachtwoord is niet gecontroleerd: er liep al een andere wijziging, of de server had het te druk. Probeer het opnieuw."
   },
   "errors": {
     "not_signed_in": "Je bent niet ingelogd.",

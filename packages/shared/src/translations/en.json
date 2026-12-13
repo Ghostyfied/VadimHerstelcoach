@@ -19,7 +19,8 @@
     "password": "Password",
     "submit": "Sign in",
     "forgotPassword": "Forgot your password?",
-    "setupLinkSent": "Your password is correct. Before you can continue, set up the second step. We have sent you an email with a link for that; it works once, for one hour. No email? Sign in again in 5 minutes for a new link."
+    "setupLinkSent": "Your password is correct. Before you can continue, set up the second step. We have sent you an email with a link for that; it works once, for one hour. No email? Sign in again in 5 minutes for a new link.",
+    "passwordReset": "Your password has been changed, and you have been signed out everywhere. Sign in with your new password."
   },
   "secondStep": {
     "heading": "Second step",
@@ -77,6 +78,33 @@
     "codesHeading": "Your recovery codes",
     "codesHelp": "Each code works once, for when you cannot use your authenticator app. Write them down or store them somewhere safe now: they are not shown again.",
     "saved": "I have saved them"
+  },
+  "forgotPassword": {
+    "heading": "Forgot your password",
+    "help": "Enter the email address of your account. We will send you an email with a link to choose a new password.",
+    "email": "Email address",
+    "submit": "Send link",
+    "sent": "If this email address belongs to an account, we have sent it an email with a link to choose a new password. Look in your mailbox: the link works once, for one hour. Asking again within 5 minutes sends no new email.",
+    "toSignIn": "Back to sign in"
+  },
+  "resetPassword": {
+    "heading": "Choose a new password",
+    "password": "New password",
+    "submit": "Save password",
+    "newLink": "Ask for a new link"
+  },
+  "settings": {
+    "heading": "Settings",
+    "toHome": "Back to the start page",
+    "language": "Language",
+    "languageSubmit": "Save language",
+    "languageSaved": "Your language has been saved.",
+    "password": "Change password",
+    "currentPassword": "Current password",
+    "newPassword": "New password",
+    "passwordSubmit": "Save new password",
+    "passwordChanged": "Your password has been changed. You stay signed in here; everywhere else you have been signed out.",
+    "passwordNotChecked": "Your password was not checked: another change was under way, or the server was busy. Please try again."
   },
   "errors": {
     "not_signed_in": "You are not signed in.",
