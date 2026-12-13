@@ -23,6 +23,7 @@ import {
   mayNameMakeActor,
   mayNameMintOrganisationRef,
   mayNameOpenHostContext,
+  mayNameOwnerChecks,
   mayNotReadTheDatabaseClock,
   mayReachPasswordHashing,
   organisationRefFile,
@@ -164,6 +165,7 @@ describe('the source rules, on the files under apps/api/src', () => {
     scopeFile,
     ...mayMakeAScope,
     ...mayNameIsActiveMember,
+    ...mayNameOwnerChecks,
   ];
 
   it.each(pathsNamed)('reads %s, which a rule names', (path) => {
@@ -1262,7 +1264,7 @@ describe('findSourceViolations, on making a scope or casting to one (rule 16)', 
     const text = [
       "import { type OwnerScope, isOwnerScope } from '../access/authorise.ts';",
       'function list(ctx: OrganisationContext, scope: PractitionerScope): Promise<ClientScope[]> {}',
-      'const scope: OwnerChangeScope = authorise.ownerChange(actor, clock);',
+      'const scope: OwnerChangeScope = scopes.change;',
       'if (isClientTeamScope(value)) {',
       'const fields = input as OwnerScopeFields;',
       'const many = new OwnerScopes();',
@@ -1322,6 +1324,85 @@ describe('findSourceViolations, on asking whether someone is an active member (r
     expect(rulesBroken(file('people/teams.service.ts', 'function isActiveMembers() {}'))).toEqual(
       [],
     );
+  });
+});
+
+describe('findSourceViolations, on naming the owner checks (rule 19)', () => {
+  it('lets the files of access, the route helper and the account routes name authorise.owner and authorise.ownerChange, and no other file', () => {
+    expect(mayNameOwnerChecks).toEqual(['access/', 'http/routes.ts', 'accounts/account.routes.ts']);
+  });
+
+  it('finds access/authorise.ts giving owner and ownerChange, which the rule is about', () => {
+    const text = readFileSync(
+      join(repositoryRoot, 'apps', 'api', 'src', 'access', 'authorise.ts'),
+      'utf8',
+    );
+
+    expect(text).toMatch(/\n {2}owner\(actor: Actor\)/);
+    expect(text).toMatch(/\n {2}ownerChange\(actor: Actor, clock: Clock\)/);
+  });
+
+  const namings = [
+    ['called', 'const owner = authorise.owner(actor);'],
+    ['called, for a change', 'const scope = authorise.ownerChange(actor, clock);'],
+    ['called across a line', 'const scope = authorise\n  .ownerChange(actor, clock);'],
+    ['through an optional chain', 'const scope = authorise?.owner(actor);'],
+    ['reached through a namespace', 'const scope = access.authorise.ownerChange(actor, clock);'],
+    ['taken without a call', 'const check = authorise.owner;'],
+    ['by a quoted key', "const scope = authorise['owner'](actor);"],
+    ['by a double-quoted key', 'const scope = authorise["ownerChange"](actor, clock);'],
+    ['by a template key', 'const scope = authorise[`ownerChange`](actor, clock);'],
+    ['by a key through an optional chain', "const scope = authorise?.['owner'](actor);"],
+    ['taken out by destructuring', 'const { owner } = authorise;'],
+    ['taken out under another name', 'const { ownerChange: check } = authorise;'],
+    ['taken out beside another', 'const {\n  practitioner,\n  owner,\n} = authorise;'],
+    [
+      'hidden by importing authorise under another name',
+      "import { authorise as access } from '../access/authorise.ts';",
+    ],
+  ] as const;
+
+  it.each(namings)('reports the owner check %s outside those files', (_how, text) => {
+    for (const path of [
+      'http/create-app.ts',
+      'http/session.ts',
+      'people/practitioners.routes.ts',
+      'people/practitioners.service.ts',
+      'accounts/second-step.service.ts',
+      'app.ts',
+    ]) {
+      expect(rulesBroken(file(path, text)), `${path}: ${text}`).toEqual([19]);
+    }
+  });
+
+  it.each(namings)('reports nothing for the owner check %s in those files', (_how, text) => {
+    for (const path of [
+      'access/authorise.ts',
+      'access/membership.data.ts',
+      'http/routes.ts',
+      'accounts/account.routes.ts',
+    ]) {
+      expect(rulesBroken(file(path, text)), `${path}: ${text}`).toEqual([]);
+    }
+  });
+
+  it('reports nothing for the other checks, a longer name, a scope or its check, or a team target', () => {
+    const text = [
+      "import { authorise, isOwnerScope } from '../access/authorise.ts';",
+      'const scope = authorise.practitioner(actor);',
+      'const reach = await authorise.client(ctx, actor, clientId);',
+      'const team = await authorise.clientAsPractitioner(ctx, actor, clientId);',
+      'const many = authorise.owners;',
+      'const later = authorise.ownerChanges;',
+      'const done = authorised.owner;',
+      'const again = reauthorise.owner(actor);',
+      'if (isOwnerScope(value)) {}',
+      'function change(ctx: OrganisationContext, owner: OwnerChangeScope): void {}',
+      'const target = { owner: scope, clientId };',
+      'const { owner, clientId } = target;',
+    ].join('\n');
+
+    expect(rulesBroken(file('people/teams.service.ts', text))).toEqual([]);
   });
 });
 
@@ -1466,6 +1547,7 @@ describe('findSourceViolations, on test files', () => {
     ['a scope class constructed (rule 16)', 'Reflect.construct(OwnerScope, [owner]);'],
     ['a scope class prototype (rule 16)', 'Object.create(ClientTeamScope.prototype);'],
     ['isActiveMember (rule 17)', 'await isActiveMember(ctx, practitioner.id, client.id);'],
+    ['authorise.ownerChange (rule 19)', 'const scope = authorise.ownerChange(actor, clock);'],
     ['the database driver as a value (rule 18)', importing('pg')],
     ['the query builder on pg as a value (rule 18)', importing('drizzle-orm/node-postgres')],
   ])('reports nothing for %s', (_what, text) => {

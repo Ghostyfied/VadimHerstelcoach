@@ -102,7 +102,7 @@ function gated(
  * The Hono app with the request id, `no-store` on every answer, the request log, the body limit,
  * the cross-site request check, session resolution, every route set mounted under `/api` behind
  * its gate, and the one place errors and unmatched requests are answered; and the list of
- * registered routes.
+ * registered routes, an owner route marked with what it is for.
  */
 export function createApp(deps: AppDependencies): {
   app: Hono<AppEnv>;
@@ -111,10 +111,11 @@ export function createApp(deps: AppDependencies): {
   const { routeSets, ...routeDeps } = deps;
   const { config, log } = routeDeps;
   const definitions: RouteDefinition[] = routeSets.flatMap((set) => set.routes);
-  const routes: RegisteredRoute[] = definitions.map(({ method, path, kind }) => ({
-    method,
-    path: `${apiPrefix}${path}`,
-    kind,
+  const routes: RegisteredRoute[] = definitions.map((route) => ({
+    method: route.method,
+    path: `${apiPrefix}${route.path}`,
+    kind: route.kind,
+    ...('owner' in route ? { owner: route.owner } : {}),
   }));
 
   const app = new Hono<AppEnv>();

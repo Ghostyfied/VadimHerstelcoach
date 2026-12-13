@@ -82,6 +82,9 @@ export const scopeClasses = [
 export const mayMakeAScope = ['access/'];
 // The membership check is asked by authorise alone, and written in the file that holds it.
 export const mayNameIsActiveMember = ['access/authorise.ts', 'access/membership.data.ts'];
+// The owner checks are named where they are made, the route helper that puts them before an owner
+// route's handler, and the re-confirmation route, which checks the owner itself.
+export const mayNameOwnerChecks = ['access/', 'http/routes.ts', 'accounts/account.routes.ts'];
 // A library that can make a database pool, and where it may be imported as a value: a statement
 // that begins `import type` is the one import that is not a value import.
 export const databaseLibraries = [
@@ -143,6 +146,18 @@ const scopeCastPattern = new RegExp(
   'g',
 );
 const isActiveMemberPattern = /\bisActiveMember\b/g;
+// An owner check named as a member of authorise — after a dot or an optional chain, or as a quoted
+// key —, taken out of it by destructuring, or authorise under another name, which would hide the rest.
+const ownerCheck = String.raw`owner(?:Change)?(?![\w$])`;
+const ownerCheckPattern = new RegExp(
+  [
+    String.raw`\bauthorise\s*\??\.\s*${ownerCheck}`,
+    String.raw`\bauthorise\s*(?:\?\.\s*)?\[\s*(['"\`])owner(?:Change)?\1\s*\]`,
+    String.raw`\{[^{}]*(?<![\w$])${ownerCheck}[^{}]*\}\s*=\s*authorise\b`,
+    String.raw`(?<![\w$.])authorise\s+as\b`,
+  ].join('|'),
+  'g',
+);
 // Where an import or export statement may begin, and the one beginning that imports types alone:
 // `import type`, unless `type` is the name of a default import.
 const statementStartPattern = /(?<![\w$.])(?:import|export)(?![\w$])/g;
@@ -230,6 +245,7 @@ function violationsIn(file: SourceFile, errorClasses: readonly string[]): Source
     checkWords(file.text, scopeMakingPattern, path, mayMakeAScope, 16, report);
     checkWords(file.text, scopeCastPattern, path, [], 16, report);
     checkWords(file.text, isActiveMemberPattern, path, mayNameIsActiveMember, 17, report);
+    checkWords(file.text, ownerCheckPattern, path, mayNameOwnerChecks, 19, report);
     checkDatabaseLibraries(file.text, path, imports, report);
     if (isUnder(path, mayNotReadTheDatabaseClock)) {
       for (const match of file.text.matchAll(databaseClockPattern)) {

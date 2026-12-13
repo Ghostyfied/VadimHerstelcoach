@@ -502,6 +502,29 @@ describe('createApp — registered routes', () => {
     expect((await app.request('/things')).status).toBe(404);
   });
 
+  it('marks an owner route in the list with what it is for, and gives no other route the mark', () => {
+    const handler = (): Response => new Response('');
+    const routes = defineRoutes()
+      .full('GET', '/me', handler)
+      .ownerRead('GET', '/practitioners', handler)
+      .ownerChange('POST', '/practitioners', handler)
+      .ownerChange('DELETE', '/practitioners/:id', handler)
+      .public('GET', '/health', handler);
+
+    const built = build([routes]);
+
+    expect(built.routes).toStrictEqual([
+      { method: 'GET', path: '/api/me', kind: 'full' },
+      { method: 'GET', path: '/api/practitioners', kind: 'full', owner: 'read' },
+      { method: 'POST', path: '/api/practitioners', kind: 'full', owner: 'change' },
+      { method: 'DELETE', path: '/api/practitioners/:id', kind: 'full', owner: 'change' },
+      { method: 'GET', path: '/api/health', kind: 'public' },
+    ]);
+    expect(routesHonoReports(built.app)).toEqual(
+      built.routes.map(({ method, path }) => ({ method, path })),
+    );
+  });
+
   it('gives a handler the dependencies it was made with — each part the same object, the settings a frozen copy — and no route sets', async () => {
     let received: RouteDependencies | undefined;
     const routes = defineRoutes().public('GET', '/things', (c, deps) => {
