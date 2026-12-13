@@ -397,8 +397,9 @@ What it does depends on whether the owner has set a password yet.
   ```
 
   The owner then signs in with their password, and the sign-in screen says that
-  an email with a link to set up the second step was sent. That link can take up
-  to 5 minutes, as the first line says. Opening it and pressing "Continue" leads
+  an email with a link to set up the second step was sent. If no email arrives,
+  one was made in the last 5 minutes, as the first line says: sign in again
+  after that. Opening the link and pressing "Continue" leads
   through steps 2 to 4 of
   [Make the practice and its owner](#make-the-practice-and-its-owner).
 
