@@ -547,11 +547,15 @@ run all of it.
 
 ## Task 21: Forgotten password and settings screens
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
+**Cost:** class=C3+security · reviewers=tqg,pg,sc,sr · promotions=1 · waivers=0 · dispatches=10 · runtime=n/a
 **Class:** C3
 **Reviewers (declared):** tqg, pg, sc
 **Files affected:**
 - `apps/web/src/screens/password-reset/`, `screens/settings/` and their tests (new)
+- `apps/web/src/ui/new-password-field.tsx` with its style sheet and test (new: the field for a new password, its rule and the rule's refusal), `ui/error-notice.tsx` (modified: `Notice`), and `screens/invitation/invitation-page.tsx` (modified: it uses the shared field)
+- `apps/web/src/screens/sign-in/sign-in-page.tsx` and its test (modified: the message after a reset); `apps/web/src/router.test.tsx` (modified: the pages under a guard for a session, against the one list)
+- `e2e/protected-addresses.json` (new: the addresses that need a session); `e2e/fixtures.ts`, `e2e/invitation.spec.ts`, `e2e/sign-in.spec.ts`, `e2e/setup-link.spec.ts` (modified: a shared constant; a code that is not accepted keeps what was typed)
 - `apps/web/src/router.tsx`, the two translation files (modified)
 - `e2e/password-reset.spec.ts`, `e2e/settings.spec.ts` (new)
 
