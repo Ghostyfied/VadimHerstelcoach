@@ -4,6 +4,8 @@ import { alias } from 'drizzle-orm/pg-core';
 import type { OrganisationContext } from '../db/database.ts';
 import { accounts, teamMemberships } from '../db/schema.ts';
 import { isAccountId } from './access.rules.ts';
+// A circular import, on purpose: `authorise.ts` imports `isActiveMember` from this file. It holds
+// only while each file uses the other's exports inside functions, never while the module loads.
 import {
   type ClientScope,
   type ClientTeamScope,
