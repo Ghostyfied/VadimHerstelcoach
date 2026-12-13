@@ -1,5 +1,15 @@
 <!-- Open questions that a decision resolved, moved here from open-questions.md. Newest first. -->
 
+## [OPEN] Four places where the README leaves its reader guessing [affects: phase-sign-in, phase-hosting]
+
+**Author:** /implement (ghosty session)
+From the fresh-checkout check at the close of the `skeleton` phase, 2026-12-10, which passed; none of the four made a step fail. For the next task that edits the README; the `skeleton` phase has no task left to do it in. That task is Task 22 of `sign-in`, whose criteria do not hold these four; adding them changes an acceptance criterion, so it is put to the owner when that task opens.
+- "Run the checks" says `pnpm e2e` fails when another program holds port 3100 or 4173, and does not point to the remedy, which is in "Move the server's ports", after "Start the app". A reader on a machine where port 3100 is taken meets the failure before the remedy.
+- "Start the app" says the server starts on `127.0.0.1:3000` and does not name `PORT` in `.env`; "Configure the server" speaks only of the port in `DATABASE_URL`.
+- `pnpm install --frozen-lockfile` prints a warning that the build scripts of three `esbuild` versions were ignored and suggests `pnpm approve-builds`. Every later step passed without them; the README does not say the warning can be left.
+- Stopping `pnpm dev` with Ctrl+C prints `ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL` and `ELIFECYCLE Command failed`; the README does not say that this is how it stops.
+**Resolved by:** [2026-12-13][f] — K2 correction: `phase-sign-in/tasks.md` — Task 22 also settles the four places where the README left its reader guessing
+
 ## [OPEN] How the browser tests of `sign-in` get their accounts and a database state of their own [affects: phase-sign-in]
 
 **Author:** /implement (ghosty session)

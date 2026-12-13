@@ -1,14 +1,5 @@
 <!-- Append new entries at top. Newest first. -->
 
-## [OPEN] Four places where the README leaves its reader guessing [affects: phase-sign-in, phase-hosting]
-
-**Author:** /implement (ghosty session)
-From the fresh-checkout check at the close of the `skeleton` phase, 2026-12-10, which passed; none of the four made a step fail. For the next task that edits the README; the `skeleton` phase has no task left to do it in. That task is Task 22 of `sign-in`, whose criteria do not hold these four; adding them changes an acceptance criterion, so it is put to the owner when that task opens.
-- "Run the checks" says `pnpm e2e` fails when another program holds port 3100 or 4173, and does not point to the remedy, which is in "Move the server's ports", after "Start the app". A reader on a machine where port 3100 is taken meets the failure before the remedy.
-- "Start the app" says the server starts on `127.0.0.1:3000` and does not name `PORT` in `.env`; "Configure the server" speaks only of the port in `DATABASE_URL`.
-- `pnpm install --frozen-lockfile` prints a warning that the build scripts of three `esbuild` versions were ignored and suggests `pnpm approve-builds`. Every later step passed without them; the README does not say the warning can be left.
-- Stopping `pnpm dev` with Ctrl+C prints `ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL` and `ELIFECYCLE Command failed`; the README does not say that this is how it stops.
-
 ## [OPEN] Nothing stops a module outside `db` from making a database pool of its own [affects: phase-sign-in, phase-people-and-teams]
 
 **Author:** /implement (ghosty session)
@@ -98,6 +89,7 @@ The feature sends invitations and password resets through a mail server set in t
 
 ## Parked findings (planning-quality)
 
+- [2026-12-13] MEDIUM — Task 22's first criterion has "every command in it is run once in this session as written", and the README holds commands no agent may run: those that need `sudo` or the superuser's address, the copy of `.env.example` to `.env`, and the reset of the local roles (decisions.md, entries [2026-12-10][k] and [2026-12-11][a]); how the README's commands are tried is put to the owner before Task 22 closes (.ndf/active/foundation/phase-sign-in/tasks.md, Task 22)
 - [2026-12-06] MEDIUM — The Research findings do not say whether the dump-and-restore probe ran with or without FORCE ROW LEVEL SECURITY, nor that choosing FORCE would break testing.md's premise that factories insert through the owner role and the SECURITY DEFINER identity lookups (cross-phase.md (Spec), Research findings, "Isolation in the database" and "Project structure"; .ndf/project/testing.md, Test data conventions and Test infrastructure setup; .ndf/active/foundation/phase-hosting/tasks.md, Task 4)
 - [2026-12-06] LOW — In the better-auth finding, the global session lifetime is not labelled against requirement 14, the fixed database handle not against Key rule 1 or requirement 28, the invitation limitation not against requirements 5 and 7, and the second bullet names no module (cross-phase.md (Spec), Research findings, "Sign-in building blocks")
 - [2026-12-06] LOW — The Containers and Capacitor lines of the Research findings name no documentation page; the PostgreSQL logging line bears on Key rule 5 (cross-phase.md (Spec), Research findings, "What the documentation says")

@@ -1,5 +1,14 @@
 <!-- Append new entries at top. Newest first. -->
 
+## [2026-12-13][f] — K2 correction: `phase-sign-in/tasks.md` — Task 22 also settles the four places where the README left its reader guessing [affects: phase-sign-in]
+
+**Author:** ghosty
+**Decision.** The open question "Four places where the README leaves its reader guessing", written at the close of the `skeleton` phase for the next task that edits the README, was put to the owner as Task 22 opened, as that question says. The owner ruled that Task 22 fixes the four (option A of two; the other was to leave them on the list for a later phase). Task 22 gains one acceptance criterion: where the README says that `pnpm e2e` fails when another program holds the port of the browser tests' server or of the web app's preview, it points to the remedy; where it starts the app, it names `PORT` in `.env`; at the install step it says that the warning about build scripts that were not run can be left; and it says that stopping `pnpm dev` with Ctrl+C prints two lines that look like errors, `ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL` and `ELIFECYCLE Command failed`, and are how it stops.
+**Rationale.** None of the four made a step of the fresh-checkout check fail, but each leaves a first reader to guess, and two of them are what a reader meets on a machine where other software holds the ports the README assumes — the owner's own machine among them. Task 22 is the next task that edits the README. Adding to a task's acceptance criteria changes what the task promises, which is the owner's to decide.
+**Alternatives considered.** Leaving the four on the list of open questions for the `hosting` phase, whose Task 8 also edits the README.
+**Impact.** `phase-sign-in/tasks.md` (Task 22, one criterion more); `phase-sign-in/spec.md` (Impact analysis, the README's line); the question moved to `open-questions-resolved.md`. No other phase's plan names any of the four; the `hosting` phase's README work (the local stack's commands and ports) is beside them.
+**Open questions created.** none.
+
 ## [2026-12-13][e] — Task 21 of sign-in: asking for a reset link, setting a new password from it, and the settings screen [affects: phase-sign-in, phase-people-and-teams]
 
 **Author:** task-implementer and /implement (ghosty session)

@@ -579,6 +579,7 @@ run all of it.
 
 **Acceptance criteria:**
 - The README says where development emails land (`MAIL_OUTBOX`), how to run `pnpm cli setup` and `pnpm cli owner-recovery` with their options, and what the new settings and `APP_ENV` are for; every command in it is run once in this session as written.
+- The README settles the four places where it left its reader guessing (`decisions.md`, entry [2026-12-13][f]): where it says that `pnpm e2e` fails when another program holds the port of the browser tests' server or of the web app's preview, it points to the remedy; where it starts the app, it names `PORT` in `.env` as what moves the server's port; at the install step it says that the warning about build scripts that were not run can be left; and it says that stopping `pnpm dev` with Ctrl+C prints two lines that look like errors, `ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL` and `ELIFECYCLE Command failed`, and are how it stops.
 
 **Test plan:**
 - No code. The planning-quality gate reads the README's pointers.
