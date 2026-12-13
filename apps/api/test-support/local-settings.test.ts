@@ -16,6 +16,7 @@ import {
   E2E_APP_ENV,
   E2E_DATABASE,
   E2E_OUTBOX,
+  E2E_WEB_ORIGIN,
   e2eApiPort,
   LOCAL_ADDRESS_HASH_KEY,
   LOCAL_PASSWORD,
@@ -124,6 +125,10 @@ describe('the local names', () => {
     expect(E2E_APP_ENV).toBe('test');
   });
 
+  it('open the web app of the browser tests at port 4173 on localhost', () => {
+    expect(E2E_WEB_ORIGIN).toBe('http://localhost:4173');
+  });
+
   it("keep the development outbox in the server's own folder and the browser tests' outbox in e2e", () => {
     expect(DEV_OUTBOX).toBe('.outbox');
     expect(E2E_OUTBOX).toBe(join(import.meta.dirname, '..', '..', '..', 'e2e', '.outbox'));
@@ -140,12 +145,13 @@ describe('the local names', () => {
     others.push(
       join(browserTests, 'playwright.config.ts'),
       join(browserTests, 'prepare-database.ts'),
+      join(browserTests, 'run-cli.ts'),
     );
 
     expect(others.length).toBeGreaterThan(2);
     for (const path of others) {
       const text = readFileSync(path, 'utf8');
-      expect(text, path).not.toMatch(/herstelcoach_|5432|3100|127\.0\.0\.1|\.outbox/);
+      expect(text, path).not.toMatch(/herstelcoach_|5432|3100|4173|127\.0\.0\.1|\.outbox/);
       expect(text, path).not.toContain(LOCAL_DEVELOPMENT_PASSWORD);
       expect(text, path).not.toContain(DEVELOPMENT_SECOND_STEP_KEY);
       expect(text, path).not.toContain(DEVELOPMENT_ADDRESS_HASH_KEY);

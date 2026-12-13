@@ -35,6 +35,47 @@
   "home": {
     "greeting": "Hello {{name}}"
   },
+  "languages": {
+    "nl": "Dutch",
+    "en": "English"
+  },
+  "links": {
+    "missing": "This page opens from a link in an email. Open the link in the email again.",
+    "retry": "Try again",
+    "toSignIn": "To sign in"
+  },
+  "newPassword": {
+    "rule": "Choose a password of {{min}} to {{max}} characters. A long sentence is easy to remember.",
+    "wrongLength": "The password must be {{min}} to {{max}} characters long."
+  },
+  "invitation": {
+    "heading": "Your invitation",
+    "checking": "Checking the link…",
+    "greeting": "Welcome, {{name}}. Choose a password to get started.",
+    "language": "Language of your account: {{language}}",
+    "password": "Choose a password",
+    "submit": "Save password"
+  },
+  "setupLink": {
+    "heading": "Set up the second step",
+    "help": "Press the button to continue setting up the second step. The link works once.",
+    "submit": "Continue"
+  },
+  "setup": {
+    "heading": "Set up the second step",
+    "starting": "Making your key…",
+    "scanHelp": "Scan this code with an authenticator app on your phone, or type the key below into it. Then enter the code the app shows.",
+    "scanLabel": "Code to scan with your authenticator app",
+    "scanFailed": "The code to scan cannot be shown. Type the key into your authenticator app instead.",
+    "key": "Key",
+    "code": "Code from the app",
+    "submit": "Confirm",
+    "cancel": "Cancel",
+    "retry": "Try again",
+    "codesHeading": "Your recovery codes",
+    "codesHelp": "Each code works once, for when you cannot use your authenticator app. Write them down or store them somewhere safe now: they are not shown again.",
+    "saved": "I have saved them"
+  },
   "errors": {
     "not_signed_in": "You are not signed in.",
     "not_found": "This could not be found.",

@@ -76,6 +76,21 @@ export function translationKeys(): string[] {
   return keys;
 }
 
+/** Every line of visible text on the page, the buttons' and the title included. */
+async function visibleTexts(page: Page): Promise<string[]> {
+  // biome-ignore lint/performance/useDomNodeTextContent: the rendered, visible text is what is checked.
+  const lines = await page.locator('body').innerText();
+  return [await page.title(), ...lines.split('\n')].map((line) => line.trim());
+}
+
+/** Fails when a line of visible text on the page is a translation key: a text that is missing. */
+export async function expectNoTranslationKey(page: Page): Promise<void> {
+  const texts = await visibleTexts(page);
+  expect(texts.filter((line) => line !== '').length).toBeGreaterThan(2);
+  const keys = new Set(translationKeys());
+  expect(texts.filter((line) => keys.has(line))).toEqual([]);
+}
+
 /** The password of every account the browser tests make. */
 export const PASSWORD = 'een wachtwoord alleen voor de browsertests';
 
@@ -125,6 +140,34 @@ export async function signIn(
 export async function giveCode(page: Page, language: Language): Promise<void> {
   await page.getByLabel(textIn(language, 'secondStep.code'), { exact: true }).fill(currentCode());
   await page.getByRole('button', { name: textIn(language, 'secondStep.submit') }).click();
+}
+
+/**
+ * On the setup screen, which the page shows in `language`: reads the key the screen shows, gives
+ * the code an authenticator app holding it shows now, and returns the recovery codes the screen
+ * then shows, as shown.
+ */
+export async function setUpSecondStep(page: Page, language: Language): Promise<string[]> {
+  const key = page.getByRole('figure', { name: textIn(language, 'setup.key') }).locator('code');
+  const secret = ((await key.textContent()) ?? '').replaceAll(' ', '');
+  await page
+    .getByLabel(textIn(language, 'setup.code'), { exact: true })
+    .fill(codeFor(secret, new Date()));
+  await page.getByRole('button', { name: textIn(language, 'setup.submit') }).click();
+  const codes = page
+    .getByRole('list', { name: textIn(language, 'setup.codesHeading') })
+    .getByRole('listitem');
+  await expect(codes).toHaveCount(10);
+  return codes.allInnerTexts();
+}
+
+/** Ten recovery codes, each of 16 characters of base32 shown in groups of four, all different. */
+export function expectTenRecoveryCodes(codes: readonly string[]): void {
+  expect(codes).toHaveLength(10);
+  expect(new Set(codes).size).toBe(10);
+  for (const code of codes) {
+    expect(code).toMatch(/^[A-Z2-7]{4} [A-Z2-7]{4} [A-Z2-7]{4} [A-Z2-7]{4}$/);
+  }
 }
 
 /** One email the server wrote to its outbox: the request, and the subject and text built from it. */

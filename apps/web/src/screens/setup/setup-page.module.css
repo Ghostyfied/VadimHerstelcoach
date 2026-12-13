@@ -1,0 +1,59 @@
+.page {
+  display: grid;
+  gap: 16px;
+}
+
+.content {
+  display: grid;
+  gap: 14px;
+}
+
+.text {
+  margin: 0;
+}
+
+.subheading {
+  margin: 0;
+  font-size: var(--font-size-body);
+  font-weight: var(--font-weight-strong);
+}
+
+/* The code's own drawing sets its size; it keeps the light border the code needs to be read. */
+.scan {
+  justify-self: start;
+  max-width: 100%;
+}
+
+.figure {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+}
+
+.caption {
+  font-weight: var(--font-weight-strong);
+}
+
+/* A key or a code, to be read or typed over: every character the same width, selected whole. */
+.secret {
+  font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+.codes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 6px 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}

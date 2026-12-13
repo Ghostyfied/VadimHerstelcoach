@@ -11,6 +11,11 @@ import { applicationRole } from '../src/db/schema.ts';
 export const LOCAL_HOST = '127.0.0.1';
 export const DEFAULT_LOCAL_PORT = 5432;
 export const DEFAULT_E2E_API_PORT = 3100;
+/**
+ * Where the browser tests open the web app, which their server and the setup command they run
+ * also build their links from.
+ */
+export const E2E_WEB_ORIGIN = 'http://localhost:4173';
 export const OWNER_ROLE = 'herstelcoach_owner';
 export const APPLICATION_ROLE = applicationRole.name;
 export const LOCAL_PASSWORD = LOCAL_DEVELOPMENT_PASSWORD;

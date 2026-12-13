@@ -3,6 +3,7 @@ import {
   E2E_APP_ENV,
   E2E_DATABASE,
   E2E_OUTBOX,
+  E2E_WEB_ORIGIN,
   e2eApiPort,
   LOCAL_HOST,
   localDatabasePort,
@@ -13,8 +14,8 @@ import { defineConfig } from '@playwright/test';
 import { BUILD_ENVIRONMENT_MARKERS } from './build-markers.ts';
 
 const apiPort = e2eApiPort(process.env);
-const webPort = 4173;
-const webOrigin = `http://localhost:${webPort}`;
+const webOrigin = E2E_WEB_ORIGIN;
+const webPort = new URL(webOrigin).port;
 
 function quoted(word: string): string {
   return `'${word.replaceAll("'", `'\\''`)}'`;
@@ -29,6 +30,9 @@ function withOnly(environment: Record<string, string>, program: readonly string[
   return ['/usr/bin/env', '-i', ...settings, ...program].map(quoted).join(' ');
 }
 
+const firstRun = 'first-run.spec.ts';
+const desktop = { viewport: { width: 1280, height: 800 }, locale: 'en-GB' };
+
 const node = process.execPath;
 // Vite's entry file, run by this Node.js from the web app's folder: the emptied environment has
 // no PATH through which to find a `vite` command.
@@ -40,9 +44,14 @@ export default defineConfig({
   retries: 0,
   reporter: 'list',
   use: { baseURL: webOrigin, browserName: 'chromium' },
+  // The owner's first run needs a database with no organisation in it, so it runs alone and before
+  // every other test; when it fails, Playwright runs none of the others.
   projects: [
+    { name: 'first-run', testMatch: firstRun, use: desktop },
     {
       name: 'phone',
+      testIgnore: firstRun,
+      dependencies: ['first-run'],
       use: {
         viewport: { width: 390, height: 844 },
         isMobile: true,
@@ -50,10 +59,7 @@ export default defineConfig({
         locale: 'nl-NL',
       },
     },
-    {
-      name: 'desktop',
-      use: { viewport: { width: 1280, height: 800 }, locale: 'en-GB' },
-    },
+    { name: 'desktop', testIgnore: firstRun, dependencies: ['first-run'], use: desktop },
   ],
   webServer: [
     {
@@ -85,7 +91,7 @@ export default defineConfig({
       cwd: '../apps/web',
       command: [
         withOnly(BUILD_ENVIRONMENT_MARKERS, [node, vite, 'build']),
-        withOnly({ PORT: String(apiPort) }, [node, vite, 'preview', '--port', String(webPort)]),
+        withOnly({ PORT: String(apiPort) }, [node, vite, 'preview', '--port', webPort]),
       ].join(' && '),
       url: `${webOrigin}/`,
       reuseExistingServer: false,

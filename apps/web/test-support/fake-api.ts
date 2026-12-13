@@ -8,13 +8,23 @@ import {
   errorEnvelopeSchema,
   type HealthResponse,
   healthResponseSchema,
+  type InvitationAcceptResponse,
+  type InvitationInspectResponse,
+  invitationAcceptResponseSchema,
+  invitationInspectResponseSchema,
   type MeResponse,
   meResponseSchema,
   type SecondStepResponse,
   type SessionResponse,
+  type SetupConfirmResponse,
+  type SetupLinkOpenResponse,
+  type SetupStartResponse,
   type SignInResponse,
   secondStepResponseSchema,
   sessionResponseSchema,
+  setupConfirmResponseSchema,
+  setupLinkOpenResponseSchema,
+  setupStartResponseSchema,
   signInResponseSchema,
 } from '@herstelcoach/shared';
 import { type Mock, vi } from 'vitest';
@@ -70,6 +80,31 @@ export function signInAnswer(body: SignInResponse): Answer {
 /** `POST /api/auth/second-step`, parsed with `secondStepResponseSchema`. */
 export function secondStepAnswer(body: SecondStepResponse): Answer {
   return jsonAnswer(200, secondStepResponseSchema.parse(body));
+}
+
+/** `POST /api/links/invitation/inspect`, parsed with `invitationInspectResponseSchema`. */
+export function invitationInspectAnswer(body: InvitationInspectResponse): Answer {
+  return jsonAnswer(200, invitationInspectResponseSchema.parse(body));
+}
+
+/** `POST /api/links/invitation/accept`, parsed with `invitationAcceptResponseSchema`. */
+export function invitationAcceptAnswer(body: InvitationAcceptResponse): Answer {
+  return jsonAnswer(200, invitationAcceptResponseSchema.parse(body));
+}
+
+/** `POST /api/links/setup/open`, parsed with `setupLinkOpenResponseSchema`. */
+export function setupLinkOpenAnswer(body: SetupLinkOpenResponse): Answer {
+  return jsonAnswer(200, setupLinkOpenResponseSchema.parse(body));
+}
+
+/** `POST /api/auth/setup/start`, parsed with `setupStartResponseSchema`. */
+export function setupStartAnswer(body: SetupStartResponse): Answer {
+  return jsonAnswer(200, setupStartResponseSchema.parse(body));
+}
+
+/** `POST /api/auth/setup/confirm`, parsed with `setupConfirmResponseSchema`. */
+export function setupConfirmAnswer(body: SetupConfirmResponse): Answer {
+  return jsonAnswer(200, setupConfirmResponseSchema.parse(body));
 }
 
 /** A success without a body — `POST /api/auth/sign-out` answers 204, a reset request 202. */

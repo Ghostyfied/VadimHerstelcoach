@@ -35,6 +35,47 @@
   "home": {
     "greeting": "Hallo {{name}}"
   },
+  "languages": {
+    "nl": "Nederlands",
+    "en": "Engels"
+  },
+  "links": {
+    "missing": "Deze pagina open je via een link in een e-mail. Open de link in de e-mail opnieuw.",
+    "retry": "Opnieuw proberen",
+    "toSignIn": "Naar inloggen"
+  },
+  "newPassword": {
+    "rule": "Kies een wachtwoord van {{min}} tot {{max}} tekens. Een lange zin is makkelijk te onthouden.",
+    "wrongLength": "Het wachtwoord moet {{min}} tot {{max}} tekens lang zijn."
+  },
+  "invitation": {
+    "heading": "Je uitnodiging",
+    "checking": "De link wordt gecontroleerd…",
+    "greeting": "Welkom, {{name}}. Kies een wachtwoord om te beginnen.",
+    "language": "Taal van je account: {{language}}",
+    "password": "Kies een wachtwoord",
+    "submit": "Wachtwoord opslaan"
+  },
+  "setupLink": {
+    "heading": "Tweede stap instellen",
+    "help": "Druk op de knop om verder te gaan met het instellen van de tweede stap. De link werkt één keer.",
+    "submit": "Verder"
+  },
+  "setup": {
+    "heading": "Tweede stap instellen",
+    "starting": "Je sleutel wordt gemaakt…",
+    "scanHelp": "Scan deze code met een authenticator-app op je telefoon, of typ de sleutel hieronder daarin over. Vul daarna de code in die de app laat zien.",
+    "scanLabel": "Code om te scannen met je authenticator-app",
+    "scanFailed": "De code om te scannen kan niet worden getoond. Typ de sleutel over in je authenticator-app.",
+    "key": "Sleutel",
+    "code": "Code uit de app",
+    "submit": "Bevestigen",
+    "cancel": "Annuleren",
+    "retry": "Opnieuw proberen",
+    "codesHeading": "Je herstelcodes",
+    "codesHelp": "Elke code werkt één keer, voor als je je authenticator-app niet kunt gebruiken. Schrijf ze op of bewaar ze nu op een veilige plek: ze worden niet nog eens getoond.",
+    "saved": "Ik heb ze bewaard"
+  },
   "errors": {
     "not_signed_in": "Je bent niet ingelogd.",
     "not_found": "Dit is niet gevonden.",

@@ -1,6 +1,14 @@
 import type { Language } from '@herstelcoach/shared';
 import type { Page } from '@playwright/test';
-import { expect, giveCode, makePerson, signIn, test, textIn, translationKeys } from './fixtures.ts';
+import {
+  expect,
+  expectNoTranslationKey,
+  giveCode,
+  makePerson,
+  signIn,
+  test,
+  textIn,
+} from './fixtures.ts';
 
 async function expectSignInScreenIn(page: Page, language: Language): Promise<void> {
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(
@@ -9,20 +17,6 @@ async function expectSignInScreenIn(page: Page, language: Language): Promise<voi
   await expect(page.getByLabel(textIn(language, 'signIn.email'), { exact: true })).toBeVisible();
   await expect(page.locator('html')).toHaveAttribute('lang', language);
   await expect(page).toHaveTitle(textIn(language, 'app.title'));
-}
-
-/** Every line of visible text on the page, the buttons' and the title included. */
-async function visibleTexts(page: Page): Promise<string[]> {
-  // biome-ignore lint/performance/useDomNodeTextContent: the rendered, visible text is what is checked.
-  const lines = await page.locator('body').innerText();
-  return [await page.title(), ...lines.split('\n')].map((line) => line.trim());
-}
-
-async function expectNoTranslationKey(page: Page): Promise<void> {
-  const texts = await visibleTexts(page);
-  expect(texts.filter((line) => line !== '').length).toBeGreaterThan(2);
-  const keys = new Set(translationKeys());
-  expect(texts.filter((line) => keys.has(line))).toEqual([]);
 }
 
 const preferences: readonly [string, Language][] = [
