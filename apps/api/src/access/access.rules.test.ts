@@ -19,6 +19,13 @@ describe('isFresh', () => {
   it('is false when no code was ever accepted on the session', () => {
     expect(isFresh(null, secondStepAt)).toBe(false);
   });
+
+  it.each([
+    ['one millisecond after now', '2026-12-13T08:59:59.999Z'],
+    ['well after now', '2026-12-12T09:00:00.000Z'],
+  ])('is false when the code was accepted %s', (_when, now) => {
+    expect(isFresh(secondStepAt, new Date(now))).toBe(false);
+  });
 });
 
 describe('isAccountId', () => {

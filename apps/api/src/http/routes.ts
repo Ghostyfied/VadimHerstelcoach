@@ -13,17 +13,12 @@ import type { PendingSession, ResolvedSession } from './session.ts';
 
 export type AppEnv = { Variables: { requestId: string; session: ResolvedSession } };
 
-export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+const changeMethods = ['POST', 'PUT', 'PATCH', 'DELETE'] as const;
 
 /** The methods an owner change may be registered for: every one but GET. */
-export type ChangeMethod = Exclude<HttpMethod, 'GET'>;
+export type ChangeMethod = (typeof changeMethods)[number];
 
-const changeMethods: readonly string[] = [
-  'POST',
-  'PUT',
-  'PATCH',
-  'DELETE',
-] satisfies ChangeMethod[];
+export type HttpMethod = 'GET' | ChangeMethod;
 
 /** An owner-only route, for reading (`read`) or for a change that needs a fresh code (`change`). */
 export type OwnerMark = 'read' | 'change';

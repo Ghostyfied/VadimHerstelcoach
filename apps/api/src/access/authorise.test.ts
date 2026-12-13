@@ -87,6 +87,7 @@ describe('authorise.ownerChange', () => {
   it.each([
     ['one millisecond past 15 minutes after their last code', codeAcceptedAt, '09:15:00.001'],
     ['who has never entered a code on the session', null, '09:00:00.000'],
+    ['whose last code is one millisecond later than now', codeAcceptedAt, '08:59:59.999'],
   ])('answers the owner %s with second_step_required', (_when, secondStepAt, time) => {
     const owner = makeActor(fieldsOf({ isOwner: true }, secondStepAt));
 

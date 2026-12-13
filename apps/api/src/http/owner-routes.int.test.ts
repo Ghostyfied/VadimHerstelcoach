@@ -3,7 +3,7 @@ import type { Context } from 'hono';
 import { describe, expect, it } from 'vitest';
 import { type TestClock, testClock } from '../../test-support/clock.ts';
 import { workerAppPool, workerDatabase } from '../../test-support/databases.ts';
-import { testDependencies } from '../../test-support/dependencies.ts';
+import { fromOwnApp, testDependencies, testSettings } from '../../test-support/dependencies.ts';
 import { type Organisation, twoOrganisations } from '../../test-support/factories.ts';
 import { captureLog } from '../../test-support/log-capture.ts';
 import { errorCodeOf } from '../../test-support/responses.ts';
@@ -21,7 +21,6 @@ import { createApp } from './create-app.ts';
 import {
   type AppEnv,
   defineRoutes,
-  type HandlerSettings,
   type RegisteredRoute,
   type SignedInDependencies,
 } from './routes.ts';
@@ -32,16 +31,8 @@ import {
 // so that it cannot pass on an empty list.
 const serverRegistersOwnerChangeRoutes = false;
 
-const config: HandlerSettings = {
-  appEnv: 'test',
-  publicBaseUrl: 'http://localhost:5173',
-  secondStepKey: { id: 'not-used', key: Buffer.alloc(32, 1) },
-  addressHashKey: Buffer.alloc(32, 2),
-};
-
 const moment = new Date('2026-12-13T09:00:00.000Z');
 const minute = 60_000;
-const fromOwnApp = { 'Content-Type': 'application/json', Origin: config.publicBaseUrl };
 
 /** What a fixture handler was handed, recorded when it runs: its own trace. */
 type Run = {
@@ -93,7 +84,7 @@ const fixtureChanges = [
 
 function dependencies(clock: TestClock) {
   return testDependencies({
-    config,
+    config: testSettings,
     db: workerDatabase(),
     log: captureLog().log,
     clock,

@@ -26,6 +26,7 @@ import {
   mayNameOwnerChecks,
   mayNotReadTheDatabaseClock,
   mayReachPasswordHashing,
+  mayReadTheOwnerMark,
   organisationRefFile,
   ownerPool,
   passwordsFile,
@@ -166,6 +167,7 @@ describe('the source rules, on the files under apps/api/src', () => {
     ...mayMakeAScope,
     ...mayNameIsActiveMember,
     ...mayNameOwnerChecks,
+    ...mayReadTheOwnerMark,
   ];
 
   it.each(pathsNamed)('reads %s, which a rule names', (path) => {
@@ -1328,7 +1330,7 @@ describe('findSourceViolations, on asking whether someone is an active member (r
 });
 
 describe('findSourceViolations, on naming the owner checks (rule 19)', () => {
-  it('lets the files of access, the route helper and the account routes name authorise.owner and authorise.ownerChange, and no other file', () => {
+  it('lets the files of access, the route helper and the account routes use authorise for more than its three open checks, and no other file', () => {
     expect(mayNameOwnerChecks).toEqual(['access/', 'http/routes.ts', 'accounts/account.routes.ts']);
   });
 
@@ -1360,6 +1362,18 @@ describe('findSourceViolations, on naming the owner checks (rule 19)', () => {
       'hidden by importing authorise under another name',
       "import { authorise as access } from '../access/authorise.ts';",
     ],
+    ['through brackets around authorise', 'const scope = (authorise).owner(actor);'],
+    ['through a non-null mark', 'const scope = authorise!.owner(actor);'],
+    ['with a comment before the dot', 'const scope = authorise/**/.owner(actor);'],
+    ['taken out by a computed key', 'const { [key]: check } = authorise;'],
+    ['read with Reflect.get', "const check = Reflect.get(authorise, 'owner');"],
+    ['after authorise was copied into a variable', 'const checks = authorise;'],
+    ['after authorise was handed on', 'register(authorise);'],
+    ['after authorise was put in an object', 'const checks = { authorise };'],
+    ['by a longer name that is no check', 'const many = authorise.owners;'],
+    ['by a check any module may call, taken out of authorise', 'const { client } = authorise;'],
+    ['by a check any module may call, through an optional chain', 'authorise?.practitioner(a);'],
+    ['passed on by a re-export', "export { authorise } from '../access/authorise.ts';"],
   ] as const;
 
   it.each(namings)('reports the owner check %s outside those files', (_how, text) => {
@@ -1386,14 +1400,15 @@ describe('findSourceViolations, on naming the owner checks (rule 19)', () => {
     }
   });
 
-  it('reports nothing for the other checks, a longer name, a scope or its check, or a team target', () => {
+  it('reports nothing for the import of authorise, the three checks any module may call, a longer name, a scope or its check, or a team target', () => {
     const text = [
       "import { authorise, isOwnerScope } from '../access/authorise.ts';",
+      "import {\n  authorise,\n  type ClientScope,\n} from '../access/authorise.ts';",
+      "import { isOwnerScope, authorise } from '@herstelcoach/api/src/access/authorise.ts';",
       'const scope = authorise.practitioner(actor);',
       'const reach = await authorise.client(ctx, actor, clientId);',
       'const team = await authorise.clientAsPractitioner(ctx, actor, clientId);',
-      'const many = authorise.owners;',
-      'const later = authorise.ownerChanges;',
+      'const split = await authorise\n  .client(ctx, actor, clientId);',
       'const done = authorised.owner;',
       'const again = reauthorise.owner(actor);',
       'if (isOwnerScope(value)) {}',
@@ -1403,6 +1418,57 @@ describe('findSourceViolations, on naming the owner checks (rule 19)', () => {
     ].join('\n');
 
     expect(rulesBroken(file('people/teams.service.ts', text))).toEqual([]);
+  });
+});
+
+describe("findSourceViolations, on reading the actor's owner mark (rule 20)", () => {
+  it('lets the files of access read the owner mark of an actor, and no other file', () => {
+    expect(mayReadTheOwnerMark).toEqual(['access/']);
+  });
+
+  const readings = [
+    ['after a dot', 'if (actor.account.isOwner) {}'],
+    ['after a dot, across a line', 'const owner = actor.account\n  .isOwner;'],
+    ['through an optional chain', 'const owner = session?.account?.isOwner;'],
+    ['by a quoted key', "const owner = actor.account['isOwner'];"],
+    ['by a template key', 'const owner = actor.account[`isOwner`];'],
+    ['by a key through an optional chain', 'const owner = actor.account?.["isOwner"];'],
+    ['taken out by destructuring', 'const { isOwner } = actor.account;'],
+    ['taken out beside others', 'const { id, isOwner, role } = trusted(actor).account;'],
+    ['taken out under another name', 'const { isOwner: mayChange } = actor.account;'],
+  ] as const;
+
+  it.each(readings)('reports the owner mark read %s outside access', (_how, text) => {
+    for (const path of [
+      'http/routes.ts',
+      'accounts/account.routes.ts',
+      'people/practitioners.routes.ts',
+      'people/teams.service.ts',
+      'app.ts',
+    ]) {
+      expect(rulesBroken(file(path, text)), `${path}: ${text}`).toEqual([20]);
+    }
+  });
+
+  it.each(readings)('reports nothing for the owner mark read %s in access', (_how, text) => {
+    for (const path of ['access/authorise.ts', 'access/actor.ts']) {
+      expect(rulesBroken(file(path, text)), `${path}: ${text}`).toEqual([]);
+    }
+  });
+
+  it("reports nothing for a row's own owner mark, a field of that name, or another field of an actor's account", () => {
+    const text = [
+      'if (account.isOwner || row.isOwner || locked.isOwner) {}',
+      'const { isOwner } = found;',
+      'const { id, name, role, isOwner, language } = account;',
+      'const fields = { account: { id: account.id, isOwner: account.isOwner } };',
+      'const mine = actor.account.id === id;',
+      'const { id: ownId, role } = actor.account;',
+      'const marks = accounts.isOwner;',
+      'const longer = actor.account.isOwnerOf;',
+    ].join('\n');
+
+    expect(rulesBroken(file('people/practitioners.service.ts', text))).toEqual([]);
   });
 });
 
@@ -1548,6 +1614,8 @@ describe('findSourceViolations, on test files', () => {
     ['a scope class prototype (rule 16)', 'Object.create(ClientTeamScope.prototype);'],
     ['isActiveMember (rule 17)', 'await isActiveMember(ctx, practitioner.id, client.id);'],
     ['authorise.ownerChange (rule 19)', 'const scope = authorise.ownerChange(actor, clock);'],
+    ['authorise copied (rule 19)', 'const checks = authorise;'],
+    ["the actor's owner mark (rule 20)", 'expect(actor.account.isOwner).toBe(true);'],
     ['the database driver as a value (rule 18)', importing('pg')],
     ['the query builder on pg as a value (rule 18)', importing('drizzle-orm/node-postgres')],
   ])('reports nothing for %s', (_what, text) => {

@@ -1,9 +1,23 @@
 import { createBackground } from '../src/background.ts';
 import type { AttemptStore } from '../src/db/attempts.ts';
 import type { Identity } from '../src/db/identity.ts';
-import type { RouteDependencies } from '../src/http/routes.ts';
+import type { HandlerSettings, RouteDependencies } from '../src/http/routes.ts';
 import type { Mailer } from '../src/mail/mailer.ts';
 import { testClock } from './clock.ts';
+
+/** The handlers' settings for a test whose routes read no second-step secret: a key nothing uses. */
+export const testSettings: HandlerSettings = {
+  appEnv: 'test',
+  publicBaseUrl: 'http://localhost:5173',
+  secondStepKey: { id: 'not-used', key: Buffer.alloc(32, 1) },
+  addressHashKey: Buffer.alloc(32, 2),
+};
+
+/** The headers of a request that changes something, sent from the app's own address. */
+export const fromOwnApp = {
+  'Content-Type': 'application/json',
+  Origin: testSettings.publicBaseUrl,
+};
 
 /** Stands for a part of the dependencies a test does not use: any call to it fails the test. */
 function unused(what: string): () => Promise<never> {

@@ -85,6 +85,9 @@ export const mayNameIsActiveMember = ['access/authorise.ts', 'access/membership.
 // The owner checks are named where they are made, the route helper that puts them before an owner
 // route's handler, and the re-confirmation route, which checks the owner itself.
 export const mayNameOwnerChecks = ['access/', 'http/routes.ts', 'accounts/account.routes.ts'];
+// An actor's owner mark is read by the owner checks alone: a route that read it itself would be an
+// owner route without the owner methods, their fresh code and their mark in the registry.
+export const mayReadTheOwnerMark = ['access/'];
 // A library that can make a database pool, and where it may be imported as a value: a statement
 // that begins `import type` is the one import that is not a value import.
 export const databaseLibraries = [
@@ -146,15 +149,26 @@ const scopeCastPattern = new RegExp(
   'g',
 );
 const isActiveMemberPattern = /\bisActiveMember\b/g;
-// An owner check named as a member of authorise — after a dot or an optional chain, or as a quoted
-// key —, taken out of it by destructuring, or authorise under another name, which would hide the rest.
-const ownerCheck = String.raw`owner(?:Change)?(?![\w$])`;
+// Every use of authorise but two: one of the three checks any module may call, taken directly
+// after a dot, and authorise as a plain name in an import list. What is left is an owner check, or
+// authorise copied, handed on or renamed, which would hide one. A path that ends in authorise.ts
+// is no use of it.
 const ownerCheckPattern = new RegExp(
   [
-    String.raw`\bauthorise\s*\??\.\s*${ownerCheck}`,
-    String.raw`\bauthorise\s*(?:\?\.\s*)?\[\s*(['"\`])owner(?:Change)?\1\s*\]`,
-    String.raw`\{[^{}]*(?<![\w$])${ownerCheck}[^{}]*\}\s*=\s*authorise\b`,
-    String.raw`(?<![\w$.])authorise\s+as\b`,
+    String.raw`(?<![\w$/])authorise(?![\w$])`,
+    String.raw`(?!\s*\.\s*(?:client|clientAsPractitioner|practitioner)(?![\w$]))`,
+    String.raw`(?!(?<=\bimport\s*(?:type\s+)?\{[^{}]*authorise)\s*(?:,[^{}]*)?\}\s*from\b)`,
+  ].join(''),
+  'g',
+);
+// The owner mark of an actor's account: read after a dot or an optional chain, by a quoted key, or
+// taken out of an account that is itself a member of something. A row's own mark, such as
+// `account.isOwner` on a variable or `{ isOwner } = found`, is no actor's.
+const ownerMarkPattern = new RegExp(
+  [
+    String.raw`\.\s*account\s*\??\.\s*isOwner(?![\w$])`,
+    String.raw`\.\s*account\s*(?:\?\.\s*)?\[\s*(['"\`])isOwner\1\s*\]`,
+    String.raw`\{[^{}]*(?<![\w$])isOwner(?![\w$])[^{}]*\}\s*=[^;=\n]*\.\s*account(?![\w$])(?!\s*[.?[(])`,
   ].join('|'),
   'g',
 );
@@ -246,6 +260,7 @@ function violationsIn(file: SourceFile, errorClasses: readonly string[]): Source
     checkWords(file.text, scopeCastPattern, path, [], 16, report);
     checkWords(file.text, isActiveMemberPattern, path, mayNameIsActiveMember, 17, report);
     checkWords(file.text, ownerCheckPattern, path, mayNameOwnerChecks, 19, report);
+    checkWords(file.text, ownerMarkPattern, path, mayReadTheOwnerMark, 20, report);
     checkDatabaseLibraries(file.text, path, imports, report);
     if (isUnder(path, mayNotReadTheDatabaseClock)) {
       for (const match of file.text.matchAll(databaseClockPattern)) {
