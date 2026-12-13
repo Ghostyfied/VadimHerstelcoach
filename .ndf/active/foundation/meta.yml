@@ -15,7 +15,7 @@ phases:
     title: "Accounts and sign-in: setup command, invitations, second step, sessions, password reset"
     owner: ghosty
     branch: feature/foundation/phase-sign-in
-    status: in-progress
+    status: shipped
     depends_on: [skeleton]
   - slug: people-and-teams
     title: "People and teams: practitioners, clients, treatment teams, the owner's team overview"
