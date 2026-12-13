@@ -75,6 +75,8 @@ async function setupScreen({
 async function scanStep(options: Parameters<typeof setupScreen>[0] = {}) {
   const page = await setupScreen(options);
   const submit = await within(page.main).findByRole('button', { name: page.t('setup.submit') });
+  // The code is drawn in an effect, which may run after the button is found.
+  await waitFor(() => expect(drawCode).toHaveBeenCalled());
   return {
     ...page,
     submit,
