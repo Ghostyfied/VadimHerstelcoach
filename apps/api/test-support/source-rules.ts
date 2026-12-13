@@ -70,6 +70,24 @@ export const passwordsFile = 'accounts/passwords.ts';
 export const mayNameCheckWithinSlot = ['accounts/passwords.ts', 'accounts/sign-in.service.ts'];
 // The hashing library and the slots are reached through passwords.ts and nothing else.
 export const mayReachPasswordHashing = ['accounts/passwords.ts'];
+// The classes of the scopes `authorise` gives, which a file of access alone may make.
+export const scopeFile = 'access/authorise.ts';
+export const scopeClasses = [
+  'ClientScope',
+  'ClientTeamScope',
+  'PractitionerScope',
+  'OwnerScope',
+  'OwnerChangeScope',
+];
+export const mayMakeAScope = ['access/'];
+// The membership check is asked by authorise alone, and written in the file that holds it.
+export const mayNameIsActiveMember = ['access/authorise.ts', 'access/membership.data.ts'];
+// A library that can make a database pool, and where it may be imported as a value: a statement
+// that begins `import type` is the one import that is not a value import.
+export const databaseLibraries = [
+  { library: 'pg', mayImportAsValue: ['db/'] },
+  { library: 'drizzle-orm/node-postgres', mayImportAsValue: ['db/', 'cli/'] },
+];
 
 // An import by this name, followed by a path, names a file under apps/api.
 export const apiPackageName = '@herstelcoach/api';
@@ -99,6 +117,26 @@ const errorClassPattern = /\bexport\s+class\s+([A-Za-z_$][\w$]*)/g;
 const checkWithinSlotPattern = /\bcheckWithinSlot\b/g;
 const hashingLibraryPattern = /@node-rs\/argon2/g;
 const passwordSlotsPattern = /\bpasswordSlots\b/g;
+// A scope class, by its name or reached through a namespace.
+const scopeClass = String.raw`(?:[\w$]+\s*\.\s*)*(?:${scopeClasses.join('|')})(?![\w$])`;
+// A scope made: constructed, extended, its prototype taken, or the class imported under another
+// name, which would hide the rest.
+const scopeMakingPattern = new RegExp(
+  [
+    String.raw`\bnew\s+${scopeClass}`,
+    String.raw`\bextends\s+${scopeClass}`,
+    String.raw`\bReflect\s*\.\s*construct\s*\(\s*${scopeClass}`,
+    String.raw`(?<![\w$])${scopeClass}\s*\.\s*prototype\b`,
+    String.raw`(?<![\w$.])(?:${scopeClasses.join('|')})\s+as\b`,
+  ].join('|'),
+  'g',
+);
+const scopeCastPattern = new RegExp(String.raw`\bas\s+${scopeClass}`, 'g');
+const isActiveMemberPattern = /\bisActiveMember\b/g;
+// Where an import or export statement may begin, and the one beginning that imports types alone:
+// `import type`, unless `type` is the name of a default import.
+const statementStartPattern = /(?<![\w$.])(?:import|export)(?![\w$])/g;
+const typeOnlyStatementPattern = /^import\s+type(?![\w$])(?!\s*(?:,|from\s*['"]))/;
 // SQL that reads the database's own clock. A `now(` after a dot is a call on an object, such as
 // the injected clock or Date, unless the object is PostgreSQL's catalogue.
 const databaseClockPattern = new RegExp(
@@ -179,6 +217,10 @@ function violationsIn(file: SourceFile, errorClasses: readonly string[]): Source
     checkWords(file.text, checkWithinSlotPattern, path, mayNameCheckWithinSlot, 12, report);
     checkWords(file.text, hashingLibraryPattern, path, mayReachPasswordHashing, 12, report);
     checkWords(file.text, passwordSlotsPattern, path, mayReachPasswordHashing, 12, report);
+    checkWords(file.text, scopeMakingPattern, path, mayMakeAScope, 16, report);
+    checkWords(file.text, scopeCastPattern, path, [], 16, report);
+    checkWords(file.text, isActiveMemberPattern, path, mayNameIsActiveMember, 17, report);
+    checkDatabaseLibraries(file.text, path, imports, report);
     if (isUnder(path, mayNotReadTheDatabaseClock)) {
       for (const match of file.text.matchAll(databaseClockPattern)) {
         report(9, match.index, `holds "${match[0]}"`);
@@ -261,6 +303,41 @@ function checkHostCommand(
   for (const match of text.matchAll(statementInCommandPattern)) {
     report(14, match.index, `a host command holds "${match[0]}"`);
   }
+}
+
+/** Rule 18: a library that can make a pool, imported as a value where no pool may be made. */
+function checkDatabaseLibraries(
+  text: string,
+  path: string,
+  imports: readonly Import[],
+  report: Report,
+): void {
+  for (const { index, specifier, resolved } of imports) {
+    const entry = databaseLibraries.find(
+      ({ library }) => specifier === library || specifier.startsWith(`${library}/`),
+    );
+    if (
+      resolved !== undefined ||
+      entry === undefined ||
+      isUnder(path, entry.mayImportAsValue) ||
+      typeOnlyStatementPattern.test(text.slice(statementStart(text, index)))
+    ) {
+      continue;
+    }
+    report(18, index, `imports ${specifier} as a value, where no pool may be made`);
+  }
+}
+
+/** Where the import or export statement that holds `index` begins: its last keyword before it. */
+function statementStart(text: string, index: number): number {
+  let start = index;
+  for (const match of text.matchAll(statementStartPattern)) {
+    if (match.index > index) {
+      break;
+    }
+    start = match.index;
+  }
+  return start;
 }
 
 function checkOrganisationRef(text: string, path: string, report: Report): void {

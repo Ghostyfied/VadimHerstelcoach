@@ -1,0 +1,19 @@
+const freshFor = 15 * 60_000;
+
+/**
+ * Whether an authenticator code accepted on the session at `secondStepAt` is still fresh at `now`:
+ * no more than 15 minutes ago. Never when no code was accepted on it.
+ */
+export function isFresh(secondStepAt: Date | null, now: Date): boolean {
+  return secondStepAt !== null && now.getTime() - secondStepAt.getTime() <= freshFor;
+}
+
+const canonicalId = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/**
+ * Whether `text` is an id in the one form the database gives it: a UUID in lower case, with its
+ * hyphens. Any other text, another spelling of an id included, is no id.
+ */
+export function isAccountId(text: string): boolean {
+  return canonicalId.test(text);
+}

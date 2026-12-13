@@ -6,6 +6,7 @@ import {
   apiPackageName,
   applicationPool,
   cliFilesOnTheDatabaseItself,
+  databaseLibraries,
   errorClassesIn,
   errorsFile,
   findSourceViolations,
@@ -14,9 +15,11 @@ import {
   hostContextFile,
   mayCastToAppPool,
   mayHoldOrganisationSetting,
+  mayMakeAScope,
   mayNameCheckWithinSlot,
   mayNameHostOrganisationSource,
   mayNameInsertInvitedAccount,
+  mayNameIsActiveMember,
   mayNameMakeActor,
   mayNameMintOrganisationRef,
   mayNameOpenHostContext,
@@ -26,6 +29,8 @@ import {
   ownerPool,
   passwordsFile,
   type SourceFile,
+  scopeClasses,
+  scopeFile,
 } from '../test-support/source-rules.ts';
 
 // This file is one of the files the real-files case reads, and it is held to rules 2, 3 and 8 like
@@ -156,6 +161,9 @@ describe('the source rules, on the files under apps/api/src', () => {
     passwordsFile,
     ...mayNameCheckWithinSlot,
     ...mayReachPasswordHashing,
+    scopeFile,
+    ...mayMakeAScope,
+    ...mayNameIsActiveMember,
   ];
 
   it.each(pathsNamed)('reads %s, which a rule names', (path) => {
@@ -175,6 +183,7 @@ describe('the source rules, on the files under apps/api/src', () => {
     [hostContextFile, 'openHostContext'],
     [hostContextFile, 'hostOrganisationSource'],
     [passwordsFile, 'checkWithinSlot'],
+    ['access/membership.data.ts', 'isActiveMember'],
   ])('finds %s exporting %s, which its rule is about', (path, name) => {
     const text = files.find((source) => source.path === `apps/api/src/${path}`)?.text ?? '';
 
@@ -183,6 +192,23 @@ describe('the source rules, on the files under apps/api/src', () => {
 
   it.each(mayNotReadTheDatabaseClock)(
     'applies the rule on the database clock to %s, a module of the table of directions',
+    (path) => {
+      expect(path.endsWith('/')).toBe(true);
+      expect(designModules).toContain(path.slice(0, -1));
+    },
+  );
+
+  it('finds access/authorise.ts exporting the scope classes the rule on scopes names, and no other class', () => {
+    const text = files.find((source) => source.path === `apps/api/src/${scopeFile}`)?.text ?? '';
+    const exported = [...text.matchAll(/\bexport\s+class\s+([A-Za-z_$][\w$]*)/g)].map(
+      (match) => match[1],
+    );
+
+    expect([...exported].sort()).toEqual([...scopeClasses].sort());
+  });
+
+  it.each(databaseLibraries.flatMap(({ mayImportAsValue }) => mayImportAsValue))(
+    'lets a database library be imported as a value under %s, a module of the table of directions',
     (path) => {
       expect(path.endsWith('/')).toBe(true);
       expect(designModules).toContain(path.slice(0, -1));
@@ -503,7 +529,7 @@ describe('findSourceViolations, on making an OrganisationRef (rule 4)', () => {
   });
 
   it('reports nothing for another module taken as a whole', () => {
-    expect(rulesBroken(file('http/routes.ts', "import * as pg from 'pg';"))).toEqual([]);
+    expect(rulesBroken(file('http/routes.ts', "import * as z from 'zod';"))).toEqual([]);
   });
 });
 
@@ -1001,7 +1027,6 @@ describe('findSourceViolations, on what a host command reaches (rule 14)', () =>
     ['the database object', importing('../db/database.ts')],
     ['the attempt store', importing('../db/attempts.ts')],
     ['the tables', importing('../db/schema.ts')],
-    ['the database driver', importing('pg')],
     ['the query builder', importing('drizzle-orm')],
     ['a part of the query builder', importing('drizzle-orm/node-postgres')],
     ['a statement sent on a pool', 'await ownerPool.query(statement);'],
@@ -1010,6 +1035,12 @@ describe('findSourceViolations, on what a host command reaches (rule 14)', () =>
   ])('reports %s in a host command', (_what, text) => {
     for (const path of commands) {
       expect(rulesBroken(file(path, text)), path).toEqual([14]);
+    }
+  });
+
+  it('reports the database driver in a host command, which no file outside db imports as a value either', () => {
+    for (const path of commands) {
+      expect(rulesBroken(file(path, importing('pg'))), path).toEqual([14, 18]);
     }
   });
 
@@ -1032,7 +1063,7 @@ describe('findSourceViolations, on what a host command reaches (rule 14)', () =>
 
   it('leaves the migration command, the test files of cli and every file outside cli as they were', () => {
     const text = [
-      importing('pg'),
+      importing('drizzle-orm/node-postgres'),
       importing('../db/schema.ts'),
       'await client.query(statement);',
       'await ctx.tx.execute(statement);',
@@ -1159,6 +1190,228 @@ describe('findSourceViolations, on password hashing outside its slots (rule 12)'
   });
 });
 
+describe('findSourceViolations, on making a scope or casting to one (rule 16)', () => {
+  it('names the five scope classes of access/authorise.ts, which only a file of access may make', () => {
+    expect(scopeFile).toBe('access/authorise.ts');
+    expect(scopeClasses).toEqual([
+      'ClientScope',
+      'ClientTeamScope',
+      'PractitionerScope',
+      'OwnerScope',
+      'OwnerChangeScope',
+    ]);
+    expect(mayMakeAScope).toEqual(['access/']);
+  });
+
+  const makings = (name: string): string[] => [
+    `const scope = new ${name}(key, actor);`,
+    `const scope = new\n  ${name}(key, actor);`,
+    `const scope = new access.${name}(key, actor);`,
+    `const scope = Reflect.construct(${name}, [key, actor]);`,
+    `const scope = Reflect.construct(access.${name}, [key, actor]);`,
+    `const scope = Object.create(${name}.prototype);`,
+    `Object.setPrototypeOf(fields, access.${name}.prototype);`,
+    `class Forged extends ${name} {}`,
+    `import { ${name} as Scope } from '../access/authorise.ts';`,
+  ];
+
+  it.each(scopeClasses)('reports a %s made outside access, in each form', (name) => {
+    for (const path of [
+      'http/routes.ts',
+      'accounts/account.routes.ts',
+      'people/teams.service.ts',
+    ]) {
+      for (const text of makings(name)) {
+        expect(rulesBroken(file(path, text)), `${path}: ${text}`).toEqual([16]);
+      }
+    }
+  });
+
+  it.each(scopeClasses)('reports nothing for a %s made in a file of access', (name) => {
+    for (const path of ['access/authorise.ts', 'access/membership.data.ts']) {
+      expect(rulesBroken(file(path, makings(name).join('\n'))), path).toEqual([]);
+    }
+  });
+
+  it.each(scopeClasses)('reports a cast to %s in every file, those of access included', (name) => {
+    const casts = [
+      `return value as ${name};`,
+      `return value as\n    ${name};`,
+      `return value as unknown as ${name};`,
+      `return values as ${name}[];`,
+      `return value as access.${name};`,
+    ];
+    for (const path of ['http/routes.ts', 'people/teams.service.ts', 'access/authorise.ts']) {
+      for (const text of casts) {
+        expect(rulesBroken(file(path, text)), `${path}: ${text}`).toEqual([16]);
+      }
+    }
+  });
+
+  it('reports nothing for a scope class named as a type, a longer name, or its check', () => {
+    const text = [
+      "import { type OwnerScope, isOwnerScope } from '../access/authorise.ts';",
+      'function list(ctx: OrganisationContext, scope: PractitionerScope): Promise<ClientScope[]> {}',
+      'const scope: OwnerChangeScope = authorise.ownerChange(actor, clock);',
+      'if (isClientTeamScope(value)) {',
+      'const fields = input as OwnerScopeFields;',
+      'const many = new OwnerScopes();',
+      'type Target = { readonly owner: OwnerChangeScope; readonly clientId: string };',
+    ].join('\n');
+
+    expect(rulesBroken(file('people/teams.service.ts', text))).toEqual([]);
+  });
+});
+
+describe('findSourceViolations, on asking whether someone is an active member (rule 17)', () => {
+  it('lets access/authorise.ts and the file that writes the check name isActiveMember, and no other file', () => {
+    expect(mayNameIsActiveMember).toEqual(['access/authorise.ts', 'access/membership.data.ts']);
+  });
+
+  it.each([
+    ['imported', "import { isActiveMember } from '../access/membership.data.ts';"],
+    [
+      'imported under another name',
+      "import { isActiveMember as onTeam } from '../access/membership.data.ts';",
+    ],
+    ['passed on', "export { isActiveMember } from '../access/membership.data.ts';"],
+    [
+      'reached through the whole file',
+      "import * as membership from '../access/membership.data.ts';\nawait membership.isActiveMember(ctx, a, b);",
+    ],
+  ])('reports isActiveMember %s outside those files', (_what, text) => {
+    for (const path of ['http/routes.ts', 'people/teams.service.ts', 'audit/audit.data.ts']) {
+      expect(rulesBroken(file(path, text)), path).toEqual([17]);
+    }
+    expect(rulesBroken(file('access/scopes.ts', text.replaceAll('../access/', './')))).toEqual([
+      17,
+    ]);
+  });
+
+  it.each(['access/authorise.ts', 'access/membership.data.ts'])(
+    'reports nothing for isActiveMember in %s',
+    (path) => {
+      const text = [
+        "import { isActiveMember } from './membership.data.ts';",
+        'export async function isActiveMember(ctx: OrganisationContext, a: string, b: string) {}',
+        'if (await isActiveMember(ctx, actor.account.id, clientId)) {',
+      ].join('\n');
+
+      expect(rulesBroken(file(path, text))).toEqual([]);
+    },
+  );
+
+  it('reports nothing for a longer name', () => {
+    expect(rulesBroken(file('people/teams.service.ts', 'function isActiveMembers() {}'))).toEqual(
+      [],
+    );
+  });
+});
+
+describe('findSourceViolations, on a database library imported as a value (rule 18)', () => {
+  it('lets pg be imported as a value under db alone, and drizzle-orm/node-postgres under db and cli', () => {
+    expect(databaseLibraries).toEqual([
+      { library: 'pg', mayImportAsValue: ['db/'] },
+      { library: 'drizzle-orm/node-postgres', mayImportAsValue: ['db/', 'cli/'] },
+    ]);
+  });
+
+  const valueForms: readonly (readonly [string, ImportForm])[] = [
+    ...importForms.filter(([form]) => form !== 'import type … from'),
+    ['a default import', (module) => `import pg from '${module}';`],
+    ['a namespace import', (module) => `import * as pg from '${module}';`],
+    [
+      'a value import beside a type',
+      (module) => `import { Pool, type PoolClient } from '${module}';`,
+    ],
+    ['a type named inside the braces', (module) => `import { type Pool } from '${module}';`],
+    ['a default import named type', (module) => `import type from '${module}';`],
+    [
+      'a default import named type, beside others',
+      (module) => `import type, { Pool } from '${module}';`,
+    ],
+    ['export type … from', (module) => `export type { Pool } from '${module}';`],
+    ['export * as', (module) => `export * as pg from '${module}';`],
+    [
+      'an import after a type import on the same line',
+      (module) => `import type { Context } from 'hono'; import { Pool } from '${module}';`,
+    ],
+  ];
+
+  const outsideDbAndCli = [
+    'http/routes.ts',
+    'accounts/host.service.ts',
+    'server.ts',
+    'access/membership.data.ts',
+    'audit/audit.data.ts',
+    'people/teams.service.ts',
+  ];
+
+  describe.each(valueForms)('in the form "%s"', (_form, form) => {
+    it.each(['pg', 'pg/lib/client.js'])('reports %s outside db, in cli too', (module) => {
+      for (const path of [...outsideDbAndCli, 'cli/migrate.ts']) {
+        expect(rulesBroken(file(path, form(module))), path).toEqual([18]);
+      }
+    });
+
+    it.each(['drizzle-orm/node-postgres', 'drizzle-orm/node-postgres/migrator'])(
+      'reports %s outside db and cli',
+      (module) => {
+        for (const path of outsideDbAndCli) {
+          expect(rulesBroken(file(path, form(module))), path).toEqual([18]);
+        }
+      },
+    );
+
+    it('reports nothing for pg in db, or for drizzle-orm/node-postgres in db and the migration command', () => {
+      expect(rulesBroken(file('db/pool.ts', form('pg')))).toEqual([]);
+      expect(rulesBroken(file('db/database.ts', form('drizzle-orm/node-postgres')))).toEqual([]);
+      expect(
+        rulesBroken(file('cli/migrate.ts', form('drizzle-orm/node-postgres/migrator'))),
+      ).toEqual([]);
+    });
+
+    it('reports nothing in a test file', () => {
+      expect(rulesBroken(file('http/routes.int.test.ts', form('pg')))).toEqual([]);
+    });
+  });
+
+  it.each([
+    ['import type … from', "import type { Pool } from 'pg';"],
+    [
+      'import type … from, over several lines',
+      "import type {\n  Pool,\n  PoolClient,\n} from 'pg';",
+    ],
+    ['import type * as', "import type * as pg from 'pg';"],
+    [
+      'import type … from, for the query builder',
+      "import type { NodePgDatabase } from 'drizzle-orm/node-postgres';",
+    ],
+  ])('reports nothing for a statement that begins with import type: %s', (_form, text) => {
+    for (const path of outsideDbAndCli) {
+      expect(rulesBroken(file(path, text)), path).toEqual([]);
+    }
+  });
+
+  it.each([
+    ['import(', loading('pg')],
+    ['require(', "const pg = require('pg');"],
+    ['import … = require(', "import pg = require('pg');"],
+  ])(
+    'reports pg loaded with %s by the rule on imports the scan cannot follow (rule 6)',
+    (_form, text) => {
+      expect(rulesBroken(file('http/routes.ts', text))).toEqual([6]);
+    },
+  );
+
+  it.each(['drizzle-orm', 'drizzle-orm/pg-core', 'pg-format', 'drizzle-orm/node-postgres-like'])(
+    'reports nothing for %s, which is neither library',
+    (module) => {
+      expect(rulesBroken(file('http/routes.ts', importing(module)))).toEqual([]);
+    },
+  );
+});
+
 describe('findSourceViolations, on test files', () => {
   const errors = file('errors.ts', 'export class NotFoundError extends Error {}');
 
@@ -1192,6 +1445,12 @@ describe('findSourceViolations, on test files', () => {
     ['checkWithinSlot (rule 12)', "import { checkWithinSlot } from '../accounts/passwords.ts';"],
     ['the hashing library (rule 12)', "import { verify } from '@node-rs/argon2';"],
     ['passwordSlots (rule 12)', 'expect(passwordSlots.inUse).toBe(4);'],
+    ['a cast to a scope class (rule 16)', 'const forged = fields as unknown as OwnerScope;'],
+    ['a scope class constructed (rule 16)', 'Reflect.construct(OwnerScope, [owner]);'],
+    ['a scope class prototype (rule 16)', 'Object.create(ClientTeamScope.prototype);'],
+    ['isActiveMember (rule 17)', 'await isActiveMember(ctx, practitioner.id, client.id);'],
+    ['the database driver as a value (rule 18)', importing('pg')],
+    ['the query builder on pg as a value (rule 18)', importing('drizzle-orm/node-postgres')],
   ])('reports nothing for %s', (_what, text) => {
     expect(rulesBroken(file('http/routes.test.ts', text))).toEqual([]);
     expect(rulesBroken(file('http/routes.int.test.ts', text))).toEqual([]);
