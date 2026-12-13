@@ -212,10 +212,14 @@ describe('the setup screen', () => {
     await user.click(page.submit);
     await within(page.main).findByRole('button', { name: page.t('setup.saved') });
 
+    // As the server answered them and as the screen shows them, in groups of four.
+    const inFours = (secret: string) => secret.replace(/(.{4})(?=.)/g, '$1 ');
     const kept = keptInBrowser(page.router);
     for (const secret of [key, uri, ...recoveryCodes]) {
       expect(kept).not.toContain(secret);
+      expect(kept).not.toContain(inFours(secret));
     }
+    expect(inFours(key)).toBe(keyInFours);
   });
 
   it.each(['code_not_accepted', 'invalid_input', 'unexpected'] satisfies ErrorCode[])(
