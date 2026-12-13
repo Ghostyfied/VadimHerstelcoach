@@ -435,7 +435,9 @@ A line that begins `Nothing changed:` says what was refused and why. Any other
 failure prints `Failed with` and the class of the error, with its code where it
 has one.
 
-**Exit status.** `echo $?`, run right after a command, shows its exit status:
+**Exit status.** `echo $?`, run right after a command, shows its exit status.
+When it is not 0, pnpm adds a line of its own under the command's, `ELIFECYCLE
+Command failed with exit code 1.` (or `2`); it says no more than the status does:
 
 - `0` — everything was done, the email sent included.
 - `1` — refused, failed, or done only in part.
