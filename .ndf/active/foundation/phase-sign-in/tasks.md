@@ -523,11 +523,15 @@ run all of it.
 
 ## Task 20: Invitation, setup and setup-link screens
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
+**Cost:** class=C3+security · reviewers=tqg,pg,sc,sr · promotions=1 · waivers=0 · dispatches=11 · runtime=n/a
 **Class:** C3
 **Reviewers (declared):** tqg, pg, sc
 **Files affected:**
 - `apps/web/src/screens/invitation/`, `screens/setup/`, `screens/setup-link/` and their tests (new)
+- `apps/web/src/links/link-token.ts` (new: the hook by which a token page reads and removes its token); `apps/web/src/session/use-submit.ts` and its test (new: what a form's button sends, one request at a time), with `session/session-provider.tsx`, `screens/sign-in/sign-in-page.tsx` and `screens/second-step/second-step-page.tsx` (modified: they use it)
+- `apps/web/test-support/fake-api.ts`, `render-app.tsx` (modified: the new routes' answers; rendering under `StrictMode`); `apps/web/test-support/kept-in-browser.ts` and its test (new)
+- `apps/api/test-support/local-settings.ts` (modified: `E2E_WEB_ORIGIN`), `local-settings.test.ts`, `browser-test-servers.test.ts` (modified: the address, the three projects and the command's settings pinned); `e2e/fixtures.ts`, `e2e/language.spec.ts` (modified: helpers the new specs share)
 - `apps/web/src/router.tsx`, the two translation files (modified); `apps/web/package.json`, `pnpm-lock.yaml` (modified: `qrcode`, `@types/qrcode`)
 - `e2e/first-run.spec.ts` (new: the owner made by the setup command, from the invitation email to the signed-in page — the one test that needs a database with no organisation), `e2e/playwright.config.ts` (modified: a project `first-run` that matches that file alone (`testMatch`), with the `desktop` project's settings, and on which the `phone` and `desktop` projects depend; those two leave the file out (`testIgnore`)), `e2e/invitation.spec.ts`, `e2e/setup-link.spec.ts` (new: every other case, with invited accounts and links made by the factories), `e2e/run-cli.ts` (new: runs the setup command — `node` on the entry file `apps/api/src/cli/host-commands.ts`, with every setting passed by the runner itself, as the note from Task 18 in `open-questions.md` has it — with settings of its own, not the `commandSettings` of `apps/api/test-support/host-commands.ts`: the browser-test database with the owner role's local address from `local-settings.ts`, `APP_ENV=test`, the server's outbox, and as `PUBLIC_BASE_URL` the address at which the browser tests open the web app)
 
