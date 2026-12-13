@@ -260,6 +260,57 @@ export async function refusal(work: Promise<unknown>): Promise<Record<string, un
   throw new Error('The statement was not refused.');
 }
 
+/**
+ * What `work` threw in the organisation's context — undefined when it threw nothing — after which
+ * the transaction still worked: a statement the database had refused would have ended it.
+ */
+export async function refusedWithoutAStatement(
+  organisation: { readonly id: string },
+  work: (ctx: OrganisationContext) => Promise<unknown>,
+): Promise<unknown> {
+  return inOrganisation(organisation, async (ctx) => {
+    const refused = await work(ctx).then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+    await ctx.tx.execute(sql`select 1`);
+    return refused;
+  });
+}
+
+const transactionFailed = '25P02';
+
+/**
+ * What `work` threw in a transaction of the organisation that had already failed, in which the
+ * database answers every further statement with an error of its own. So an error that is
+ * `work`'s own shows that `work` refused before it sent the database anything. The transaction is
+ * rolled back.
+ */
+export async function refusedInAFailedTransaction(
+  organisation: { readonly id: string },
+  work: (ctx: OrganisationContext) => Promise<unknown>,
+): Promise<unknown> {
+  const rolledBack = new Error('Rolled back: the transaction was failed on purpose.');
+  let refused: unknown;
+  await inOrganisation(organisation, async (ctx) => {
+    await refusal(ctx.tx.execute(sql`select 1 / 0`));
+    refused = await work(ctx).then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+    const after = await refusal(ctx.tx.execute(sql`select 1`));
+    if (after.code !== transactionFailed) {
+      throw new Error('The transaction had not failed, so it shows nothing.');
+    }
+    throw rolledBack;
+  }).catch((error: unknown) => {
+    if (error !== rolledBack) {
+      throw error;
+    }
+  });
+  return refused;
+}
+
 export async function closeWorkerConnections(): Promise<void> {
   const pools = [ownerPool, appPool];
   ownerPool = undefined;

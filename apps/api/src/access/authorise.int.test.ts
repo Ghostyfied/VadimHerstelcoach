@@ -382,7 +382,31 @@ describe('checkTeamTarget', () => {
 
     expect(checked.map(({ kind }) => kind)).toEqual(['client', 'client-team', 'owner']);
     expect(checked.map(({ target }) => target)).toEqual([clientScope, teamScope, ownerTarget]);
-    expect(checked[2]?.target).toBe(ownerTarget);
+    expect(checked[0]?.target).toBe(clientScope);
+    expect(checked[1]?.target).toBe(teamScope);
+  });
+
+  it("gives back the owner's team target as a frozen copy read once: an object that answers differently when read again is not asked twice", async () => {
+    const s = await scene();
+    const owner = await personOf(s.first, 'owner');
+    const change = authorise.ownerChange(owner, clock);
+    const answers = [s.client.id, 'another-id', 'a-third'];
+    const shifting = {
+      owner: change,
+      get clientId(): string {
+        return answers.shift() ?? 'nothing';
+      },
+    };
+
+    const { kind, target } = checkTeamTarget(shifting);
+
+    expect(kind).toBe('owner');
+    // Compared by identity alone: a deep comparison would read the object again.
+    expect(Object.is(target, shifting)).toBe(false);
+    expect({ ...target }).toEqual({ owner: change, clientId: s.client.id });
+    expect((target as { owner: unknown }).owner).toBe(change);
+    expect(Object.isFrozen(target)).toBe(true);
+    expect(answers).toEqual(['another-id', 'a-third']);
   });
 
   it("refuses with a plain error a copy of either client scope, an owner's target whose scope is for reading or a copy or whose client id is no text, and what is no object", async () => {

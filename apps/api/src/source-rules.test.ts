@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
+  accountsDataFile,
   actorFile,
   apiPackageName,
   applicationPool,
@@ -17,6 +18,7 @@ import {
   hostContextFile,
   mayCastToAppPool,
   mayHoldOrganisationSetting,
+  mayImportOfAccountsData,
   mayMakeAScope,
   mayNameCheckWithinSlot,
   mayNameHostOrganisationSource,
@@ -174,6 +176,7 @@ describe('the source rules, on the files under apps/api/src', () => {
     ...guardedValueClasses.map(({ file: path }) => path),
     ...mayNameLockClient.filter((path) => path.startsWith('accounts/')),
     ...bareIdAccountFunctions.map(({ file: path }) => path),
+    accountsDataFile,
   ];
 
   it.each(pathsNamed)('reads %s, which a rule names', (path) => {
@@ -195,10 +198,7 @@ describe('the source rules, on the files under apps/api/src', () => {
     [passwordsFile, 'checkWithinSlot'],
     ['access/membership.data.ts', 'isActiveMember'],
     ['accounts/accounts.data.ts', 'lockClient'],
-    // reopenPractitioner, which the rule on bare account ids also names, is not built yet.
-    ...bareIdAccountFunctions
-      .filter(({ name }) => name !== 'reopenPractitioner')
-      .map(({ file: path, name }) => [path, name]),
+    ...bareIdAccountFunctions.map(({ file: path, name }) => [path, name]),
   ])('finds %s exporting %s, which its rule is about', (path, name) => {
     const text = files.find((source) => source.path === `apps/api/src/${path}`)?.text ?? '';
 
@@ -1046,7 +1046,7 @@ describe('findSourceViolations, on what a host command reaches (rule 14)', () =>
   });
 
   it.each([
-    ['a data file of accounts', importing('../accounts/accounts.data.ts')],
+    ['another data file of accounts', importing('../accounts/invitations.data.ts')],
     ['another service of accounts', importing('../accounts/invitations.service.ts')],
     ['the database object', importing('../db/database.ts')],
     ['the attempt store', importing('../db/attempts.ts')],
@@ -1059,6 +1059,14 @@ describe('findSourceViolations, on what a host command reaches (rule 14)', () =>
   ])('reports %s in a host command', (_what, text) => {
     for (const path of commands) {
       expect(rulesBroken(file(path, text)), path).toEqual([14]);
+    }
+  });
+
+  it('reports the data file of accounts in a host command, which is closed to every file outside accounts too', () => {
+    for (const path of commands) {
+      expect(rulesBroken(file(path, importing('../accounts/accounts.data.ts'))), path).toEqual([
+        14, 22,
+      ]);
     }
   });
 
@@ -1560,7 +1568,7 @@ describe("findSourceViolations, on locking a client's row (rule 21)", () => {
     ],
     [
       'imported beside others, over several lines',
-      "import {\n  practitionerById,\n  lockClient,\n} from '../accounts/accounts.data.ts';",
+      "import {\n  listPractitioners,\n  lockClient,\n} from '../accounts/accounts.data.ts';",
     ],
     ['passed on', "export { lockClient } from '../accounts/accounts.data.ts';"],
     ['reached through a namespace', 'await data.lockClient(ctx, scope);'],
@@ -1635,8 +1643,24 @@ describe('findSourceViolations, on the account functions that take a bare accoun
         file: 'accounts/invitations.service.ts',
         mayImport: ['people/practitioners.service.ts', 'people/clients.service.ts'],
       },
-      { name: 'changeState', file: 'accounts/accounts.data.ts', mayImport: [] },
-      { name: 'reopenPractitioner', file: 'accounts/accounts.data.ts', mayImport: [] },
+      { name: 'endOpenInvitations', file: 'accounts/invitations.data.ts', mayImport: [] },
+      { name: 'endOpenPasswordResets', file: 'accounts/password-resets.data.ts', mayImport: [] },
+      { name: 'endOpenSecondStepLinks', file: 'accounts/second-step-links.data.ts', mayImport: [] },
+    ]);
+  });
+
+  it('names the data file of accounts and all that a file outside accounts may import of it', () => {
+    expect(accountsDataFile).toBe('accounts/accounts.data.ts');
+    expect(mayImportOfAccountsData).toEqual([
+      'listPractitioners',
+      'listActivePractitioners',
+      'clientSummaryFields',
+      'lockClient',
+      'LockedClient',
+      'isLockedClient',
+      'Practitioner',
+      'ListedPractitioner',
+      'ActivePractitioner',
     ]);
   });
 
@@ -1649,21 +1673,31 @@ describe('findSourceViolations, on the account functions that take a bare accoun
       `import {\n  type Thing,\n  ${name},\n  other,\n} from '${module}';`,
     ],
     ['imported as a type', `import type { ${name} } from '${module}';`],
-    ['passed on', `export { ${name} } from '${module}';`],
-    ['passed on under another name', `export { ${name} as quietly } from '${module}';`],
+    ['imported as a type beside others', `import { other, type ${name} } from '${module}';`],
     [
       'imported by the name of the api package',
       `import { ${name} } from '@herstelcoach/api/src/${module.replace('../', '')}';`,
     ],
   ];
 
-  /** Lines that take all of `module`, which holds `name`, whatever is used of it after. */
+  /** Lines that pass `name` of `module` on to whoever imports the file that holds them. */
+  const namedReExports = (name: string, module: string): readonly (readonly [string, string])[] => [
+    ['passed on', `export { ${name} } from '${module}';`],
+    ['passed on under another name', `export { ${name} as quietly } from '${module}';`],
+    ['passed on as a type', `export type { ${name} } from '${module}';`],
+  ];
+
+  /** Lines that import all of `module`, which holds `name`, whatever is used of it after. */
   const wholeImports = (name: string, module: string): readonly (readonly [string, string])[] => [
     [
       'reached through a namespace import',
       `import * as s from '${module}';\nawait s.${name}(ctx, id, clock);`,
     ],
     ['taken as a namespace with nothing used of it', `import * as s from '${module}';`],
+  ];
+
+  /** Lines that pass on all of `module`. */
+  const wholeReExports = (module: string): readonly (readonly [string, string])[] => [
     ['passed on as a whole', `export * from '${module}';`],
     ['passed on as a namespace', `export * as s from '${module}';`],
   ];
@@ -1675,53 +1709,168 @@ describe('findSourceViolations, on the account functions that take a bare accoun
     'people/teams.service.ts',
     'app.ts',
   ];
+  const otherFilesOfAccounts = ['accounts/account.routes.ts', 'accounts/host.service.ts'];
+
+  /** `text`, written for a file at `path`: the module it names is one of accounts. */
+  const from = (path: string, text: string): string =>
+    path === 'app.ts'
+      ? text.replaceAll("'../", "'./")
+      : path.startsWith('accounts/')
+        ? text.replaceAll("'../accounts/", "'./")
+        : text;
 
   describe.each(bareIdAccountFunctions)('$name, of $file', ({ name, file: holder, mayImport }) => {
     const module = `../${holder}`;
-    const forms = [...namedImports(name, module), ...wholeImports(name, module)];
+    const imported = [...namedImports(name, module), ...wholeImports(name, module)];
+    const passedOn = [...namedReExports(name, module), ...wholeReExports(module)];
     const notAllowed = outsideAccounts.filter((path) => !mayImport.includes(path));
 
-    it.each(forms)(
+    it.each([...imported, ...passedOn])(
       'reports it %s by a file outside accounts that may not import it',
       (_how, text) => {
         for (const path of notAllowed) {
-          const source = path === 'app.ts' ? text.replaceAll("'../", "'./") : text;
+          const source = from(path, text);
           expect(rulesBroken(file(path, source)), `${path}: ${source}`).toEqual([22]);
         }
       },
     );
 
-    it.each(forms)('reports nothing for it %s by a file that may import it', (_how, text) => {
-      for (const path of mayImport) {
-        expect(rulesBroken(file(path, text)), path).toEqual([]);
+    it.each([...imported, ...passedOn])(
+      'reports nothing for it %s by a file that may import it',
+      (_how, text) => {
+        for (const path of mayImport) {
+          expect(rulesBroken(file(path, text)), path).toEqual([]);
+        }
+      },
+    );
+
+    it.each(imported)('reports nothing for it %s by a file of accounts', (_how, text) => {
+      for (const path of otherFilesOfAccounts) {
+        expect(rulesBroken(file(path, from(path, text))), path).toEqual([]);
       }
     });
 
-    it.each(forms)('reports nothing for it %s by a file of accounts', (_how, text) => {
-      for (const path of ['accounts/account.routes.ts', 'accounts/host.service.ts']) {
-        const source = text.replaceAll("'../accounts/", "'./");
-        expect(rulesBroken(file(path, source)), path).toEqual([]);
+    it.each(passedOn)(
+      'reports it %s by a file of accounts, which would hand it to every file that may import accounts',
+      (_how, text) => {
+        for (const path of otherFilesOfAccounts) {
+          const source = from(path, text);
+          expect(rulesBroken(file(path, source)), `${path}: ${source}`).toEqual([22]);
+        }
+      },
+    );
+  });
+
+  const dataModule = `../${accountsDataFile}`;
+  // The writes of the data file that take a bare account id, and two of its other names: nothing
+  // of it is open to a file outside accounts but what the list names.
+  const closedNames = [
+    'changeState',
+    'reopenPractitioner',
+    'setAccountState',
+    'clearSecondStep',
+    'setActiveAccountPassword',
+    'activateInvitedAccount',
+    'setAccountEmail',
+    'setAccountLanguage',
+    'practitionerById',
+    'lockAccount',
+    'LockedAccount',
+  ];
+
+  describe.each(closedNames)('%s, of the data file of accounts', (name) => {
+    const imported = [...namedImports(name, dataModule), ...wholeImports(name, dataModule)];
+    const passedOn = [...namedReExports(name, dataModule), ...wholeReExports(dataModule)];
+
+    it.each([...imported, ...passedOn])(
+      'reports it %s by any file outside accounts',
+      (_how, text) => {
+        for (const path of outsideAccounts) {
+          const source = from(path, text);
+          expect(rulesBroken(file(path, source)), `${path}: ${source}`).toEqual([22]);
+        }
+      },
+    );
+
+    it.each(imported)('reports nothing for it %s by a file of accounts', (_how, text) => {
+      for (const path of otherFilesOfAccounts) {
+        expect(rulesBroken(file(path, from(path, text))), path).toEqual([]);
+      }
+    });
+
+    it.each(passedOn)('reports it %s by a file of accounts', (_how, text) => {
+      for (const path of otherFilesOfAccounts) {
+        const source = from(path, text);
+        expect(rulesBroken(file(path, source)), `${path}: ${source}`).toEqual([22]);
       }
     });
   });
 
-  it('reports one violation for a whole file that holds two of the functions', () => {
-    const text = "import * as data from '../accounts/accounts.data.ts';";
+  // lockClient is on the list, and named by the team service alone (rule 21).
+  const openNames = mayImportOfAccountsData.filter((name) => name !== 'lockClient');
 
-    expect(rulesBroken(file('people/teams.service.ts', text))).toEqual([22]);
+  it.each(openNames)(
+    'reports nothing for %s of the data file, which the list names, by a file outside accounts',
+    (name) => {
+      for (const text of [
+        `import { ${name} } from '${dataModule}';`,
+        `import type { ${name} } from '${dataModule}';`,
+        `import {\n  listPractitioners,\n  type ${name},\n} from '${dataModule}';`,
+        `import { ${name} } from '@herstelcoach/api/src/${accountsDataFile}';`,
+      ]) {
+        for (const path of outsideAccounts) {
+          const source = from(path, text);
+          expect(rulesBroken(file(path, source)), `${path}: ${source}`).toEqual([]);
+        }
+      }
+    },
+  );
+
+  it('reports nothing for a function the list names imported under another name', () => {
+    const text = `import { listPractitioners as everyPractitioner } from '${dataModule}';`;
+
+    expect(rulesBroken(file('people/practitioners.service.ts', text))).toEqual([]);
   });
 
-  it('reports nothing for the other names of those files, a longer name, or a function of the same name from another file', () => {
+  it('reports nothing for the lock of the data file imported by the team service', () => {
+    const text = `import { type LockedClient, isLockedClient, lockClient } from '${dataModule}';`;
+
+    expect(rulesBroken(file('people/teams.service.ts', text))).toEqual([]);
+  });
+
+  it('reports a name the list holds only when it is what the data file exports, not the name it is given', () => {
+    const text = `import { setAccountState as listPractitioners } from '${dataModule}';`;
+
+    expect(rulesBroken(file('people/practitioners.service.ts', text))).toEqual([22]);
+  });
+
+  it('reports one violation for a statement that takes several closed names, and one for the whole data file', () => {
+    const several = `import { changeState, setAccountState, listPractitioners } from '${dataModule}';`;
+    const whole = `import * as data from '${dataModule}';`;
+
+    expect(rulesBroken(file('people/teams.service.ts', several))).toEqual([22]);
+    expect(rulesBroken(file('people/teams.service.ts', whole))).toEqual([22]);
+  });
+
+  it('reports nothing for the other names of the service files, a longer name, or a function of the same name from another file', () => {
     const text = [
       "import { requirePractitioner } from '../accounts/account-states.service.ts';",
       "import { endAllSessions } from '../accounts/sessions.service.ts';",
-      "import { practitionerById, listPractitioners } from '../accounts/accounts.data.ts';",
+      "import { listActivePractitioners, listPractitioners } from '../accounts/accounts.data.ts';",
       "import { inviteAccount, issueNewInvitations } from '../accounts/invitations.service.ts';",
       "import { withdraw, reactivate, resetSecondStep } from './practitioners.service.ts';",
       "import { deactivateAccount } from '../accounts/sessions.rules.ts';",
+      "import { insertInvitation } from '../accounts/invitations.data.ts';",
+      "export { addressRefused, nameRefused } from '../accounts/invitations.service.ts';",
     ].join('\n');
 
     expect(rulesBroken(file('people/practitioners.routes.ts', text))).toEqual([]);
+  });
+
+  it('reports nothing for a file of accounts that passes on another name of a file that holds one', () => {
+    const text = "export { addressRefused, nameRefused } from './invitations.service.ts';";
+
+    expect(rulesBroken(file('accounts/host.service.ts', text))).toEqual([]);
   });
 });
 

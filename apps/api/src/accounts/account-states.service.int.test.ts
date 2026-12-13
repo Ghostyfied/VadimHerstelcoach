@@ -5,7 +5,9 @@ import { testClock } from '../../test-support/clock.ts';
 import {
   inOrganisation,
   organisationSource,
+  ownerRow,
   ownerRows,
+  refusedWithoutAStatement,
   workerAppPool,
   workerDatabase,
   workerOwnerPool,
@@ -21,7 +23,6 @@ import {
   type Organisation,
   twoOrganisations,
 } from '../../test-support/factories.ts';
-import type { OrganisationContext } from '../db/database.ts';
 import { createIdentity } from '../db/identity.ts';
 import { ConflictError, LinkInvalidError, NotFoundError, SignInFailedError } from '../errors.ts';
 import { reactivate, requirePractitioner, withdraw } from './account-states.service.ts';
@@ -54,28 +55,6 @@ async function rowsOf(organisation: Organisation): Promise<Record<string, unknow
     second_step_links: await ownerRows('second_step_links', organisation),
     sessions: await ownerRows('sessions', organisation),
   };
-}
-
-/** The row of `table` with the id given, as the owner sees it. */
-async function rowOf(table: 'invitations' | 'password_resets' | 'second_step_links', id: string) {
-  const { rows } = await workerOwnerPool().query(`select * from ${table} where id = $1`, [id]);
-  return rows[0];
-}
-
-/** What `work` threw in the organisation's context, after which the transaction still worked. */
-async function refusedWithoutAStatement(
-  organisation: Organisation,
-  work: (ctx: OrganisationContext) => Promise<unknown>,
-): Promise<unknown> {
-  return inOrganisation(organisation, async (ctx) => {
-    const refused = await work(ctx).then(
-      () => undefined,
-      (error: unknown) => error,
-    );
-    // A statement the database had refused would have ended the transaction.
-    await ctx.tx.execute(sql`select 1`);
-    return refused;
-  });
 }
 
 describe('requirePractitioner', () => {
@@ -183,12 +162,15 @@ describe('withdraw', () => {
     expect(await ownerRows('accounts', first)).toEqual([
       expect.objectContaining({ id: account.id, state: 'withdrawn' }),
     ]);
-    expect(await rowOf('invitations', open.id)).toMatchObject({ ended_at: moment, used_at: null });
-    expect(await rowOf('invitations', used.id)).toMatchObject({
+    expect(await ownerRow('invitations', open.id)).toMatchObject({
+      ended_at: moment,
+      used_at: null,
+    });
+    expect(await ownerRow('invitations', used.id)).toMatchObject({
       ended_at: null,
       used_at: longAgo,
     });
-    expect(await rowOf('invitations', ended.id)).toMatchObject({ ended_at: longAgo });
+    expect(await ownerRow('invitations', ended.id)).toMatchObject({ ended_at: longAgo });
     expect(await rowsOf(second)).toEqual(before);
   });
 
@@ -279,19 +261,19 @@ describe('reactivate', () => {
     expect(await ownerRows('accounts', first)).toEqual([
       expect.objectContaining({ id: account.id, state: 'active' }),
     ]);
-    expect(await rowOf('password_resets', reset.id)).toMatchObject({
+    expect(await ownerRow('password_resets', reset.id)).toMatchObject({
       ended_at: moment,
       used_at: null,
     });
-    expect(await rowOf('second_step_links', setup.id)).toMatchObject({
+    expect(await ownerRow('second_step_links', setup.id)).toMatchObject({
       ended_at: moment,
       used_at: null,
     });
-    expect(await rowOf('password_resets', usedReset.id)).toMatchObject({
+    expect(await ownerRow('password_resets', usedReset.id)).toMatchObject({
       ended_at: null,
       used_at: longAgo,
     });
-    expect(await rowOf('second_step_links', endedSetup.id)).toMatchObject({ ended_at: longAgo });
+    expect(await ownerRow('second_step_links', endedSetup.id)).toMatchObject({ ended_at: longAgo });
     expect(await rowsOf(second)).toEqual(before);
   });
 

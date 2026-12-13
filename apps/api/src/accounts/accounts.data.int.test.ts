@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto';
-import { sql } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import { testClock } from '../../test-support/clock.ts';
 import {
   inHostContext,
   inOrganisation,
   ownerRows,
+  refusedInAFailedTransaction,
+  refusedWithoutAStatement,
   untilALockIsAwaited,
   workerOwnerPool,
 } from '../../test-support/databases.ts';
@@ -746,31 +747,17 @@ async function signedIn(organisation: Organisation, owner = false): Promise<Acto
   );
 }
 
-/** What `work` threw in the organisation's context, after which the transaction still worked. */
-async function refusedWithoutAStatement(
-  organisation: Organisation,
-  work: (ctx: OrganisationContext) => Promise<unknown>,
-): Promise<unknown> {
-  return inOrganisation(organisation, async (ctx) => {
-    const refused = await work(ctx).then(
-      () => undefined,
-      (error: unknown) => error,
-    );
-    // A statement the database had refused would have ended the transaction.
-    await ctx.tx.execute(sql`select 1`);
-    return refused;
-  });
-}
-
-/** The message of the plain error `work` was refused with in the organisation's context. */
-function refusedWith(
+/**
+ * The message of the error `work` was refused with in a transaction of the organisation that had
+ * already failed: the function's own message shows that it refused before any query, since the
+ * database would have answered a query with an error of its own.
+ */
+async function refusedBeforeAnyQueryWith(
   organisation: Organisation,
   work: (ctx: OrganisationContext) => Promise<unknown>,
 ): Promise<string> {
-  return inOrganisation(organisation, work).then(
-    () => 'answered',
-    (error: Error) => error.message,
-  );
+  const refused = await refusedInAFailedTransaction(organisation, work);
+  return refused instanceof Error ? refused.message : 'answered';
 }
 
 describe('practitionerById', () => {
@@ -891,7 +878,7 @@ describe('listPractitioners', () => {
 
     const refusals = await Promise.all(
       scopes.map((scope) =>
-        refusedWith(first, (ctx) => listPractitioners(ctx, scope as OwnerScope)),
+        refusedBeforeAnyQueryWith(first, (ctx) => listPractitioners(ctx, scope as OwnerScope)),
       ),
     );
 
@@ -937,7 +924,9 @@ describe('listActivePractitioners', () => {
 
     const refusals = await Promise.all(
       scopes.map((scope) =>
-        refusedWith(first, (ctx) => listActivePractitioners(ctx, scope as PractitionerScope)),
+        refusedBeforeAnyQueryWith(first, (ctx) =>
+          listActivePractitioners(ctx, scope as PractitionerScope),
+        ),
       ),
     );
 
@@ -1018,9 +1007,12 @@ describe('lockClient', () => {
   it("gives a member's ClientTeamScope the locked client: the client's id, the member as the acting account, and the organisation's id read from the row", async () => {
     const { first, client, member, teamScope } = await clientScene();
 
-    const locked = await inOrganisation(first, (ctx) => lockClient(ctx, teamScope));
+    const [locked, lockedHere] = await inOrganisation(first, async (ctx) => {
+      const given = await lockClient(ctx, teamScope);
+      return [given, isLockedClient(given, ctx)] as const;
+    });
 
-    expect(isLockedClient(locked)).toBe(true);
+    expect(lockedHere).toBe(true);
     expect(locked).toBeInstanceOf(LockedClient);
     expect({ ...locked }).toEqual({
       clientId: client.id,
@@ -1117,7 +1109,7 @@ describe('lockClient', () => {
 
     const refusals = await Promise.all(
       targets.map((target) =>
-        refusedWith(first, (ctx) => lockClient(ctx, target as ClientTeamScope)),
+        refusedBeforeAnyQueryWith(first, (ctx) => lockClient(ctx, target as ClientTeamScope)),
       ),
     );
 
@@ -1160,33 +1152,72 @@ describe('lockClient', () => {
     expect((await holding).clientId).toBe(client.id);
     expect((await waiting).clientId).toBe(client.id);
   });
+
+  it("locks the client the owner's team target named when it was checked: a client id that answers differently when read again changes nothing", async () => {
+    const { first, client, owner } = await clientScene();
+    const another = await makeAccount(first, { role: 'client' });
+    const answers = [client.id, another.id];
+    const shifting = {
+      owner: authorise.ownerChange(owner, clock),
+      get clientId(): string {
+        return answers.shift() ?? another.id;
+      },
+    };
+
+    const locked = await inOrganisation(first, (ctx) => lockClient(ctx, shifting));
+
+    expect(locked.clientId).toBe(client.id);
+    expect(answers).toEqual([another.id]);
+  });
 });
 
 describe('LockedClient', () => {
   it('is told from a copy and from an object with its fields, and cannot be made by constructing the class', async () => {
     const { first, teamScope } = await clientScene();
-    const locked = await inOrganisation(first, (ctx) => lockClient(ctx, teamScope));
-    const { clientId, actingAccountId, organisationId } = locked;
     const refusal = 'Only lockClient makes a locked client.';
 
-    expect(isLockedClient({ ...locked })).toBe(false);
-    expect(isLockedClient({ clientId, actingAccountId, organisationId })).toBe(false);
-    expect(isLockedClient(Object.create(LockedClient.prototype))).toBe(false);
-    expect(isLockedClient(teamScope)).toBe(false);
-    expect(isLockedClient(null)).toBe(false);
-    expect(() =>
-      Reflect.construct(LockedClient, [clientId, actingAccountId, organisationId]),
-    ).toThrow(refusal);
-    expect(() =>
-      Reflect.construct(LockedClient, [
-        Symbol('lockClient'),
-        clientId,
-        actingAccountId,
-        organisationId,
-      ]),
-    ).toThrow(refusal);
-    // @ts-expect-error -- an object with a locked client's fields is not a LockedClient
-    const written: LockedClient = { clientId, actingAccountId, organisationId };
-    expect(isLockedClient(written)).toBe(false);
+    await inOrganisation(first, async (ctx) => {
+      const locked = await lockClient(ctx, teamScope);
+      const { clientId, actingAccountId, organisationId } = locked;
+
+      expect(isLockedClient(locked, ctx)).toBe(true);
+      expect(isLockedClient({ ...locked }, ctx)).toBe(false);
+      expect(isLockedClient({ clientId, actingAccountId, organisationId }, ctx)).toBe(false);
+      expect(isLockedClient(Object.create(LockedClient.prototype), ctx)).toBe(false);
+      expect(isLockedClient(teamScope, ctx)).toBe(false);
+      expect(isLockedClient(null, ctx)).toBe(false);
+      expect(() =>
+        Reflect.construct(LockedClient, [ctx.tx, clientId, actingAccountId, organisationId]),
+      ).toThrow(refusal);
+      expect(() =>
+        Reflect.construct(LockedClient, [
+          Symbol('lockClient'),
+          ctx.tx,
+          clientId,
+          actingAccountId,
+          organisationId,
+        ]),
+      ).toThrow(refusal);
+      // @ts-expect-error -- an object with a locked client's fields is not a LockedClient
+      const written: LockedClient = { clientId, actingAccountId, organisationId };
+      expect(isLockedClient(written, ctx)).toBe(false);
+    });
+  });
+
+  it('is a locked client only in the transaction that holds its lock: one kept from an earlier transaction, or given in another one still open, is refused', async () => {
+    const { first, client, teamScope, ownerTarget } = await clientScene();
+    const stale = await inOrganisation(first, (ctx) => lockClient(ctx, teamScope));
+
+    const [staleHere, ownHere, ownInTheOther] = await inOrganisation(first, async (ctx) => {
+      const own = await lockClient(ctx, ownerTarget(client.id));
+      // A transaction of its own, on another connection, that locks nothing.
+      const inTheOther = await inOrganisation(first, async (other) => isLockedClient(own, other));
+      return [isLockedClient(stale, ctx), isLockedClient(own, ctx), inTheOther] as const;
+    });
+
+    expect({ ...stale }).toMatchObject({ clientId: client.id });
+    expect(staleHere).toBe(false);
+    expect(ownHere).toBe(true);
+    expect(ownInTheOther).toBe(false);
   });
 });

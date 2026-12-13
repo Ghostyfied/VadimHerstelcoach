@@ -10,7 +10,7 @@ import {
   type OwnerTeamTarget,
   type PractitionerScope,
 } from '../access/authorise.ts';
-import type { OrganisationContext } from '../db/database.ts';
+import type { OrganisationContext, Transaction } from '../db/database.ts';
 import type { HostContext } from '../db/host-context.ts';
 import { accounts } from '../db/schema.ts';
 import { NotFoundError } from '../errors.ts';
@@ -48,27 +48,30 @@ export type ActivePractitioner = {
 const lockedClientKey = Symbol('lockClient');
 
 let makeLockedClient: (
+  tx: Transaction,
   clientId: string,
   actingAccountId: string,
   organisationId: string,
 ) => LockedClient;
-let hasLockedClientMark: (value: unknown) => boolean;
+let wasLockedIn: (value: unknown, tx: Transaction) => boolean;
 
 /**
  * A client whose account row the transaction holds locked, given only by `lockClient`: the
  * client's id, the account acting on the client's team — the practitioner of a `ClientTeamScope`
  * or the owner — and the organisation's id as the locked row gives it. Made unforgeable as the
  * scopes are: a private field makes the type its own, the constructor refuses every caller but this
- * file, and an instance is frozen.
+ * file, and an instance is frozen. That private field is the transaction that holds the lock, so
+ * that one kept after its transaction ended can be told from one whose lock still stands.
  */
 export class LockedClient {
-  readonly #mark = true;
+  readonly #tx: Transaction;
   readonly clientId: string;
   readonly actingAccountId: string;
   readonly organisationId: string;
 
   private constructor(
     key: symbol,
+    tx: Transaction,
     clientId: string,
     actingAccountId: string,
     organisationId: string,
@@ -76,6 +79,7 @@ export class LockedClient {
     if (key !== lockedClientKey) {
       throw new Error('Only lockClient makes a locked client.');
     }
+    this.#tx = tx;
     this.clientId = clientId;
     this.actingAccountId = actingAccountId;
     this.organisationId = organisationId;
@@ -83,15 +87,19 @@ export class LockedClient {
   }
 
   static {
-    makeLockedClient = (clientId, actingAccountId, organisationId) =>
-      new LockedClient(lockedClientKey, clientId, actingAccountId, organisationId);
-    hasLockedClientMark = (value) => typeof value === 'object' && value !== null && #mark in value;
+    makeLockedClient = (tx, clientId, actingAccountId, organisationId) =>
+      new LockedClient(lockedClientKey, tx, clientId, actingAccountId, organisationId);
+    wasLockedIn = (value, tx) =>
+      typeof value === 'object' && value !== null && #tx in value && value.#tx === tx;
   }
 }
 
-/** Whether `value` is a `LockedClient` that `lockClient` gave; false for a copy or a cast. */
-export function isLockedClient(value: unknown): value is LockedClient {
-  return hasLockedClientMark(value);
+/**
+ * Whether `value` is a `LockedClient` that `lockClient` gave in the transaction of `ctx`, where
+ * its lock is held; false for a copy or a cast, and for one given in another transaction.
+ */
+export function isLockedClient(value: unknown, ctx: OrganisationContext): value is LockedClient {
+  return wasLockedIn(value, ctx.tx);
 }
 
 const isPractitioner = eq(accounts.role, 'practitioner');
@@ -214,7 +222,7 @@ export async function lockClient(
   if (row === undefined) {
     throw new NotFoundError('No such client.');
   }
-  return makeLockedClient(clientId, actingAccountId, row.organisationId);
+  return makeLockedClient(ctx.tx, clientId, actingAccountId, row.organisationId);
 }
 
 /** An account to insert in the state `invited`, with no password. */

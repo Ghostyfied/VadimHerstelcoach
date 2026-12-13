@@ -191,6 +191,8 @@ export type CheckedTeamTarget =
  * Which kind of team target `value` is, for a data function about a client's team to check what
  * it was handed before anything else; anything else — a copy or a cast of one included, and an
  * owner's target whose scope is not a real `OwnerChangeScope` — is refused with a plain error.
+ * An owner's target is a plain object, so its two members are read once and given back as a
+ * frozen copy: the caller uses what was checked, whatever the object answers when read again.
  */
 export function checkTeamTarget(value: unknown): CheckedTeamTarget {
   if (isClientScope(value)) {
@@ -199,21 +201,13 @@ export function checkTeamTarget(value: unknown): CheckedTeamTarget {
   if (isClientTeamScope(value)) {
     return { kind: 'client-team', target: value };
   }
-  if (isOwnerTeamTarget(value)) {
-    return { kind: 'owner', target: value };
+  if (typeof value === 'object' && value !== null && 'owner' in value && 'clientId' in value) {
+    const { owner, clientId } = value;
+    if (isOwnerChangeScope(owner) && typeof clientId === 'string') {
+      return { kind: 'owner', target: Object.freeze({ owner, clientId }) };
+    }
   }
   throw new Error('Not a scope of a team.');
-}
-
-function isOwnerTeamTarget(value: unknown): value is OwnerTeamTarget {
-  return (
-    typeof value === 'object' &&
-    value !== null &&
-    'owner' in value &&
-    isOwnerChangeScope(value.owner) &&
-    'clientId' in value &&
-    typeof value.clientId === 'string'
-  );
 }
 
 /** Refuses anything that is not a real `Actor`, one cast or copied: a fault of the calling code. */

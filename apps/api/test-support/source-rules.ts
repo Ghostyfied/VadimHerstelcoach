@@ -87,34 +87,60 @@ export const guardedValueClasses = [{ name: 'LockedClient', file: 'accounts/acco
 export const mayNameLockClient = ['accounts/accounts.data.ts', 'people/teams.service.ts'];
 // The account functions that take a bare account id, the file under accounts that holds each, and
 // the files outside accounts that may import it: the services that put a check in front of it.
-export const bareIdAccountFunctions = [
+const practitionersService = 'people/practitioners.service.ts';
+const noFile: readonly string[] = [];
+export const bareIdAccountFunctions: readonly {
+  readonly name: string;
+  readonly file: string;
+  readonly mayImport: readonly string[];
+}[] = [
   {
     name: 'deactivateAccount',
     file: 'accounts/sessions.service.ts',
-    mayImport: ['people/practitioners.service.ts'],
+    mayImport: [practitionersService],
   },
   {
     name: 'resetSecondStep',
     file: 'accounts/second-step.service.ts',
-    mayImport: ['people/practitioners.service.ts'],
+    mayImport: [practitionersService],
   },
   {
     name: 'withdraw',
     file: 'accounts/account-states.service.ts',
-    mayImport: ['people/practitioners.service.ts'],
+    mayImport: [practitionersService],
   },
   {
     name: 'reactivate',
     file: 'accounts/account-states.service.ts',
-    mayImport: ['people/practitioners.service.ts'],
+    mayImport: [practitionersService],
   },
   {
     name: 'issueNewInvitation',
     file: 'accounts/invitations.service.ts',
-    mayImport: ['people/practitioners.service.ts', 'people/clients.service.ts'],
+    mayImport: [practitionersService, 'people/clients.service.ts'],
   },
-  { name: 'changeState', file: 'accounts/accounts.data.ts', mayImport: [] },
-  { name: 'reopenPractitioner', file: 'accounts/accounts.data.ts', mayImport: [] },
+  { name: 'endOpenInvitations', file: 'accounts/invitations.data.ts', mayImport: noFile },
+  { name: 'endOpenPasswordResets', file: 'accounts/password-resets.data.ts', mayImport: noFile },
+  {
+    name: 'endOpenSecondStepLinks',
+    file: 'accounts/second-step-links.data.ts',
+    mayImport: noFile,
+  },
+];
+// The data file of accounts holds the writes that take a bare account id — a state, a password, an
+// address, a second step — so it is closed to every file outside accounts but for these names: the
+// reads and the lock that take a scope, the class the lock gives and its check, and their types.
+export const accountsDataFile = 'accounts/accounts.data.ts';
+export const mayImportOfAccountsData = [
+  'listPractitioners',
+  'listActivePractitioners',
+  'clientSummaryFields',
+  'lockClient',
+  'LockedClient',
+  'isLockedClient',
+  'Practitioner',
+  'ListedPractitioner',
+  'ActivePractitioner',
 ];
 // The membership check is asked by authorise alone, and written in the file that holds it.
 export const mayNameIsActiveMember = ['access/authorise.ts', 'access/membership.data.ts'];
@@ -200,6 +226,8 @@ const guardedClasses = [
 const lockClientPattern = /(?<![\w$])lockClient(?![\w$])/g;
 // What an import or export statement takes all of its module with.
 const wholeModulePattern = /\*/;
+// A statement that passes on what it takes of its module: `export … from`.
+const passedOnPattern = /^export(?![\w$])/;
 const isActiveMemberPattern = /\bisActiveMember\b/g;
 // Every use of authorise but two: one of the three checks any module may call, taken directly
 // after a dot, and authorise as a plain name in an import list. What is left is an owner check, or
@@ -426,8 +454,11 @@ function checkDatabaseLibraries(
 }
 
 /**
- * Rule 22: a file outside accounts imports an account function that takes a bare account id —
- * by its name, under another name, or with its whole file — where no check stands in front of it.
+ * Rule 22: what takes a bare account id is reached only where a check stands in front of it. A
+ * file outside accounts imports a named account function only if the table lets it, and of the
+ * data file of accounts only the names on its list — by a name, under another name, or with the
+ * whole file. A file of accounts may import all of it, and passes none of it on: a re-export
+ * would hand it to every file that may import accounts, under whatever name.
  */
 function checkBareIdAccountFunctions(
   text: string,
@@ -435,26 +466,43 @@ function checkBareIdAccountFunctions(
   imports: readonly Import[],
   report: Report,
 ): void {
-  if (path.startsWith('accounts/')) {
-    return;
-  }
+  const inAccounts = path.startsWith('accounts/');
   for (const { index, specifier, resolved } of imports) {
     const statement = text.slice(statementStart(text, index), index);
+    if (inAccounts && !passedOnPattern.test(statement)) {
+      continue;
+    }
     const whole = wholeModulePattern.test(statement);
+    const names = namesTakenIn(statement);
     const taken = bareIdAccountFunctions
-      .filter(({ file, mayImport }) => landsOn(resolved, file) && !mayImport.includes(path))
-      .filter(
-        ({ name }) => whole || new RegExp(String.raw`(?<![\w$])${name}(?![\w$])`).test(statement),
-      )
+      .filter(({ file }) => landsOn(resolved, file))
+      .filter(({ mayImport }) => inAccounts || !mayImport.includes(path))
+      .filter(({ name }) => whole || names.includes(name))
       .map(({ name }) => name);
+    if (landsOn(resolved, accountsDataFile)) {
+      taken.push(
+        ...(whole
+          ? ['all of it']
+          : names.filter((name) => !mayImportOfAccountsData.includes(name))),
+      );
+    }
     if (taken.length > 0) {
       report(
         22,
         index,
-        `imports ${taken.join(', ')} of ${specifier}, which take a bare account id`,
+        `takes ${taken.join(', ')} of ${specifier}, past the check on a bare account id`,
       );
     }
   }
+}
+
+/** The names an import or export statement takes of its module, as the module exports them. */
+function namesTakenIn(statement: string): string[] {
+  const list = /\{([^{}]*)\}/.exec(statement)?.[1] ?? '';
+  return list
+    .split(',')
+    .map((taken) => /^\s*(?:type\s+(?!as\s|\s*$))?([\w$]+)/.exec(taken)?.[1] ?? '')
+    .filter((name) => name !== '');
 }
 
 /** Where the import or export statement that holds `index` begins: its last keyword before it. */
