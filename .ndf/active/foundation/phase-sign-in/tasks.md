@@ -11,12 +11,13 @@ phase-start commit, so there was no built code to check this list against. The
 first task opens with the pre-dispatch checks of `/implement`, which read the
 skeleton as it shipped.
 
-Since 2026-12-12 the database on the owner's machine is down (Docker is not
-running), and by the owner's ruling the tests that need it — the integration
-tests and the browser tests — are not run until it is back, before the push
-(`decisions.md`, entry [2026-12-12][b]). A task closed in that time says
-"Database tests not run" under its status; its commits passed lint, the type
-check and the tests that need no database.
+From 2026-12-12 to 2026-12-13 the database on the owner's machine was down
+(Docker was not running), and by the owner's ruling the tests that need it —
+the integration tests and the browser tests — waited (`decisions.md`, entry
+[2026-12-12][b]). Tasks 13 to 19 were closed in that time on lint, the type
+check and the tests that need no database; the whole suite ran on 2026-12-13
+and passed after one fix (entry [2026-12-13][b]). A task closed after that has
+run all of it.
 
 ## Backward-traceability tables (M+ only)
 
@@ -347,7 +348,7 @@ check and the tests that need no database.
 
 ## Task 13: Sign-in and second-step setup links
 
-**Status:** COMPLETE — Database tests not run since the round of fixes: the integration tests that round changed or added are written and type-checked only (`decisions.md`, entry [2026-12-12][b])
+**Status:** COMPLETE
 **Cost:** class=C3+security · reviewers=tqg,pg,sc,sr · promotions=0 · waivers=0 · dispatches=11 · runtime=n/a
 **Class:** C3 +security
 **Reviewers (declared):** tqg, pg, sc, sr
@@ -377,7 +378,7 @@ check and the tests that need no database.
 
 ## Task 14: The second step — setup, codes, recovery codes and reset
 
-**Status:** COMPLETE — Database tests not run: the integration tests of this task are written and type-checked only (`decisions.md`, entry [2026-12-12][b])
+**Status:** COMPLETE
 **Cost:** class=C3+security · reviewers=tqg,pg,sc,sr · promotions=0 · waivers=0 · dispatches=12 · runtime=n/a
 **Class:** C3 +security
 **Reviewers (declared):** tqg, pg, sc, sr
@@ -402,7 +403,7 @@ check and the tests that need no database.
 
 ## Task 15: The invitation routes
 
-**Status:** COMPLETE — Database tests not run: the integration tests of this task are written and type-checked only (`decisions.md`, entry [2026-12-12][b])
+**Status:** COMPLETE
 **Cost:** class=C2+security · reviewers=tqg,pg,sr · promotions=0 · waivers=0 · dispatches=7 · runtime=n/a
 **Class:** C2 +security
 **Reviewers (declared):** tqg, pg, sr
@@ -422,7 +423,7 @@ check and the tests that need no database.
 
 ## Task 16: Password reset
 
-**Status:** COMPLETE — Database tests not run: the integration tests of this task are written and type-checked only (`decisions.md`, entry [2026-12-12][b])
+**Status:** COMPLETE
 **Cost:** class=C3+security · reviewers=tqg,pg,sc,sr · promotions=0 · waivers=0 · dispatches=10 · runtime=n/a
 **Class:** C3 +security
 **Reviewers (declared):** tqg, pg, sc, sr
@@ -444,7 +445,7 @@ check and the tests that need no database.
 
 ## Task 17: The account routes and re-confirmation
 
-**Status:** COMPLETE — Database tests not run: the integration tests of this task are written and type-checked only (`decisions.md`, entry [2026-12-12][b])
+**Status:** COMPLETE
 **Cost:** class=C3+security · reviewers=tqg,pg,sc,sr · promotions=0 · waivers=0 · dispatches=10 · runtime=n/a
 **Class:** C3 +security
 **Reviewers (declared):** tqg, pg, sc, sr
@@ -467,7 +468,7 @@ check and the tests that need no database.
 
 ## Task 18: The two host commands
 
-**Status:** COMPLETE — Database tests not run: the integration tests of this task are written and type-checked only (`decisions.md`, entry [2026-12-12][b]); the root `cli` script itself has been run by no test
+**Status:** COMPLETE — the root `cli` script itself has been run by no test
 **Cost:** class=C3+security · reviewers=tqg,pg,sc,sr · promotions=0 · waivers=0 · dispatches=11 · runtime=n/a
 **Class:** C3 +security
 **Reviewers (declared):** tqg, pg, sc, sr
@@ -491,8 +492,8 @@ check and the tests that need no database.
 
 ## Task 19: Session, guards, the signed-in page, and the sign-in screens
 
-**Status:** COMPLETE — Browser tests not run, and the rendered-output check of the last criterion not run: the browser tests of this task are written and type-checked only, and the comparison of the sign-in screen with the concept waits with them for the database (`decisions.md`, entry [2026-12-12][b]); the component tests ran
-**Cost:** class=C3+security · reviewers=tqg,pg,sc,sr · promotions=1 · waivers=0 · dispatches=13 · runtime=n/a
+**Status:** COMPLETE
+**Cost:** class=C3+security · reviewers=tqg,pg,sc,sr · promotions=1 · waivers=0 · dispatches=14 · runtime=n/a
 **Class:** C3
 **Reviewers (declared):** tqg, pg, sc
 **Files affected:**

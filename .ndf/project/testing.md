@@ -162,7 +162,7 @@ How an acceptance criterion is verified against a ground truth a unit test
 cannot capture. Each recipe is linear: one method, one run. A recipe is
 `unproven` until a task runs it and records that here.
 
-<!-- rendered-output check (heavy, linear) — proven 2026-12-10 (foundation, phase skeleton, Task 16: the start page against the concept at 1280 pixels wide)
+<!-- rendered-output check (heavy, linear) — proven 2026-12-10 (foundation, phase skeleton, Task 16: the start page against the concept at 1280 pixels wide); run again 2026-12-13 (foundation, phase sign-in, Task 19: the sign-in screen, which replaced the start page)
      method: start the web app and server against the browser-test database, open the page in Chromium through Playwright at the stated width, and read the element's computed style or measured box — or capture the page — then compare with the RE-OPENED reference.
      ground-truth reference: for look and feel, `Herstelcoach-concept-v0.2.html`, opened in the same browser at the same width; the feature's design.md element checklist says which elements are binding and which divergences are intended (the concept predates several scope decisions, and its brand colours are placeholders). An unrecorded divergence is a finding.
      sister surfaces: the practitioner and client views of the same thing (a schema, a training, a chat thread) are checked against each other where a task touches one of them.
