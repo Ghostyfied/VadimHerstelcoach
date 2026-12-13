@@ -59,7 +59,14 @@ function dependencies() {
 async function departuresFromTheDesign(built: ReturnType<typeof createApp>): Promise<string[]> {
   const [organisation] = await twoOrganisations();
   const departures: string[] = [];
-  for (const route of built.routes.filter(({ kind }) => kind !== 'public')) {
+  // A method and path registered twice is answered by its first registration: it is called once.
+  const called = new Set<string>();
+  const routes = built.routes.filter(({ method, path }) => {
+    const first = !called.has(`${method} ${path}`);
+    called.add(`${method} ${path}`);
+    return first;
+  });
+  for (const route of routes.filter(({ kind }) => kind !== 'public')) {
     for (const kind of ['second_step', 'setup'] as const) {
       const { cookie } = await signInAs(organisation, 'practitioner', { clock, kind });
       const response = await built.app.request(route.path.replaceAll(/:\w+/g, randomUUID()), {
@@ -118,7 +125,9 @@ describe('the session kinds, on every registered route that is not public', () =
       ['PUT /api/clients/:clientId did not refuse a setup session'],
     ],
   ])('fails on %s', async (_what, wrong, expected) => {
-    const built = createApp({ ...dependencies(), routeSets: [...appRouteSets, wrong] });
+    // The wrong registration comes first, so that it is the one that answers where the app has
+    // the route already.
+    const built = createApp({ ...dependencies(), routeSets: [wrong, ...appRouteSets] });
 
     expect(await departuresFromTheDesign(built)).toEqual(expected);
   });
