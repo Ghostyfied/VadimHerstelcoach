@@ -98,4 +98,14 @@ describe('LanguageSwitch', () => {
 
     expect(screen.getByTestId('text')).toHaveTextContent(english.t('errors.unexpected'));
   });
+
+  it('is not shown while the language is an account’s', () => {
+    render(
+      <LanguageProvider account="nl">
+        <LanguageSwitch />
+      </LanguageProvider>,
+    );
+
+    expect(screen.queryByRole('button')).toBeNull();
+  });
 });

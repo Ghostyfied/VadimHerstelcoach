@@ -1,5 +1,12 @@
-import { escapeIdentifier, type Pool } from 'pg';
-import { createDatabase, type Database, type OrganisationSource } from '../src/db/database.ts';
+import { sql } from 'drizzle-orm';
+import { escapeIdentifier, type Pool, type PoolClient } from 'pg';
+import {
+  createDatabase,
+  type Database,
+  type OrganisationContext,
+  type OrganisationSource,
+} from '../src/db/database.ts';
+import { type HostContext, openHostContext } from '../src/db/host-context.ts';
 import { mintOrganisationRef } from '../src/db/organisation-ref.ts';
 import { createOwnerPool } from '../src/db/owner-pool.ts';
 import { type AppPool, createAppPool } from '../src/db/pool.ts';
@@ -7,6 +14,7 @@ import { writeLog } from '../src/log.ts';
 import {
   APPLICATION_ROLE,
   E2E_DATABASE,
+  type Environment,
   localDatabaseUrl,
   OWNER_ROLE,
   WORKER_DATABASES,
@@ -54,6 +62,26 @@ export function workerOwnerPool(): Pool {
   return ownerPool;
 }
 
+/**
+ * Makes the owner pool the factories insert through a pool on the browser-test database, for a
+ * Playwright worker, which has no worker database of its own; `closeWorkerConnections` ends it.
+ * A Vitest worker — the one that has `VITEST_POOL_ID` — is refused, and so is any process that is
+ * not a Playwright worker, so that no other test inserts into that database. Playwright gives each
+ * of its worker processes its number as `TEST_WORKER_INDEX`
+ * (https://playwright.dev/docs/test-parallel#worker-index-and-parallel-index; in the installed
+ * 1.63, `lib/worker/workerProcessEntry.js` sets it and `types/test.d.ts` documents it under
+ * `workerIndex`). A Vitest worker has no such variable; its own is checked as well, for a Vitest
+ * run started from inside a Playwright worker.
+ */
+export function useBrowserTestDatabase(env: Environment = process.env): void {
+  if (env.VITEST_POOL_ID !== undefined || env.TEST_WORKER_INDEX === undefined) {
+    throw new Error(
+      'useBrowserTestDatabase is for a Playwright worker; a Vitest worker uses its own database.',
+    );
+  }
+  ownerPool ??= createOwnerPool(localDatabaseUrl(OWNER_ROLE, E2E_DATABASE, env));
+}
+
 /** The application pool on this worker's database: the connection the tests of server code use. */
 export function workerAppPool(): AppPool {
   appPool ??= createAppPool(workerAppUrl(), writeLog, () => {
@@ -71,6 +99,128 @@ export function workerDatabase(): Database {
 /** The source `inOrganisation` takes, for an organisation `makeOrganisation` returned. */
 export function organisationSource(organisation: { readonly id: string }): OrganisationSource {
   return { organisation: mintOrganisationRef(organisation.id) };
+}
+
+/** Runs `fn` in the organisation's context on this worker's database, as the application role. */
+export function inOrganisation<T>(
+  organisation: { readonly id: string },
+  fn: (ctx: OrganisationContext) => Promise<T>,
+): Promise<T> {
+  return workerDatabase().inOrganisation(organisationSource(organisation), fn);
+}
+
+/** Runs `fn` in a host context on this worker's database, as the owner role. */
+export function inHostContext<T>(fn: (ctx: HostContext) => Promise<T>): Promise<T> {
+  return openHostContext(workerOwnerPool(), fn);
+}
+
+/**
+ * This worker's real database, except that a transaction gives up a wait for a lock after 200 ms
+ * instead of waiting on: for a test in which another connection holds what the work needs.
+ */
+export function impatientDatabase(): Database {
+  return {
+    ...workerDatabase(),
+    inOrganisation: (source, fn) =>
+      workerDatabase().inOrganisation(source, async (ctx) => {
+        await ctx.tx.execute(sql`set local lock_timeout = '200ms'`);
+        return fn(ctx);
+      }),
+  };
+}
+
+/**
+ * This worker's real database, except that every transaction fails at a last statement of its
+ * own, after the work has run: for showing that what the work did is undone and that nothing
+ * was answered before the commit.
+ */
+export function failingLastDatabase(): Database {
+  return {
+    ...workerDatabase(),
+    inOrganisation: (source, fn) =>
+      workerDatabase().inOrganisation(source, async (ctx) => {
+        const result = await fn(ctx);
+        await ctx.tx.execute(sql`select 1 / 0`);
+        return result;
+      }),
+  };
+}
+
+/**
+ * Resolves once a statement on this worker's database waits for a lock another transaction
+ * holds — `waiting` connections' statements, when more than one is given — or once `settled()`
+ * is true, so that work which never waits fails its test's expectation instead of hanging here.
+ */
+export async function untilALockIsAwaited(settled: () => boolean, waiting = 1): Promise<void> {
+  while (!settled()) {
+    const { rows } = await workerOwnerPool().query<{ waiting: number }>(
+      `select count(distinct l.pid)::int as waiting
+       from pg_locks l join pg_stat_activity a on a.pid = l.pid
+       where not l.granted and a.datname = current_database()`,
+    );
+    if ((rows[0]?.waiting ?? 0) >= waiting) {
+      return;
+    }
+  }
+}
+
+/**
+ * Holds the account's row in a transaction of the owner role and starts each of `sends`; once
+ * every one of them waits for a lock — or one has settled, which then fails the test's
+ * expectation — runs `meanwhile` in the holding transaction, commits it, and answers what the
+ * sends answered, in their order. For showing what work does when the account, or something of
+ * it, changes while the work waits for the account's row, and that two pieces of work sent at
+ * once are run one after the other.
+ */
+export async function whileAccountRowIsHeld<const S extends readonly (() => Promise<unknown>)[]>(
+  accountId: string,
+  sends: S,
+  meanwhile: (holder: PoolClient) => Promise<unknown> = async () => {},
+): Promise<{ [K in keyof S]: Awaited<ReturnType<S[K]>> }> {
+  const holder = await workerOwnerPool().connect();
+  let settled = false;
+  try {
+    await holder.query('begin');
+    await holder.query('select id from accounts where id = $1 for update', [accountId]);
+    const sending = sends.map((send) =>
+      send().finally(() => {
+        settled = true;
+      }),
+    );
+    // A send that fails is reported by the `Promise.all` below, not as an unhandled rejection.
+    for (const sent of sending) {
+      sent.catch(() => {});
+    }
+    await untilALockIsAwaited(() => settled, sends.length);
+    await meanwhile(holder);
+    await holder.query('commit');
+    const answers = await Promise.all(sending);
+    return answers as { [K in keyof S]: Awaited<ReturnType<S[K]>> };
+  } finally {
+    await holder.query('rollback');
+    holder.release();
+  }
+}
+
+/**
+ * Every row of one organisation in a table, every column, read through the owner role: what a
+ * test compares before and after to show that an organisation's rows were left as they were.
+ */
+export async function ownerRows(
+  table:
+    | 'accounts'
+    | 'invitations'
+    | 'password_resets'
+    | 'recovery_codes'
+    | 'second_step_links'
+    | 'sessions',
+  organisation: { readonly id: string },
+): Promise<Record<string, unknown>[]> {
+  const { rows } = await workerOwnerPool().query(
+    `select * from ${escapeIdentifier(table)} where organisation_id = $1 order by id`,
+    [organisation.id],
+  );
+  return rows;
 }
 
 export async function closeWorkerConnections(): Promise<void> {

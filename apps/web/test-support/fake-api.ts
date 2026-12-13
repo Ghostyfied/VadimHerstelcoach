@@ -1,8 +1,31 @@
+// A fake of this project's own API, not of an external one. Its contract source is the shared
+// schemas of `packages/shared` and the routes files that answer with them, `apps/api/src/**/*.routes.ts`:
+// every answer below that has a body is parsed with the schema its route answers with, so a fake
+// cannot drift from the contract.
 import {
+  type ErrorCode,
   type ErrorEnvelope,
   errorEnvelopeSchema,
   type HealthResponse,
   healthResponseSchema,
+  type InvitationAcceptResponse,
+  type InvitationInspectResponse,
+  invitationAcceptResponseSchema,
+  invitationInspectResponseSchema,
+  type MeResponse,
+  meResponseSchema,
+  type SecondStepResponse,
+  type SessionResponse,
+  type SetupConfirmResponse,
+  type SetupLinkOpenResponse,
+  type SetupStartResponse,
+  type SignInResponse,
+  secondStepResponseSchema,
+  sessionResponseSchema,
+  setupConfirmResponseSchema,
+  setupLinkOpenResponseSchema,
+  setupStartResponseSchema,
+  signInResponseSchema,
 } from '@herstelcoach/shared';
 import { type Mock, vi } from 'vitest';
 
@@ -25,6 +48,68 @@ export function healthAnswer(status: 200 | 503, body: HealthResponse): Answer {
 /** An error answer; the body is parsed with the shared schema of the one error shape first. */
 export function errorAnswer(status: number, body: ErrorEnvelope): Answer {
   return jsonAnswer(status, errorEnvelopeSchema.parse(body));
+}
+
+// The web app shows an error by its code and never reads its status, so one status that is no
+// success stands for every code here; a test of a status's own handling names it with `errorAnswer`.
+const anErrorStatus = 400;
+
+/** An error answer with `code` and a developer's message, as the server's one error shape. */
+export function errorOf(code: ErrorCode, message = 'A message for developers only'): Answer {
+  return errorAnswer(anErrorStatus, { error: { code, message } });
+}
+
+/** `GET /api/auth/session` without a usable session: `not_signed_in`. */
+export const signedOutAnswer: Answer = errorOf('not_signed_in');
+
+/** `GET /api/auth/session`, parsed with `sessionResponseSchema`. */
+export function sessionAnswer(body: SessionResponse): Answer {
+  return jsonAnswer(200, sessionResponseSchema.parse(body));
+}
+
+/** `GET /api/me`, parsed with `meResponseSchema`. */
+export function meAnswer(body: MeResponse): Answer {
+  return jsonAnswer(200, meResponseSchema.parse(body));
+}
+
+/** `POST /api/auth/sign-in`, parsed with `signInResponseSchema`. */
+export function signInAnswer(body: SignInResponse): Answer {
+  return jsonAnswer(200, signInResponseSchema.parse(body));
+}
+
+/** `POST /api/auth/second-step`, parsed with `secondStepResponseSchema`. */
+export function secondStepAnswer(body: SecondStepResponse): Answer {
+  return jsonAnswer(200, secondStepResponseSchema.parse(body));
+}
+
+/** `POST /api/links/invitation/inspect`, parsed with `invitationInspectResponseSchema`. */
+export function invitationInspectAnswer(body: InvitationInspectResponse): Answer {
+  return jsonAnswer(200, invitationInspectResponseSchema.parse(body));
+}
+
+/** `POST /api/links/invitation/accept`, parsed with `invitationAcceptResponseSchema`. */
+export function invitationAcceptAnswer(body: InvitationAcceptResponse): Answer {
+  return jsonAnswer(200, invitationAcceptResponseSchema.parse(body));
+}
+
+/** `POST /api/links/setup/open`, parsed with `setupLinkOpenResponseSchema`. */
+export function setupLinkOpenAnswer(body: SetupLinkOpenResponse): Answer {
+  return jsonAnswer(200, setupLinkOpenResponseSchema.parse(body));
+}
+
+/** `POST /api/auth/setup/start`, parsed with `setupStartResponseSchema`. */
+export function setupStartAnswer(body: SetupStartResponse): Answer {
+  return jsonAnswer(200, setupStartResponseSchema.parse(body));
+}
+
+/** `POST /api/auth/setup/confirm`, parsed with `setupConfirmResponseSchema`. */
+export function setupConfirmAnswer(body: SetupConfirmResponse): Answer {
+  return jsonAnswer(200, setupConfirmResponseSchema.parse(body));
+}
+
+/** A success without a body — `POST /api/auth/sign-out` answers 204, a reset request 202. */
+export function noContentAnswer(status: 202 | 204): Answer {
+  return async () => new Response(null, { status });
 }
 
 /**
@@ -58,4 +143,17 @@ export function fakeApi(...answers: Answer[]): Mock<typeof fetch> {
   }
   vi.stubGlobal('fetch', fake);
   return fake;
+}
+
+/** Each request the fake was sent, in order: its method, its address and its body as sent. */
+export function requestsTo(fake: Mock<typeof fetch>): Array<{
+  method: string;
+  path: string;
+  body: unknown;
+}> {
+  return fake.mock.calls.map(([input, init]) => ({
+    method: init?.method ?? 'GET',
+    path: String(input),
+    body: typeof init?.body === 'string' ? JSON.parse(init.body) : init?.body,
+  }));
 }

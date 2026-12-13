@@ -1,5 +1,21 @@
 <!-- Open questions that a decision resolved, moved here from open-questions.md. Newest first. -->
 
+## [OPEN] Four places where the README leaves its reader guessing [affects: phase-sign-in, phase-hosting]
+
+**Author:** /implement (ghosty session)
+From the fresh-checkout check at the close of the `skeleton` phase, 2026-12-10, which passed; none of the four made a step fail. For the next task that edits the README; the `skeleton` phase has no task left to do it in. That task is Task 22 of `sign-in`, whose criteria do not hold these four; adding them changes an acceptance criterion, so it is put to the owner when that task opens.
+- "Run the checks" says `pnpm e2e` fails when another program holds port 3100 or 4173, and does not point to the remedy, which is in "Move the server's ports", after "Start the app". A reader on a machine where port 3100 is taken meets the failure before the remedy.
+- "Start the app" says the server starts on `127.0.0.1:3000` and does not name `PORT` in `.env`; "Configure the server" speaks only of the port in `DATABASE_URL`.
+- `pnpm install --frozen-lockfile` prints a warning that the build scripts of three `esbuild` versions were ignored and suggests `pnpm approve-builds`. Every later step passed without them; the README does not say the warning can be left.
+- Stopping `pnpm dev` with Ctrl+C prints `ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL` and `ELIFECYCLE Command failed`; the README does not say that this is how it stops.
+**Resolved by:** [2026-12-13][f] — K2 correction: `phase-sign-in/tasks.md` — Task 22 also settles the four places where the README left its reader guessing
+
+## [OPEN] How the browser tests of `sign-in` get their accounts and a database state of their own [affects: phase-sign-in]
+
+**Author:** /implement (ghosty session)
+Found on 2026-12-10, when the `sign-in` plan was read against the skeleton as built, before its first task; it concerns Tasks 19, 20 and 21 and no earlier one; each of the three carries a "Before dispatch" line that names this entry. Task 19's test plan has browser tests make accounts "by the test-support factories", Task 20 runs the setup command against the browser-test database, and Task 21's browser tests need accounts without saying how they are made. Two things in the code stand in the way, and no task holds the work that removes them. (1) The factories reach a database only from inside a Vitest worker: `makeOrganisation` in `apps/api/test-support/factories.ts` inserts through `workerOwnerPool()`, whose address comes from `workerDatabaseName(process.env.VITEST_POOL_ID)`, and that throws in a Playwright process; only `emptyTables(database?)` can name the browser-test database. (2) `e2e/prepare-database.ts` empties `herstelcoach_e2e` once, before the server starts, and Playwright then runs the spec files in parallel, each in two projects. Task 18 has the setup command count the organisations and change nothing when it is run again, so by the plan's wording it can succeed once in a run, and only before any factory has made an organisation; and every account a test makes needs an address of its own, since an address is unique across organisations. To settle before Task 19 is dispatched, with the command, the factories and the outbox of Tasks 5, 6 and 18 in hand: which task makes the factories usable against the browser-test database, and how each browser test gets the state it needs — an order of specs, a database emptied between them, or accounts of its own per test. If that needs a task the plan does not have, it is a correction for `/planning`.
+**Resolved by:** [2026-12-12][k] — K2 correction: `phase-sign-in/design.md` and `tasks.md` — how the browser tests get their accounts and a database state of their own
+
 ## [OPEN] The merge of `skeleton` into the integration branch: four conflicting files, and six decision labels used twice, relabelled on this branch [affects: phase-skeleton, phase-sign-in, phase-people-and-teams]
 
 **Author:** /implement (ghosty session)

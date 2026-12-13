@@ -12,11 +12,14 @@ const expectedCodes = [
   'link_invalid',
   'email_unavailable',
   'second_step_required',
+  'code_not_accepted',
+  'current_password_wrong',
+  'password_too_common',
   'unexpected',
 ];
 
 describe('errorCodes', () => {
-  it('holds exactly the eleven shared codes', () => {
+  it('holds exactly the fourteen shared codes', () => {
     expect([...errorCodes].sort()).toEqual([...expectedCodes].sort());
   });
 });

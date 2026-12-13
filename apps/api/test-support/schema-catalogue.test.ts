@@ -87,6 +87,7 @@ describe('findSchemaViolations, on a SECURITY DEFINER function', () => {
     securityDefiner: true,
     settings: ['search_path=pg_catalog, pg_temp'],
     executableBy: [APPLICATION_ROLE],
+    grantableBy: [],
   };
   const catalogueWithFunction = (found: Catalogue['functions'][number]): Catalogue => ({
     ...catalogueWith(applicationRole),
@@ -105,6 +106,22 @@ describe('findSchemaViolations, on a SECURITY DEFINER function', () => {
 
     expect(findSchemaViolations(catalogueWithFunction(found), expected)).toEqual([
       `public.${signature} is SECURITY DEFINER and owned by someone_else, not by ${OWNER_ROLE}`,
+    ]);
+  });
+
+  it('reports one with a setting beyond its search path', () => {
+    const found = { ...asListed, settings: [...asListed.settings, 'row_security=off'] };
+
+    expect(findSchemaViolations(catalogueWithFunction(found), expected)).toEqual([
+      `public.${signature} is SECURITY DEFINER with a setting beyond its search path: row_security=off`,
+    ]);
+  });
+
+  it('reports one whose right to execute a role may pass on', () => {
+    const found = { ...asListed, grantableBy: [APPLICATION_ROLE] };
+
+    expect(findSchemaViolations(catalogueWithFunction(found), expected)).toEqual([
+      `${APPLICATION_ROLE} may pass on the right to execute public.${signature}`,
     ]);
   });
 

@@ -1,24 +1,25 @@
 // Test-only entry file, started by server.int.test.ts: serves, the way server.ts does, an app
-// made with createApp that has two routes the real app lacks. Settings come from the
-// environment, as for server.ts.
+// made with createApp from the dependencies server.ts makes, with routes the real app lacks, and
+// stops the way server.ts does. Settings come from the environment, as for server.ts.
+import type { Server } from 'node:http';
 import { loadConfig } from '../src/config.ts';
-import type { Database } from '../src/db/database.ts';
 import { createApp } from '../src/http/create-app.ts';
 import { defineRoutes } from '../src/http/routes.ts';
 import { type Log, writeLog } from '../src/log.ts';
-import { exitOnUncaught, startServer } from '../src/server.ts';
+import { createDependencies, exitOnUncaught, serveApp } from '../src/server.ts';
 
 class MarkerCarryingError extends Error {}
 
 exitOnUncaught(writeLog);
 
-const config = loadConfig(process.env);
+// These routes are for tests alone: this file serves nothing where real people's data is.
+if (process.env.APP_ENV === 'production') {
+  process.stderr.write('The test server does not start in production.\n');
+  process.exit(1);
+}
 
-// The routes reach no data.
-const db: Database = {
-  inOrganisation: () => Promise.reject(new Error('This entry file has no database.')),
-  isReachable: () => Promise.resolve(false),
-};
+const config = loadConfig(process.env);
+const { deps, pool } = createDependencies(config, writeLog);
 
 // The app's log fails on the line for an unexpected error, with an error whose message is the
 // marker in LOG_FAILS_WITH: the one way to make the app's own answer to an error fail.
@@ -28,6 +29,36 @@ const appLog: Log = (entry) => {
   }
   writeLog(entry);
 };
+
+let server: Server | undefined;
+
+/** Resolves once the server has closed, which it does only after a stop signal. */
+function serverClosed(): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (server === undefined) {
+      reject(new Error('The server has not started.'));
+      return;
+    }
+    server.once('close', () => resolve());
+  });
+}
+
+/**
+ * A job that logs that it started, waits until the server has closed, and then queries the
+ * pool — which fails if the pool was closed before the job ended — and either logs the answer or
+ * fails with the marker in JOB_FAILS_WITH.
+ */
+function testJob(fails: boolean) {
+  return async () => {
+    writeLog({ event: 'test job started' });
+    await serverClosed();
+    const { rowCount } = await pool.query('select 1');
+    if (fails) {
+      throw new MarkerCarryingError(process.env.JOB_FAILS_WITH);
+    }
+    writeLog({ event: 'test job finished', answered: rowCount ?? 0 });
+  };
+}
 
 const routes = defineRoutes()
   // Reads its body, logs how many bytes it received, and answers with that number.
@@ -39,8 +70,22 @@ const routes = defineRoutes()
   // Throws, so that the app logs an unexpected error, which `appLog` makes fail.
   .public('GET', '/log-fails', () => {
     throw new Error('this route always fails');
+  })
+  // Queue a job and answer at once, as a route that sends an email after its answer does.
+  .public('POST', '/queue-work', (c, { background }) => {
+    background.run('password-reset', testJob(false));
+    return c.body(null, 202);
+  })
+  .public('POST', '/queue-failing-work', (c, { background }) => {
+    background.run('password-reset', testJob(true));
+    return c.body(null, 202);
   });
 
-const { app } = createApp({ config, db, log: appLog, routeSets: [routes] });
+const { app } = createApp({ ...deps, log: appLog, routeSets: [routes] });
 
-startServer(app, config, writeLog, async () => {});
+server = serveApp(app, config, writeLog, { deps, pool });
+
+// Whether the pool was closed by the time the process ends.
+process.on('exit', () => {
+  writeLog({ event: 'process exit', poolEnded: pool.ended ? 'yes' : 'no' });
+});

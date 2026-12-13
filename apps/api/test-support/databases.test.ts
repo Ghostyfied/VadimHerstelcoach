@@ -1,8 +1,14 @@
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { describe, expect, it } from 'vitest';
-import { emptyTables, workerDatabaseName } from './databases.ts';
-import { WORKER_DATABASES } from './local-settings.ts';
+import { afterEach, describe, expect, it } from 'vitest';
+import {
+  closeWorkerConnections,
+  emptyTables,
+  useBrowserTestDatabase,
+  workerDatabaseName,
+  workerOwnerPool,
+} from './databases.ts';
+import { E2E_DATABASE, OWNER_ROLE, WORKER_DATABASES } from './local-settings.ts';
 
 describe('the test run', () => {
   // Files that run at the same time run in different workers, and each worker has its own
@@ -55,5 +61,51 @@ describe('workerDatabaseName', () => {
 
   it.each(['0', '', 'x', '1.5', '01'])('refuses the pool id %j', (poolId) => {
     expect(() => workerDatabaseName(poolId)).toThrow(/has no database/);
+  });
+});
+
+// `TEST_WORKER_INDEX` is Playwright's: each of its worker processes has its number there
+// (https://playwright.dev/docs/test-parallel#worker-index-and-parallel-index).
+describe('useBrowserTestDatabase', () => {
+  afterEach(async () => {
+    await closeWorkerConnections();
+  });
+
+  // This test runs in a Vitest worker, whose own environment is the one refused.
+  it('refuses a Vitest worker, whose factories insert into its own database', () => {
+    expect(process.env.VITEST_POOL_ID).toBeDefined();
+
+    expect(() => useBrowserTestDatabase()).toThrow(
+      'useBrowserTestDatabase is for a Playwright worker; a Vitest worker uses its own database.',
+    );
+  });
+
+  it.each([
+    [
+      'of a Vitest worker, even with a Playwright worker number',
+      { VITEST_POOL_ID: '1', TEST_WORKER_INDEX: '0' },
+    ],
+    ['without a Playwright worker number', {}],
+  ])('refuses an environment %s', (_, env) => {
+    expect(() => useBrowserTestDatabase(env)).toThrow(/is for a Playwright worker/);
+  });
+
+  // No database runs for this test: a pool connects only when a statement is sent through it.
+  it('points the owner pool the factories use at the browser-test database, in a Playwright worker', () => {
+    useBrowserTestDatabase({ TEST_WORKER_INDEX: '0', LOCAL_DATABASE_PORT: '5999' });
+
+    const url = new URL(workerOwnerPool().options.connectionString ?? '');
+    expect(url.username).toBe(OWNER_ROLE);
+    expect(url.pathname).toBe(`/${E2E_DATABASE}`);
+    expect(url.port).toBe('5999');
+  });
+
+  it('keeps the one pool when a second fixture asks again', () => {
+    useBrowserTestDatabase({ TEST_WORKER_INDEX: '0' });
+    const first = workerOwnerPool();
+
+    useBrowserTestDatabase({ TEST_WORKER_INDEX: '0' });
+
+    expect(workerOwnerPool()).toBe(first);
   });
 });

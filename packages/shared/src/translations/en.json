@@ -9,12 +9,102 @@
     "heading": "This page does not exist",
     "toStart": "To the start page"
   },
-  "start": {
-    "heading": "Welcome to Herstelcoach",
-    "checking": "Checking whether the server can be reached…",
-    "reachable": "The server can be reached.",
-    "notReachable": "The server cannot be reached right now.",
-    "checkAgain": "Check again"
+  "session": {
+    "checking": "Checking whether you are signed in…",
+    "retry": "Try again"
+  },
+  "signIn": {
+    "heading": "Sign in",
+    "email": "Email address",
+    "password": "Password",
+    "submit": "Sign in",
+    "forgotPassword": "Forgot your password?",
+    "setupLinkSent": "Your password is correct. Before you can continue, set up the second step. We have sent you an email with a link for that; it works once, for one hour. No email? Sign in again in 5 minutes for a new link.",
+    "passwordReset": "Your password has been changed, and you have been signed out everywhere. Sign in with your new password."
+  },
+  "secondStep": {
+    "heading": "Second step",
+    "code": "Code",
+    "help": "Enter the code from your authenticator app, or one of your recovery codes.",
+    "submit": "Confirm",
+    "cancel": "Cancel"
+  },
+  "signedIn": {
+    "settings": "Settings",
+    "signOut": "Sign out"
+  },
+  "home": {
+    "greeting": "Hello {{name}}"
+  },
+  "languages": {
+    "nl": "Dutch",
+    "en": "English"
+  },
+  "links": {
+    "missing": "This page opens from a link in an email. Open the link in the email again.",
+    "retry": "Try again",
+    "toSignIn": "To sign in",
+    "replacesSession": "You are already signed in in this browser. If you go on, that sign-in is replaced by the account of this link."
+  },
+  "newPassword": {
+    "rule": "Choose a password of {{min}} to {{max}} characters. A long sentence is easy to remember.",
+    "wrongLength": "The password must be {{min}} to {{max}} characters long."
+  },
+  "invitation": {
+    "heading": "Your invitation",
+    "checking": "Checking the link…",
+    "greeting": "Welcome, {{name}}. Choose a password to get started.",
+    "language": "Language of your account: {{language}}",
+    "password": "Choose a password",
+    "submit": "Save password"
+  },
+  "setupLink": {
+    "heading": "Set up the second step",
+    "help": "Press the button to continue setting up the second step. The link works once.",
+    "submit": "Continue"
+  },
+  "setup": {
+    "heading": "Set up the second step",
+    "starting": "Making your key…",
+    "scanHelp": "Scan this code with an authenticator app on your phone, or type the key below into it. Then enter the code the app shows.",
+    "reloadHelp": "If this page is loaded again, it shows a new code and the one you scanned stops working. Remove it from the app then, and scan the new one.",
+    "scanLabel": "Code to scan with your authenticator app",
+    "scanFailed": "The code to scan cannot be shown. Type the key into your authenticator app instead.",
+    "key": "Key",
+    "code": "Code from the app",
+    "submit": "Confirm",
+    "cancel": "Cancel",
+    "retry": "Try again",
+    "codesHeading": "Your recovery codes",
+    "codesHelp": "Each code works once, for when you cannot use your authenticator app. Write them down or store them somewhere safe now: they are not shown again.",
+    "saved": "I have saved them"
+  },
+  "forgotPassword": {
+    "heading": "Forgot your password",
+    "help": "Enter the email address of your account. We will send you an email with a link to choose a new password.",
+    "email": "Email address",
+    "submit": "Send link",
+    "sent": "If this email address belongs to an account, we have sent it an email with a link to choose a new password. Look in your mailbox: the link works once, for one hour. Asking again within 5 minutes sends no new email.",
+    "toSignIn": "Back to sign in"
+  },
+  "resetPassword": {
+    "heading": "Choose a new password",
+    "password": "New password",
+    "submit": "Save password",
+    "newLink": "Ask for a new link"
+  },
+  "settings": {
+    "heading": "Settings",
+    "toHome": "Back to the start page",
+    "language": "Language",
+    "languageSubmit": "Save language",
+    "languageSaved": "Your language has been saved.",
+    "password": "Change password",
+    "currentPassword": "Current password",
+    "newPassword": "New password",
+    "passwordSubmit": "Save new password",
+    "passwordChanged": "Your password has been changed. You stay signed in here; everywhere else you have been signed out.",
+    "passwordNotChecked": "Your password was not checked: another change was under way, or the server was busy. Please try again."
   },
   "errors": {
     "not_signed_in": "You are not signed in.",
@@ -27,7 +117,24 @@
     "link_invalid": "This link is invalid or has expired.",
     "email_unavailable": "This email address cannot be used.",
     "second_step_required": "First confirm with the code from your authenticator app.",
+    "code_not_accepted": "This code was not accepted.",
+    "current_password_wrong": "Your current password is incorrect.",
+    "password_too_common": "This password is used too often. Choose a different password.",
     "unexpected": "Something went wrong. Please try again.",
     "unreachable": "The server cannot be reached. Check your connection and try again."
+  },
+  "emails": {
+    "invitation": {
+      "subject": "Your invitation to Herstelcoach",
+      "body": "Hello {{name}},\n\nYou have been invited to Herstelcoach. Open this link to choose your password:\n\n{{link}}\n\nThe link works once, for 7 days. If you did not expect this email, you can ignore it.\n"
+    },
+    "password-reset": {
+      "subject": "Reset your Herstelcoach password",
+      "body": "Hello {{name}},\n\nSomeone asked to reset the password of your Herstelcoach account. Open this link to choose a new password:\n\n{{link}}\n\nThe link works once, for one hour. If you did not ask for this, you can ignore this email; your password stays as it is.\n"
+    },
+    "second-step-setup": {
+      "subject": "Set up the second step for Herstelcoach",
+      "body": "Hello {{name}},\n\nYou signed in to Herstelcoach with your password. Before you can continue, set up the second step with an authenticator app. Open this link to do so:\n\n{{link}}\n\nThe link works once, for one hour. If you did not just sign in, someone else knows your password: reset it from the sign-in page.\n"
+    }
   }
 }

@@ -75,4 +75,38 @@ describe('Button', () => {
     await user.keyboard(key);
     expect(onClick).toHaveBeenCalledTimes(1);
   });
+
+  it('submits its form, once, as a submit button without an onClick of its own', async () => {
+    const onSubmit = vi.fn((event: SubmitEvent) => event.preventDefault());
+    render(
+      <form onSubmit={(event) => onSubmit(event.nativeEvent as SubmitEvent)}>
+        <Button variant="primary" type="submit">
+          {label}
+        </Button>
+      </form>,
+    );
+
+    const button = screen.getByRole('button', { name: label });
+    expect(button).toHaveAttribute('type', 'submit');
+    await userEvent.click(button);
+
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+  });
+
+  it('submits no form as a plain button inside one', async () => {
+    const onSubmit = vi.fn((event: SubmitEvent) => event.preventDefault());
+    const onClick = vi.fn();
+    render(
+      <form onSubmit={(event) => onSubmit(event.nativeEvent as SubmitEvent)}>
+        <Button variant="secondary" onClick={onClick}>
+          {label}
+        </Button>
+      </form>,
+    );
+
+    await userEvent.click(screen.getByRole('button', { name: label }));
+
+    expect(onClick).toHaveBeenCalledTimes(1);
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
 });

@@ -1,0 +1,2 @@
+CREATE INDEX "sign_in_attempts_address_hash_failed_at_idx" ON "sign_in_attempts" USING btree ("address_hash","failed_at");--> statement-breakpoint
+CREATE INDEX "sign_in_attempts_failed_at_idx" ON "sign_in_attempts" USING btree ("failed_at");

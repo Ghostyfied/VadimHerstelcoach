@@ -33,16 +33,32 @@ async function bodyOf(response: Response): Promise<unknown> {
   }
 }
 
+/** The code to show for what a request threw: an `ApiError`'s own, `unexpected` for anything else. */
+export function apiErrorCodeOf(error: unknown): ApiErrorCode {
+  return error instanceof ApiError ? error.code : 'unexpected';
+}
+
 /**
- * Requests `/api` + `path` on the app's own origin and returns the body parsed with `schema`.
+ * Requests `/api` + `path` on the app's own origin and returns the body parsed with `schema`; with
+ * `null` as the schema, a success without a body — a 202 or a 204 — resolves with nothing.
  * Throws an `ApiError` with the error envelope's code, with `unexpected` for an answer that is not
  * the API's, and with `unreachable` when no answer came.
  */
+export async function apiRequest(
+  schema: null,
+  path: string,
+  options?: ApiRequestOptions,
+): Promise<void>;
 export async function apiRequest<T>(
   schema: ResponseSchema<T>,
   path: string,
+  options?: ApiRequestOptions,
+): Promise<T>;
+export async function apiRequest<T>(
+  schema: ResponseSchema<T> | null,
+  path: string,
   options: ApiRequestOptions = {},
-): Promise<T> {
+): Promise<T | undefined> {
   const method = options.method ?? 'GET';
   let response: Response;
   try {
@@ -55,10 +71,13 @@ export async function apiRequest<T>(
     throw new ApiError('unreachable');
   }
 
+  if (schema === null && (response.status === 202 || response.status === 204)) {
+    return undefined;
+  }
   const body = await bodyOf(response);
   if (response.ok || options.schemaStatuses?.includes(response.status)) {
-    const parsed = schema.safeParse(body);
-    if (parsed.success) {
+    const parsed = schema?.safeParse(body);
+    if (parsed?.success) {
       return parsed.data;
     }
     throw new ApiError('unexpected');

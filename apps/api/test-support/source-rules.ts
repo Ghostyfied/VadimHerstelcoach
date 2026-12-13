@@ -16,30 +16,60 @@ const testSupportRoot = 'apps/api/test-support/';
 const directions: Readonly<Record<string, readonly string[]>> = {
   db: [],
   access: ['db'],
-  http: ['db', 'access'],
+  http: ['db', 'access', 'mail'],
   audit: ['db', 'access'],
   mail: [],
   accounts: ['db', 'access', 'mail', 'http'],
   people: ['db', 'access', 'audit', 'http', 'accounts'],
-  cli: ['db', 'accounts'],
+  cli: ['db', 'accounts', 'mail'],
   'errors.ts': [],
   'config.ts': [],
   'log.ts': [],
+  'clock.ts': [],
+  'background.ts': ['log.ts'],
   'app.ts': ['db', 'access', 'http', 'audit', 'mail', 'accounts', 'people'],
   'server.ts': ['db', 'access', 'http', 'audit', 'mail', 'accounts', 'people', 'app.ts'],
 };
 
-// Files that belong to no module: they import no part, and every other part may import them.
-const freeFiles = ['errors.ts', 'config.ts', 'log.ts'];
+// Files that belong to no module: they import no part but what their own line names, and every
+// other part may import them.
+const freeFiles = ['errors.ts', 'config.ts', 'log.ts', 'clock.ts', 'background.ts'];
 
 // Paths under apps/api/src; one ending in `/` stands for everything under that directory.
 export const ownerPool = 'db/owner-pool.ts';
 export const applicationPool = 'db/pool.ts';
 export const organisationRefFile = 'db/organisation-ref.ts';
-export const mayNameMintOrganisationRef = ['db/organisation-ref.ts'];
+export const mayNameMintOrganisationRef = [
+  'db/organisation-ref.ts',
+  'db/identity.ts',
+  'db/host-context.ts',
+];
 export const mayHoldOrganisationSetting = ['db/schema.ts', 'db/database.ts', 'db/migrations/'];
 export const mayCastToAppPool = ['db/pool.ts'];
+export const mayNotReadTheDatabaseClock = ['db/', 'accounts/'];
+export const actorFile = 'access/actor.ts';
+export const mayNameMakeActor = ['access/actor.ts', 'http/session.ts'];
+export const hostContextFile = 'db/host-context.ts';
+export const mayNameOpenHostContext = ['db/host-context.ts', 'cli/'];
+// The one way to a source for an organisation's id under a host context: the setup service gets
+// one for the organisation it inserted. No command names it: a command holds no organisation's id.
+export const mayNameHostOrganisationSource = ['db/host-context.ts', 'accounts/host.service.ts'];
+// The host commands reach the database through the host service and the context and pool it runs
+// on, and through nothing else; the migration command is the one file of cli that works on the
+// database itself.
+export const hostCommandsMayImportOfAccounts = ['accounts/host.service.ts'];
+export const hostCommandsMayImportOfDb = ['db/host-context.ts', 'db/owner-pool.ts'];
+export const cliFilesOnTheDatabaseItself = ['cli/migrate.ts'];
+// An account is inserted by the invitation service and no other: that is where an owner is made.
+export const mayNameInsertInvitedAccount = [
+  'accounts/accounts.data.ts',
+  'accounts/invitations.service.ts',
+];
 export const errorsFile = 'errors.ts';
+export const passwordsFile = 'accounts/passwords.ts';
+export const mayNameCheckWithinSlot = ['accounts/passwords.ts', 'accounts/sign-in.service.ts'];
+// The hashing library and the slots are reached through passwords.ts and nothing else.
+export const mayReachPasswordHashing = ['accounts/passwords.ts'];
 
 // An import by this name, followed by a path, names a file under apps/api.
 export const apiPackageName = '@herstelcoach/api';
@@ -56,7 +86,31 @@ const organisationSettingPattern = /set_config|app\.organisation_id/gi;
 // A file named `<name>.routes.ts` or `<name>.service.ts`, its tests included.
 const routesOrServicesPattern = /\.(?:routes|service)\./;
 const appPoolCastPattern = /\bas\s+AppPool(?![\w$])/g;
+const makeActorPattern = /\bmakeActor\b/g;
+const actorCastPattern = /\bas\s+Actor(?![\w$])/g;
+const openHostContextPattern = /\bopenHostContext\b/g;
+const hostContextCastPattern = /\bas\s+HostContext(?![\w$])/g;
+const hostOrganisationSourcePattern = /\bhostOrganisationSource\b/g;
+const insertInvitedAccountPattern = /\binsertInvitedAccount\b/g;
+const databaseLibraryPattern = /^(?:pg|drizzle-orm)(?:\/|$)/;
+// A statement written out, or the transaction of a context, in a host command.
+const statementInCommandPattern = /\bsql`|\.query\(|\.tx\b/g;
 const errorClassPattern = /\bexport\s+class\s+([A-Za-z_$][\w$]*)/g;
+const checkWithinSlotPattern = /\bcheckWithinSlot\b/g;
+const hashingLibraryPattern = /@node-rs\/argon2/g;
+const passwordSlotsPattern = /\bpasswordSlots\b/g;
+// SQL that reads the database's own clock. A `now(` after a dot is a call on an object, such as
+// the injected clock or Date, unless the object is PostgreSQL's catalogue.
+const databaseClockPattern = new RegExp(
+  [
+    String.raw`\bpg_catalog\s*\.\s*now\s*\(`,
+    String.raw`(?<![\w$])(?<!\.\s*)now\s*\(`,
+    String.raw`\b(?:current_timestamp|current_date|current_time|localtimestamp|localtime)\b`,
+    String.raw`\b(?:clock_timestamp|statement_timestamp|transaction_timestamp|timeofday)\s*\(`,
+    "'(?:now|today|tomorrow|yesterday)'",
+  ].join('|'),
+  'gi',
+);
 
 // An argument of an error may be a string literal with no escape, a template with no placeholder
 // and no escape, or a bare name.
@@ -101,6 +155,35 @@ function violationsIn(file: SourceFile, errorClasses: readonly string[]): Source
     checkWords(file.text, organisationSettingPattern, path, mayHoldOrganisationSetting, 5, report);
     checkWords(file.text, unfollowablePattern, path, [], 6, report);
     checkWords(file.text, appPoolCastPattern, path, mayCastToAppPool, 7, report);
+    checkWords(file.text, makeActorPattern, path, mayNameMakeActor, 10, report);
+    checkWords(file.text, actorCastPattern, path, [], 10, report);
+    checkWords(file.text, openHostContextPattern, path, mayNameOpenHostContext, 11, report);
+    checkWords(file.text, hostContextCastPattern, path, [], 11, report);
+    checkWords(
+      file.text,
+      hostOrganisationSourcePattern,
+      path,
+      mayNameHostOrganisationSource,
+      13,
+      report,
+    );
+    checkWords(
+      file.text,
+      insertInvitedAccountPattern,
+      path,
+      mayNameInsertInvitedAccount,
+      15,
+      report,
+    );
+    checkHostCommand(file.text, path, imports, report);
+    checkWords(file.text, checkWithinSlotPattern, path, mayNameCheckWithinSlot, 12, report);
+    checkWords(file.text, hashingLibraryPattern, path, mayReachPasswordHashing, 12, report);
+    checkWords(file.text, passwordSlotsPattern, path, mayReachPasswordHashing, 12, report);
+    if (isUnder(path, mayNotReadTheDatabaseClock)) {
+      for (const match of file.text.matchAll(databaseClockPattern)) {
+        report(9, match.index, `holds "${match[0]}"`);
+      }
+    }
   }
 
   for (const { index, resolved } of imports) {
@@ -144,6 +227,42 @@ function checkDirections(path: string, imports: readonly Import[], report: Repor
   }
 }
 
+/** Rule 14: what a host command — a file of cli that is not the migration command — may reach. */
+function checkHostCommand(
+  text: string,
+  path: string,
+  imports: readonly Import[],
+  report: Report,
+): void {
+  if (!path.startsWith('cli/') || cliFilesOnTheDatabaseItself.includes(path)) {
+    return;
+  }
+  for (const { index, specifier, resolved } of imports) {
+    if (resolved === undefined) {
+      if (databaseLibraryPattern.test(specifier)) {
+        report(14, index, `a host command imports ${specifier}, a database library`);
+      }
+      continue;
+    }
+    if (!resolved.startsWith(sourceRoot)) {
+      continue;
+    }
+    const to = partOf(resolved.slice(sourceRoot.length));
+    const allowed =
+      to === 'accounts'
+        ? hostCommandsMayImportOfAccounts
+        : to === 'db'
+          ? hostCommandsMayImportOfDb
+          : undefined;
+    if (allowed !== undefined && !allowed.some((file) => landsOn(resolved, file))) {
+      report(14, index, `a host command imports ${specifier}, past the host service`);
+    }
+  }
+  for (const match of text.matchAll(statementInCommandPattern)) {
+    report(14, match.index, `a host command holds "${match[0]}"`);
+  }
+}
+
 function checkOrganisationRef(text: string, path: string, report: Report): void {
   checkWords(text, mintPattern, path, mayNameMintOrganisationRef, 4, report);
   for (const pattern of organisationRefPatterns) {
@@ -156,6 +275,11 @@ function checkOrganisationRef(text: string, path: string, report: Report): void 
   }
 }
 
+/** Whether `path` is one of `paths`, or under one of them that ends in `/`. */
+function isUnder(path: string, paths: readonly string[]): boolean {
+  return paths.some((listed) => (listed.endsWith('/') ? path.startsWith(listed) : path === listed));
+}
+
 /** Reports each match of `pattern` in a file that is not on `allowedPaths`. */
 function checkWords(
   text: string,
@@ -165,10 +289,7 @@ function checkWords(
   rule: number,
   report: Report,
 ): void {
-  const allowed = allowedPaths.some((allowedPath) =>
-    allowedPath.endsWith('/') ? path.startsWith(allowedPath) : path === allowedPath,
-  );
-  if (allowed) {
+  if (isUnder(path, allowedPaths)) {
     return;
   }
   for (const match of text.matchAll(pattern)) {

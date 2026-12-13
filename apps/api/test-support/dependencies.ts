@@ -1,0 +1,45 @@
+import { createBackground } from '../src/background.ts';
+import type { AttemptStore } from '../src/db/attempts.ts';
+import type { Identity } from '../src/db/identity.ts';
+import type { RouteDependencies } from '../src/http/routes.ts';
+import type { Mailer } from '../src/mail/mailer.ts';
+import { testClock } from './clock.ts';
+
+/** Stands for a part of the dependencies a test does not use: any call to it fails the test. */
+function unused(what: string): () => Promise<never> {
+  return () => Promise.reject(new Error(`This test gives the app no ${what}.`));
+}
+
+const noIdentity: Identity = {
+  accountByEmail: unused('identity lookups'),
+  sessionByTokenHash: unused('identity lookups'),
+  invitationByTokenHash: unused('identity lookups'),
+  passwordResetByTokenHash: unused('identity lookups'),
+  secondStepLinkByTokenHash: unused('identity lookups'),
+};
+
+const noAttempts: AttemptStore = {
+  recordFirst: unused('attempt store'),
+  forget: unused('attempt store'),
+  clear: unused('attempt store'),
+};
+
+const noMailer: Mailer = { send: unused('mailer') };
+
+/**
+ * The handlers' dependencies for a test, from the settings, the database and the log it gives,
+ * and any other part it names. The parts it does not name fail when called, except the clock,
+ * which stands at a fixed time, and the queue, a real one of the server's size on the given log.
+ */
+export function testDependencies(
+  given: Pick<RouteDependencies, 'config' | 'db' | 'log'> & Partial<RouteDependencies>,
+): RouteDependencies {
+  return {
+    identity: noIdentity,
+    attempts: noAttempts,
+    clock: testClock(new Date('2026-12-11T09:00:00.000Z')),
+    mailer: noMailer,
+    background: createBackground({ concurrency: 2, maxQueued: 50, log: given.log }),
+    ...given,
+  };
+}

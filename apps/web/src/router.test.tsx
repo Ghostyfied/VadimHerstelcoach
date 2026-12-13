@@ -1,14 +1,17 @@
-import { createTranslator } from '@herstelcoach/shared';
-import { render, screen, within } from '@testing-library/react';
-import { createMemoryRouter, type RouteObject } from 'react-router';
-import { RouterProvider } from 'react-router/dom';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { screen, within } from '@testing-library/react';
+import { isValidElement } from 'react';
+import type { RouteObject } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { LanguageProvider } from './language/language-provider.tsx';
+import { fakeApi, signedOutAnswer } from '../test-support/fake-api.ts';
+import { renderApp } from '../test-support/render-app.tsx';
 import { routes } from './router.tsx';
+import { RequireSession, type SettledStatus } from './session/guards.tsx';
 
 const thrownMessage = 'A thrown error’s own message';
 
-/** The route table with one more page beside those under the route that holds the error boundary. */
+/** The route table with one more page beside those under each route that holds an error boundary. */
 function withPageUnderTheBoundary(table: RouteObject[], page: RouteObject): RouteObject[] {
   return table.map((route): RouteObject => {
     if (route.index === true) {
@@ -27,7 +30,7 @@ function throwingPage(): never {
 
 beforeEach(() => {
   localStorage.clear();
-  vi.spyOn(window.navigator, 'languages', 'get').mockReturnValue(['en']);
+  fakeApi(signedOutAnswer);
   // React and the router report a thrown error on the console; the test reads the page instead.
   vi.spyOn(console, 'error').mockImplementation(() => {});
   vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -37,22 +40,95 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+/**
+ * The address of every page of the table that sits under a guard asking for a session, with the
+ * paths of the routes above it joined in front of its own.
+ */
+function guardedAddresses(table: RouteObject[], above = '', guarded = false): string[] {
+  return table.flatMap((route) => {
+    const element = isValidElement<{ status: SettledStatus }>(route.element) ? route.element : null;
+    const under =
+      guarded || (element?.type === RequireSession && element.props.status !== 'signed-out');
+    const address = route.path === undefined ? above : `${above}/${route.path}`;
+    const isPage =
+      (route.index === true || route.path !== undefined) && route.children === undefined;
+    return [
+      ...(under && isPage ? [address === '' ? '/' : address] : []),
+      ...guardedAddresses(route.children ?? [], address, under),
+    ];
+  });
+}
+
+// The one list of the addresses a person reaches only with a session. The browser tests open each
+// of them signed out (`e2e/settings.spec.ts`), and read the list from the same file.
+const protectedAddresses: string[] = JSON.parse(
+  readFileSync(
+    join(import.meta.dirname, '..', '..', '..', 'e2e', 'protected-addresses.json'),
+    'utf8',
+  ),
+);
+
+describe('the pages under a guard for a session', () => {
+  it('are found under a guard at any depth, with the paths above them, and not under the guard for signed-out people', () => {
+    const table: RouteObject[] = [
+      {
+        element: <RequireSession status="full" />,
+        children: [
+          { index: true, element: null },
+          {
+            path: 'clients',
+            children: [
+              { index: true, element: null },
+              { path: ':clientId', element: null },
+              { path: ':clientId/notes', element: null },
+            ],
+          },
+        ],
+      },
+      { path: 'open', children: [{ path: 'page', element: null }] },
+      {
+        element: <RequireSession status="signed-out" />,
+        children: [{ path: 'sign-in', element: null }],
+      },
+    ];
+
+    expect(guardedAddresses(table)).toEqual([
+      '/',
+      '/clients',
+      '/clients/:clientId',
+      '/clients/:clientId/notes',
+    ]);
+  });
+
+  it('are, in the app’s route table, exactly the addresses the browser tests open signed out', () => {
+    expect(guardedAddresses(routes).sort()).toEqual([...protectedAddresses].sort());
+  });
+});
+
 describe('the route table', () => {
+  it.each(protectedAddresses)(
+    'sends a person who is not signed in from %s to sign in',
+    async (address) => {
+      const { router, t } = renderApp(address);
+
+      // The signed-in pages have a layout of their own, so the page's main region is replaced.
+      expect(
+        await screen.findByRole('heading', { level: 1, name: t('signIn.heading') }),
+      ).toBeVisible();
+      expect(router.state.location.pathname).toBe('/sign-in');
+    },
+  );
+
   it.each([
     ['its loader', { path: 'throws', loader: throwingPage, element: null }],
     ['its rendering', { path: 'throws', Component: throwingPage }],
   ] satisfies Array<[string, RouteObject]>)(
     'shows the error notice for unexpected inside the layout when a page throws in %s',
     async (_, page) => {
-      const t = createTranslator('en').t;
-      const router = createMemoryRouter(withPageUnderTheBoundary(routes, page), {
-        initialEntries: ['/throws'],
+      const { t } = renderApp('/throws', {
+        preferred: 'en',
+        table: withPageUnderTheBoundary(routes, page),
       });
-      render(
-        <LanguageProvider>
-          <RouterProvider router={router} />
-        </LanguageProvider>,
-      );
 
       const main = await screen.findByRole('main');
       expect(await within(main).findByRole('alert')).toHaveTextContent(t('errors.unexpected'));
