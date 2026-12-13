@@ -105,9 +105,10 @@ is as that read left it (`decisions.md`, entries [2026-12-13][j] and
 
 ## Task 3: The access check — scopes, active members, team reads
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
 **Class:** C3 +security
 **Reviewers (declared):** tqg, pg, sc, sr
+**Cost:** class=C3+security · reviewers=tqg,pg,sc,sr · promotions=0 · waivers=0 · dispatches=16 · runtime=35m
 **Files affected:**
 - `apps/api/src/access/authorise.ts` and its test (modified: the five scope classes, the four new functions, the owner's team target type)
 - `apps/api/src/access/access.rules.ts`, `membership.data.ts` and their tests (new)
@@ -156,12 +157,14 @@ is as that read left it (`decisions.md`, entries [2026-12-13][j] and
 **Files affected:**
 - `apps/api/src/accounts/account-states.service.ts` and its test (new)
 - `apps/api/src/accounts/accounts.data.ts` and its test (modified: `practitionerById`, `listPractitioners`, `listActivePractitioners`, `changeState`, `lockClient` with `LockedClient`)
+- `apps/api/src/access/membership.data.ts` or `authorise.ts`, and its test (modified: the check of a team target exported for `lockClient`)
 - `apps/api/test-support/source-rules.ts`, `apps/api/src/source-rules.test.ts` (modified)
 
 **Acceptance criteria:**
 - `requirePractitioner` gives the practitioner's fields for a practitioner of the organisation, and `NotFoundError` for a client's id, an unknown id, an id of another organisation, and — by task 3's shared check, with no query made — a text that is not a canonical lower-case UUID.
 - `withdraw` moves `invited` to `withdrawn` and ends the open invitation links; `reactivate` moves `deactivated` to `active` and, in the same transaction, ends the account's open password-reset and setup links with the built `endOpenPasswordResets` and `endOpenSecondStepLinks`, so a link sent before the deactivation is answered as a link that no longer works; `deactivateAccount(ctx, accountId, clock)` moves `active` to `deactivated` and ends every session in the same transaction — as the `sign-in` phase built it in `sessions.service.ts`, where its tests already show it; this task changes nothing there. Each refuses any other starting state with `ConflictError` and changes nothing; a withdrawn account cannot sign in.
 - `lockClient` takes a `ClientTeamScope` or the owner's team target, locks the client's row (`select … for update`) and returns a `LockedClient` holding the client's id, the acting account's id and the organisation's id read from the locked row; it throws `NotFoundError` for an id that is not a client of the organisation, a text that is not a canonical lower-case UUID included. `LockedClient` is made only in `accounts.data.ts`, and the source rules fail on a cast to it, on making it elsewhere, and on `lockClient` imported anywhere but `people/teams.service.ts` and the tests.
+- `lockClient`, `listPractitioners` and `listActivePractitioners` each refuse, with a plain error and before any query, a value that is not the real scope or team target they take — a copy or a cast included — as the team reads of task 3 do (`design.md`, Access, "A data function checks what it is handed"). The check of a team target is the one `teamOf` uses, exported from `access` for `lockClient`, and it says which kind of target it was handed: `lockClient` refuses a real `ClientScope` too, since it takes only a `ClientTeamScope` or the owner's team target. `LockedClient` has a check of its own, as the scope classes have.
 - The account functions that take a bare account id are imported outside `accounts/` only where a check stands in front of them, and the source rules fail on any other import (test files left out): `deactivateAccount`, `resetSecondStep`, `withdraw` and `reactivate` only by `people/practitioners.service.ts`; `issueNewInvitation` only by `people/practitioners.service.ts` and `people/clients.service.ts`; `changeState` and `reopenPractitioner` by no file outside `accounts/`.
 - `listPractitioners` takes an `OwnerScope`, `listActivePractitioners` a `PractitionerScope`; each answers only its listed fields. With two organisations no function here reads or changes the second organisation's rows.
 
@@ -183,6 +186,7 @@ is as that read left it (`decisions.md`, entries [2026-12-13][j] and
 
 **Acceptance criteria:**
 - `inviteAccount` takes an organisation context only, never the host context, and the organisation the way the built `createInvitedAccount` does — a source, which is the scope its caller invites under — creates an `invited` account with its first link for a new address, and returns the account id, the token and the recipient; for a client it also returns a `NewClient` holding the new client's id and the organisation's id, made only in `invitations.service.ts` (the source rules fail on a cast to it or on making it elsewhere).
+- `NewClient` has a check of its own, as the scope classes have, for the data function that takes one (`design.md`, Access, "A data function checks what it is handed").
 - Inviting the address of a `withdrawn` practitioner of the caller's organisation, as a practitioner, reopens it: `invited`, with the new name, role label and language, a new link, the earlier links ended. Any other existing address — in the caller's organisation or another, a client's or an active practitioner's — throws `EmailUnavailableError`, and the two cases' answers cannot be told apart. A client is never reopened.
 - `issueNewInvitation` returns the new token and the recipient (after any correction), and — both as the `sign-in` phase built them — on an account that is not `invited` throws `ConflictError` and changes nothing; a corrected address that has an account, in the caller's organisation or another, throws `EmailUnavailableError` and changes nothing, the two cases alike. The owner-recovery command still works as the `sign-in` phase's tests say.
 
@@ -232,6 +236,7 @@ is as that read left it (`decisions.md`, entries [2026-12-13][j] and
 - The client list holds exactly the clients on whose team the caller is an active member — for a practitioner and for the owner — each with only `id`, `name` and `state`. The summary holds only `name`, `state` and `team`, each team entry only `id` (the practitioner's account id), `name`, `roleLabel` and `active`, the same for a member and for the client; a practitioner whose membership has ended, the owner not on the team and a practitioner of another organisation are answered `not_found`.
 - A member resends and corrects an `invited` client's invitation, the earlier link ended, `emailSent` in the answer; on a client who is not `invited` it is `conflict`; a corrected address that has an account, in either organisation, is `email_unavailable` with nothing changed, the two answers alike; nobody else may.
 - `GET /active-practitioners` holds id, name and role label of the organisation's `active` practitioners only.
+- `addFirstMember` and `clientSummaryFields` each refuse, with a plain error and before any query, a value that is not the real `NewClient`, `PractitionerScope` or `ClientScope` they take — a copy or a cast included.
 - With two organisations, `team-members.data` and the reads used here neither read nor change the second organisation's rows.
 
 **Test plan:**
@@ -253,6 +258,7 @@ is as that read left it (`decisions.md`, entries [2026-12-13][j] and
 - `canRemove` answers `ok`, `not_member` and `last_active` for: removing one of two active members, removing a non-member, removing the only active member, and removing the active member when the other member is deactivated.
 - `POST /clients/:clientId/team-members` and `DELETE /clients/:clientId/team-members/:practitionerId` answer as `design.md` says, each called by every caller of the access matrix's kind B, with nothing changed on a refusal; a client who sends a client id that is not a canonical lower-case UUID is answered `not_found`, as for another's record.
 - Adding: an active practitioner of the organisation is added; a client's id, an unknown id, one of another organisation or one that is not a canonical lower-case UUID — in the path or in the body, when adding and when removing — is `not_found`; an account that is not `active`, or one already a member, is `conflict`. The time of a change is read from the clock once, after the client's lock is held, so that two changes of one team are stamped in the order they are made. Removing: the membership keeps its row with `ended_at` and `ended_by` set; a non-member is `not_found`; the removal that would leave no active member is `conflict`; after removal the practitioner is answered `not_found` on that client.
+- `addMember` and `endMember` each refuse, with a plain error and before any query, a value that is not a real `LockedClient` — a copy or a cast included.
 - Two members removing each other at the same moment: exactly one removal happens, the other is `conflict`. Two requests adding the same practitioner at once: one adds, the other is `conflict`.
 
 **Test plan:**
@@ -277,6 +283,7 @@ is as that read left it (`decisions.md`, entries [2026-12-13][j] and
 - The owner adds any active practitioner, themself included, to any client's team, and removes any member, the last included. Each change writes exactly one audit-log entry with the owner as actor, the client, the subject and the injected clock's time — the one value the membership's own write took, read after the client's lock is held — in the same transaction; a refused change writes none. With the application role's insert on `audit_log` taken away for one test, the change is undone too; the right is given back in a `finally`.
 - The owner routes answer as the access matrix's kind D says, with nothing changed on a refusal — a caller who is not the owner is `not_allowed` whatever id they send, a malformed one included — and the two changes answer `second_step_required` with a stale code; a client's id that is unknown, of another organisation, not a canonical lower-case UUID, or a practitioner's id is `not_found`, and so is a practitioner id in the body or the path that is not a canonical lower-case UUID.
 - After adding themself, the owner reaches the client's summary and sees the client in their own list; before, both answer `not_found` and the client is absent.
+- `appendAuditEntry` refuses, with a plain error and before any query, a value that is not a real `OwnerChangeScope` — a copy or a cast included.
 - No other route of this phase writes to the audit log (the source rule, and the entry count after a run of every other route's test).
 - With two organisations, `audit.data.ts` neither reads nor changes the second organisation's rows.
 
