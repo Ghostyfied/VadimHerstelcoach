@@ -211,6 +211,25 @@ describe('the sign-in screen', () => {
     expect(within(page.main).queryByRole('status')).toBeNull();
   });
 
+  it.each<[string, unknown]>([
+    ['another value under the same name', { passwordReset: 'x' }],
+    ['the name with nothing under it', { passwordReset: undefined }],
+    ['an empty object', {}],
+    ['the word alone', 'done'],
+    ['a list', ['passwordReset', 'done']],
+  ])('says nothing of a changed password for a state that is %s', async (_what, state) => {
+    const fake = fakeApi(signedOutAnswer);
+    const { router, t } = renderApp('/forgot-password');
+    await screen.findByRole('main');
+    await waitFor(() => expect(fake).toHaveBeenCalledTimes(1));
+
+    await act(() => router.navigate('/sign-in', { replace: true, state }));
+
+    const main = screen.getByRole('main');
+    await within(main).findByRole('button', { name: t('signIn.submit') });
+    expect(within(main).queryByRole('status')).toBeNull();
+  });
+
   it.each(['nl', 'en'] as const)(
     'says the password was changed when a reset sent the person here, in %s, until they try to sign in',
     async (language) => {

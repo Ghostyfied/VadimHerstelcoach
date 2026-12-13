@@ -1,10 +1,5 @@
-import {
-  PASSWORD_MAX_LENGTH,
-  PASSWORD_MIN_LENGTH,
-  passwordLengthOf,
-  type TokenPasswordRequest,
-} from '@herstelcoach/shared';
-import { type FormEvent, useState } from 'react';
+import type { TokenPasswordRequest } from '@herstelcoach/shared';
+import type { FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router';
 import { apiRequest } from '../../api/api-client.ts';
@@ -14,13 +9,11 @@ import { useSession } from '../../session/session-provider.tsx';
 import { useSubmit } from '../../session/use-submit.ts';
 import { Button } from '../../ui/button.tsx';
 import { ErrorNotice } from '../../ui/error-notice.tsx';
+import { NewPasswordField, useNewPassword } from '../../ui/new-password-field.tsx';
 import { PageHeading } from '../../ui/page-heading.tsx';
 import { Panel } from '../../ui/panel.tsx';
-import { TextField } from '../../ui/text-field.tsx';
 import { passwordResetDone } from '../sign-in/sign-in-page.tsx';
 import styles from './password-reset.module.css';
-
-const lengths = { min: PASSWORD_MIN_LENGTH, max: PASSWORD_MAX_LENGTH };
 
 /**
  * The page a password-reset email links to. It asks the server nothing as it opens: the link is
@@ -34,25 +27,18 @@ export function ResetPasswordPage() {
   const token = useLinkToken();
   const { refresh } = useSession();
   const navigate = useNavigate();
-  const [password, setPassword] = useState('');
-  // The length is judged here, before anything is sent; every other refusal is the server's.
-  const [wrongLength, setWrongLength] = useState(false);
+  const password = useNewPassword();
   const { failure, submit } = useSubmit();
 
   function reset(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (token === null) {
+    if (token === null || !password.hasRightLength()) {
       return;
     }
-    const tooShortOrLong = passwordLengthOf(password) !== 'ok';
-    setWrongLength(tooShortOrLong);
-    if (tooShortOrLong) {
-      return;
-    }
-    const body: TokenPasswordRequest = { token, password };
+    const body: TokenPasswordRequest = { token, password: password.value };
     void submit(async () => {
       await apiRequest(null, '/links/password-reset/complete', { method: 'POST', body });
-      setPassword('');
+      password.setValue('');
       await refresh();
       await navigate(addressFor('signed-out'), { replace: true, state: passwordResetDone });
     });
@@ -79,21 +65,8 @@ export function ResetPasswordPage() {
           </div>
         ) : (
           <form className={styles.form} noValidate onSubmit={reset}>
-            <TextField
-              label={t('resetPassword.password')}
-              type="password"
-              autoComplete="new-password"
-              value={password}
-              onChange={setPassword}
-            />
-            <p className={styles.text}>{t('newPassword.rule', lengths)}</p>
-            {wrongLength ? (
-              <p role="alert" className={styles.problem}>
-                {t('newPassword.wrongLength', lengths)}
-              </p>
-            ) : (
-              failure !== null && <ErrorNotice code={failure} />
-            )}
+            <NewPasswordField label={t('resetPassword.password')} password={password} />
+            {!password.wrongLength && failure !== null && <ErrorNotice code={failure} />}
             <div className={styles.actions}>
               <Button variant="primary" type="submit">
                 {t('resetPassword.submit')}

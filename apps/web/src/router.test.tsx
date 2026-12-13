@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { screen, within } from '@testing-library/react';
 import { isValidElement } from 'react';
 import type { RouteObject } from 'react-router';
@@ -38,53 +40,72 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-/** Each page of the table, by its address, with the status its guard asks for, or none. */
-function addressesOf(
-  table: RouteObject[],
-  guard: SettledStatus | null = null,
-): Array<[string, SettledStatus | null]> {
-  return table.flatMap((route): Array<[string, SettledStatus | null]> => {
+/**
+ * The address of every page of the table that sits under a guard asking for a session, with the
+ * paths of the routes above it joined in front of its own.
+ */
+function guardedAddresses(table: RouteObject[], above = '', guarded = false): string[] {
+  return table.flatMap((route) => {
     const element = isValidElement<{ status: SettledStatus }>(route.element) ? route.element : null;
-    const inner = element?.type === RequireSession ? element.props.status : guard;
-    if (route.index === true) {
-      return [['/', inner]];
-    }
-    if (route.path !== undefined) {
-      return [[`/${route.path}`, inner]];
-    }
-    return addressesOf(route.children ?? [], inner);
+    const under =
+      guarded || (element?.type === RequireSession && element.props.status !== 'signed-out');
+    const address = route.path === undefined ? above : `${above}/${route.path}`;
+    const isPage =
+      (route.index === true || route.path !== undefined) && route.children === undefined;
+    return [
+      ...(under && isPage ? [address === '' ? '/' : address] : []),
+      ...guardedAddresses(route.children ?? [], address, under),
+    ];
   });
 }
 
-// The addresses the browser tests open, signed out, to see each send the person to sign in
-// (`e2e/settings.spec.ts`); a page added under a guard for a session joins both lists.
-const protectedAddresses = ['/', '/settings', '/setup', '/sign-in/code'];
+// The one list of the addresses a person reaches only with a session. The browser tests open each
+// of them signed out (`e2e/settings.spec.ts`), and read the list from the same file.
+const protectedAddresses: string[] = JSON.parse(
+  readFileSync(
+    join(import.meta.dirname, '..', '..', '..', 'e2e', 'protected-addresses.json'),
+    'utf8',
+  ),
+);
 
-describe('the route table', () => {
-  it('has exactly these addresses under a guard for a session, and every other page open without one', () => {
-    const addresses = addressesOf(routes);
+describe('the pages under a guard for a session', () => {
+  it('are found under a guard at any depth, with the paths above them, and not under the guard for signed-out people', () => {
+    const table: RouteObject[] = [
+      {
+        element: <RequireSession status="full" />,
+        children: [
+          { index: true, element: null },
+          {
+            path: 'clients',
+            children: [
+              { index: true, element: null },
+              { path: ':clientId', element: null },
+              { path: ':clientId/notes', element: null },
+            ],
+          },
+        ],
+      },
+      { path: 'open', children: [{ path: 'page', element: null }] },
+      {
+        element: <RequireSession status="signed-out" />,
+        children: [{ path: 'sign-in', element: null }],
+      },
+    ];
 
-    expect(
-      addresses
-        .filter(([, guard]) => guard !== null && guard !== 'signed-out')
-        .map(([address]) => address)
-        .sort(),
-    ).toEqual(protectedAddresses);
-    expect(
-      addresses
-        .filter(([, guard]) => guard === null || guard === 'signed-out')
-        .map(([address]) => address)
-        .sort(),
-    ).toEqual([
-      '/*',
-      '/forgot-password',
-      '/invitation',
-      '/reset-password',
-      '/setup-link',
-      '/sign-in',
+    expect(guardedAddresses(table)).toEqual([
+      '/',
+      '/clients',
+      '/clients/:clientId',
+      '/clients/:clientId/notes',
     ]);
   });
 
+  it('are, in the app’s route table, exactly the addresses the browser tests open signed out', () => {
+    expect(guardedAddresses(routes).sort()).toEqual([...protectedAddresses].sort());
+  });
+});
+
+describe('the route table', () => {
   it.each(protectedAddresses)(
     'sends a person who is not signed in from %s to sign in',
     async (address) => {

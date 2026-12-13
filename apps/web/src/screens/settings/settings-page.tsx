@@ -2,10 +2,7 @@ import {
   type Language,
   type LanguageChangeRequest,
   languages,
-  PASSWORD_MAX_LENGTH,
-  PASSWORD_MIN_LENGTH,
   type PasswordChangeRequest,
-  passwordLengthOf,
 } from '@herstelcoach/shared';
 import { type FormEvent, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -15,13 +12,12 @@ import { addressFor } from '../../session/guards.tsx';
 import { useMe, useSession } from '../../session/session-provider.tsx';
 import { useSubmit } from '../../session/use-submit.ts';
 import { Button } from '../../ui/button.tsx';
-import { ErrorNotice } from '../../ui/error-notice.tsx';
+import { ErrorNotice, Notice } from '../../ui/error-notice.tsx';
+import { NewPasswordField, useNewPassword } from '../../ui/new-password-field.tsx';
 import { PageHeading } from '../../ui/page-heading.tsx';
 import { Panel } from '../../ui/panel.tsx';
 import { TextField } from '../../ui/text-field.tsx';
 import styles from './settings-page.module.css';
-
-const lengths = { min: PASSWORD_MIN_LENGTH, max: PASSWORD_MAX_LENGTH };
 
 /**
  * The signed-in person's own settings: the language of their account and their password. Each is
@@ -112,25 +108,21 @@ function PasswordForm() {
   const { t } = useTranslation();
   const heading = useId();
   const [current, setCurrent] = useState('');
-  const [next, setNext] = useState('');
+  const next = useNewPassword();
   const [changed, setChanged] = useState(false);
-  // The length is judged here, before anything is sent; every other refusal is the server's.
-  const [wrongLength, setWrongLength] = useState(false);
   const { failure, submit } = useSubmit();
 
   function change(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setChanged(false);
-    const tooShortOrLong = passwordLengthOf(next) !== 'ok';
-    setWrongLength(tooShortOrLong);
-    if (tooShortOrLong) {
+    if (!next.hasRightLength()) {
       return;
     }
-    const body: PasswordChangeRequest = { current, next };
+    const body: PasswordChangeRequest = { current, next: next.value };
     void submit(async () => {
       await apiRequest(null, '/me/password', { method: 'POST', body });
       setCurrent('');
-      setNext('');
+      next.setValue('');
       setChanged(true);
     });
   }
@@ -148,23 +140,11 @@ function PasswordForm() {
           value={current}
           onChange={setCurrent}
         />
-        <TextField
-          label={t('settings.newPassword')}
-          type="password"
-          autoComplete="new-password"
-          value={next}
-          onChange={setNext}
-        />
-        <p className={styles.text}>{t('newPassword.rule', lengths)}</p>
-        {wrongLength ? (
-          <p role="alert" className={styles.problem}>
-            {t('newPassword.wrongLength', lengths)}
-          </p>
-        ) : failure === 'too_many_attempts' ? (
-          // Nothing was judged: another change of the account was running, or the server was busy.
-          <p role="alert" className={styles.problem}>
-            {t('settings.passwordNotChecked')}
-          </p>
+        <NewPasswordField label={t('settings.newPassword')} password={next} />
+        {next.wrongLength ? null : failure === 'too_many_attempts' ? (
+          // Nothing was changed or counted: another change of the account was running, or the
+          // server was busy.
+          <Notice>{t('settings.passwordNotChecked')}</Notice>
         ) : (
           failure !== null && <ErrorNotice code={failure} />
         )}

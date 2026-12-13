@@ -74,6 +74,33 @@ test.describe('a second-step setup link', () => {
     await expectNoTranslationKey(page);
   });
 
+  test('on the setup screen, a code that is not accepted shows its text and keeps what was typed', async ({
+    page,
+    pageWatch,
+    language,
+    text,
+  }) => {
+    pageWatch.expectConsoleError(
+      /the server responded with a status of 400/,
+      '/api/auth/setup/confirm',
+    );
+    const practitioner = await makePerson('practitioner without a second step', language);
+    await page.goto('/sign-in');
+    await signIn(page, practitioner, language);
+    await expect(page.getByRole('status')).toHaveText(text('signIn.setupLinkSent'));
+    await page.goto((await newestEmailTo(practitioner.email)).link);
+    await page.getByRole('button', { name: text('setupLink.submit') }).click();
+    const code = page.getByLabel(text('setup.code'), { exact: true });
+
+    await code.fill('geen code');
+    await page.getByRole('button', { name: text('setup.submit') }).click();
+
+    await expect(page.getByRole('alert')).toHaveText(text('errors.code_not_accepted'));
+    await expect(page).toHaveURL('/setup');
+    await expect(code).toHaveValue('geen code');
+    await expect(page.getByRole('figure', { name: text('setup.key') })).toBeVisible();
+  });
+
   test('on the setup screen, "cancel" signs out', async ({ page, language, text }) => {
     const practitioner = await makePerson('practitioner without a second step', language);
     await page.goto('/sign-in');

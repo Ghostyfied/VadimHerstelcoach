@@ -6,6 +6,7 @@ import {
 } from '@herstelcoach/api/test-support/factories.ts';
 import type { Language } from '@herstelcoach/shared';
 import {
+  COMMON_PASSWORD,
   expect,
   expectNoTranslationKey,
   expectTenRecoveryCodes,
@@ -20,8 +21,6 @@ import {
 // invitation from the email the server sent.
 
 const sevenDays = 7 * 24 * 60 * 60 * 1000;
-// On the list of common passwords, and of an allowed length.
-const COMMON_PASSWORD = 'passwordpassword';
 
 /** A new invited account of `role` and its invitation's token, unused unless `used` is given. */
 async function invited(

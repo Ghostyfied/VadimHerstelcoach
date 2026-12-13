@@ -77,6 +77,30 @@ test.describe('signing in', () => {
     );
   });
 
+  test('a code that is not accepted on the second screen shows its text and keeps what was typed', async ({
+    page,
+    pageWatch,
+    language,
+    text,
+  }) => {
+    pageWatch.expectConsoleError(
+      /the server responded with a status of 400/,
+      '/api/auth/second-step',
+    );
+    const practitioner = await makePerson('practitioner', language);
+    await page.goto('/sign-in');
+    await signIn(page, practitioner, language);
+    await expect(page).toHaveURL('/sign-in/code');
+    const code = page.getByLabel(text('secondStep.code'), { exact: true });
+
+    await code.fill('geen code');
+    await page.getByRole('button', { name: text('secondStep.submit') }).click();
+
+    await expect(page.getByRole('alert')).toHaveText(text('errors.code_not_accepted'));
+    await expect(page).toHaveURL('/sign-in/code');
+    await expect(code).toHaveValue('geen code');
+  });
+
   test('a practitioner without a second step is told a setup link was sent, and the link is in the outbox', async ({
     page,
     language,

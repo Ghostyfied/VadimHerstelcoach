@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { makePasswordReset } from '@herstelcoach/api/test-support/factories.ts';
 import {
+  COMMON_PASSWORD,
   expect,
   expectNoTranslationKey,
   makePerson,
@@ -15,8 +16,6 @@ import {
 // makes one only for a link that must already be used.
 
 const oneHour = 60 * 60 * 1000;
-// On the list of common passwords, and of an allowed length.
-const COMMON_PASSWORD = 'passwordpassword';
 const NEW_PASSWORD = 'een nieuw wachtwoord na het vergeten';
 
 test.describe('a forgotten password', () => {

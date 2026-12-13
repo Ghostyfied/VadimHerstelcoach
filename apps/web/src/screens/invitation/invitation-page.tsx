@@ -2,9 +2,6 @@ import {
   invitationAcceptResponseSchema,
   invitationInspectResponseSchema,
   type Language,
-  PASSWORD_MAX_LENGTH,
-  PASSWORD_MIN_LENGTH,
-  passwordLengthOf,
   type TokenPasswordRequest,
   type TokenRequest,
 } from '@herstelcoach/shared';
@@ -18,9 +15,9 @@ import { holdsSession, useSession } from '../../session/session-provider.tsx';
 import { useSubmit } from '../../session/use-submit.ts';
 import { Button } from '../../ui/button.tsx';
 import { ErrorNotice } from '../../ui/error-notice.tsx';
+import { NewPasswordField, useNewPassword } from '../../ui/new-password-field.tsx';
 import { PageHeading } from '../../ui/page-heading.tsx';
 import { Panel } from '../../ui/panel.tsx';
-import { TextField } from '../../ui/text-field.tsx';
 import styles from './invitation-page.module.css';
 
 /** What is known of the link: being asked about, usable, or what the question failed with. */
@@ -28,8 +25,6 @@ type LinkState =
   | { status: 'checking' }
   | { status: 'usable'; name: string; language: Language }
   | { status: 'failed'; code: ApiErrorCode };
-
-const lengths = { min: PASSWORD_MIN_LENGTH, max: PASSWORD_MAX_LENGTH };
 
 /**
  * The page an invitation's email links to. It asks the server about its link as it opens, which
@@ -62,9 +57,7 @@ function Invitation({ token }: { token: string }) {
   const { state, refresh } = useSession();
   const navigate = useNavigate();
   const [link, setLink] = useState<LinkState>({ status: 'checking' });
-  const [password, setPassword] = useState('');
-  // The length is judged here, before anything is sent; every other refusal is the server's.
-  const [wrongLength, setWrongLength] = useState(false);
+  const password = useNewPassword();
   const { failure, submit } = useSubmit();
   const asked = useRef(false);
   // Used up or unknown, as the question on opening or the try to use it was answered.
@@ -96,12 +89,10 @@ function Invitation({ token }: { token: string }) {
 
   function accept(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const tooShortOrLong = passwordLengthOf(password) !== 'ok';
-    setWrongLength(tooShortOrLong);
-    if (tooShortOrLong) {
+    if (!password.hasRightLength()) {
       return;
     }
-    const body: TokenPasswordRequest = { token, password };
+    const body: TokenPasswordRequest = { token, password: password.value };
     void submit(async () => {
       const { next } = await apiRequest(
         invitationAcceptResponseSchema,
@@ -141,21 +132,8 @@ function Invitation({ token }: { token: string }) {
               {t('invitation.language', { language: t(`languages.${link.language}`) })}
             </p>
             {holdsSession(state) && <p className={styles.text}>{t('links.replacesSession')}</p>}
-            <TextField
-              label={t('invitation.password')}
-              type="password"
-              autoComplete="new-password"
-              value={password}
-              onChange={setPassword}
-            />
-            <p className={styles.text}>{t('newPassword.rule', lengths)}</p>
-            {wrongLength ? (
-              <p role="alert" className={styles.problem}>
-                {t('newPassword.wrongLength', lengths)}
-              </p>
-            ) : (
-              failure !== null && <ErrorNotice code={failure} />
-            )}
+            <NewPasswordField label={t('invitation.password')} password={password} />
+            {!password.wrongLength && failure !== null && <ErrorNotice code={failure} />}
             <div className={styles.actions}>
               <Button variant="primary" type="submit">
                 {t('invitation.submit')}

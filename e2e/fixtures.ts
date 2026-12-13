@@ -91,6 +91,9 @@ export async function expectNoTranslationKey(page: Page): Promise<void> {
   expect(texts.filter((line) => keys.has(line))).toEqual([]);
 }
 
+/** A password of an allowed length that is on the server's list of common passwords. */
+export const COMMON_PASSWORD = 'passwordpassword';
+
 /** The password of every account the browser tests make. */
 export const PASSWORD = 'een wachtwoord alleen voor de browsertests';
 

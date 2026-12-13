@@ -1,7 +1,10 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { Account } from '@herstelcoach/api/test-support/factories.ts';
 import type { Language } from '@herstelcoach/shared';
 import type { Page } from '@playwright/test';
 import {
+  COMMON_PASSWORD,
   expect,
   expectNoTranslationKey,
   FAILED_REQUEST_LINE,
@@ -15,13 +18,13 @@ import {
 // Each test makes an organisation and a client of its own, in the language of the browser of its
 // project, and signs in through the sign-in screen.
 
-// On the list of common passwords, and of an allowed length.
-const COMMON_PASSWORD = 'passwordpassword';
 const NEW_PASSWORD = 'een nieuw wachtwoord uit de instellingen';
 
-// Every address under a guard for a session. `apps/web/src/router.test.tsx` reads the same list
-// from the route table and fails when a guarded page is added or removed without it.
-const protectedAddresses = ['/', '/settings', '/setup', '/sign-in/code'];
+// Every address a person reaches only with a session. `apps/web/src/router.test.tsx` reads the
+// same file and fails when the route table has a page under a guard that is not in it.
+const protectedAddresses: string[] = JSON.parse(
+  readFileSync(join(import.meta.dirname, 'protected-addresses.json'), 'utf8'),
+);
 
 /** A new client, signed in, on the settings screen, which is reached from the top bar. */
 async function onSettings(page: Page, language: Language): Promise<Account> {
