@@ -30,7 +30,13 @@ const next = 'een nieuw en ongewoon wachtwoord';
 const lengths = { min: PASSWORD_MIN_LENGTH, max: PASSWORD_MAX_LENGTH };
 
 function person(language: Language): MeResponse {
-  return { name: 'Sam Proef', role: 'client', isOwner: false, language };
+  return {
+    id: '3c5e0a7d-2b1f-4e8a-9d6c-7f0b1a2c3d4e',
+    name: 'Sam Proef',
+    role: 'client',
+    isOwner: false,
+    language,
+  };
 }
 
 /** The settings screen of a signed-in person whose account speaks `language`. */

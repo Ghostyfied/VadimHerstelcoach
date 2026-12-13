@@ -14,7 +14,13 @@ import {
 } from '../../test-support/fake-api.ts';
 import { renderApp } from '../../test-support/render-app.tsx';
 
-const me: MeResponse = { name: 'Sam Proef', role: 'practitioner', isOwner: true, language: 'en' };
+const me: MeResponse = {
+  id: '3c5e0a7d-2b1f-4e8a-9d6c-7f0b1a2c3d4e',
+  name: 'Sam Proef',
+  role: 'practitioner',
+  isOwner: true,
+  language: 'en',
+};
 const t = createTranslator('en').t;
 
 async function signedInPage(...answers: Parameters<typeof fakeApi>) {

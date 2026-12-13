@@ -18,12 +18,12 @@ import {
 } from './sessions.service.ts';
 
 /**
- * The signed-in person as `GET /me` answers them: their name, role, owner mark and language,
- * copied one by one, so that nothing else the account carries can reach the answer.
+ * The signed-in person as `GET /me` answers them: their account id, name, role, owner mark and
+ * language, copied one by one, so that nothing else the account carries can reach the answer.
  */
 export function currentAccount(account: MeResponse): MeResponse {
-  const { name, role, isOwner, language } = account;
-  return { name, role, isOwner, language };
+  const { id, name, role, isOwner, language } = account;
+  return { id, name, role, isOwner, language };
 }
 
 /** Sets the language of the account's next screens and next emails. */

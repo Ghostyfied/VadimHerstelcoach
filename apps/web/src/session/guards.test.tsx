@@ -16,6 +16,7 @@ import { renderApp } from '../../test-support/render-app.tsx';
 import { addressFor } from './guards.tsx';
 
 const person: MeResponse = {
+  id: '3c5e0a7d-2b1f-4e8a-9d6c-7f0b1a2c3d4e',
   name: 'Sam Proef',
   role: 'practitioner',
   isOwner: false,

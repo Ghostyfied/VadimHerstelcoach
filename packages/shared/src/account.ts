@@ -2,8 +2,9 @@ import { z } from 'zod';
 import { languages } from './languages.ts';
 import { givenPasswordSchema, newPasswordSchema } from './passwords.ts';
 
-/** `GET /api/me`. */
+/** `GET /api/me`; `id` is the account's id. */
 export const meResponseSchema = z.strictObject({
+  id: z.string(),
   name: z.string(),
   role: z.enum(['practitioner', 'client']),
   isOwner: z.boolean(),

@@ -19,7 +19,13 @@ describe('the signed-in page', () => {
   ] as const)(
     'greets the person by name in the account’s language %s, for a browser preferring %s',
     async (language: Language, preferred: Language) => {
-      const me: MeResponse = { name: 'Sam Proef', role: 'client', isOwner: false, language };
+      const me: MeResponse = {
+        id: '3c5e0a7d-2b1f-4e8a-9d6c-7f0b1a2c3d4e',
+        name: 'Sam Proef',
+        role: 'client',
+        isOwner: false,
+        language,
+      };
       fakeApi(sessionAnswer({ kind: 'full' }), meAnswer(me));
       const { router } = renderApp('/', { preferred });
       const t = createTranslator(language).t;

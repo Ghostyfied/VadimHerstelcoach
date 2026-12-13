@@ -28,7 +28,13 @@ import { renderApp } from '../../../test-support/render-app.tsx';
 const token = 'Tq7v0Zx3Kc9LmN2pQr5sTu8vWx1yZa4bCd6eFg0hIjk';
 const leakedMessage = 'A developer message that must never reach the screen';
 const password = 'een lang en ongewoon wachtwoord';
-const client: MeResponse = { name: 'Kim Proef', role: 'client', isOwner: false, language: 'nl' };
+const client: MeResponse = {
+  id: '3c5e0a7d-2b1f-4e8a-9d6c-7f0b1a2c3d4e',
+  name: 'Kim Proef',
+  role: 'client',
+  isOwner: false,
+  language: 'nl',
+};
 
 const lengths = { min: PASSWORD_MIN_LENGTH, max: PASSWORD_MAX_LENGTH };
 

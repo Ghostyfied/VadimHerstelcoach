@@ -7,24 +7,37 @@ import {
 } from './account.ts';
 
 const newPassword = 'a long enough passphrase';
+const id = '6f1c2f0e-58a5-4a6e-9c53-0f6f8f1d2a10';
 
 // Each schema with a body of its documented shape and the bodies it must refuse.
 const cases: [string, z.ZodType, Record<string, unknown>, [string, unknown][]][] = [
   [
     'meResponseSchema',
     meResponseSchema,
-    { name: 'Sanne de Vries', role: 'practitioner', isOwner: true, language: 'en' },
+    { id, name: 'Sanne de Vries', role: 'practitioner', isOwner: true, language: 'en' },
     [
       [
         'an extra field',
-        { name: 'Sanne', role: 'client', isOwner: false, language: 'nl', email: 'x@example.org' },
+        {
+          id,
+          name: 'Sanne',
+          role: 'client',
+          isOwner: false,
+          language: 'nl',
+          email: 'x@example.org',
+        },
       ],
-      ['an unknown role', { name: 'Sanne', role: 'physio', isOwner: false, language: 'nl' }],
+      ['an unknown role', { id, name: 'Sanne', role: 'physio', isOwner: false, language: 'nl' }],
       [
         'an owner mark that is not a boolean',
-        { name: 'Sanne', role: 'client', isOwner: 'no', language: 'nl' },
+        { id, name: 'Sanne', role: 'client', isOwner: 'no', language: 'nl' },
       ],
-      ['no language', { name: 'Sanne', role: 'client', isOwner: false }],
+      ['no language', { id, name: 'Sanne', role: 'client', isOwner: false }],
+      ['no id', { name: 'Sanne', role: 'client', isOwner: false, language: 'nl' }],
+      [
+        'an id that is not a text',
+        { id: 7, name: 'Sanne', role: 'client', isOwner: false, language: 'nl' },
+      ],
     ],
   ],
   [
@@ -74,7 +87,7 @@ describe.each(cases)('%s', (_name, schema, valid, invalid) => {
 
 describe('meResponseSchema', () => {
   it.each(['practitioner', 'client'])('accepts the role %s', (role) => {
-    const me = { name: 'Sanne', role, isOwner: false, language: 'nl' };
+    const me = { id, name: 'Sanne', role, isOwner: false, language: 'nl' };
 
     expect(meResponseSchema.safeParse(me).success).toBe(true);
   });

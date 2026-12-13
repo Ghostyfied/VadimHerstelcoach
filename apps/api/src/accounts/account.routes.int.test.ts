@@ -232,7 +232,7 @@ describe('GET /api/me', () => {
     ['practitioner', { role: 'practitioner', isOwner: false }],
     ['owner', { role: 'practitioner', isOwner: true }],
   ] as const)(
-    "answers a %s's name, role, owner mark and language, and nothing else",
+    "answers a %s's id, name, role, owner mark and language, and nothing else",
     async (person, expected) => {
       const clock = testClock(moment);
       const { account, session, cookie } = await signedIn(clock, person);
@@ -242,12 +242,15 @@ describe('GET /api/me', () => {
 
       expect(response.status).toBe(200);
       const text = await response.text();
-      expect(meResponseSchema.parse(JSON.parse(text))).toEqual({
+      const body = JSON.parse(text);
+      expect(Object.keys(body).sort()).toEqual(['id', 'isOwner', 'language', 'name', 'role']);
+      expect(meResponseSchema.parse(body)).toEqual({
+        id: account.id,
         name,
         language: 'en',
         ...expected,
       });
-      for (const value of [account.email, account.id, session.token, session.id]) {
+      for (const value of [account.email, session.token, session.id]) {
         expect(text).not.toContain(value);
       }
     },
