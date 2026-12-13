@@ -177,6 +177,45 @@ export type OwnerTeamTarget = {
   readonly clientId: string;
 };
 
+/**
+ * A value that names one client's treatment team, with the kind it was found to be: a
+ * `ClientScope`, which may read the team; a `ClientTeamScope`, whose practitioner acts on it; or
+ * the owner's team target.
+ */
+export type CheckedTeamTarget =
+  | { readonly kind: 'client'; readonly target: ClientScope }
+  | { readonly kind: 'client-team'; readonly target: ClientTeamScope }
+  | { readonly kind: 'owner'; readonly target: OwnerTeamTarget };
+
+/**
+ * Which kind of team target `value` is, for a data function about a client's team to check what
+ * it was handed before anything else; anything else — a copy or a cast of one included, and an
+ * owner's target whose scope is not a real `OwnerChangeScope` — is refused with a plain error.
+ */
+export function checkTeamTarget(value: unknown): CheckedTeamTarget {
+  if (isClientScope(value)) {
+    return { kind: 'client', target: value };
+  }
+  if (isClientTeamScope(value)) {
+    return { kind: 'client-team', target: value };
+  }
+  if (isOwnerTeamTarget(value)) {
+    return { kind: 'owner', target: value };
+  }
+  throw new Error('Not a scope of a team.');
+}
+
+function isOwnerTeamTarget(value: unknown): value is OwnerTeamTarget {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'owner' in value &&
+    isOwnerChangeScope(value.owner) &&
+    'clientId' in value &&
+    typeof value.clientId === 'string'
+  );
+}
+
 /** Refuses anything that is not a real `Actor`, one cast or copied: a fault of the calling code. */
 function trusted(actor: Actor): Actor {
   if (!isActor(actor)) {

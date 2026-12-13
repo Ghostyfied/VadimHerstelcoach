@@ -5,11 +5,13 @@ import {
   actorFile,
   apiPackageName,
   applicationPool,
+  bareIdAccountFunctions,
   cliFilesOnTheDatabaseItself,
   databaseLibraries,
   errorClassesIn,
   errorsFile,
   findSourceViolations,
+  guardedValueClasses,
   hostCommandsMayImportOfAccounts,
   hostCommandsMayImportOfDb,
   hostContextFile,
@@ -20,6 +22,7 @@ import {
   mayNameHostOrganisationSource,
   mayNameInsertInvitedAccount,
   mayNameIsActiveMember,
+  mayNameLockClient,
   mayNameMakeActor,
   mayNameMintOrganisationRef,
   mayNameOpenHostContext,
@@ -168,6 +171,9 @@ describe('the source rules, on the files under apps/api/src', () => {
     ...mayNameIsActiveMember,
     ...mayNameOwnerChecks,
     ...mayReadTheOwnerMark,
+    ...guardedValueClasses.map(({ file: path }) => path),
+    ...mayNameLockClient.filter((path) => path.startsWith('accounts/')),
+    ...bareIdAccountFunctions.map(({ file: path }) => path),
   ];
 
   it.each(pathsNamed)('reads %s, which a rule names', (path) => {
@@ -188,6 +194,11 @@ describe('the source rules, on the files under apps/api/src', () => {
     [hostContextFile, 'hostOrganisationSource'],
     [passwordsFile, 'checkWithinSlot'],
     ['access/membership.data.ts', 'isActiveMember'],
+    ['accounts/accounts.data.ts', 'lockClient'],
+    // reopenPractitioner, which the rule on bare account ids also names, is not built yet.
+    ...bareIdAccountFunctions
+      .filter(({ name }) => name !== 'reopenPractitioner')
+      .map(({ file: path, name }) => [path, name]),
   ])('finds %s exporting %s, which its rule is about', (path, name) => {
     const text = files.find((source) => source.path === `apps/api/src/${path}`)?.text ?? '';
 
@@ -210,6 +221,15 @@ describe('the source rules, on the files under apps/api/src', () => {
 
     expect([...exported].sort()).toEqual([...scopeClasses].sort());
   });
+
+  it.each(guardedValueClasses)(
+    'finds $file exporting the class $name, which the rule on scopes and locked values names',
+    ({ name, file: path }) => {
+      const text = files.find((source) => source.path === `apps/api/src/${path}`)?.text ?? '';
+
+      expect(text).toMatch(new RegExp(`\\bexport class ${name}\\s*\\{`));
+    },
+  );
 
   it.each(databaseLibraries.flatMap(({ mayImportAsValue }) => mayImportAsValue))(
     'lets a database library be imported as a value under %s, a module of the table of directions',
@@ -1237,26 +1257,27 @@ describe('findSourceViolations, on making a scope or casting to one (rule 16)', 
     }
   });
 
+  const castsTo = (name: string): string[] => [
+    `return value as ${name};`,
+    `return value as\n    ${name};`,
+    `return value as unknown as ${name};`,
+    `return values as ${name}[];`,
+    `return value as access.${name};`,
+    `return values as readonly ${name}[];`,
+    `return answer as Promise<${name}>;`,
+    `return values as Array<${name}>;`,
+    `return values as ReadonlyArray<access.${name}>;`,
+    `return answer as Promise<readonly ${name}[]>;`,
+    `return <${name}>value;`,
+    `const scope = <${name}>value;`,
+    `take(<access.${name}>value);`,
+    `return <${name}[]>values;`,
+    `return <readonly ${name}[]>values;`,
+  ];
+
   it.each(scopeClasses)('reports a cast to %s in every file, those of access included', (name) => {
-    const casts = [
-      `return value as ${name};`,
-      `return value as\n    ${name};`,
-      `return value as unknown as ${name};`,
-      `return values as ${name}[];`,
-      `return value as access.${name};`,
-      `return values as readonly ${name}[];`,
-      `return answer as Promise<${name}>;`,
-      `return values as Array<${name}>;`,
-      `return values as ReadonlyArray<access.${name}>;`,
-      `return answer as Promise<readonly ${name}[]>;`,
-      `return <${name}>value;`,
-      `const scope = <${name}>value;`,
-      `take(<access.${name}>value);`,
-      `return <${name}[]>values;`,
-      `return <readonly ${name}[]>values;`,
-    ];
     for (const path of ['http/routes.ts', 'people/teams.service.ts', 'access/authorise.ts']) {
-      for (const text of casts) {
+      for (const text of castsTo(name)) {
         expect(rulesBroken(file(path, text)), `${path}: ${text}`).toEqual([16]);
       }
     }
@@ -1278,6 +1299,60 @@ describe('findSourceViolations, on making a scope or casting to one (rule 16)', 
       'const listed: Array<PractitionerScope> = [];',
       'const found = first<ClientScope>(scopes);',
       'const byClient = new Map<string, OwnerScope>();',
+    ].join('\n');
+
+    expect(rulesBroken(file('people/teams.service.ts', text))).toEqual([]);
+  });
+
+  it('names LockedClient, which accounts/accounts.data.ts alone may make', () => {
+    expect(guardedValueClasses).toEqual([
+      { name: 'LockedClient', file: 'accounts/accounts.data.ts' },
+    ]);
+  });
+
+  it('reports a LockedClient made outside accounts/accounts.data.ts, in each form, in the files of access too', () => {
+    for (const path of [
+      'people/teams.service.ts',
+      'people/team-members.data.ts',
+      'accounts/invitations.service.ts',
+      'access/authorise.ts',
+      'access/membership.data.ts',
+    ]) {
+      for (const text of makings('LockedClient')) {
+        expect(rulesBroken(file(path, text)), `${path}: ${text}`).toEqual([16]);
+      }
+    }
+  });
+
+  it('reports nothing for a LockedClient made in accounts/accounts.data.ts, and reports a scope made there', () => {
+    const path = 'accounts/accounts.data.ts';
+
+    expect(rulesBroken(file(path, makings('LockedClient').join('\n')))).toEqual([]);
+    expect(rulesBroken(file(path, 'const scope = new OwnerScope(key, actor);'))).toEqual([16]);
+  });
+
+  it('reports a cast to LockedClient in every file, accounts/accounts.data.ts included', () => {
+    for (const path of [
+      'people/teams.service.ts',
+      'people/team-members.data.ts',
+      'access/authorise.ts',
+      'accounts/accounts.data.ts',
+    ]) {
+      for (const text of castsTo('LockedClient')) {
+        expect(rulesBroken(file(path, text)), `${path}: ${text}`).toEqual([16]);
+      }
+    }
+  });
+
+  it('reports nothing for LockedClient named as a type, a longer name, or its check', () => {
+    const text = [
+      "import { type LockedClient, isLockedClient, lockClient } from '../accounts/accounts.data.ts';",
+      'async function addMember(ctx: OrganisationContext, locked: LockedClient): Promise<void> {}',
+      'const locked: LockedClient = await lockClient(ctx, scope);',
+      'if (isLockedClient(value)) {}',
+      'const fields = input as LockedClientFields;',
+      'const many = new LockedClients();',
+      'const byId = new Map<string, LockedClient>();',
     ].join('\n');
 
     expect(rulesBroken(file('people/teams.service.ts', text))).toEqual([]);
@@ -1472,6 +1547,184 @@ describe("findSourceViolations, on reading the actor's owner mark (rule 20)", ()
   });
 });
 
+describe("findSourceViolations, on locking a client's row (rule 21)", () => {
+  it('lets accounts/accounts.data.ts, which writes the lock, and people/teams.service.ts name lockClient, and no other file', () => {
+    expect(mayNameLockClient).toEqual(['accounts/accounts.data.ts', 'people/teams.service.ts']);
+  });
+
+  it.each([
+    ['imported', "import { lockClient } from '../accounts/accounts.data.ts';"],
+    [
+      'imported under another name',
+      "import { lockClient as hold } from '../accounts/accounts.data.ts';",
+    ],
+    [
+      'imported beside others, over several lines',
+      "import {\n  practitionerById,\n  lockClient,\n} from '../accounts/accounts.data.ts';",
+    ],
+    ['passed on', "export { lockClient } from '../accounts/accounts.data.ts';"],
+    ['reached through a namespace', 'await data.lockClient(ctx, scope);'],
+    ['reached by a quoted key', "await data['lockClient'](ctx, scope);"],
+  ])('reports lockClient %s outside those files', (_what, text) => {
+    for (const path of [
+      'people/clients.service.ts',
+      'people/team-members.data.ts',
+      'people/practitioners.service.ts',
+      'app.ts',
+    ]) {
+      expect(rulesBroken(file(path, text)), path).toEqual([21]);
+    }
+    expect(
+      rulesBroken(
+        file('accounts/account-states.service.ts', text.replaceAll('../accounts/', './')),
+      ),
+    ).toEqual([21]);
+  });
+
+  it.each(['accounts/accounts.data.ts', 'people/teams.service.ts'])(
+    'reports nothing for lockClient in %s',
+    (path) => {
+      const text = [
+        "import { lockClient } from '../accounts/accounts.data.ts';",
+        'export async function lockClient(ctx: OrganisationContext, target: unknown) {}',
+        'const locked = await lockClient(ctx, scope);',
+      ].join('\n');
+
+      expect(rulesBroken(file(path, text))).toEqual([]);
+    },
+  );
+
+  it('reports nothing for a longer name, the locked value, its check, or the lock of an account', () => {
+    const text = [
+      'function lockClients() {}',
+      'async function add(locked: LockedClient): Promise<void> {}',
+      'if (isLockedClient(value)) {}',
+      'const account = await lockAccount(ctx, id);',
+    ].join('\n');
+
+    expect(rulesBroken(file('people/clients.service.ts', text))).toEqual([]);
+  });
+});
+
+describe('findSourceViolations, on the account functions that take a bare account id (rule 22)', () => {
+  it('names each function, the file that holds it, and the services outside accounts that may import it', () => {
+    const practitionersService = ['people/practitioners.service.ts'];
+    expect(bareIdAccountFunctions).toEqual([
+      {
+        name: 'deactivateAccount',
+        file: 'accounts/sessions.service.ts',
+        mayImport: practitionersService,
+      },
+      {
+        name: 'resetSecondStep',
+        file: 'accounts/second-step.service.ts',
+        mayImport: practitionersService,
+      },
+      {
+        name: 'withdraw',
+        file: 'accounts/account-states.service.ts',
+        mayImport: practitionersService,
+      },
+      {
+        name: 'reactivate',
+        file: 'accounts/account-states.service.ts',
+        mayImport: practitionersService,
+      },
+      {
+        name: 'issueNewInvitation',
+        file: 'accounts/invitations.service.ts',
+        mayImport: ['people/practitioners.service.ts', 'people/clients.service.ts'],
+      },
+      { name: 'changeState', file: 'accounts/accounts.data.ts', mayImport: [] },
+      { name: 'reopenPractitioner', file: 'accounts/accounts.data.ts', mayImport: [] },
+    ]);
+  });
+
+  /** Lines that import `name` from `module`, by name, in each form the rule reads. */
+  const namedImports = (name: string, module: string): readonly (readonly [string, string])[] => [
+    ['imported', `import { ${name} } from '${module}';`],
+    ['imported under another name', `import { ${name} as quietly } from '${module}';`],
+    [
+      'imported beside others, over several lines',
+      `import {\n  type Thing,\n  ${name},\n  other,\n} from '${module}';`,
+    ],
+    ['imported as a type', `import type { ${name} } from '${module}';`],
+    ['passed on', `export { ${name} } from '${module}';`],
+    ['passed on under another name', `export { ${name} as quietly } from '${module}';`],
+    [
+      'imported by the name of the api package',
+      `import { ${name} } from '@herstelcoach/api/src/${module.replace('../', '')}';`,
+    ],
+  ];
+
+  /** Lines that take all of `module`, which holds `name`, whatever is used of it after. */
+  const wholeImports = (name: string, module: string): readonly (readonly [string, string])[] => [
+    [
+      'reached through a namespace import',
+      `import * as s from '${module}';\nawait s.${name}(ctx, id, clock);`,
+    ],
+    ['taken as a namespace with nothing used of it', `import * as s from '${module}';`],
+    ['passed on as a whole', `export * from '${module}';`],
+    ['passed on as a namespace', `export * as s from '${module}';`],
+  ];
+
+  const outsideAccounts = [
+    'people/practitioners.service.ts',
+    'people/practitioners.routes.ts',
+    'people/clients.service.ts',
+    'people/teams.service.ts',
+    'app.ts',
+  ];
+
+  describe.each(bareIdAccountFunctions)('$name, of $file', ({ name, file: holder, mayImport }) => {
+    const module = `../${holder}`;
+    const forms = [...namedImports(name, module), ...wholeImports(name, module)];
+    const notAllowed = outsideAccounts.filter((path) => !mayImport.includes(path));
+
+    it.each(forms)(
+      'reports it %s by a file outside accounts that may not import it',
+      (_how, text) => {
+        for (const path of notAllowed) {
+          const source = path === 'app.ts' ? text.replaceAll("'../", "'./") : text;
+          expect(rulesBroken(file(path, source)), `${path}: ${source}`).toEqual([22]);
+        }
+      },
+    );
+
+    it.each(forms)('reports nothing for it %s by a file that may import it', (_how, text) => {
+      for (const path of mayImport) {
+        expect(rulesBroken(file(path, text)), path).toEqual([]);
+      }
+    });
+
+    it.each(forms)('reports nothing for it %s by a file of accounts', (_how, text) => {
+      for (const path of ['accounts/account.routes.ts', 'accounts/host.service.ts']) {
+        const source = text.replaceAll("'../accounts/", "'./");
+        expect(rulesBroken(file(path, source)), path).toEqual([]);
+      }
+    });
+  });
+
+  it('reports one violation for a whole file that holds two of the functions', () => {
+    const text = "import * as data from '../accounts/accounts.data.ts';";
+
+    expect(rulesBroken(file('people/teams.service.ts', text))).toEqual([22]);
+  });
+
+  it('reports nothing for the other names of those files, a longer name, or a function of the same name from another file', () => {
+    const text = [
+      "import { requirePractitioner } from '../accounts/account-states.service.ts';",
+      "import { endAllSessions } from '../accounts/sessions.service.ts';",
+      "import { practitionerById, listPractitioners } from '../accounts/accounts.data.ts';",
+      "import { inviteAccount, issueNewInvitations } from '../accounts/invitations.service.ts';",
+      "import { withdraw, reactivate, resetSecondStep } from './practitioners.service.ts';",
+      "import { deactivateAccount } from '../accounts/sessions.rules.ts';",
+    ].join('\n');
+
+    expect(rulesBroken(file('people/practitioners.routes.ts', text))).toEqual([]);
+  });
+});
+
 describe('findSourceViolations, on a database library imported as a value (rule 18)', () => {
   it('lets pg be imported as a value under db alone, and drizzle-orm/node-postgres under db and cli', () => {
     expect(databaseLibraries).toEqual([
@@ -1613,6 +1866,17 @@ describe('findSourceViolations, on test files', () => {
     ['a scope class constructed (rule 16)', 'Reflect.construct(OwnerScope, [owner]);'],
     ['a scope class prototype (rule 16)', 'Object.create(ClientTeamScope.prototype);'],
     ['isActiveMember (rule 17)', 'await isActiveMember(ctx, practitioner.id, client.id);'],
+    ['a cast to LockedClient (rule 16)', 'const forged = fields as unknown as LockedClient;'],
+    ['LockedClient constructed (rule 16)', 'Reflect.construct(LockedClient, [key, id]);'],
+    ['lockClient (rule 21)', 'const locked = await lockClient(ctx, scope);'],
+    [
+      'an account function that takes a bare id (rule 22)',
+      "import { deactivateAccount, withdraw } from '../accounts/sessions.service.ts';",
+    ],
+    [
+      'a whole file that holds one (rule 22)',
+      "import * as data from '../accounts/accounts.data.ts';",
+    ],
     ['authorise.ownerChange (rule 19)', 'const scope = authorise.ownerChange(actor, clock);'],
     ['authorise copied (rule 19)', 'const checks = authorise;'],
     ["the actor's owner mark (rule 20)", 'expect(actor.account.isOwner).toBe(true);'],

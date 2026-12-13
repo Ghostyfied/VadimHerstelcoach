@@ -9,9 +9,7 @@ import { isAccountId } from './access.rules.ts';
 import {
   type ClientScope,
   type ClientTeamScope,
-  isClientScope,
-  isClientTeamScope,
-  isOwnerChangeScope,
+  checkTeamTarget,
   isOwnerScope,
   isPractitionerScope,
   type OwnerScope,
@@ -109,22 +107,12 @@ export async function clientsOf(
     .orderBy(asc(clients.name), asc(clients.id));
 }
 
-function clientOf(target: ClientScope | ClientTeamScope | OwnerTeamTarget): string {
-  if (isClientScope(target) || isClientTeamScope(target)) {
-    return target.clientId;
-  }
-  if ('owner' in target && isOwnerChangeScope(target.owner)) {
-    return target.clientId;
-  }
-  throw new Error('Not a scope of a team.');
-}
-
 /** The open members of the client's treatment team, by name, each with whether they are active. */
 export async function teamOf(
   ctx: OrganisationContext,
   target: ClientScope | ClientTeamScope | OwnerTeamTarget,
 ): Promise<TeamMember[]> {
-  const clientId = clientOf(target);
+  const { clientId } = checkTeamTarget(target).target;
   // The owner's target carries the id as it was sent; a text that is no id names nobody's team.
   if (!isAccountId(clientId)) {
     return [];

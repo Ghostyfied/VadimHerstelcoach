@@ -80,6 +80,42 @@ export const scopeClasses = [
   'OwnerChangeScope',
 ];
 export const mayMakeAScope = ['access/'];
+// The values beside the scopes that carry a client's id into a data function, each a class that
+// its own file alone may make; like a scope, nothing may cast to one.
+export const guardedValueClasses = [{ name: 'LockedClient', file: 'accounts/accounts.data.ts' }];
+// A client's row is locked by the team service alone, and named where the lock is written.
+export const mayNameLockClient = ['accounts/accounts.data.ts', 'people/teams.service.ts'];
+// The account functions that take a bare account id, the file under accounts that holds each, and
+// the files outside accounts that may import it: the services that put a check in front of it.
+export const bareIdAccountFunctions = [
+  {
+    name: 'deactivateAccount',
+    file: 'accounts/sessions.service.ts',
+    mayImport: ['people/practitioners.service.ts'],
+  },
+  {
+    name: 'resetSecondStep',
+    file: 'accounts/second-step.service.ts',
+    mayImport: ['people/practitioners.service.ts'],
+  },
+  {
+    name: 'withdraw',
+    file: 'accounts/account-states.service.ts',
+    mayImport: ['people/practitioners.service.ts'],
+  },
+  {
+    name: 'reactivate',
+    file: 'accounts/account-states.service.ts',
+    mayImport: ['people/practitioners.service.ts'],
+  },
+  {
+    name: 'issueNewInvitation',
+    file: 'accounts/invitations.service.ts',
+    mayImport: ['people/practitioners.service.ts', 'people/clients.service.ts'],
+  },
+  { name: 'changeState', file: 'accounts/accounts.data.ts', mayImport: [] },
+  { name: 'reopenPractitioner', file: 'accounts/accounts.data.ts', mayImport: [] },
+];
 // The membership check is asked by authorise alone, and written in the file that holds it.
 export const mayNameIsActiveMember = ['access/authorise.ts', 'access/membership.data.ts'];
 // The owner checks are named where they are made, the route helper that puts them before an owner
@@ -123,31 +159,47 @@ const errorClassPattern = /\bexport\s+class\s+([A-Za-z_$][\w$]*)/g;
 const checkWithinSlotPattern = /\bcheckWithinSlot\b/g;
 const hashingLibraryPattern = /@node-rs\/argon2/g;
 const passwordSlotsPattern = /\bpasswordSlots\b/g;
-// A scope class, by its name or reached through a namespace.
-const scopeClass = String.raw`(?:[\w$]+\s*\.\s*)*(?:${scopeClasses.join('|')})(?![\w$])`;
-// A scope made: constructed, extended, its prototype taken, or the class imported under another
-// name, which would hide the rest.
-const scopeMakingPattern = new RegExp(
-  [
-    String.raw`\bnew\s+${scopeClass}`,
-    String.raw`\bextends\s+${scopeClass}`,
-    String.raw`\bReflect\s*\.\s*construct\s*\(\s*${scopeClass}`,
-    String.raw`(?<![\w$])${scopeClass}\s*\.\s*prototype\b`,
-    String.raw`(?<![\w$.])(?:${scopeClasses.join('|')})\s+as\b`,
-  ].join('|'),
-  'g',
-);
-// A cast to a scope class in either form TypeScript has. With `as`: to the class, to a list of it,
-// or to a generic type that wraps it (`as Promise<X>`, `as readonly X[]`). With angle brackets
-// before a value (`<X>value`): the bracket follows no name, which is what tells it from the
-// arguments of a generic type or call (`Promise<X>`, `first<X>(…)`).
-const scopeCastPattern = new RegExp(
-  [
-    String.raw`\bas\s+(?:readonly\s+)?(?:[\w$.]+\s*<\s*(?:readonly\s+)?)*${scopeClass}`,
-    String.raw`(?<![\w$)\]>.])<\s*(?:readonly\s+)?${scopeClass}\s*(?:\[\s*\]\s*)?>\s*[\w$({[]`,
-  ].join('|'),
-  'g',
-);
+// One of `names`, a class, by its name or reached through a namespace.
+const guardedClass = (names: readonly string[]): string =>
+  String.raw`(?:[\w$]+\s*\.\s*)*(?:${names.join('|')})(?![\w$])`;
+// One of the classes `names` made: constructed, extended, its prototype taken, or the class
+// imported under another name, which would hide the rest.
+const makingPattern = (names: readonly string[]): RegExp =>
+  new RegExp(
+    [
+      String.raw`\bnew\s+${guardedClass(names)}`,
+      String.raw`\bextends\s+${guardedClass(names)}`,
+      String.raw`\bReflect\s*\.\s*construct\s*\(\s*${guardedClass(names)}`,
+      String.raw`(?<![\w$])${guardedClass(names)}\s*\.\s*prototype\b`,
+      String.raw`(?<![\w$.])(?:${names.join('|')})\s+as\b`,
+    ].join('|'),
+    'g',
+  );
+// A cast to one of the classes `names` in either form TypeScript has. With `as`: to the class, to
+// a list of it, or to a generic type that wraps it (`as Promise<X>`, `as readonly X[]`). With angle
+// brackets before a value (`<X>value`): the bracket follows no name, which is what tells it from
+// the arguments of a generic type or call (`Promise<X>`, `first<X>(…)`).
+const castPattern = (names: readonly string[]): RegExp =>
+  new RegExp(
+    [
+      String.raw`\bas\s+(?:readonly\s+)?(?:[\w$.]+\s*<\s*(?:readonly\s+)?)*${guardedClass(names)}`,
+      String.raw`(?<![\w$)\]>.])<\s*(?:readonly\s+)?${guardedClass(names)}\s*(?:\[\s*\]\s*)?>\s*[\w$({[]`,
+    ].join('|'),
+    'g',
+  );
+// Rule 16: the scopes, which the files of access alone may make, and each value beside them, which
+// its own file alone may make; nothing may cast to any of them.
+const guardedClasses = [
+  { making: makingPattern(scopeClasses), cast: castPattern(scopeClasses), mayMake: mayMakeAScope },
+  ...guardedValueClasses.map(({ name, file }) => ({
+    making: makingPattern([name]),
+    cast: castPattern([name]),
+    mayMake: [file],
+  })),
+];
+const lockClientPattern = /(?<![\w$])lockClient(?![\w$])/g;
+// What an import or export statement takes all of its module with.
+const wholeModulePattern = /\*/;
 const isActiveMemberPattern = /\bisActiveMember\b/g;
 // Every use of authorise but two: one of the three checks any module may call, taken directly
 // after a dot, and authorise as a plain name in an import list. What is left is an owner check, or
@@ -256,11 +308,15 @@ function violationsIn(file: SourceFile, errorClasses: readonly string[]): Source
     checkWords(file.text, checkWithinSlotPattern, path, mayNameCheckWithinSlot, 12, report);
     checkWords(file.text, hashingLibraryPattern, path, mayReachPasswordHashing, 12, report);
     checkWords(file.text, passwordSlotsPattern, path, mayReachPasswordHashing, 12, report);
-    checkWords(file.text, scopeMakingPattern, path, mayMakeAScope, 16, report);
-    checkWords(file.text, scopeCastPattern, path, [], 16, report);
+    for (const { making, cast, mayMake } of guardedClasses) {
+      checkWords(file.text, making, path, mayMake, 16, report);
+      checkWords(file.text, cast, path, [], 16, report);
+    }
     checkWords(file.text, isActiveMemberPattern, path, mayNameIsActiveMember, 17, report);
     checkWords(file.text, ownerCheckPattern, path, mayNameOwnerChecks, 19, report);
     checkWords(file.text, ownerMarkPattern, path, mayReadTheOwnerMark, 20, report);
+    checkWords(file.text, lockClientPattern, path, mayNameLockClient, 21, report);
+    checkBareIdAccountFunctions(file.text, path, imports, report);
     checkDatabaseLibraries(file.text, path, imports, report);
     if (isUnder(path, mayNotReadTheDatabaseClock)) {
       for (const match of file.text.matchAll(databaseClockPattern)) {
@@ -366,6 +422,38 @@ function checkDatabaseLibraries(
       continue;
     }
     report(18, index, `imports ${specifier} as a value, where no pool may be made`);
+  }
+}
+
+/**
+ * Rule 22: a file outside accounts imports an account function that takes a bare account id —
+ * by its name, under another name, or with its whole file — where no check stands in front of it.
+ */
+function checkBareIdAccountFunctions(
+  text: string,
+  path: string,
+  imports: readonly Import[],
+  report: Report,
+): void {
+  if (path.startsWith('accounts/')) {
+    return;
+  }
+  for (const { index, specifier, resolved } of imports) {
+    const statement = text.slice(statementStart(text, index), index);
+    const whole = wholeModulePattern.test(statement);
+    const taken = bareIdAccountFunctions
+      .filter(({ file, mayImport }) => landsOn(resolved, file) && !mayImport.includes(path))
+      .filter(
+        ({ name }) => whole || new RegExp(String.raw`(?<![\w$])${name}(?![\w$])`).test(statement),
+      )
+      .map(({ name }) => name);
+    if (taken.length > 0) {
+      report(
+        22,
+        index,
+        `imports ${taken.join(', ')} of ${specifier}, which take a bare account id`,
+      );
+    }
   }
 }
 

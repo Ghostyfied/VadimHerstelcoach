@@ -1,23 +1,50 @@
+import { randomUUID } from 'node:crypto';
+import { sql } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
+import { testClock } from '../../test-support/clock.ts';
 import {
   inHostContext,
   inOrganisation,
   ownerRows,
+  untilALockIsAwaited,
   workerOwnerPool,
 } from '../../test-support/databases.ts';
-import { makeAccount, twoOrganisations } from '../../test-support/factories.ts';
+import {
+  type Account,
+  type AccountOptions,
+  makeAccount,
+  type Organisation,
+  twoOrganisations,
+} from '../../test-support/factories.ts';
+import { actorOf, signInAs } from '../../test-support/sign-in.ts';
+import type { Actor } from '../access/actor.ts';
+import {
+  authorise,
+  type ClientTeamScope,
+  type OwnerScope,
+  type OwnerTeamTarget,
+  type PractitionerScope,
+} from '../access/authorise.ts';
 import type { OrganisationContext } from '../db/database.ts';
+import { NotFoundError } from '../errors.ts';
 import {
   acceptAuthenticatorStep,
   activateInvitedAccount,
+  changeState,
   clearSecondStep,
   confirmSecondStep,
   findOwner,
   insertInvitedAccount,
+  isLockedClient,
+  LockedClient,
+  listActivePractitioners,
+  listPractitioners,
   lockAccount,
   lockAccountWithPasswordHash,
   lockAccountWithSecondStep,
+  lockClient,
   type NewAccountRow,
+  practitionerById,
   setAccountEmail,
   setAccountLanguage,
   setAccountState,
@@ -702,5 +729,464 @@ describe('findOwner', () => {
       const misuse = () => findOwner(ctx, first.id);
       expect(misuse).toBeTypeOf('function');
     });
+  });
+});
+
+const now = new Date('2026-12-13T09:00:00.000Z');
+const clock = testClock(now);
+
+function practitioner(organisation: Organisation, fields: AccountOptions = {}): Promise<Account> {
+  return makeAccount(organisation, { role: 'practitioner', ...fields });
+}
+
+/** A signed-in practitioner — the owner when `owner` — whose last code was accepted at `now`. */
+async function signedIn(organisation: Organisation, owner = false): Promise<Actor> {
+  return actorOf(
+    await signInAs(organisation, owner ? 'owner' : 'practitioner', { clock, secondStepAt: now }),
+  );
+}
+
+/** What `work` threw in the organisation's context, after which the transaction still worked. */
+async function refusedWithoutAStatement(
+  organisation: Organisation,
+  work: (ctx: OrganisationContext) => Promise<unknown>,
+): Promise<unknown> {
+  return inOrganisation(organisation, async (ctx) => {
+    const refused = await work(ctx).then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+    // A statement the database had refused would have ended the transaction.
+    await ctx.tx.execute(sql`select 1`);
+    return refused;
+  });
+}
+
+/** The message of the plain error `work` was refused with in the organisation's context. */
+function refusedWith(
+  organisation: Organisation,
+  work: (ctx: OrganisationContext) => Promise<unknown>,
+): Promise<string> {
+  return inOrganisation(organisation, work).then(
+    () => 'answered',
+    (error: Error) => error.message,
+  );
+}
+
+describe('practitionerById', () => {
+  it("gives a practitioner's id, name, address, language, state and owner mark, in every state", async () => {
+    const [first] = await twoOrganisations();
+    const kim = await practitioner(first, {
+      name: 'Kim Proef',
+      email: 'kim@example.test',
+      language: 'en',
+      state: 'withdrawn',
+    });
+    const owner = await practitioner(first, { isOwner: true });
+
+    const found = await inOrganisation(first, async (ctx) => [
+      await practitionerById(ctx, kim.id),
+      await practitionerById(ctx, owner.id),
+    ]);
+
+    expect(found).toEqual([
+      {
+        id: kim.id,
+        name: 'Kim Proef',
+        email: 'kim@example.test',
+        language: 'en',
+        state: 'withdrawn',
+        isOwner: false,
+      },
+      {
+        id: owner.id,
+        name: owner.name,
+        email: owner.email,
+        language: 'nl',
+        state: 'active',
+        isOwner: true,
+      },
+    ]);
+  });
+
+  it("gives nothing for a client's id, an unknown id, or the second organisation's practitioner", async () => {
+    const [first, second] = await twoOrganisations();
+    const client = await makeAccount(first, { role: 'client' });
+    const other = await practitioner(second);
+
+    const found = await inOrganisation(first, async (ctx) => [
+      await practitionerById(ctx, client.id),
+      await practitionerById(ctx, randomUUID()),
+      await practitionerById(ctx, other.id),
+    ]);
+
+    expect(found).toEqual([null, null, null]);
+  });
+});
+
+describe('listPractitioners', () => {
+  it("gives the owner every practitioner of the organisation in every state, by name — id, name, role label, address, state and owner mark — and no client, and nothing of the second organisation's", async () => {
+    const [first, second] = await twoOrganisations();
+    const owner = await signedIn(first, true);
+    const bo = await practitioner(first, {
+      name: 'Bo Proef',
+      email: 'bo@example.test',
+      roleLabel: 'strength_trainer',
+      state: 'invited',
+    });
+    const cas = await practitioner(first, { name: 'Cas Proef', state: 'withdrawn' });
+    const dani = await practitioner(first, { name: 'Dani Proef', state: 'deactivated' });
+    await makeAccount(first, { role: 'client', name: 'Anne Proef' });
+    await practitioner(second, { name: 'Ab Proef' });
+
+    const listed = await inOrganisation(first, (ctx) =>
+      listPractitioners(ctx, authorise.owner(owner)),
+    );
+
+    const ownerAccount = (await ownerRows('accounts', first)).find((row) => row.is_owner === true);
+    expect(listed).toEqual([
+      {
+        id: bo.id,
+        name: 'Bo Proef',
+        roleLabel: 'strength_trainer',
+        email: 'bo@example.test',
+        state: 'invited',
+        isOwner: false,
+      },
+      {
+        id: cas.id,
+        name: 'Cas Proef',
+        roleLabel: 'physio',
+        email: cas.email,
+        state: 'withdrawn',
+        isOwner: false,
+      },
+      {
+        id: dani.id,
+        name: 'Dani Proef',
+        roleLabel: 'physio',
+        email: dani.email,
+        state: 'deactivated',
+        isOwner: false,
+      },
+      {
+        id: owner.account.id,
+        name: 'Sam Proef',
+        roleLabel: 'physio',
+        email: ownerAccount?.email,
+        state: 'active',
+        isOwner: true,
+      },
+    ]);
+  });
+
+  it('refuses, before any query, a copy of an owner scope and a scope of another class', async () => {
+    const [first] = await twoOrganisations();
+    const owner = await signedIn(first, true);
+    const scopes: unknown[] = [
+      { ...authorise.owner(owner) },
+      authorise.ownerChange(owner, clock),
+      authorise.practitioner(owner),
+    ];
+
+    const refusals = await Promise.all(
+      scopes.map((scope) =>
+        refusedWith(first, (ctx) => listPractitioners(ctx, scope as OwnerScope)),
+      ),
+    );
+
+    expect(refusals).toEqual(Array(3).fill('Not an owner scope.'));
+  });
+});
+
+describe('listActivePractitioners', () => {
+  it("gives a practitioner every active practitioner of the organisation, the owner and themself included, by name — id, name and role label — and nothing of the second organisation's", async () => {
+    const [first, second] = await twoOrganisations();
+    const asking = await signedIn(first);
+    const owner = await practitioner(first, {
+      name: 'Olga Eigenaar',
+      isOwner: true,
+      roleLabel: 'technique_analyst',
+    });
+    const bo = await practitioner(first, { name: 'Bo Proef', roleLabel: 'strength_trainer' });
+    for (const state of ['invited', 'withdrawn', 'deactivated'] as const) {
+      await practitioner(first, { name: 'Anne Proef', state });
+    }
+    await makeAccount(first, { role: 'client', name: 'Ab Proef' });
+    await practitioner(second, { name: 'Ab Proef' });
+
+    const listed = await inOrganisation(first, (ctx) =>
+      listActivePractitioners(ctx, authorise.practitioner(asking)),
+    );
+
+    expect(listed).toEqual([
+      { id: bo.id, name: 'Bo Proef', roleLabel: 'strength_trainer' },
+      { id: owner.id, name: 'Olga Eigenaar', roleLabel: 'technique_analyst' },
+      { id: asking.account.id, name: 'Sam Proef', roleLabel: 'physio' },
+    ]);
+  });
+
+  it('refuses, before any query, a copy of a practitioner scope and a scope of another class', async () => {
+    const [first] = await twoOrganisations();
+    const owner = await signedIn(first, true);
+    const scopes: unknown[] = [
+      { ...authorise.practitioner(owner) },
+      authorise.owner(owner),
+      authorise.ownerChange(owner, clock),
+    ];
+
+    const refusals = await Promise.all(
+      scopes.map((scope) =>
+        refusedWith(first, (ctx) => listActivePractitioners(ctx, scope as PractitionerScope)),
+      ),
+    );
+
+    expect(refusals).toEqual(Array(3).fill('Not a practitioner scope.'));
+  });
+});
+
+describe('changeState', () => {
+  it('moves an account from the state given to the other, and answers true', async () => {
+    const [first] = await twoOrganisations();
+    const account = await practitioner(first, { state: 'invited' });
+    const sibling = await practitioner(first, { state: 'invited' });
+
+    const changed = await inOrganisation(first, (ctx) =>
+      changeState(ctx, account.id, 'invited', 'withdrawn'),
+    );
+
+    expect(changed).toBe(true);
+    expect(await ownerRows('accounts', first)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: account.id, state: 'withdrawn' }),
+        expect.objectContaining({ id: sibling.id, state: 'invited' }),
+      ]),
+    );
+  });
+
+  it.each(['active', 'withdrawn', 'deactivated'] as const)(
+    'changes nothing of an account that is %s when it is to be moved from invited, and answers false',
+    async (state) => {
+      const [first] = await twoOrganisations();
+      const account = await practitioner(first, { state });
+      const before = await ownerRows('accounts', first);
+
+      const changed = await inOrganisation(first, (ctx) =>
+        changeState(ctx, account.id, 'invited', 'withdrawn'),
+      );
+
+      expect(changed).toBe(false);
+      expect(await ownerRows('accounts', first)).toEqual(before);
+    },
+  );
+
+  it("changes nothing of the second organisation's account from this context, and its own", async () => {
+    const [first, second] = await twoOrganisations();
+    const own = await practitioner(first, { state: 'deactivated' });
+    const other = await practitioner(second, { state: 'deactivated' });
+    const before = await ownerRows('accounts', second);
+
+    const changed = await inOrganisation(first, async (ctx) => [
+      await changeState(ctx, other.id, 'deactivated', 'active'),
+      await changeState(ctx, own.id, 'deactivated', 'active'),
+    ]);
+
+    expect(changed).toEqual([false, true]);
+    expect(await ownerRows('accounts', second)).toEqual(before);
+  });
+});
+
+/** A client of the first of two organisations, a member of their team, and the owner. */
+async function clientScene() {
+  const [first, second] = await twoOrganisations();
+  const client = await makeAccount(first, { role: 'client', name: 'Robin Proef' });
+  const member = actorOf(
+    await signInAs(first, 'practitioner', { clock, secondStepAt: now, memberOf: client }),
+  );
+  const owner = await signedIn(first, true);
+  const teamScope = await inOrganisation(first, (ctx) =>
+    authorise.clientAsPractitioner(ctx, member, client.id),
+  );
+  const ownerTarget = (clientId: string): OwnerTeamTarget => ({
+    owner: authorise.ownerChange(owner, clock),
+    clientId,
+  });
+  return { first, second, client, member, owner, teamScope, ownerTarget };
+}
+
+describe('lockClient', () => {
+  it("gives a member's ClientTeamScope the locked client: the client's id, the member as the acting account, and the organisation's id read from the row", async () => {
+    const { first, client, member, teamScope } = await clientScene();
+
+    const locked = await inOrganisation(first, (ctx) => lockClient(ctx, teamScope));
+
+    expect(isLockedClient(locked)).toBe(true);
+    expect(locked).toBeInstanceOf(LockedClient);
+    expect({ ...locked }).toEqual({
+      clientId: client.id,
+      actingAccountId: member.account.id,
+      organisationId: first.id,
+    });
+    expect(Object.isFrozen(locked)).toBe(true);
+  });
+
+  it("gives the owner's team target the locked client with the owner as the acting account, the owner on no team", async () => {
+    const { first, client, owner, ownerTarget } = await clientScene();
+
+    const locked = await inOrganisation(first, (ctx) => lockClient(ctx, ownerTarget(client.id)));
+
+    expect({ ...locked }).toEqual({
+      clientId: client.id,
+      actingAccountId: owner.account.id,
+      organisationId: first.id,
+    });
+  });
+
+  it.each([
+    [
+      "a practitioner's id",
+      async (s: Awaited<ReturnType<typeof clientScene>>) => s.member.account.id,
+    ],
+    [
+      "the owner's own id",
+      async (s: Awaited<ReturnType<typeof clientScene>>) => s.owner.account.id,
+    ],
+    ['an unknown id', async () => randomUUID()],
+    [
+      "the second organisation's client",
+      async (s: Awaited<ReturnType<typeof clientScene>>) =>
+        (await makeAccount(s.second, { role: 'client' })).id,
+    ],
+  ])("answers the owner's team target naming %s with not_found", async (_what, idOf) => {
+    const s = await clientScene();
+    const id = await idOf(s);
+
+    await expect(
+      inOrganisation(s.first, (ctx) => lockClient(ctx, s.ownerTarget(id))),
+    ).rejects.toBeInstanceOf(NotFoundError);
+  });
+
+  it.each([
+    ['abc', () => 'abc'],
+    ['an empty text', () => ''],
+    ["the client's id in upper case", (id: string) => id.toUpperCase()],
+    ["the client's id in braces", (id: string) => `{${id}}`],
+  ])(
+    "answers the owner's team target naming %s with not_found, and sends the database no statement about it",
+    async (_what, textOf) => {
+      const { first, client, ownerTarget } = await clientScene();
+
+      const refused = await refusedWithoutAStatement(first, (ctx) =>
+        lockClient(ctx, ownerTarget(textOf(client.id))),
+      );
+
+      expect(refused).toBeInstanceOf(NotFoundError);
+    },
+  );
+
+  it('answers a ClientTeamScope of the second organisation, used in the first, with not_found', async () => {
+    const { first, second } = await clientScene();
+    const otherClient = await makeAccount(second, { role: 'client' });
+    const otherMember = actorOf(
+      await signInAs(second, 'practitioner', { clock, memberOf: otherClient }),
+    );
+    const otherScope = await inOrganisation(second, (ctx) =>
+      authorise.clientAsPractitioner(ctx, otherMember, otherClient.id),
+    );
+    const before = await ownerRows('accounts', second);
+
+    await expect(
+      inOrganisation(first, (ctx) => lockClient(ctx, otherScope)),
+    ).rejects.toBeInstanceOf(NotFoundError);
+    expect(await ownerRows('accounts', second)).toEqual(before);
+  });
+
+  it("refuses, before any query, a real ClientScope — which may read a team, never change one — a copy of a ClientTeamScope, and an owner's target whose scope is for reading or a copy", async () => {
+    const { first, client, member, owner, teamScope } = await clientScene();
+    const clientScope = await inOrganisation(first, (ctx) =>
+      authorise.client(ctx, member, client.id),
+    );
+    const clientId = client.id;
+    const targets: unknown[] = [
+      clientScope,
+      { ...teamScope },
+      { owner: authorise.owner(owner), clientId },
+      { owner: { ...authorise.ownerChange(owner, clock) }, clientId },
+      { clientId },
+    ];
+
+    const refusals = await Promise.all(
+      targets.map((target) =>
+        refusedWith(first, (ctx) => lockClient(ctx, target as ClientTeamScope)),
+      ),
+    );
+
+    expect(refusals).toEqual([
+      'A client scope may not change a team.',
+      ...Array(4).fill('Not a scope of a team.'),
+    ]);
+  });
+
+  it("holds the client's row until its transaction ends: a second lock of the same client, on another connection, waits for it", async () => {
+    const { first, client, teamScope, ownerTarget } = await clientScene();
+    let lockHeld = (): void => {};
+    const held = new Promise<void>((resolve) => {
+      lockHeld = resolve;
+    });
+    let commitTheFirst = (): void => {};
+    const mayCommit = new Promise<void>((resolve) => {
+      commitTheFirst = resolve;
+    });
+    let settled = false;
+
+    const holding = inOrganisation(first, async (ctx) => {
+      const locked = await lockClient(ctx, teamScope);
+      lockHeld();
+      await mayCommit;
+      return locked;
+    });
+    // A lock that fails ends the test here rather than leaving it waiting.
+    await Promise.race([held, holding]);
+    const waiting = inOrganisation(first, (ctx) => lockClient(ctx, ownerTarget(client.id))).finally(
+      () => {
+        settled = true;
+      },
+    );
+    await untilALockIsAwaited(() => settled);
+    const settledWhileHeld = settled;
+    commitTheFirst();
+
+    expect(settledWhileHeld).toBe(false);
+    expect((await holding).clientId).toBe(client.id);
+    expect((await waiting).clientId).toBe(client.id);
+  });
+});
+
+describe('LockedClient', () => {
+  it('is told from a copy and from an object with its fields, and cannot be made by constructing the class', async () => {
+    const { first, teamScope } = await clientScene();
+    const locked = await inOrganisation(first, (ctx) => lockClient(ctx, teamScope));
+    const { clientId, actingAccountId, organisationId } = locked;
+    const refusal = 'Only lockClient makes a locked client.';
+
+    expect(isLockedClient({ ...locked })).toBe(false);
+    expect(isLockedClient({ clientId, actingAccountId, organisationId })).toBe(false);
+    expect(isLockedClient(Object.create(LockedClient.prototype))).toBe(false);
+    expect(isLockedClient(teamScope)).toBe(false);
+    expect(isLockedClient(null)).toBe(false);
+    expect(() =>
+      Reflect.construct(LockedClient, [clientId, actingAccountId, organisationId]),
+    ).toThrow(refusal);
+    expect(() =>
+      Reflect.construct(LockedClient, [
+        Symbol('lockClient'),
+        clientId,
+        actingAccountId,
+        organisationId,
+      ]),
+    ).toThrow(refusal);
+    // @ts-expect-error -- an object with a locked client's fields is not a LockedClient
+    const written: LockedClient = { clientId, actingAccountId, organisationId };
+    expect(isLockedClient(written)).toBe(false);
   });
 });

@@ -17,6 +17,7 @@ import {
   authorise,
   ClientScope,
   ClientTeamScope,
+  checkTeamTarget,
   isClientScope,
   isClientTeamScope,
   isOwnerChangeScope,
@@ -364,4 +365,60 @@ describe('ClientScope and ClientTeamScope', () => {
       await expect(answer).rejects.toThrow('Not an Actor.');
     },
   );
+});
+
+describe('checkTeamTarget', () => {
+  it("says which kind of team target it was handed: a ClientScope, a ClientTeamScope or the owner's team target", async () => {
+    const s = await scene();
+    const member = await personOf(s.first, 'practitioner', { memberOf: s.client });
+    const owner = await personOf(s.first, 'owner');
+    const [clientScope, teamScope] = await inOrganisation(s.first, async (ctx) => [
+      await authorise.client(ctx, member, s.client.id),
+      await authorise.clientAsPractitioner(ctx, member, s.client.id),
+    ]);
+    const ownerTarget = { owner: authorise.ownerChange(owner, clock), clientId: s.client.id };
+
+    const checked = [clientScope, teamScope, ownerTarget].map(checkTeamTarget);
+
+    expect(checked.map(({ kind }) => kind)).toEqual(['client', 'client-team', 'owner']);
+    expect(checked.map(({ target }) => target)).toEqual([clientScope, teamScope, ownerTarget]);
+    expect(checked[2]?.target).toBe(ownerTarget);
+  });
+
+  it("refuses with a plain error a copy of either client scope, an owner's target whose scope is for reading or a copy or whose client id is no text, and what is no object", async () => {
+    const s = await scene();
+    const member = await personOf(s.first, 'practitioner', { memberOf: s.client });
+    const owner = await personOf(s.first, 'owner');
+    const [clientScope, teamScope] = await inOrganisation(s.first, async (ctx) => [
+      await authorise.client(ctx, member, s.client.id),
+      await authorise.clientAsPractitioner(ctx, member, s.client.id),
+    ]);
+    const clientId = s.client.id;
+    const change = authorise.ownerChange(owner, clock);
+    const values: unknown[] = [
+      { ...clientScope },
+      { ...teamScope },
+      Object.create(ClientTeamScope.prototype),
+      { owner: authorise.owner(owner), clientId },
+      { owner: { ...change }, clientId },
+      { owner: change },
+      { owner: change, clientId: [clientId] },
+      { clientId },
+      change,
+      authorise.practitioner(member),
+      clientId,
+      null,
+      undefined,
+    ];
+
+    const refusals = values.map((value) => {
+      try {
+        return checkTeamTarget(value).kind;
+      } catch (error) {
+        return (error as Error).message;
+      }
+    });
+
+    expect(refusals).toEqual(Array(values.length).fill('Not a scope of a team.'));
+  });
 });
