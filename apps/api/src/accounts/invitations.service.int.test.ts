@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { sql } from 'drizzle-orm';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { testClock } from '../../test-support/clock.ts';
 import {
@@ -6,13 +7,23 @@ import {
   inHostContext,
   inOrganisation,
   organisationSource,
+  ownerRow,
   ownerRows,
+  refusal,
+  refusedInAFailedTransaction,
   untilALockIsAwaited,
   workerAppPool,
   workerDatabase,
   workerOwnerPool,
 } from '../../test-support/databases.ts';
-import { makeAccount, makeInvitation, twoOrganisations } from '../../test-support/factories.ts';
+import {
+  makeAccount,
+  makeInvitation,
+  type Organisation,
+  twoOrganisations,
+} from '../../test-support/factories.ts';
+import { actorOf, signInAs } from '../../test-support/sign-in.ts';
+import { authorise, type PractitionerScope } from '../access/authorise.ts';
 import { isTokenText, newToken, tokenHash } from '../access/tokens.ts';
 import type { OrganisationContext } from '../db/database.ts';
 import type { HostContext } from '../db/host-context.ts';
@@ -31,7 +42,10 @@ import {
   createInvitedOwner,
   type InvitedAccountInput,
   inspectInvitation,
+  inviteAccount,
+  isNewClient,
   issueNewInvitation,
+  NewClient,
 } from './invitations.service.ts';
 import { passwordSlots, verify } from './passwords.ts';
 
@@ -408,12 +422,436 @@ describe('createInvitedOwner', () => {
   });
 });
 
+/**
+ * The owner of `organisation`, whose last code was accepted at `moment`, and a practitioner of it,
+ * with the scopes the two services invite under: the owner's for a change, the practitioner's own.
+ */
+async function invitingScopes(organisation: Organisation) {
+  const clock = testClock(moment);
+  const owner = actorOf(await signInAs(organisation, 'owner', { clock, secondStepAt: moment }));
+  const colleague = actorOf(await signInAs(organisation, 'practitioner', { clock }));
+  return {
+    owner,
+    ownerChange: authorise.ownerChange(owner, clock),
+    practitioner: authorise.practitioner(colleague),
+  };
+}
+
+const clientInput = (email: string) => ({ ...client(email), role: 'client' }) as const;
+
+/**
+ * What `work` threw in a transaction of the organisation, and what the database then answered a
+ * further statement in that transaction with: the code of its refusal, or `went on`. The
+ * transaction is rolled back.
+ */
+async function refusedThenTried(
+  organisation: Row,
+  work: (ctx: OrganisationContext) => Promise<unknown>,
+): Promise<{ refused: unknown; after: unknown }> {
+  const rolledBack = new Error('Rolled back on purpose.');
+  let outcome: { refused: unknown; after: unknown } = { refused: undefined, after: undefined };
+  await inOrganisation(organisation, async (ctx) => {
+    const refused = await work(ctx).then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+    const after = await refusal(ctx.tx.execute(sql`select 1`)).then(
+      (answer) => answer.code,
+      () => 'went on',
+    );
+    outcome = { refused, after };
+    throw rolledBack;
+  }).catch((error: unknown) => {
+    if (error !== rolledBack) {
+      throw error;
+    }
+  });
+  return outcome;
+}
+
+/** All that a caller can tell of a refusal: its class, code, message, cause and the transaction. */
+function seenOf({ refused, after }: { refused: unknown; after: unknown }) {
+  return {
+    class: refused instanceof Error ? refused.constructor.name : String(refused),
+    code: (refused as { code?: unknown } | undefined)?.code,
+    message: refused instanceof Error ? refused.message : undefined,
+    hasCause: typeof refused === 'object' && refused !== null && 'cause' in refused,
+    after,
+  };
+}
+
+describe('inviteAccount', () => {
+  it("invites a new practitioner under the owner's change scope: an invited account and its first link, valid for 7 days, the account's id, the token and the recipient, and no NewClient; the second organisation as it was", async () => {
+    const [first, second] = await twoOrganisations();
+    const { ownerChange } = await invitingScopes(first);
+    const before = await rowsOf(second);
+
+    const invited = await inOrganisation(first, (ctx) =>
+      inviteAccount(ctx, ownerChange, practitioner(' Kim@Example.test '), testClock(moment)),
+    );
+
+    expect(invited).toEqual({
+      accountId: expect.any(String),
+      token: expect.any(String),
+      recipient: { email: 'kim@example.test', name: 'Kim Proef', language: 'en' },
+    });
+    expect(isTokenText(invited.token)).toBe(true);
+    expect(
+      (await ownerRows('accounts', first)).filter((row) => row.id === invited.accountId),
+    ).toEqual([
+      expect.objectContaining({
+        organisation_id: first.id,
+        email: 'kim@example.test',
+        name: 'Kim Proef',
+        role: 'practitioner',
+        role_label: 'technique_analyst',
+        language: 'en',
+        is_owner: false,
+        state: 'invited',
+        password_hash: null,
+      }),
+    ]);
+    expect(await ownerRows('invitations', first)).toEqual([
+      expect.objectContaining({
+        account_id: invited.accountId,
+        token_hash: tokenHash(invited.token),
+        expires_at: inSevenDays,
+        used_at: null,
+        ended_at: null,
+      }),
+    ]);
+    expect(await rowsOf(second)).toEqual(before);
+  });
+
+  it("invites a new client under a practitioner's scope, and gives a NewClient of the client's id and the organisation's id, a new client in the transaction that created it", async () => {
+    const [first, second] = await twoOrganisations();
+    const scopes = await invitingScopes(first);
+    const before = await rowsOf(second);
+
+    const { invited, isNewHere } = await inOrganisation(first, async (ctx) => {
+      const given = await inviteAccount(
+        ctx,
+        scopes.practitioner,
+        clientInput('robin@example.test'),
+        testClock(moment),
+      );
+      return { invited: given, isNewHere: isNewClient(given.newClient, ctx) };
+    });
+
+    expect(invited).toEqual({
+      accountId: expect.any(String),
+      token: expect.any(String),
+      recipient: { email: 'robin@example.test', name: 'Robin Proef', language: 'nl' },
+      newClient: expect.any(NewClient),
+    });
+    expect({ ...invited.newClient }).toEqual({
+      clientId: invited.accountId,
+      organisationId: first.id,
+    });
+    expect(Object.isFrozen(invited.newClient)).toBe(true);
+    expect(isNewHere).toBe(true);
+    expect(
+      (await ownerRows('accounts', first)).filter((row) => row.id === invited.accountId),
+    ).toEqual([expect.objectContaining({ role: 'client', role_label: null, state: 'invited' })]);
+    expect(await ownerRows('invitations', first)).toEqual([
+      expect.objectContaining({
+        account_id: invited.accountId,
+        token_hash: tokenHash(invited.token),
+      }),
+    ]);
+    expect(await rowsOf(second)).toEqual(before);
+  });
+
+  it("reopens a withdrawn practitioner of the caller's organisation, invited again as a practitioner: invited, with the new name, role label and language, a new link, and the earlier links ended — an earlier one is no longer accepted", async () => {
+    const [first, second] = await twoOrganisations();
+    const { ownerChange } = await invitingScopes(first);
+    const withdrawn = await makeAccount(first, {
+      role: 'practitioner',
+      email: 'kim@example.test',
+      name: 'Kim Vroeger',
+      roleLabel: 'physio',
+      language: 'nl',
+      state: 'withdrawn',
+    });
+    const earlierLink = await makeInvitation(withdrawn, { expiresAt: inAWeek });
+    const before = await rowsOf(second);
+
+    const invited = await inOrganisation(first, (ctx) =>
+      inviteAccount(
+        ctx,
+        ownerChange,
+        { ...practitioner(' KIM@example.test'), name: 'Kim Terug' },
+        testClock(moment),
+      ),
+    );
+
+    expect(invited).toEqual({
+      accountId: withdrawn.id,
+      token: expect.any(String),
+      recipient: { email: 'kim@example.test', name: 'Kim Terug', language: 'en' },
+    });
+    expect(
+      (await ownerRows('accounts', first)).filter((row) => row.email === 'kim@example.test'),
+    ).toEqual([
+      expect.objectContaining({
+        id: withdrawn.id,
+        name: 'Kim Terug',
+        role_label: 'technique_analyst',
+        language: 'en',
+        state: 'invited',
+      }),
+    ]);
+    expect(await ownerRows('invitations', first)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: earlierLink.id, ended_at: moment }),
+        expect.objectContaining({
+          account_id: withdrawn.id,
+          token_hash: tokenHash(invited.token),
+          expires_at: inSevenDays,
+          ended_at: null,
+        }),
+      ]),
+    );
+    expect(await ownerRows('invitations', first)).toHaveLength(2);
+    await expect(
+      acceptInvitation(deps(), { token: earlierLink.token, password }, testClock(moment)),
+    ).rejects.toBeInstanceOf(LinkInvalidError);
+    expect(await inspectInvitation(deps(), invited.token, testClock(moment))).toEqual({
+      name: 'Kim Terug',
+      language: 'en',
+    });
+    expect(await rowsOf(second)).toEqual(before);
+  });
+
+  describe('for an address that has an account it does not reopen', () => {
+    const taken = 'taken@example.test';
+    const asPractitioner = 'as a practitioner';
+    const asClient = 'as a client';
+
+    const here = 0;
+    const elsewhere = 1;
+
+    it.each([
+      ['a client of this organisation', asClient, here, { role: 'client' }],
+      ['a client of this organisation', asPractitioner, here, { role: 'client' }],
+      [
+        'a withdrawn client of this organisation',
+        asClient,
+        here,
+        { role: 'client', state: 'withdrawn' },
+      ],
+      [
+        'a withdrawn client of this organisation',
+        asPractitioner,
+        here,
+        { role: 'client', state: 'withdrawn' },
+      ],
+      [
+        'an active practitioner of this organisation',
+        asPractitioner,
+        here,
+        { role: 'practitioner' },
+      ],
+      [
+        'an invited practitioner of this organisation',
+        asPractitioner,
+        here,
+        { role: 'practitioner', state: 'invited' },
+      ],
+      [
+        'a deactivated practitioner of this organisation',
+        asPractitioner,
+        here,
+        { role: 'practitioner', state: 'deactivated' },
+      ],
+      ['the owner of this organisation', asPractitioner, here, 'the owner'],
+      [
+        'a withdrawn practitioner of this organisation',
+        asClient,
+        here,
+        { role: 'practitioner', state: 'withdrawn' },
+      ],
+      [
+        'a withdrawn practitioner of another organisation',
+        asPractitioner,
+        elsewhere,
+        { role: 'practitioner', state: 'withdrawn' },
+      ],
+      [
+        'an active practitioner of another organisation',
+        asPractitioner,
+        elsewhere,
+        { role: 'practitioner' },
+      ],
+      ['a client of another organisation', asClient, elsewhere, { role: 'client' }],
+    ] as const)(
+      'answers the address of %s, invited %s, with email_unavailable, alike in every case, the transaction ended as by a refused statement, and changes nothing',
+      async (_holder, as, index, fields) => {
+        const [first, second] = await twoOrganisations();
+        const scopes = await invitingScopes(first);
+        const address =
+          fields === 'the owner'
+            ? String((await ownerRow('accounts', scopes.owner.account.id))?.email)
+            : (await makeAccount([first, second][index] as Row, { ...fields, email: taken })).email;
+        const before = { first: await rowsOf(first), second: await rowsOf(second) };
+
+        const outcome = await refusedThenTried(first, (ctx) =>
+          as === asClient
+            ? inviteAccount(ctx, scopes.practitioner, clientInput(address), testClock(moment))
+            : inviteAccount(ctx, scopes.ownerChange, practitioner(address), testClock(moment)),
+        );
+
+        expect(outcome.refused).toBeInstanceOf(EmailUnavailableError);
+        expect(seenOf(outcome)).toEqual({
+          class: 'EmailUnavailableError',
+          code: 'email_unavailable',
+          message: 'The address is not available.',
+          hasCause: false,
+          after: '25P02',
+        });
+        expect({ first: await rowsOf(first), second: await rowsOf(second) }).toEqual(before);
+      },
+    );
+  });
+
+  it.each([
+    ['an address it would not store', { email: 'kim@example..test' }],
+    ['a name it would not store', { name: 'Kim\nProef' }],
+  ])(
+    "refuses %s as invalid_input before any query, also for a withdrawn practitioner's address",
+    async (_what, change) => {
+      const [first] = await twoOrganisations();
+      const { ownerChange } = await invitingScopes(first);
+      await makeAccount(first, {
+        role: 'practitioner',
+        email: 'kim@example.test',
+        state: 'withdrawn',
+      });
+
+      const refused = await refusedInAFailedTransaction(first, (ctx) =>
+        inviteAccount(
+          ctx,
+          ownerChange,
+          { ...practitioner('kim@example.test'), ...change },
+          testClock(moment),
+        ),
+      );
+
+      expect(refused).toBeInstanceOf(InvalidInputError);
+    },
+  );
+
+  it("refuses, before any query, an organisation source that is not the scope of a practitioner or of the owner's change: a plain source, a copy of either, and the owner's scope for reading", async () => {
+    const [first] = await twoOrganisations();
+    const scopes = await invitingScopes(first);
+    const sources: unknown[] = [
+      organisationSource(first),
+      { ...scopes.practitioner },
+      { ...scopes.ownerChange },
+      authorise.owner(scopes.owner),
+    ];
+
+    const refusals = await Promise.all(
+      sources.map(async (source) => {
+        const refused = await refusedInAFailedTransaction(first, (ctx) =>
+          inviteAccount(
+            ctx,
+            source as PractitionerScope,
+            practitioner('kim@example.test'),
+            testClock(moment),
+          ),
+        );
+        return refused instanceof Error ? refused.message : 'answered';
+      }),
+    );
+
+    expect(refusals).toEqual(Array(4).fill('Not a scope an invitation is made under.'));
+  });
+
+  it('is refused by the compiler for a host context, and at run time for one cast to an organisation context: nothing is stored', async () => {
+    const [first, second] = await twoOrganisations();
+    const { ownerChange } = await invitingScopes(first);
+    const before = { first: await rowsOf(first), second: await rowsOf(second) };
+    const input = practitioner('kim@example.test');
+    const clock = testClock(moment);
+
+    const refused = inHostContext(async (ctx) => {
+      // @ts-expect-error -- a host context is not an organisation context
+      const misuse = () => inviteAccount(ctx, ownerChange, input, clock);
+      expect(misuse).toBeTypeOf('function');
+      return inviteAccount(ctx as unknown as OrganisationContext, ownerChange, input, clock);
+    });
+
+    await expect(refused).rejects.toThrow(
+      'An invitation is made only under an organisation context.',
+    );
+    expect({ first: await rowsOf(first), second: await rowsOf(second) }).toEqual(before);
+  });
+});
+
+describe('NewClient', () => {
+  /** A client invited by a practitioner of the first of two organisations, in `ctx`. */
+  async function newClientIn(ctx: OrganisationContext, scope: PractitionerScope, email: string) {
+    const { newClient } = await inviteAccount(ctx, scope, clientInput(email), testClock(moment));
+    return newClient;
+  }
+
+  it('is told from a copy and from an object with its fields, and cannot be made by constructing the class', async () => {
+    const [first] = await twoOrganisations();
+    const scopes = await invitingScopes(first);
+    const refusalText = 'Only inviteAccount makes a new client.';
+
+    await inOrganisation(first, async (ctx) => {
+      const made = await newClientIn(ctx, scopes.practitioner, 'robin@example.test');
+      const { clientId, organisationId } = made;
+
+      expect(isNewClient(made, ctx)).toBe(true);
+      expect(isNewClient({ ...made }, ctx)).toBe(false);
+      expect(isNewClient({ clientId, organisationId }, ctx)).toBe(false);
+      expect(isNewClient(Object.create(NewClient.prototype), ctx)).toBe(false);
+      expect(isNewClient(scopes.practitioner, ctx)).toBe(false);
+      expect(isNewClient(null, ctx)).toBe(false);
+      expect(() => Reflect.construct(NewClient, [ctx.tx, clientId, organisationId])).toThrow(
+        refusalText,
+      );
+      expect(() =>
+        Reflect.construct(NewClient, [Symbol('inviteAccount'), ctx.tx, clientId, organisationId]),
+      ).toThrow(refusalText);
+      // @ts-expect-error -- an object with a new client's fields is not a NewClient
+      const written: NewClient = { clientId, organisationId };
+      expect(isNewClient(written, ctx)).toBe(false);
+    });
+  });
+
+  it('is a new client only in the transaction that created the client: one kept from an earlier transaction, or given in another one still open, is refused', async () => {
+    const [first] = await twoOrganisations();
+    const scopes = await invitingScopes(first);
+    const stale = await inOrganisation(first, (ctx) =>
+      newClientIn(ctx, scopes.practitioner, 'robin@example.test'),
+    );
+
+    const [staleHere, ownHere, ownInTheOther] = await inOrganisation(first, async (ctx) => {
+      const own = await newClientIn(ctx, scopes.practitioner, 'bo@example.test');
+      const inTheOther = await inOrganisation(first, async (other) => isNewClient(own, other));
+      return [isNewClient(stale, ctx), isNewClient(own, ctx), inTheOther] as const;
+    });
+
+    expect(staleHere).toBe(false);
+    expect(ownHere).toBe(true);
+    expect(ownInTheOther).toBe(false);
+  });
+});
+
 describe('issueNewInvitation', () => {
   it.each(eitherContext)(
-    "under %s, ends the account's open links, an expired one too, and makes a new one in the account's organisation, valid for 7 days",
+    "under %s, ends the account's open links, an expired one too, makes a new one in the account's organisation, valid for 7 days, and answers its token and the recipient",
     async (context) => {
       const [first, second] = await twoOrganisations();
-      const account = await makeAccount(first, { state: 'invited' });
+      const account = await makeAccount(first, {
+        state: 'invited',
+        name: 'Robin Proef',
+        language: 'en',
+      });
       const open = await makeInvitation(account, { expiresAt: inAWeek });
       const expired = await makeInvitation(account, { expiresAt: earlier });
       const otherAccount = await makeAccount(second, { state: 'invited' });
@@ -424,6 +862,10 @@ describe('issueNewInvitation', () => {
         issueNewInvitation(ctx, account.id, {}, testClock(moment)),
       );
 
+      expect(issued).toEqual({
+        token: expect.any(String),
+        recipient: { email: account.email, name: 'Robin Proef', language: 'en' },
+      });
       expect(await ownerRows('invitations', first)).toEqual(
         expect.arrayContaining([
           expect.objectContaining({ id: open.id, ended_at: moment }),
@@ -446,9 +888,9 @@ describe('issueNewInvitation', () => {
     },
   );
 
-  it('changes the address to a corrected one, in its one form, beside the new link', async () => {
+  it('changes the address to a corrected one, in its one form, beside the new link, and answers it as the recipient', async () => {
     const [first] = await twoOrganisations();
-    const account = await makeAccount(first, { state: 'invited' });
+    const account = await makeAccount(first, { state: 'invited', name: 'Robin Proef' });
     const open = await makeInvitation(account, { expiresAt: inAWeek });
 
     const issued = await inOrganisation(first, (ctx) =>
@@ -460,6 +902,11 @@ describe('issueNewInvitation', () => {
       ),
     );
 
+    expect(issued.recipient).toEqual({
+      email: 'corrected@example.test',
+      name: 'Robin Proef',
+      language: 'nl',
+    });
     expect(await ownerRows('accounts', first)).toEqual([
       expect.objectContaining({ id: account.id, email: 'corrected@example.test' }),
     ]);
@@ -514,6 +961,38 @@ describe('issueNewInvitation', () => {
 
       expect(refused).toBeInstanceOf(EmailUnavailableError);
       expect(refused).not.toHaveProperty('cause');
+      expect({ first: await rowsOf(first), second: await rowsOf(second) }).toEqual(before);
+    },
+  );
+
+  it.each([
+    ['another account of this organisation', 0],
+    ['an account of another organisation', 1],
+  ])(
+    'answers a corrected address that %s has with email_unavailable, alike in both cases, the transaction ended as by a refused statement, and changes nothing',
+    async (_holder, index) => {
+      const [first, second] = await twoOrganisations();
+      const account = await makeAccount(first, { state: 'invited' });
+      await makeInvitation(account, { expiresAt: inAWeek });
+      await makeAccount([first, second][index] as Row, { email: 'taken@example.test' });
+      const before = { first: await rowsOf(first), second: await rowsOf(second) };
+
+      const outcome = await refusedThenTried(first, (ctx) =>
+        issueNewInvitation(
+          ctx,
+          account.id,
+          { correctedEmail: 'Taken@example.test' },
+          testClock(moment),
+        ),
+      );
+
+      expect(seenOf(outcome)).toEqual({
+        class: 'EmailUnavailableError',
+        code: 'email_unavailable',
+        message: 'The address is not available.',
+        hasCause: false,
+        after: '25P02',
+      });
       expect({ first: await rowsOf(first), second: await rowsOf(second) }).toEqual(before);
     },
   );

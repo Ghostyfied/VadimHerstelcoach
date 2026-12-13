@@ -30,6 +30,7 @@ import type { OrganisationContext } from '../db/database.ts';
 import { NotFoundError } from '../errors.ts';
 import {
   acceptAuthenticatorStep,
+  accountByEmail,
   activateInvitedAccount,
   changeState,
   clearSecondStep,
@@ -46,6 +47,8 @@ import {
   lockClient,
   type NewAccountRow,
   practitionerById,
+  recipientOf,
+  reopenPractitioner,
   setAccountEmail,
   setAccountLanguage,
   setAccountState,
@@ -1219,5 +1222,155 @@ describe('LockedClient', () => {
     expect(staleHere).toBe(false);
     expect(ownHere).toBe(true);
     expect(ownInTheOther).toBe(false);
+  });
+});
+
+describe('accountByEmail', () => {
+  it("gives the id, role and state of the organisation's account with the address as stored, of either role and in any state", async () => {
+    const [first] = await twoOrganisations();
+    const kim = await practitioner(first, { email: 'kim@example.test', state: 'withdrawn' });
+    const robin = await makeAccount(first, { email: 'robin@example.test', state: 'invited' });
+
+    const found = await inOrganisation(first, async (ctx) => [
+      await accountByEmail(ctx, 'kim@example.test'),
+      await accountByEmail(ctx, 'robin@example.test'),
+    ]);
+
+    expect(found).toEqual([
+      { id: kim.id, role: 'practitioner', state: 'withdrawn' },
+      { id: robin.id, role: 'client', state: 'invited' },
+    ]);
+  });
+
+  it("gives nothing for the second organisation's address, an address no account has, or one in another form than the stored one", async () => {
+    const [first, second] = await twoOrganisations();
+    await practitioner(first, { email: 'kim@example.test' });
+    await practitioner(second, { email: 'bo@example.test', state: 'withdrawn' });
+
+    const found = await inOrganisation(first, async (ctx) => [
+      await accountByEmail(ctx, 'bo@example.test'),
+      await accountByEmail(ctx, 'nobody@example.test'),
+      await accountByEmail(ctx, 'Kim@Example.test'),
+      await accountByEmail(ctx, ' kim@example.test'),
+    ]);
+
+    expect(found).toEqual([null, null, null, null]);
+  });
+
+  it('is refused by the compiler for a host context, under which it would read every organisation', async () => {
+    await inHostContext(async (ctx) => {
+      // @ts-expect-error -- it takes the organisation context alone
+      const misuse = () => accountByEmail(ctx, 'kim@example.test');
+      expect(misuse).toBeTypeOf('function');
+    });
+  });
+});
+
+describe('reopenPractitioner', () => {
+  const again = { name: 'Kim Terug', roleLabel: 'technique_analyst', language: 'en' } as const;
+
+  it('makes a withdrawn practitioner invited again with the name, role label and language given, changes nothing else of it, and answers true', async () => {
+    const [first] = await twoOrganisations();
+    const kim = await practitioner(first, {
+      name: 'Kim Proef',
+      email: 'kim@example.test',
+      roleLabel: 'physio',
+      language: 'nl',
+      state: 'withdrawn',
+    });
+    const sibling = await practitioner(first, { state: 'withdrawn' });
+    const before = await ownerRows('accounts', first);
+
+    const reopened = await inOrganisation(first, (ctx) => reopenPractitioner(ctx, kim.id, again));
+
+    expect(reopened).toBe(true);
+    expect(await ownerRows('accounts', first)).toEqual(
+      before.map((row) =>
+        row.id === kim.id
+          ? {
+              ...row,
+              name: 'Kim Terug',
+              role_label: 'technique_analyst',
+              language: 'en',
+              state: 'invited',
+            }
+          : row,
+      ),
+    );
+    expect((await ownerRows('accounts', first)).find((row) => row.id === sibling.id)).toEqual(
+      expect.objectContaining({ state: 'withdrawn', name: sibling.name }),
+    );
+  });
+
+  it.each([
+    ['a practitioner who is invited', { role: 'practitioner', state: 'invited' }],
+    ['a practitioner who is active', { role: 'practitioner', state: 'active' }],
+    ['a practitioner who is deactivated', { role: 'practitioner', state: 'deactivated' }],
+    ['a client who is withdrawn', { role: 'client', state: 'withdrawn' }],
+  ] as const)('changes nothing of %s, and answers false', async (_who, fields) => {
+    const [first] = await twoOrganisations();
+    const account = await makeAccount(first, fields);
+    const before = await ownerRows('accounts', first);
+
+    const reopened = await inOrganisation(first, (ctx) =>
+      reopenPractitioner(ctx, account.id, again),
+    );
+
+    expect(reopened).toBe(false);
+    expect(await ownerRows('accounts', first)).toEqual(before);
+  });
+
+  it("changes nothing of the second organisation's withdrawn practitioner from this context, and its own", async () => {
+    const [first, second] = await twoOrganisations();
+    const own = await practitioner(first, { state: 'withdrawn' });
+    const other = await practitioner(second, { state: 'withdrawn' });
+    const before = await ownerRows('accounts', second);
+
+    const reopened = await inOrganisation(first, async (ctx) => [
+      await reopenPractitioner(ctx, other.id, again),
+      await reopenPractitioner(ctx, own.id, again),
+    ]);
+
+    expect(reopened).toEqual([false, true]);
+    expect(await ownerRows('accounts', second)).toEqual(before);
+  });
+});
+
+describe('recipientOf', () => {
+  it("gives the address as stored, the name and the language of the organisation's account, and nothing of the second organisation's", async () => {
+    const [first, second] = await twoOrganisations();
+    const robin = await makeAccount(first, {
+      email: 'robin@example.test',
+      name: 'Robin Proef',
+      language: 'en',
+      state: 'invited',
+    });
+    const other = await makeAccount(second, { state: 'invited' });
+
+    const found = await inOrganisation(first, async (ctx) => [
+      await recipientOf(ctx, robin.id),
+      await recipientOf(ctx, other.id),
+    ]);
+
+    expect(found).toEqual([
+      { email: 'robin@example.test', name: 'Robin Proef', language: 'en' },
+      null,
+    ]);
+  });
+
+  it('gives under a host context the one account named', async () => {
+    const [first, second] = await twoOrganisations();
+    await makeAccount(first, { name: 'Robin Proef' });
+    const other = await makeAccount(second, {
+      email: 'bo@example.test',
+      name: 'Bo Proef',
+      language: 'nl',
+    });
+
+    expect(await inHostContext((ctx) => recipientOf(ctx, other.id))).toEqual({
+      email: 'bo@example.test',
+      name: 'Bo Proef',
+      language: 'nl',
+    });
   });
 });

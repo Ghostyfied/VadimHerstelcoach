@@ -135,18 +135,21 @@ export async function recoverOwner(
     throw new ConflictError(ownerNotRecoverable);
   }
   if (locked.state === 'invited') {
-    const { token } = await issueNewInvitation(
+    const { token, recipient } = await issueNewInvitation(
       ctx,
       found.id,
       correctedEmail === undefined ? {} : { correctedEmail },
       clock,
     );
-    // A corrected address is stored in its one form: the email goes to what was stored.
-    const owner = correctedEmail === undefined ? found : await ownerAsStored(ctx, organisationId);
     return {
       done: 'invitation',
       corrected: correctedEmail !== undefined,
-      invitation: { to: owner.email, toName: owner.name, language: owner.language, token },
+      invitation: {
+        to: recipient.email,
+        toName: recipient.name,
+        language: recipient.language,
+        token,
+      },
     };
   }
   if (locked.state !== 'active') {

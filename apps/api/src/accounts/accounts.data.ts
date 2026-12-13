@@ -134,6 +134,63 @@ export async function practitionerById(
   return row ?? null;
 }
 
+/**
+ * The id, role and state of the organisation's account with the address `email`, in whatever
+ * state; null when the organisation has none. The caller passes the address in its one stored
+ * form, which is what the read compares with.
+ */
+export async function accountByEmail(
+  ctx: OrganisationContext,
+  email: string,
+): Promise<Pick<AccountRow, 'id' | 'role' | 'state'> | null> {
+  const [row] = await ctx.tx
+    .select({ id: accounts.id, role: accounts.role, state: accounts.state })
+    .from(accounts)
+    .where(eq(accounts.email, email));
+  return row ?? null;
+}
+
+/**
+ * Whom an email to the account goes to: its address as stored, its name and its language; null
+ * when the context cannot read it. Under a host context the account's id alone bounds the read.
+ */
+export async function recipientOf(
+  ctx: OrganisationContext | HostContext,
+  accountId: string,
+): Promise<Pick<AccountRow, 'email' | 'name' | 'language'> | null> {
+  const [row] = await ctx.tx
+    .select({ email: accounts.email, name: accounts.name, language: accounts.language })
+    .from(accounts)
+    .where(eq(accounts.id, accountId));
+  return row ?? null;
+}
+
+/**
+ * Makes the withdrawn practitioner `accountId` invited again, with the name, role label and
+ * language given, by one conditional update; true only then, and false, changing nothing, for any
+ * other account — a client, a practitioner in another state, or one the context cannot read.
+ */
+export async function reopenPractitioner(
+  ctx: OrganisationContext,
+  accountId: string,
+  {
+    name,
+    roleLabel,
+    language,
+  }: {
+    readonly name: string;
+    readonly roleLabel: RoleLabel;
+    readonly language: AccountRow['language'];
+  },
+): Promise<boolean> {
+  const rows = await ctx.tx
+    .update(accounts)
+    .set({ name, roleLabel, language, state: 'invited' })
+    .where(and(eq(accounts.id, accountId), isPractitioner, eq(accounts.state, 'withdrawn')))
+    .returning({ id: accounts.id });
+  return rows.length === 1;
+}
+
 /** Every practitioner of the organisation, the owner included, in every state, by name. */
 export async function listPractitioners(
   ctx: OrganisationContext,

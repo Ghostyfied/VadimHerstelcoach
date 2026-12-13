@@ -1312,9 +1312,10 @@ describe('findSourceViolations, on making a scope or casting to one (rule 16)', 
     expect(rulesBroken(file('people/teams.service.ts', text))).toEqual([]);
   });
 
-  it('names LockedClient, which accounts/accounts.data.ts alone may make', () => {
+  it('names LockedClient, which accounts/accounts.data.ts alone may make, and NewClient, which accounts/invitations.service.ts alone may make', () => {
     expect(guardedValueClasses).toEqual([
       { name: 'LockedClient', file: 'accounts/accounts.data.ts' },
+      { name: 'NewClient', file: 'accounts/invitations.service.ts' },
     ]);
   });
 
@@ -1364,6 +1365,57 @@ describe('findSourceViolations, on making a scope or casting to one (rule 16)', 
     ].join('\n');
 
     expect(rulesBroken(file('people/teams.service.ts', text))).toEqual([]);
+  });
+
+  it('reports a NewClient made outside accounts/invitations.service.ts, in each form, in the data file of accounts and the files of access too', () => {
+    for (const path of [
+      'people/clients.service.ts',
+      'people/team-members.data.ts',
+      'accounts/accounts.data.ts',
+      'accounts/host.service.ts',
+      'access/authorise.ts',
+    ]) {
+      for (const text of makings('NewClient')) {
+        expect(rulesBroken(file(path, text)), `${path}: ${text}`).toEqual([16]);
+      }
+    }
+  });
+
+  it('reports nothing for a NewClient made in accounts/invitations.service.ts, and reports a LockedClient or a scope made there', () => {
+    const path = 'accounts/invitations.service.ts';
+
+    expect(rulesBroken(file(path, makings('NewClient').join('\n')))).toEqual([]);
+    expect(rulesBroken(file(path, 'const locked = new LockedClient(key, tx);'))).toEqual([16]);
+    expect(rulesBroken(file(path, 'const scope = new PractitionerScope(key, actor);'))).toEqual([
+      16,
+    ]);
+  });
+
+  it('reports a cast to NewClient in every file, accounts/invitations.service.ts included', () => {
+    for (const path of [
+      'people/clients.service.ts',
+      'people/team-members.data.ts',
+      'access/authorise.ts',
+      'accounts/invitations.service.ts',
+    ]) {
+      for (const text of castsTo('NewClient')) {
+        expect(rulesBroken(file(path, text)), `${path}: ${text}`).toEqual([16]);
+      }
+    }
+  });
+
+  it('reports nothing for NewClient named as a type, a longer name, or its check', () => {
+    const text = [
+      "import { inviteAccount, isNewClient, type NewClient } from '../accounts/invitations.service.ts';",
+      'async function addFirstMember(ctx: OrganisationContext, newClient: NewClient): Promise<void> {}',
+      'const { newClient } = await inviteAccount(ctx, scope, input, clock);',
+      'if (isNewClient(value, ctx)) {}',
+      'const fields = input as NewClientFields;',
+      'const many = new NewClients();',
+      'const byId = new Map<string, NewClient>();',
+    ].join('\n');
+
+    expect(rulesBroken(file('people/clients.service.ts', text))).toEqual([]);
   });
 });
 
@@ -1774,6 +1826,8 @@ describe('findSourceViolations, on the account functions that take a bare accoun
     'setAccountEmail',
     'setAccountLanguage',
     'practitionerById',
+    'accountByEmail',
+    'recipientOf',
     'lockAccount',
     'LockedAccount',
   ];
@@ -2017,6 +2071,8 @@ describe('findSourceViolations, on test files', () => {
     ['isActiveMember (rule 17)', 'await isActiveMember(ctx, practitioner.id, client.id);'],
     ['a cast to LockedClient (rule 16)', 'const forged = fields as unknown as LockedClient;'],
     ['LockedClient constructed (rule 16)', 'Reflect.construct(LockedClient, [key, id]);'],
+    ['a cast to NewClient (rule 16)', 'const forged = fields as unknown as NewClient;'],
+    ['NewClient constructed (rule 16)', 'Reflect.construct(NewClient, [key, id]);'],
     ['lockClient (rule 21)', 'const locked = await lockClient(ctx, scope);'],
     [
       'an account function that takes a bare id (rule 22)',

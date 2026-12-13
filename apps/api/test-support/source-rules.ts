@@ -82,7 +82,10 @@ export const scopeClasses = [
 export const mayMakeAScope = ['access/'];
 // The values beside the scopes that carry a client's id into a data function, each a class that
 // its own file alone may make; like a scope, nothing may cast to one.
-export const guardedValueClasses = [{ name: 'LockedClient', file: 'accounts/accounts.data.ts' }];
+export const guardedValueClasses = [
+  { name: 'LockedClient', file: 'accounts/accounts.data.ts' },
+  { name: 'NewClient', file: 'accounts/invitations.service.ts' },
+];
 // A client's row is locked by the team service alone, and named where the lock is written.
 export const mayNameLockClient = ['accounts/accounts.data.ts', 'people/teams.service.ts'];
 // The account functions that take a bare account id, the file under accounts that holds each, and
