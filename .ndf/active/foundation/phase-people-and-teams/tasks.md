@@ -81,9 +81,10 @@ is as that read left it (`decisions.md`, entries [2026-12-13][j] and
 
 ## Task 2: The two tables, their grants and the trigger
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
 **Class:** C3 +security
 **Reviewers (declared):** tqg, pg, sc, sr
+**Cost:** class=C3+security · reviewers=tqg,pg,sc,sr · promotions=0 · waivers=0 · dispatches=8 · runtime=17m
 **Files affected:**
 - `apps/api/src/db/schema.ts` (modified); `apps/api/src/db/migrations/` (new: the generated migration and a hand-written one for grants and the trigger, each with its journal entry and its snapshot under `meta/`)
 - `apps/api/src/db/schema-checks.expected.ts` and `schema-checks.int.test.ts` (modified)
