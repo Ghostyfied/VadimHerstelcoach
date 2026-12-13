@@ -1,5 +1,14 @@
 <!-- Append new entries at top. Newest first. -->
 
+## [2026-12-13][n] — K1 correction: phase-people-and-teams design.md and tasks.md — where the check of an id's form falls beside the check of the caller [affects: phase-people-and-teams]
+
+**Author:** /implement (ghosty session)
+**Decision.** The design now says where `isAccountId` is called, which entry [2026-12-13][l] said only in its Impact, and loosely. On a route about one client it is the first thing `authorise.client` and `authorise.clientAsPractitioner` do, for every caller: to a client, a text that is not an id is another's record. On an owner route the route helper has refused a caller who is not the owner before the handler reads any id. Any other id from a path or a body is checked by the service that takes it, after the access check. Entry [l]'s sentence "the check comes after the access check" is to be read so: it holds for owner routes and for every id but the client's own on a client route, and on a route about one client the check of the client's id is part of the access check. That entry's "before the body is read" is the owner check, which the route helper makes before the handler runs, not the check of an id.
+**Rationale.** planning-quality, at the close-out of Task 1 (MEDIUM, parked for Task 3): entry [l]'s sentence and Task 3's criterion read as two orders for a client who sends a malformed id to a practitioner-only route. Read against the access matrix (`.ndf/project/testing.md`, kinds A, B and D) they are one: kind B answers a client "not allowed" for their own record and "not found" for another's, and a text that is not an id is not their own record; kind D answers a caller who is not the owner "not allowed", which the design has `ownerRead` and `ownerChange` do before the handler runs (Task 4 builds them). Task 3's criterion was right as written; nothing decided changes.
+**Alternatives considered.** none — a description made exact.
+**Impact.** `phase-people-and-teams/design.md` (Answers for refused actions) and `tasks.md` (Task 3, the criterion on a malformed client id; Task 7, whose not-found ids are the owner's calls; Task 9, the kind-B criterion; Task 10, the kind-D criterion). The parked finding is removed from `open-questions.md`. planning-quality on the delta: three LOW, answered here.
+**Open questions created.** none
+
 ## [2026-12-13][m] — Task 2 of people-and-teams: what the two team tables hold beyond the data model's words, and who may execute the trigger's function [affects: phase-people-and-teams]
 
 **Author:** task-implementer (ghosty session)
