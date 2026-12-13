@@ -152,9 +152,10 @@ is as that read left it (`decisions.md`, entries [2026-12-13][j] and
 
 ## Task 5: Account states — the practitioner check, withdrawal, reactivation, the client lock
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
 **Class:** C3 +security
 **Reviewers (declared):** tqg, pg, sc, sr
+**Cost:** class=C3+security · reviewers=tqg,pg,sc,sr · promotions=0 · waivers=0 · dispatches=12 · runtime=33m
 **Files affected:**
 - `apps/api/src/accounts/account-states.service.ts` and its test (new)
 - `apps/api/src/accounts/accounts.data.ts` and its test (modified: `practitionerById`, `listPractitioners`, `listActivePractitioners`, `changeState`, `lockClient` with `LockedClient`)
@@ -259,7 +260,8 @@ is as that read left it (`decisions.md`, entries [2026-12-13][j] and
 - `canRemove` answers `ok`, `not_member` and `last_active` for: removing one of two active members, removing a non-member, removing the only active member, and removing the active member when the other member is deactivated.
 - `POST /clients/:clientId/team-members` and `DELETE /clients/:clientId/team-members/:practitionerId` answer as `design.md` says, each called by every caller of the access matrix's kind B, with nothing changed on a refusal; a client who sends a client id that is not a canonical lower-case UUID is answered `not_found`, as for another's record.
 - Adding: an active practitioner of the organisation is added; a client's id, an unknown id, one of another organisation or one that is not a canonical lower-case UUID — in the path or in the body, when adding and when removing — is `not_found`; an account that is not `active`, or one already a member, is `conflict`. The time of a change is read from the clock once, after the client's lock is held, so that two changes of one team are stamped in the order they are made. Removing: the membership keeps its row with `ended_at` and `ended_by` set; a non-member is `not_found`; the removal that would leave no active member is `conflict`; after removal the practitioner is answered `not_found` on that client.
-- `addMember` and `endMember` each refuse, with a plain error and before any query, a value that is not a real `LockedClient` — a copy or a cast included.
+- `addMember` and `endMember` each refuse, with a plain error and before any query, a value that is not a real `LockedClient` of their own transaction (`isLockedClient(value, ctx)`) — a copy, a cast, or one kept from another transaction.
+- On a member's path the acting practitioner must still be an active member in the team read under the lock; a member removed or deactivated between the access check and the lock is answered `not_found`, with nothing written.
 - Two members removing each other at the same moment: exactly one removal happens, the other is `conflict`. Two requests adding the same practitioner at once: one adds, the other is `conflict`.
 
 **Test plan:**
