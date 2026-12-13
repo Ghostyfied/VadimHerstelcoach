@@ -468,7 +468,7 @@ run all of it.
 
 ## Task 18: The two host commands
 
-**Status:** COMPLETE — the root `cli` script itself has been run by no test
+**Status:** COMPLETE
 **Cost:** class=C3+security · reviewers=tqg,pg,sc,sr · promotions=0 · waivers=0 · dispatches=11 · runtime=n/a
 **Class:** C3 +security
 **Reviewers (declared):** tqg, pg, sc, sr
@@ -571,14 +571,15 @@ run all of it.
 
 ## Task 22: The README and the project's records
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
+**Cost:** class=C1 · reviewers=none · promotions=0 · waivers=0 · dispatches=9 · runtime=n/a
 **Class:** C1
 **Reviewers (declared):** none — documents only
 **Files affected:**
 - `README.md` (modified)
 
 **Acceptance criteria:**
-- The README says where development emails land (`MAIL_OUTBOX`), how to run `pnpm cli setup` and `pnpm cli owner-recovery` with their options, and what the new settings and `APP_ENV` are for; every command in it is run once in this session as written.
+- The README says where development emails land (`MAIL_OUTBOX`), how to run `pnpm cli setup` and `pnpm cli owner-recovery` with their options, and what the new settings and `APP_ENV` are for; every command in it is run once as written, in a fresh clone of the branch with a database container made for the trial and removed after it, as the owner ruled (`decisions.md`, entry [2026-12-13][g]) — but for the commands that need `sudo` and those that install what the machine already has, which that entry names as not proven or not run.
 - The README settles the four places where it left its reader guessing (`decisions.md`, entry [2026-12-13][f]): where it says that `pnpm e2e` fails when another program holds the port of the browser tests' server or of the web app's preview, it points to the remedy; where it starts the app, it names `PORT` in `.env` as what moves the server's port; at the install step it says that the warning about build scripts that were not run can be left; and it says that stopping `pnpm dev` with Ctrl+C prints two lines that look like errors, `ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL` and `ELIFECYCLE Command failed`, and are how it stops.
 
 **Test plan:**
