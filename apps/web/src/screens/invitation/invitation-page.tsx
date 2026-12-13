@@ -14,7 +14,8 @@ import { Link, useNavigate } from 'react-router';
 import { type ApiErrorCode, apiErrorCodeOf, apiRequest } from '../../api/api-client.ts';
 import { useLinkToken } from '../../links/link-token.ts';
 import { addressFor } from '../../session/guards.tsx';
-import { useSession } from '../../session/session-provider.tsx';
+import { holdsSession, useSession } from '../../session/session-provider.tsx';
+import { useSubmit } from '../../session/use-submit.ts';
 import { Button } from '../../ui/button.tsx';
 import { ErrorNotice } from '../../ui/error-notice.tsx';
 import { PageHeading } from '../../ui/page-heading.tsx';
@@ -22,15 +23,11 @@ import { Panel } from '../../ui/panel.tsx';
 import { TextField } from '../../ui/text-field.tsx';
 import styles from './invitation-page.module.css';
 
-/** What is known of the link: being asked about, usable, used up or unknown, or not asked yet. */
+/** What is known of the link: being asked about, usable, or what the question failed with. */
 type LinkState =
   | { status: 'checking' }
   | { status: 'usable'; name: string; language: Language }
-  | { status: 'invalid' }
   | { status: 'failed'; code: ApiErrorCode };
-
-/** Why the password was not set: its length, judged here, or the server's answer. */
-type Problem = { kind: 'length' } | { kind: 'failed'; code: ApiErrorCode } | null;
 
 const lengths = { min: PASSWORD_MIN_LENGTH, max: PASSWORD_MAX_LENGTH };
 
@@ -39,7 +36,8 @@ const lengths = { min: PASSWORD_MIN_LENGTH, max: PASSWORD_MAX_LENGTH };
  * uses nothing up, and shows the invited name and the account's language; the link is used only
  * when the person presses the button. The new password's length is checked here first, counted
  * as the server counts it. After the link is used, the session the server gave is asked for and
- * the person is sent to its address in place of this page.
+ * the person is sent to its address in place of this page. A person who is signed in already sees
+ * the page all the same, and is told that going on puts the link's account in that session's place.
  */
 export function InvitationPage() {
   const token = useLinkToken();
@@ -61,13 +59,17 @@ function LinkMissing() {
 
 function Invitation({ token }: { token: string }) {
   const { t } = useTranslation();
-  const { refresh } = useSession();
+  const { state, refresh } = useSession();
   const navigate = useNavigate();
   const [link, setLink] = useState<LinkState>({ status: 'checking' });
   const [password, setPassword] = useState('');
-  const [problem, setProblem] = useState<Problem>(null);
-  const [sending, setSending] = useState(false);
+  // The length is judged here, before anything is sent; every other refusal is the server's.
+  const [wrongLength, setWrongLength] = useState(false);
+  const { failure, submit } = useSubmit();
   const asked = useRef(false);
+  // Used up or unknown, as the question on opening or the try to use it was answered.
+  const unusable =
+    failure === 'link_invalid' || (link.status === 'failed' && link.code === 'link_invalid');
 
   const inspect = useCallback(async () => {
     setLink({ status: 'checking' });
@@ -80,8 +82,7 @@ function Invitation({ token }: { token: string }) {
       );
       setLink({ status: 'usable', name, language });
     } catch (error) {
-      const code = apiErrorCodeOf(error);
-      setLink(code === 'link_invalid' ? { status: 'invalid' } : { status: 'failed', code });
+      setLink({ status: 'failed', code: apiErrorCodeOf(error) });
     }
   }, [token]);
 
@@ -93,19 +94,15 @@ function Invitation({ token }: { token: string }) {
     }
   }, [inspect]);
 
-  async function accept(event: FormEvent<HTMLFormElement>) {
+  function accept(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (sending) {
+    const tooShortOrLong = passwordLengthOf(password) !== 'ok';
+    setWrongLength(tooShortOrLong);
+    if (tooShortOrLong) {
       return;
     }
-    if (passwordLengthOf(password) !== 'ok') {
-      setProblem({ kind: 'length' });
-      return;
-    }
-    setSending(true);
-    setProblem(null);
-    try {
-      const body: TokenPasswordRequest = { token, password };
+    const body: TokenPasswordRequest = { token, password };
+    void submit(async () => {
       const { next } = await apiRequest(
         invitationAcceptResponseSchema,
         '/links/invitation/accept',
@@ -113,16 +110,7 @@ function Invitation({ token }: { token: string }) {
       );
       await refresh();
       await navigate(addressFor(next === 'home' ? 'full' : 'setup'), { replace: true });
-    } catch (error) {
-      const code = apiErrorCodeOf(error);
-      if (code === 'link_invalid') {
-        setLink({ status: 'invalid' });
-      } else {
-        setProblem({ kind: 'failed', code });
-      }
-    } finally {
-      setSending(false);
-    }
+    });
   }
 
   return (
@@ -130,13 +118,13 @@ function Invitation({ token }: { token: string }) {
       <PageHeading>{t('invitation.heading')}</PageHeading>
       <Panel>
         {link.status === 'checking' && <p className={styles.text}>{t('invitation.checking')}</p>}
-        {link.status === 'invalid' && (
+        {unusable && (
           <div className={styles.form}>
             <ErrorNotice code="link_invalid" />
             <Link to={addressFor('signed-out')}>{t('links.toSignIn')}</Link>
           </div>
         )}
-        {link.status === 'failed' && (
+        {!unusable && link.status === 'failed' && (
           <div className={styles.form}>
             <ErrorNotice code={link.code} />
             <div className={styles.actions}>
@@ -146,12 +134,13 @@ function Invitation({ token }: { token: string }) {
             </div>
           </div>
         )}
-        {link.status === 'usable' && (
-          <form className={styles.form} noValidate onSubmit={(event) => void accept(event)}>
+        {!unusable && link.status === 'usable' && (
+          <form className={styles.form} noValidate onSubmit={accept}>
             <p className={styles.text}>{t('invitation.greeting', { name: link.name })}</p>
             <p className={styles.text}>
               {t('invitation.language', { language: t(`languages.${link.language}`) })}
             </p>
+            {holdsSession(state) && <p className={styles.text}>{t('links.replacesSession')}</p>}
             <TextField
               label={t('invitation.password')}
               type="password"
@@ -160,12 +149,13 @@ function Invitation({ token }: { token: string }) {
               onChange={setPassword}
             />
             <p className={styles.text}>{t('newPassword.rule', lengths)}</p>
-            {problem?.kind === 'length' && (
+            {wrongLength ? (
               <p role="alert" className={styles.problem}>
                 {t('newPassword.wrongLength', lengths)}
               </p>
+            ) : (
+              failure !== null && <ErrorNotice code={failure} />
             )}
-            {problem?.kind === 'failed' && <ErrorNotice code={problem.code} />}
             <div className={styles.actions}>
               <Button variant="primary" type="submit">
                 {t('invitation.submit')}

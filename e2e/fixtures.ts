@@ -143,11 +143,43 @@ export async function giveCode(page: Page, language: Language): Promise<void> {
 }
 
 /**
- * On the setup screen, which the page shows in `language`: reads the key the screen shows, gives
- * the code an authenticator app holding it shows now, and returns the recovery codes the screen
- * then shows, as shown.
+ * The code to scan on the setup screen is really drawn: its canvas holds dark and light points,
+ * where a canvas nothing drew on holds only transparent ones.
+ */
+export async function expectScanCodeDrawn(page: Page, language: Language): Promise<void> {
+  const canvas = page.getByRole('img', { name: textIn(language, 'setup.scanLabel') });
+  await expect(canvas).toBeVisible();
+  await expect
+    .poll(() =>
+      canvas.evaluate((element) => {
+        const drawing = element as HTMLCanvasElement;
+        const points = drawing
+          .getContext('2d')
+          ?.getImageData(0, 0, drawing.width, drawing.height).data;
+        let dark = 0;
+        let light = 0;
+        for (let at = 0; points !== undefined && at < points.length; at += 4) {
+          if (points[at + 3] === 255) {
+            if ((points[at] ?? 0) < 128) {
+              dark += 1;
+            } else {
+              light += 1;
+            }
+          }
+        }
+        return dark > 0 && light > 0;
+      }),
+    )
+    .toBe(true);
+}
+
+/**
+ * On the setup screen, which the page shows in `language`: sees that the code to scan is drawn,
+ * reads the key the screen shows, gives the code an authenticator app holding it shows now, and
+ * returns the recovery codes the screen then shows, as shown.
  */
 export async function setUpSecondStep(page: Page, language: Language): Promise<string[]> {
+  await expectScanCodeDrawn(page, language);
   const key = page.getByRole('figure', { name: textIn(language, 'setup.key') }).locator('code');
   const secret = ((await key.textContent()) ?? '').replaceAll(' ', '');
   await page

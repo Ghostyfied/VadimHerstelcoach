@@ -76,12 +76,10 @@ test.describe('a second-step setup link', () => {
 
   test('on the setup screen, "cancel" signs out', async ({ page, language, text }) => {
     const practitioner = await makePerson('practitioner without a second step', language);
-    const now = new Date();
-    const { token } = await makeSecondStepLink(practitioner, {
-      createdAt: now,
-      expiresAt: new Date(now.getTime() + oneHour),
-    });
-    await page.goto(`/setup-link#${token}`);
+    await page.goto('/sign-in');
+    await signIn(page, practitioner, language);
+    await expect(page.getByRole('status')).toHaveText(text('signIn.setupLinkSent'));
+    await page.goto((await newestEmailTo(practitioner.email)).link);
     await page.getByRole('button', { name: text('setupLink.submit') }).click();
     await expect(page.getByRole('figure', { name: text('setup.key') })).toBeVisible();
 

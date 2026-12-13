@@ -16,6 +16,7 @@ import {
   setupStartAnswer,
   signedOutAnswer,
 } from '../../../test-support/fake-api.ts';
+import { keptInBrowser } from '../../../test-support/kept-in-browser.ts';
 import { renderApp } from '../../../test-support/render-app.tsx';
 
 // A stand-in for `toCanvas` of the `qrcode` library (1.5.4), in the form its type declarations
@@ -102,6 +103,7 @@ describe('the setup screen', () => {
         within(page.main).getByRole('heading', { level: 1, name: page.t('setup.heading') }),
       ).toBeVisible();
       expect(within(page.main).getByText(page.t('setup.scanHelp'))).toBeVisible();
+      expect(within(page.main).getByText(page.t('setup.reloadHelp'))).toBeVisible();
       const drawing = within(page.main).getByRole('img', { name: page.t('setup.scanLabel') });
       expect(drawCode).toHaveBeenCalledTimes(1);
       expect(drawCode.mock.calls[0]?.[0]).toBe(drawing);
@@ -116,6 +118,24 @@ describe('the setup screen', () => {
       ]);
     },
   );
+
+  // In development React runs a mounting component's effects twice; the built app never does.
+  // A second request would put a new key in place of the one the screen shows.
+  it('asks for a key once where React runs effects twice, and shows the key that was answered', async () => {
+    const fake = fakeApi(
+      sessionAnswer({ kind: 'setup' }),
+      sessionAnswer({ kind: 'setup' }),
+      started,
+      setupStartAnswer({ uri, key: 'ANOTHERKEYANOTHERKEYANOTHERKEY22' }),
+    );
+    const { t } = renderApp('/setup', { strict: true });
+    const main = await screen.findByRole('main');
+
+    expect(await within(main).findByRole('figure', { name: t('setup.key') })).toHaveTextContent(
+      keyInFours,
+    );
+    expect(requestsTo(fake).filter(({ path }) => path === '/api/auth/setup/start')).toHaveLength(1);
+  });
 
   it('asks for a key only once while the person types, since each key replaces the one before', async () => {
     const user = userEvent.setup();
@@ -185,18 +205,14 @@ describe('the setup screen', () => {
     ]);
   });
 
-  it('keeps the key, the codes and the address to scan out of the address and of storage', async () => {
+  it('keeps the key, the codes and the address to scan nowhere in the browser', async () => {
     const user = userEvent.setup();
     const page = await scanStep({ answers: [setupConfirmAnswer({ recoveryCodes })] });
     await user.type(page.codeField, '123456');
     await user.click(page.submit);
     await within(page.main).findByRole('button', { name: page.t('setup.saved') });
 
-    const kept = JSON.stringify({
-      ...localStorage,
-      ...sessionStorage,
-      address: page.router.state.location,
-    });
+    const kept = keptInBrowser(page.router);
     for (const secret of [key, uri, ...recoveryCodes]) {
       expect(kept).not.toContain(secret);
     }

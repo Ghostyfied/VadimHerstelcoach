@@ -1,8 +1,9 @@
 import { type CodeRequest, secondStepResponseSchema } from '@herstelcoach/shared';
 import { type FormEvent, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { type ApiErrorCode, apiErrorCodeOf, apiRequest } from '../../api/api-client.ts';
+import { apiRequest } from '../../api/api-client.ts';
 import { useSession } from '../../session/session-provider.tsx';
+import { useSubmit } from '../../session/use-submit.ts';
 import { Button } from '../../ui/button.tsx';
 import { ErrorNotice } from '../../ui/error-notice.tsx';
 import { PageHeading } from '../../ui/page-heading.tsx';
@@ -19,40 +20,22 @@ export function SecondStepPage() {
   const { t } = useTranslation();
   const { refresh } = useSession();
   const [code, setCode] = useState('');
-  const [failure, setFailure] = useState<ApiErrorCode | null>(null);
-  const [sending, setSending] = useState(false);
-
-  async function send(request: () => Promise<void>) {
-    if (sending) {
-      return;
-    }
-    setSending(true);
-    setFailure(null);
-    try {
-      await request();
-      await refresh();
-    } catch (error) {
-      const failed = apiErrorCodeOf(error);
-      if (failed === 'not_signed_in') {
-        await refresh();
-      } else {
-        setFailure(failed);
-      }
-    } finally {
-      setSending(false);
-    }
-  }
+  const { failure, submit } = useSubmit();
 
   function confirm(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const body: CodeRequest = { code };
-    void send(async () => {
+    void submit(async () => {
       await apiRequest(secondStepResponseSchema, '/auth/second-step', { method: 'POST', body });
+      await refresh();
     });
   }
 
   function cancel() {
-    void send(() => apiRequest(null, '/auth/sign-out', { method: 'POST' }));
+    void submit(async () => {
+      await apiRequest(null, '/auth/sign-out', { method: 'POST' });
+      await refresh();
+    });
   }
 
   return (

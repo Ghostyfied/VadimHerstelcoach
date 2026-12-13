@@ -6,6 +6,7 @@ import {
   E2E_APP_ENV,
   E2E_DATABASE,
   E2E_OUTBOX,
+  E2E_WEB_ORIGIN,
   e2eApiPort,
   LOCAL_HOST,
   localDatabasePort,
@@ -170,7 +171,7 @@ describe('the servers of the browser tests', () => {
     expectGiven(serve, {
       APP_ENV: E2E_APP_ENV,
       DATABASE_URL: localDatabaseUrl(APPLICATION_ROLE, E2E_DATABASE, process.env),
-      PUBLIC_BASE_URL: 'http://localhost:4173',
+      PUBLIC_BASE_URL: E2E_WEB_ORIGIN,
       HOST: LOCAL_HOST,
       PORT: String(e2eApiPort(process.env)),
       ...localServerSettings(E2E_OUTBOX),
@@ -227,7 +228,7 @@ describe('the setup command the first run runs', () => {
       {
         APP_ENV: E2E_APP_ENV,
         MIGRATION_DATABASE_URL: localDatabaseUrl(OWNER_ROLE, E2E_DATABASE, process.env),
-        PUBLIC_BASE_URL: 'http://localhost:4173',
+        PUBLIC_BASE_URL: E2E_WEB_ORIGIN,
         ...localServerSettings(E2E_OUTBOX),
       },
     );

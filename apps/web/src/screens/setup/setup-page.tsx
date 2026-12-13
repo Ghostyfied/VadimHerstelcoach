@@ -8,6 +8,7 @@ import { type FormEvent, useCallback, useEffect, useId, useRef, useState } from 
 import { useTranslation } from 'react-i18next';
 import { type ApiErrorCode, apiErrorCodeOf, apiRequest } from '../../api/api-client.ts';
 import { useSession } from '../../session/session-provider.tsx';
+import { useSubmit } from '../../session/use-submit.ts';
 import { Button } from '../../ui/button.tsx';
 import { ErrorNotice } from '../../ui/error-notice.tsx';
 import { PageHeading } from '../../ui/page-heading.tsx';
@@ -37,8 +38,7 @@ export function SetupPage() {
   const { refresh } = useSession();
   const [step, setStep] = useState<Step>({ step: 'starting' });
   const [code, setCode] = useState('');
-  const [failure, setFailure] = useState<ApiErrorCode | null>(null);
-  const [sending, setSending] = useState(false);
+  const { failure, submit } = useSubmit();
   const started = useRef(false);
   const keyCaptionId = useId();
 
@@ -67,30 +67,10 @@ export function SetupPage() {
     }
   }, [start]);
 
-  async function send(request: () => Promise<void>) {
-    if (sending) {
-      return;
-    }
-    setSending(true);
-    setFailure(null);
-    try {
-      await request();
-    } catch (error) {
-      const failed = apiErrorCodeOf(error);
-      if (failed === 'not_signed_in') {
-        await refresh();
-      } else {
-        setFailure(failed);
-      }
-    } finally {
-      setSending(false);
-    }
-  }
-
   function confirm(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const body: CodeRequest = { code };
-    void send(async () => {
+    void submit(async () => {
       const { recoveryCodes } = await apiRequest(
         setupConfirmResponseSchema,
         '/auth/setup/confirm',
@@ -102,7 +82,7 @@ export function SetupPage() {
   }
 
   function cancel() {
-    void send(async () => {
+    void submit(async () => {
       await apiRequest(null, '/auth/sign-out', { method: 'POST' });
       await refresh();
     });
@@ -140,6 +120,7 @@ export function SetupPage() {
         {step.step === 'scan' && (
           <form className={styles.content} noValidate onSubmit={confirm}>
             <p className={styles.text}>{t('setup.scanHelp')}</p>
+            <p className={styles.text}>{t('setup.reloadHelp')}</p>
             <ScanCode uri={step.uri} />
             <figure className={styles.figure} aria-labelledby={keyCaptionId}>
               <figcaption id={keyCaptionId} className={styles.caption}>

@@ -2,16 +2,15 @@ import { type SignInRequest, signInResponseSchema } from '@herstelcoach/shared';
 import { type FormEvent, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
-import { type ApiErrorCode, apiErrorCodeOf, apiRequest } from '../../api/api-client.ts';
+import { apiRequest } from '../../api/api-client.ts';
 import { useSession } from '../../session/session-provider.tsx';
+import { useSubmit } from '../../session/use-submit.ts';
 import { Button } from '../../ui/button.tsx';
 import { ErrorNotice } from '../../ui/error-notice.tsx';
 import { PageHeading } from '../../ui/page-heading.tsx';
 import { Panel } from '../../ui/panel.tsx';
 import { TextField } from '../../ui/text-field.tsx';
 import styles from './sign-in-page.module.css';
-
-type Outcome = { kind: 'failed'; code: ApiErrorCode } | { kind: 'setup-link-sent' } | null;
 
 /**
  * Email address and password. A session made by the sign-in is learnt by asking for the session
@@ -23,34 +22,26 @@ export function SignInPage() {
   const { refresh } = useSession();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [outcome, setOutcome] = useState<Outcome>(null);
-  const [sending, setSending] = useState(false);
+  const [linkSent, setLinkSent] = useState(false);
+  const { failure, submit } = useSubmit();
 
-  async function signIn(event: FormEvent<HTMLFormElement>) {
+  function signIn(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (sending) {
-      return;
-    }
-    setSending(true);
-    try {
-      const body: SignInRequest = { email, password };
+    const body: SignInRequest = { email, password };
+    void submit(async () => {
+      setLinkSent(false);
       const { next } = await apiRequest(signInResponseSchema, '/auth/sign-in', {
         method: 'POST',
         body,
       });
       if (next === 'setup-link-sent') {
-        setOutcome({ kind: 'setup-link-sent' });
+        setLinkSent(true);
         // Nothing follows on this screen, which may stay open: the password does not stay in it.
         setPassword('');
       } else {
-        setOutcome(null);
         await refresh();
       }
-    } catch (error) {
-      setOutcome({ kind: 'failed', code: apiErrorCodeOf(error) });
-    } finally {
-      setSending(false);
-    }
+    });
   }
 
   return (
@@ -58,7 +49,7 @@ export function SignInPage() {
       <PageHeading>{t('signIn.heading')}</PageHeading>
       <Panel>
         {/* The browser's own checks would speak its language, not the app's: the server judges. */}
-        <form className={styles.form} noValidate onSubmit={(event) => void signIn(event)}>
+        <form className={styles.form} noValidate onSubmit={signIn}>
           <TextField
             label={t('signIn.email')}
             type="email"
@@ -73,8 +64,8 @@ export function SignInPage() {
             value={password}
             onChange={setPassword}
           />
-          {outcome?.kind === 'failed' && <ErrorNotice code={outcome.code} />}
-          {outcome?.kind === 'setup-link-sent' && (
+          {failure !== null && <ErrorNotice code={failure} />}
+          {linkSent && (
             <p className={styles.message} role="status">
               {t('signIn.setupLinkSent')}
             </p>

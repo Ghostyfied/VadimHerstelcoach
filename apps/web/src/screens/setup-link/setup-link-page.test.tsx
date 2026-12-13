@@ -14,6 +14,7 @@ import {
   setupLinkOpenAnswer,
   signedOutAnswer,
 } from '../../../test-support/fake-api.ts';
+import { keptInBrowser } from '../../../test-support/kept-in-browser.ts';
 import { renderApp } from '../../../test-support/render-app.tsx';
 
 // A token's shape: 43 characters of base64url. The page treats it as an opaque text.
@@ -56,17 +57,39 @@ describe('the page that opens a setup link', () => {
         within(page.main).getByRole('heading', { level: 1, name: page.t('setupLink.heading') }),
       ).toBeVisible();
       expect(within(page.main).getByText(page.t('setupLink.help'))).toBeVisible();
+      // Nobody is signed in here, so nothing is replaced by going on.
+      expect(within(page.main).queryByText(page.t('links.replacesSession'))).toBeNull();
     },
   );
 
-  it('takes the token from the address, removes it from there in place of the entry, and keeps it out of storage', async () => {
+  it('takes the token from the address, removes it from there in place of the entry, and keeps it nowhere in the browser', async () => {
     const page = await setupLinkPage();
 
     await waitFor(() => expect(page.router.state.location.hash).toBe(''));
     expect(page.router.state.location.pathname).toBe('/setup-link');
     expect(page.router.state.historyAction).toBe('REPLACE');
-    const stored = JSON.stringify({ ...localStorage, ...sessionStorage });
-    expect(stored).not.toContain(token);
+    expect(keptInBrowser(page.router)).not.toContain(token);
+  });
+
+  // In development React runs a mounting component's effects twice; the built app never does.
+  it('still holds the token, out of the address, where React runs effects twice', async () => {
+    const user = userEvent.setup();
+    const fake = fakeApi(signedOutAnswer, signedOutAnswer, pendingAnswer);
+    const { router, t } = renderApp(`/setup-link#${token}`, { strict: true });
+    const main = await screen.findByRole('main');
+    const submit = await within(main).findByRole('button', { name: t('setupLink.submit') });
+    await waitFor(() => expect(fake).toHaveBeenCalledTimes(2));
+    expect(router.state.location.hash).toBe('');
+
+    await user.click(submit);
+
+    await waitFor(() =>
+      expect(requestsTo(fake).at(-1)).toEqual({
+        method: 'POST',
+        path: '/api/links/setup/open',
+        body: { token },
+      }),
+    );
   });
 
   it('uses nothing up as it opens: it asks only for the session until the button is pressed', async () => {
@@ -167,7 +190,7 @@ describe('the page that opens a setup link', () => {
     expect(requestsTo(fake).map(({ path }) => path)).toEqual(['/api/auth/session']);
   });
 
-  it('stays for a person who is signed in, so that the link is not lost', async () => {
+  it('stays for a person who is signed in, so that the link is not lost, and says that going on replaces that session', async () => {
     const person: MeResponse = {
       name: 'Sam Proef',
       role: 'practitioner',
@@ -182,5 +205,6 @@ describe('the page that opens a setup link', () => {
     await waitFor(() => expect(page.fake).toHaveBeenCalledTimes(2));
     expect(page.router.state.location.pathname).toBe('/setup-link');
     expect(page.submit).toBeVisible();
+    expect(await within(page.main).findByText(page.t('links.replacesSession'))).toBeVisible();
   });
 });

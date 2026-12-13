@@ -24,6 +24,11 @@ export type SessionState =
   | { status: 'full'; me: MeResponse }
   | { status: 'failed'; code: ApiErrorCode };
 
+/** Whether the server said the browser holds a session, of whatever kind. */
+export function holdsSession(state: SessionState): boolean {
+  return state.status === 'full' || state.status === 'second-step' || state.status === 'setup';
+}
+
 interface SessionContextValue {
   state: SessionState;
   /** Asks the server again; what is held stays until the answer comes, a failure excepted. */

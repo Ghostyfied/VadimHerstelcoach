@@ -42,7 +42,8 @@
   "links": {
     "missing": "This page opens from a link in an email. Open the link in the email again.",
     "retry": "Try again",
-    "toSignIn": "To sign in"
+    "toSignIn": "To sign in",
+    "replacesSession": "You are already signed in in this browser. If you go on, that sign-in is replaced by the account of this link."
   },
   "newPassword": {
     "rule": "Choose a password of {{min}} to {{max}} characters. A long sentence is easy to remember.",
@@ -65,6 +66,7 @@
     "heading": "Set up the second step",
     "starting": "Making your key…",
     "scanHelp": "Scan this code with an authenticator app on your phone, or type the key below into it. Then enter the code the app shows.",
+    "reloadHelp": "If this page is loaded again, it shows a new code and the one you scanned stops working. Remove it from the app then, and scan the new one.",
     "scanLabel": "Code to scan with your authenticator app",
     "scanFailed": "The code to scan cannot be shown. Type the key into your authenticator app instead.",
     "key": "Key",

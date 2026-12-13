@@ -42,7 +42,8 @@
   "links": {
     "missing": "Deze pagina open je via een link in een e-mail. Open de link in de e-mail opnieuw.",
     "retry": "Opnieuw proberen",
-    "toSignIn": "Naar inloggen"
+    "toSignIn": "Naar inloggen",
+    "replacesSession": "Je bent in deze browser al ingelogd. Als je doorgaat, wordt dat vervangen door het account van deze link."
   },
   "newPassword": {
     "rule": "Kies een wachtwoord van {{min}} tot {{max}} tekens. Een lange zin is makkelijk te onthouden.",
@@ -65,6 +66,7 @@
     "heading": "Tweede stap instellen",
     "starting": "Je sleutel wordt gemaakt…",
     "scanHelp": "Scan deze code met een authenticator-app op je telefoon, of typ de sleutel hieronder daarin over. Vul daarna de code in die de app laat zien.",
+    "reloadHelp": "Als deze pagina opnieuw wordt geladen, verschijnt er een nieuwe code en werkt de code die je hebt gescand niet meer. Verwijder die dan uit de app en scan de nieuwe.",
     "scanLabel": "Code om te scannen met je authenticator-app",
     "scanFailed": "De code om te scannen kan niet worden getoond. Typ de sleutel over in je authenticator-app.",
     "key": "Sleutel",

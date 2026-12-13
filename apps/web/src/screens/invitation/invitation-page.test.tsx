@@ -21,6 +21,7 @@ import {
   sessionAnswer,
   signedOutAnswer,
 } from '../../../test-support/fake-api.ts';
+import { keptInBrowser } from '../../../test-support/kept-in-browser.ts';
 import { renderApp } from '../../../test-support/render-app.tsx';
 
 // A token's shape: 43 characters of base64url. The page treats it as an opaque text.
@@ -78,7 +79,7 @@ afterEach(() => {
 });
 
 describe('the invitation page', () => {
-  it('takes the token from the address, removes it from there in place of the entry, and keeps it out of storage', async () => {
+  it('takes the token from the address, removes it from there in place of the entry, and keeps it nowhere in the browser', async () => {
     const page = await invitationForm();
 
     expect(page.router.state.location.pathname).toBe('/invitation');
@@ -89,8 +90,33 @@ describe('the invitation page', () => {
       path: '/api/links/invitation/inspect',
       body: { token },
     });
-    const stored = JSON.stringify({ ...localStorage, ...sessionStorage });
-    expect(stored).not.toContain(token);
+    expect(keptInBrowser(page.router)).not.toContain(token);
+  });
+
+  // In development React runs a mounting component's effects twice; the built app never does.
+  it('asks about its link once and still holds the token where React runs effects twice', async () => {
+    const user = userEvent.setup();
+    const fake = fakeApi(inspected, signedOutAnswer, signedOutAnswer, pendingAnswer);
+    const { router, t } = renderApp(`/invitation#${token}`, { strict: true });
+    const main = await screen.findByRole('main');
+    const passwordField = await within(main).findByLabelText(t('invitation.password'));
+    await waitFor(() => expect(fake).toHaveBeenCalledTimes(3));
+
+    expect(router.state.location.hash).toBe('');
+    expect(requestsTo(fake).filter(({ path }) => path === '/api/links/invitation/inspect')).toEqual(
+      [{ method: 'POST', path: '/api/links/invitation/inspect', body: { token } }],
+    );
+
+    await user.type(passwordField, 'een wachtwoord van lengte');
+    await user.click(within(main).getByRole('button', { name: t('invitation.submit') }));
+
+    await waitFor(() =>
+      expect(requestsTo(fake).at(-1)).toEqual({
+        method: 'POST',
+        path: '/api/links/invitation/accept',
+        body: { token, password: 'een wachtwoord van lengte' },
+      }),
+    );
   });
 
   it.each(['nl', 'en'] as const)(
@@ -112,6 +138,8 @@ describe('the invitation page', () => {
       expect(page.passwordField).toHaveAttribute('type', 'password');
       expect(page.passwordField).toHaveAttribute('autocomplete', 'new-password');
       expect(within(page.main).getByText(page.t('newPassword.rule', lengths))).toBeVisible();
+      // Nobody is signed in here, so nothing is replaced by going on.
+      expect(within(page.main).queryByText(page.t('links.replacesSession'))).toBeNull();
     },
   );
 
@@ -315,7 +343,7 @@ describe('the invitation page', () => {
     expect(requestsTo(fake).map(({ path }) => path)).toEqual(['/api/auth/session']);
   });
 
-  it('stays for a person who is signed in, so that the link is not lost', async () => {
+  it('stays for a person who is signed in, so that the link is not lost, and says that going on replaces that session', async () => {
     const page = await invitationForm({
       session: sessionAnswer({ kind: 'full' }),
       answers: [meAnswer(client)],
@@ -324,5 +352,6 @@ describe('the invitation page', () => {
     await waitFor(() => expect(page.fake).toHaveBeenCalledTimes(3));
     expect(page.router.state.location.pathname).toBe('/invitation');
     expect(within(page.main).getByLabelText(page.t('invitation.password'))).toBeVisible();
+    expect(await within(page.main).findByText(page.t('links.replacesSession'))).toBeVisible();
   });
 });
