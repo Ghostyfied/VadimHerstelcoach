@@ -113,6 +113,29 @@ const callers: readonly CallerCase[] = [
     ownerChange: 'not_allowed',
   },
   {
+    who: 'an active member of another client of the organisation',
+    asking: async (s) => {
+      const otherClient = await makeAccount(s.first, { role: 'client' });
+      return ofTheClient(s, await personOf(s.first, 'practitioner', { memberOf: otherClient }));
+    },
+    client: 'not_found',
+    clientAsPractitioner: 'not_found',
+    practitioner: 'scope',
+    ownerChange: 'not_allowed',
+  },
+  {
+    who: 'an active member, about a client whose own account is deactivated',
+    asking: async (s) => {
+      const deactivated = await makeAccount(s.first, { role: 'client', state: 'deactivated' });
+      const actor = await personOf(s.first, 'practitioner', { memberOf: deactivated });
+      return { actor, organisation: s.first, clientId: deactivated.id };
+    },
+    client: 'team',
+    clientAsPractitioner: 'scope',
+    practitioner: 'scope',
+    ownerChange: 'not_allowed',
+  },
+  {
     who: 'a member whose account is deactivated',
     asking: async (s) =>
       ofTheClient(

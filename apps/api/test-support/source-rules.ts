@@ -131,7 +131,17 @@ const scopeMakingPattern = new RegExp(
   ].join('|'),
   'g',
 );
-const scopeCastPattern = new RegExp(String.raw`\bas\s+${scopeClass}`, 'g');
+// A cast to a scope class in either form TypeScript has. With `as`: to the class, to a list of it,
+// or to a generic type that wraps it (`as Promise<X>`, `as readonly X[]`). With angle brackets
+// before a value (`<X>value`): the bracket follows no name, which is what tells it from the
+// arguments of a generic type or call (`Promise<X>`, `first<X>(…)`).
+const scopeCastPattern = new RegExp(
+  [
+    String.raw`\bas\s+(?:readonly\s+)?(?:[\w$.]+\s*<\s*(?:readonly\s+)?)*${scopeClass}`,
+    String.raw`(?<![\w$)\]>.])<\s*(?:readonly\s+)?${scopeClass}\s*(?:\[\s*\]\s*)?>\s*[\w$({[]`,
+  ].join('|'),
+  'g',
+);
 const isActiveMemberPattern = /\bisActiveMember\b/g;
 // Where an import or export statement may begin, and the one beginning that imports types alone:
 // `import type`, unless `type` is the name of a default import.

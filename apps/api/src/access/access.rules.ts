@@ -12,8 +12,9 @@ const canonicalId = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{1
 
 /**
  * Whether `text` is an id in the one form the database gives it: a UUID in lower case, with its
- * hyphens. Any other text, another spelling of an id included, is no id.
+ * hyphens. Any other text, another spelling of an id included, is no id; and neither is a value
+ * that is no text, such as a list that holds one id.
  */
-export function isAccountId(text: string): boolean {
-  return canonicalId.test(text);
+export function isAccountId(text: unknown): boolean {
+  return typeof text === 'string' && canonicalId.test(text);
 }

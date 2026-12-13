@@ -1,7 +1,9 @@
+import type { RoleLabel } from '@herstelcoach/shared';
 import { and, asc, eq, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import type { OrganisationContext } from '../db/database.ts';
 import { accounts, teamMemberships } from '../db/schema.ts';
+import { isAccountId } from './access.rules.ts';
 import {
   type ClientScope,
   type ClientTeamScope,
@@ -31,7 +33,7 @@ export type TeamMember = {
   readonly membershipId: string;
   readonly practitionerId: string;
   readonly name: string;
-  readonly roleLabel: AccountRow['roleLabel'];
+  readonly roleLabel: RoleLabel;
   /** Whether they count as an active member: their account is active. */
   readonly active: boolean;
 };
@@ -53,6 +55,16 @@ const memberFields = {
 };
 
 const practitionerOfMembership = eq(practitioners.id, teamMemberships.practitionerAccountId);
+
+type MemberRow = Omit<TeamMember, 'roleLabel'> & { readonly roleLabel: AccountRow['roleLabel'] };
+
+/** A row of a membership as a team member: a practitioner always has a role label. */
+function memberOf({ roleLabel, ...row }: MemberRow): TeamMember {
+  if (roleLabel === null) {
+    throw new Error('A team member without a role label.');
+  }
+  return { ...row, roleLabel };
+}
 
 /**
  * Whether the practitioner `practitionerId` is an active member of the treatment team of the
@@ -111,12 +123,17 @@ export async function teamOf(
   target: ClientScope | ClientTeamScope | OwnerTeamTarget,
 ): Promise<TeamMember[]> {
   const clientId = clientOf(target);
-  return ctx.tx
+  // The owner's target carries the id as it was sent; a text that is no id names nobody's team.
+  if (!isAccountId(clientId)) {
+    return [];
+  }
+  const rows = await ctx.tx
     .select(memberFields)
     .from(teamMemberships)
     .innerJoin(practitioners, practitionerOfMembership)
     .where(and(eq(teamMemberships.clientAccountId, clientId), isOpen))
     .orderBy(asc(practitioners.name), asc(practitioners.id));
+  return rows.map(memberOf);
 }
 
 /**
@@ -159,7 +176,7 @@ export async function allTeams(ctx: OrganisationContext, scope: OwnerScope): Pro
       teams.push(entry);
     }
     if (membershipId !== null && practitionerId !== null && name !== null) {
-      entry.team.push({ membershipId, practitionerId, name, roleLabel, active });
+      entry.team.push(memberOf({ membershipId, practitionerId, name, roleLabel, active }));
     }
   }
   return teams.map((entry) => ({

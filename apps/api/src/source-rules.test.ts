@@ -1240,6 +1240,16 @@ describe('findSourceViolations, on making a scope or casting to one (rule 16)', 
       `return value as unknown as ${name};`,
       `return values as ${name}[];`,
       `return value as access.${name};`,
+      `return values as readonly ${name}[];`,
+      `return answer as Promise<${name}>;`,
+      `return values as Array<${name}>;`,
+      `return values as ReadonlyArray<access.${name}>;`,
+      `return answer as Promise<readonly ${name}[]>;`,
+      `return <${name}>value;`,
+      `const scope = <${name}>value;`,
+      `take(<access.${name}>value);`,
+      `return <${name}[]>values;`,
+      `return <readonly ${name}[]>values;`,
     ];
     for (const path of ['http/routes.ts', 'people/teams.service.ts', 'access/authorise.ts']) {
       for (const text of casts) {
@@ -1257,6 +1267,13 @@ describe('findSourceViolations, on making a scope or casting to one (rule 16)', 
       'const fields = input as OwnerScopeFields;',
       'const many = new OwnerScopes();',
       'type Target = { readonly owner: OwnerChangeScope; readonly clientId: string };',
+      'async function reach(ctx: OrganisationContext): Promise<ClientScope> {}',
+      'function reads(): Promise<\n  ClientTeamScope\n> {}',
+      'function take(scope: ClientScope, others: readonly ClientScope[]): void {}',
+      'const scopes: ClientScope[] = [];',
+      'const listed: Array<PractitionerScope> = [];',
+      'const found = first<ClientScope>(scopes);',
+      'const byClient = new Map<string, OwnerScope>();',
     ].join('\n');
 
     expect(rulesBroken(file('people/teams.service.ts', text))).toEqual([]);

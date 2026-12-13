@@ -1,3 +1,4 @@
+import { sql } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import { testClock } from '../../test-support/clock.ts';
 import { inOrganisation } from '../../test-support/databases.ts';
@@ -130,6 +131,19 @@ describe('isActiveMember', () => {
     ]);
 
     expect(answers).toEqual([false, false]);
+  });
+
+  it('is false for an active member of one client, asked about another client of the organisation', async () => {
+    const { first, own } = await teams();
+    const otherClient = await client(first, { name: 'Sam Proef' });
+    await makeMembership(otherClient, await practitioner(first));
+
+    const answers = await inOrganisation(first, async (ctx) => [
+      await isActiveMember(ctx, own.active.id, otherClient.id),
+      await isActiveMember(ctx, own.active.id, own.theClient.id),
+    ]);
+
+    expect(answers).toEqual([false, true]);
   });
 
   it("does not read the second organisation's memberships", async () => {
@@ -276,6 +290,51 @@ describe('teamOf', () => {
 
     expect(team).toEqual(openMembers(own));
   });
+
+  it('gives each of two clients of one organisation their own members only', async () => {
+    const { first, own } = await teams();
+    const owner = authorise.ownerChange(await signedIn(first, true), clock);
+    const otherClient = await client(first, { name: 'Sam Proef' });
+    const otherMember = await practitioner(first, { name: 'Eef Ander' });
+    const otherMembership = await makeMembership(otherClient, otherMember);
+
+    const [ownTeam, otherTeam] = await inOrganisation(first, async (ctx) => [
+      await teamOf(ctx, { owner, clientId: own.theClient.id }),
+      await teamOf(ctx, { owner, clientId: otherClient.id }),
+    ]);
+
+    expect(ownTeam).toEqual(openMembers(own));
+    expect(otherTeam).toEqual([
+      {
+        membershipId: otherMembership.id,
+        practitionerId: otherMember.id,
+        name: 'Eef Ander',
+        roleLabel: 'physio',
+        active: true,
+      },
+    ]);
+  });
+
+  it.each([
+    ['abc', () => 'abc'],
+    ['an empty text', () => ''],
+    ["the client's id in upper case", (id: string) => id.toUpperCase()],
+  ])(
+    "gives the owner's team target an empty list for %s as the client's id, and sends the database no statement about it",
+    async (_text, textOf) => {
+      const { first, own } = await teams();
+      const owner = authorise.ownerChange(await signedIn(first, true), clock);
+
+      const team = await inOrganisation(first, async (ctx) => {
+        const answer = await teamOf(ctx, { owner, clientId: textOf(own.theClient.id) });
+        // A statement the database had refused would have ended the transaction.
+        await ctx.tx.execute(sql`select 1`);
+        return answer;
+      });
+
+      expect(team).toEqual([]);
+    },
+  );
 
   it("gives the owner's team target nothing of a client of the second organisation", async () => {
     const { first, second, other } = await teams();

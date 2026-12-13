@@ -45,4 +45,14 @@ describe('isAccountId', () => {
   ])('is false for %s', (_what, text) => {
     expect(isAccountId(text)).toBe(false);
   });
+
+  it.each([
+    ['a list that holds one id', [id]],
+    ['a number', 7],
+    ['null', null],
+    ['nothing', undefined],
+    ['an object whose text is an id', { toString: () => id }],
+  ])('is false for %s, which is no text', (_what, value) => {
+    expect(isAccountId(value)).toBe(false);
+  });
 });
