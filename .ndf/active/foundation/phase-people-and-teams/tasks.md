@@ -167,7 +167,7 @@ is as that read left it (`decisions.md`, entries [2026-12-13][j] and
 - `withdraw` moves `invited` to `withdrawn` and ends the open invitation links; `reactivate` moves `deactivated` to `active` and, in the same transaction, ends the account's open password-reset and setup links with the built `endOpenPasswordResets` and `endOpenSecondStepLinks`, so a link sent before the deactivation is answered as a link that no longer works; `deactivateAccount(ctx, accountId, clock)` moves `active` to `deactivated` and ends every session in the same transaction — as the `sign-in` phase built it in `sessions.service.ts`, where its tests already show it; this task changes nothing there. Each refuses any other starting state with `ConflictError` and changes nothing; a withdrawn account cannot sign in.
 - `lockClient` takes a `ClientTeamScope` or the owner's team target, locks the client's row (`select … for update`) and returns a `LockedClient` holding the client's id, the acting account's id and the organisation's id read from the locked row; it throws `NotFoundError` for an id that is not a client of the organisation, a text that is not a canonical lower-case UUID included. `LockedClient` is made only in `accounts.data.ts`, and the source rules fail on a cast to it, on making it elsewhere, and on `lockClient` imported anywhere but `people/teams.service.ts` and the tests.
 - `lockClient`, `listPractitioners` and `listActivePractitioners` each refuse, with a plain error and before any query, a value that is not the real scope or team target they take — a copy or a cast included — as the team reads of task 3 do (`design.md`, Access, "A data function checks what it is handed"). The check of a team target is the one `teamOf` uses, exported from `access` for `lockClient`, and it says which kind of target it was handed: `lockClient` refuses a real `ClientScope` too, since it takes only a `ClientTeamScope` or the owner's team target. `LockedClient` has a check of its own, as the scope classes have.
-- The account functions that take a bare account id are imported outside `accounts/` only where a check stands in front of them, and the source rules fail on any other import (test files left out): `deactivateAccount`, `resetSecondStep`, `withdraw` and `reactivate` only by `people/practitioners.service.ts`; `issueNewInvitation` only by `people/practitioners.service.ts` and `people/clients.service.ts`; `changeState` and `reopenPractitioner` by no file outside `accounts/`.
+- The account functions that take a bare account id are imported outside `accounts/` only where a check stands in front of them, and the source rules fail on any other import (test files left out): `deactivateAccount`, `resetActiveSecondStep`, `withdraw` and `reactivate` only by `people/practitioners.service.ts` (the unguarded `resetSecondStep` by no file outside `accounts/`; Task 7 added the guarded function, decisions entry [2026-12-14][d]); `issueNewInvitation` only by `people/practitioners.service.ts` and `people/clients.service.ts`; `changeState` and `reopenPractitioner` by no file outside `accounts/`.
 - `listPractitioners` takes an `OwnerScope`, `listActivePractitioners` a `PractitionerScope`; each answers only its listed fields. With two organisations no function here reads or changes the second organisation's rows.
 
 **Test plan:**
@@ -200,14 +200,16 @@ is as that read left it (`decisions.md`, entries [2026-12-13][j] and
 
 ## Task 7: The practitioners routes
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
 **Class:** C3 +security
 **Reviewers (declared):** tqg, pg, sc, sr
+**Cost:** class=C3+security · reviewers=tqg,pg,sc,sr · promotions=0 · waivers=0 · dispatches=11 · runtime=38m
 **Files affected:**
 - `apps/api/src/people/practitioners.service.ts`, `practitioners.routes.ts` and their tests (new)
 - `apps/api/src/app.ts` (modified: the route set mounted); `apps/api/src/app.int.test.ts` (modified: its list of registered routes)
 - `apps/api/src/http/owner-routes.int.test.ts` (modified: the "no routes" guard turned on)
 - `apps/api/test-support/source-rules.ts`, `apps/api/src/source-rules.test.ts` (modified)
+- `apps/api/src/accounts/invitation-email.ts` and its test (new: `sendInvitationEmail`, the one sender of the invitation email); `apps/api/src/accounts/account-states.service.ts` and its test (modified: `resetActiveSecondStep`); `apps/api/src/accounts/host.service.ts` (modified: sends through `sendInvitationEmail`); `apps/api/src/accounts/invitations.service.ts` (modified: the type `NewInvitation`) — added by the task's fix round, decisions entry [2026-12-14][d]
 
 **Acceptance criteria:**
 - The seven routes of `design.md` (Routes) under `/practitioners` answer as that table says, registered with `ownerRead` or `ownerChange`; the source rules fail on any other registration in `practitioners.routes.ts`.
@@ -235,7 +237,7 @@ is as that read left it (`decisions.md`, entries [2026-12-13][j] and
 
 **Acceptance criteria:**
 - `GET /clients`, `POST /clients`, `GET /clients/:clientId`, `POST /clients/:clientId/invitation` and `GET /active-practitioners` answer as `design.md` (Routes) says, each called by every caller of its kind in the access matrix (C, C, A, B, C), with nothing changed on a refusal.
-- Creating a client makes an `invited` client with its invitation and the creator as the only member in one transaction; an address with an account in either organisation is `email_unavailable`, the two cases alike; the email is sent afterwards and the answer says `emailSent`, `false` with the fake failing and the client still stored.
+- Creating a client makes an `invited` client with its invitation and the creator as the only member in one transaction; an address with an account in either organisation is `email_unavailable`, the two cases alike; the email is sent afterwards, by the one `sendInvitationEmail` of `accounts/invitation-email.ts`, and the answer says `emailSent`, `false` with the fake failing and the client still stored.
 - The client list holds exactly the clients on whose team the caller is an active member — for a practitioner and for the owner — each with only `id`, `name` and `state`. The summary holds only `name`, `state` and `team`, each team entry only `id` (the practitioner's account id), `name`, `roleLabel` and `active`, the same for a member and for the client; a practitioner whose membership has ended, the owner not on the team and a practitioner of another organisation are answered `not_found`.
 - A member resends and corrects an `invited` client's invitation, the earlier link ended, `emailSent` in the answer; on a client who is not `invited` it is `conflict`; a corrected address that has an account, in either organisation, is `email_unavailable` with nothing changed, the two answers alike; nobody else may.
 - `GET /active-practitioners` holds id, name and role label of the organisation's `active` practitioners only.
@@ -280,7 +282,7 @@ is as that read left it (`decisions.md`, entries [2026-12-13][j] and
 - `apps/api/src/audit/audit.data.ts` and its test (new)
 - `apps/api/src/people/teams.service.ts` and its test (modified: `ownerAddMember`, `ownerRemoveMember`, `overview`)
 - `apps/api/src/people/team-overview.routes.ts` and its test (new); `apps/api/src/app.ts` (modified); `apps/api/src/app.int.test.ts` (modified: its list of registered routes)
-- `apps/api/test-support/source-rules.ts`, `apps/api/src/source-rules.test.ts` (modified: `appendAuditEntry` imported only by `teams.service.ts`; the `audit_log` table of `db/schema.ts` named only by `audit/audit.data.ts`; `team-overview.routes.ts` registers only with the owner methods)
+- `apps/api/test-support/source-rules.ts`, `apps/api/src/source-rules.test.ts` (modified: `appendAuditEntry` imported only by `teams.service.ts`; the `audit_log` table of `db/schema.ts` named only by `audit/audit.data.ts`; `team-overview.routes.ts` registers only with the owner methods, by joining the rule's list of owner route files)
 
 **Acceptance criteria:**
 - `GET /team-overview` holds, for every client of the organisation, only `id` (the client's account id), `name`, `team` — each entry only `id` (the practitioner's account id), `name`, `roleLabel` and `active` — and `noActiveMember`, which is set exactly for clients with no active member — also when every member is deactivated.
