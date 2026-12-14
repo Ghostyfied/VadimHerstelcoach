@@ -4,6 +4,7 @@ import { userEvent } from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   clientListAnswer,
+  clientSummaryAnswer,
   errorOf,
   fakeApi,
   meAnswer,
@@ -102,12 +103,17 @@ describe('SignedInLayout', () => {
   );
 
   it('shows a client the top bar and no navigation rail', async () => {
-    fakeApi(sessionAnswer({ kind: 'full' }), meAnswer({ ...me, role: 'client', isOwner: false }));
+    fakeApi(
+      sessionAnswer({ kind: 'full' }),
+      meAnswer({ ...me, role: 'client', isOwner: false }),
+      clientSummaryAnswer({ name: me.name, state: 'active', team: [] }),
+    );
     renderApp('/');
 
     expect(
       await screen.findByRole('heading', { level: 1, name: t('home.greeting', { name: me.name }) }),
     ).toBeVisible();
+    await within(screen.getByRole('main')).findByText(t('home.noTeam'));
     expect(within(screen.getByRole('banner')).getByText(me.name)).toBeVisible();
     expect(railEntries()).toBeNull();
     expect(screen.queryByRole('navigation')).toBeNull();

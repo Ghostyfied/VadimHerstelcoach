@@ -4,7 +4,9 @@
 // cannot drift from the contract.
 import {
   type ClientListResponse,
+  type ClientSummaryResponse,
   clientListResponseSchema,
+  clientSummaryResponseSchema,
   type ErrorCode,
   type ErrorEnvelope,
   errorEnvelopeSchema,
@@ -112,6 +114,11 @@ export function setupConfirmAnswer(body: SetupConfirmResponse): Answer {
 /** `GET /api/clients`, parsed with `clientListResponseSchema`. */
 export function clientListAnswer(body: ClientListResponse): Answer {
   return jsonAnswer(200, clientListResponseSchema.parse(body));
+}
+
+/** `GET /api/clients/:clientId`, parsed with `clientSummaryResponseSchema`. */
+export function clientSummaryAnswer(body: ClientSummaryResponse): Answer {
+  return jsonAnswer(200, clientSummaryResponseSchema.parse(body));
 }
 
 /** A success without a body — `POST /api/auth/sign-out` answers 204, a reset request 202. */

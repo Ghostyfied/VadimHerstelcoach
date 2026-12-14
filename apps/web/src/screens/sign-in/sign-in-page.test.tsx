@@ -4,6 +4,7 @@ import { userEvent } from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   type Answer,
+  clientSummaryAnswer,
   errorOf,
   fakeApi,
   meAnswer,
@@ -92,17 +93,22 @@ describe('the sign-in screen', () => {
       signInAnswer({ next: 'home' }),
       sessionAnswer({ kind: 'full' }),
       meAnswer(client),
+      // The client's start page asks for the client's own summary.
+      clientSummaryAnswer({ name: client.name, state: 'active', team: [] }),
     );
 
     await fillAndSubmit(page);
 
     await waitFor(() => expect(page.router.state.location.pathname).toBe('/'));
-    expect(requestsTo(page.fake)).toEqual([
-      { method: 'GET', path: '/api/auth/session', body: undefined },
-      { method: 'POST', path: '/api/auth/sign-in', body: { email, password } },
-      { method: 'GET', path: '/api/auth/session', body: undefined },
-      { method: 'GET', path: '/api/me', body: undefined },
-    ]);
+    await waitFor(() =>
+      expect(requestsTo(page.fake)).toEqual([
+        { method: 'GET', path: '/api/auth/session', body: undefined },
+        { method: 'POST', path: '/api/auth/sign-in', body: { email, password } },
+        { method: 'GET', path: '/api/auth/session', body: undefined },
+        { method: 'GET', path: '/api/me', body: undefined },
+        { method: 'GET', path: `/api/clients/${client.id}`, body: undefined },
+      ]),
+    );
   });
 
   it('submits with Enter in the password field', async () => {

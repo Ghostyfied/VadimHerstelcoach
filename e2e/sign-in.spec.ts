@@ -45,7 +45,7 @@ test.describe('signing in', () => {
     await expect(page).toHaveURL('/sign-in');
   });
 
-  test('a client gives their password and reaches the signed-in page', async ({
+  test('a client gives their password and reaches the client home screen', async ({
     page,
     language,
   }) => {
@@ -58,6 +58,8 @@ test.describe('signing in', () => {
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(
       textIn(language, 'home.greeting', { name: client.name }),
     );
+    // The client home screen; nobody is on this client's team.
+    await expect(page.getByRole('main').getByText(textIn(language, 'home.noTeam'))).toBeVisible();
   });
 
   test('a wrong password shows the shared text and keeps what was typed', async ({

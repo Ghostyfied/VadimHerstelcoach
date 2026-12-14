@@ -10,6 +10,7 @@ import { userEvent } from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   type Answer,
+  clientSummaryAnswer,
   errorOf,
   fakeApi,
   invitationAcceptAnswer,
@@ -166,7 +167,17 @@ describe('the invitation page', () => {
       [sessionAnswer({ kind: 'setup' }), pendingAnswer],
       '/setup',
     ],
-    ['for a client, home', 'home', [sessionAnswer({ kind: 'full' }), meAnswer(client)], '/'],
+    // The client's start page asks for the client's own summary.
+    [
+      'for a client, home',
+      'home',
+      [
+        sessionAnswer({ kind: 'full' }),
+        meAnswer(client),
+        clientSummaryAnswer({ name: client.name, state: 'active', team: [] }),
+      ],
+      '/',
+    ],
   ] as const)(
     'sets the password on a press, asks for the session again and goes %s in place of this page',
     async (_, next, afterwards, address) => {

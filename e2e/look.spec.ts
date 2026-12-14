@@ -16,9 +16,9 @@ import {
   textIn,
 } from './fixtures.ts';
 
-// The readings of the concept that are binding on the sign-in screen and the client list
-// (`cross-phase.md`, Design, Verification ground truth); the brand colour is not among them,
-// because only its token is.
+// The readings of the concept that are binding on the sign-in screen, the client list and the
+// client home screen (`cross-phase.md`, Design, Verification ground truth); the brand colour is not
+// among them, because only its token is.
 const INK = 'rgb(28, 33, 38)';
 const WHITE = 'rgb(255, 255, 255)';
 const LINE = 'rgb(231, 233, 236)';
@@ -26,6 +26,9 @@ const LINE = 'rgb(231, 233, 236)';
 // of the 1196 pixels beside the 84-pixel rail.
 const MAIN_WIDTH = 960;
 const MAIN_X = 202;
+// A client's column at 1280 pixels wide: 40rem, in the middle of the window, with no rail beside it.
+const CLIENT_MAIN_WIDTH = 640;
+const CLIENT_MAIN_X = 320;
 // The settings' password field in a client's 40rem column, as read from the running page.
 const SETTINGS_FIELD_WIDTH = 558;
 
@@ -188,6 +191,36 @@ async function openClientList(page: Page, browser: Language, language = browser)
   const row = page.getByRole('main').getByRole('listitem');
   await expect(row.getByRole('link', { name: client.name })).toBeVisible();
   await expect(row.getByText(textIn(language, 'accountStates.active'))).toBeVisible();
+}
+
+/**
+ * A client with a practitioner on their team, signed in, on the client home screen once the team
+ * is shown: the panel then holds a list. The sign-in screen is in the browser's language, `browser`;
+ * what follows is in the account's, `language`, the browser's unless given.
+ */
+async function openClientHome(page: Page, browser: Language, language = browser): Promise<void> {
+  const organisation = await makeOrganisation({ name: 'Praktijk Browsertest' });
+  const practitioner = await makeAccount(organisation, {
+    role: 'practitioner',
+    name: 'Pim Fysio',
+    language,
+  });
+  const client = await makeAccount(organisation, {
+    role: 'client',
+    name: 'Chris Cliënt',
+    language,
+    password: PASSWORD,
+  });
+  await makeMembership(client, practitioner);
+  await page.goto('/sign-in');
+  await signIn(page, client, browser);
+  await expect(page).toHaveURL('/');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(
+    textIn(language, 'home.greeting', { name: client.name }),
+  );
+  await expect(
+    page.getByRole('main').getByRole('listitem').getByText(practitioner.name),
+  ).toBeVisible();
 }
 
 /** The sign-in screen, once the session check has answered and the form is shown. */
@@ -421,6 +454,103 @@ test.describe('the client list at 390 pixels wide', () => {
         expect(entry.y).toBe(entries[0]?.y);
         expect(entry.x + entry.width).toBeLessThanOrEqual(390);
       }
+      await expectNoSidewaysScrolling(page, 390);
+    });
+  }
+});
+
+// The client home screen has no primary button: no action of its own.
+test.describe('the look of the client home screen, at both widths', () => {
+  test.beforeEach(async ({ page, language }) => {
+    await openClientHome(page, language);
+  });
+
+  test('the text is Figtree, served by the app, 15px on a 22.5px line, in ink on a white page', async ({
+    page,
+  }) => {
+    await expectTheText(page);
+  });
+
+  test('the top bar is in the brand colour', async ({ page }) => {
+    await expectStyle(page.getByRole('banner'), { 'background-color': await brandColour(page) });
+  });
+
+  test('the secondary button, sign-out in the top bar: white with a 1px line border, ink text, weight 600, 13px, radius 9px', async ({
+    page,
+    text,
+  }) => {
+    await expectSecondaryButton(
+      page.getByRole('banner').getByRole('button', { name: text('signedIn.signOut') }),
+    );
+  });
+
+  test('the panel around the team: radius 16px, padding 18px by 20px', async ({ page }) => {
+    // The list and its heading are in one block, the panel's one child.
+    await expectPanel(page.getByRole('main').getByRole('list').locator('xpath=../..'));
+  });
+
+  test('the page heading: 22px, weight 600', async ({ page }) => {
+    await expectPageHeading(page);
+  });
+
+  test('has no primary button: its one button is sign-out, in the top bar, and none has the brand background', async ({
+    page,
+    text,
+  }) => {
+    const brand = await brandColour(page);
+    const buttons = page.getByRole('button');
+
+    await expect(buttons).toHaveText([text('signedIn.signOut')]);
+    for (const button of await buttons.all()) {
+      expect((await styleOf(button, ['background-color']))['background-color']).not.toBe(brand);
+    }
+  });
+
+  test('has no navigation rail', async ({ page }) => {
+    await expect(page.getByRole('navigation')).toHaveCount(0);
+  });
+});
+
+test.describe('the client home screen at 1280 pixels wide', () => {
+  test.skip(({ viewport }) => viewport?.width !== 1280, 'This is the desktop width.');
+
+  for (const words of bothLanguages) {
+    test(`a client’s page keeps the narrow column of a phone, in the middle of the window, for an account in ${words}`, async ({
+      page,
+      language,
+    }) => {
+      await openClientHome(page, language, words);
+      const main = await boxOf(page.getByRole('main'));
+
+      // 40rem, where a practitioner's beside the rail is 60rem.
+      expect(main.width).toBe(CLIENT_MAIN_WIDTH);
+      expect(main.x).toBe(CLIENT_MAIN_X);
+      expect(main.y).toBe((await boxOf(page.getByRole('banner'))).height);
+      await expectStyle(page.getByRole('main'), {
+        'padding-left': '20px',
+        'padding-right': '20px',
+      });
+      await expect(page.getByRole('navigation')).toHaveCount(0);
+      await expectNoSidewaysScrolling(page, 1280);
+    });
+  }
+});
+
+test.describe('the client home screen at 390 pixels wide', () => {
+  test.skip(({ viewport }) => viewport?.width !== 390, 'This is the phone width.');
+
+  for (const words of bothLanguages) {
+    test(`a client’s page takes the window’s width, right below the top bar, with nothing scrolling sideways, for an account in ${words}`, async ({
+      page,
+      language,
+    }) => {
+      await openClientHome(page, language, words);
+      const main = await boxOf(page.getByRole('main'));
+
+      expect(main.x).toBe(0);
+      expect(main.width).toBe(390);
+      expect(main.y).toBe((await boxOf(page.getByRole('banner'))).height);
+      await expect(page.getByRole('navigation')).toHaveCount(0);
       await expectNoSidewaysScrolling(page, 390);
     });
   }

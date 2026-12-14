@@ -34,7 +34,12 @@
     "signOut": "Uitloggen"
   },
   "home": {
-    "greeting": "Hallo {{name}}"
+    "greeting": "Hallo {{name}}",
+    "team": "Je behandelteam",
+    "loading": "Je behandelteam wordt geladen…",
+    "noTeam": "Er zit nog niemand in je behandelteam.",
+    "inactive": "Op dit moment niet beschikbaar",
+    "retry": "Opnieuw proberen"
   },
   "rail": {
     "label": "Hoofdmenu",
@@ -53,6 +58,11 @@
     "active": "Actief",
     "withdrawn": "Ingetrokken",
     "deactivated": "Gedeactiveerd"
+  },
+  "roleLabels": {
+    "physio": "Fysiotherapeut",
+    "strength_trainer": "Krachttrainer",
+    "technique_analyst": "Techniekanalist"
   },
   "languages": {
     "nl": "Nederlands",

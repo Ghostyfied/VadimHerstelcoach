@@ -5,11 +5,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   type Answer,
   clientListAnswer,
+  clientSummaryAnswer,
   errorOf,
   fakeApi,
   meAnswer,
   noAnswer,
   pendingAnswer,
+  requestsTo,
   sessionAnswer,
   signedOutAnswer,
 } from '../../test-support/fake-api.ts';
@@ -41,12 +43,17 @@ const answersFor: Record<'signed-out' | 'second-step' | 'setup' | 'full', Answer
   full: [sessionAnswer({ kind: 'full' }), meAnswer(person), clientListAnswer({ clients: [] })],
 };
 
-/** A full session of `who`, and the client list's answer for a practitioner who reaches it. */
+/**
+ * A full session of `who`, and the answer of the start page they reach: the client list for a
+ * practitioner, the client's own summary for a client.
+ */
 function fullSessionOf(who: Who): Answer[] {
   return [
     sessionAnswer({ kind: 'full' }),
     meAnswer(people[who]),
-    clientListAnswer({ clients: [] }),
+    who === 'client'
+      ? clientSummaryAnswer({ name: people.client.name, state: 'active', team: [] })
+      : clientListAnswer({ clients: [] }),
   ];
 }
 
@@ -154,7 +161,7 @@ describe('the guards', () => {
 });
 
 describe('the guards by role', () => {
-  it('show a client the start page at /, with no client list', async () => {
+  it('show a client the client home screen at /, with no client list', async () => {
     const fake = fakeApi(...fullSessionOf('client'));
 
     const { router, t } = renderApp('/');
@@ -165,8 +172,13 @@ describe('the guards by role', () => {
         name: t('home.greeting', { name: people.client.name }),
       }),
     ).toBeVisible();
+    expect(await screen.findByText(t('home.noTeam'))).toBeVisible();
     expect(router.state.location.pathname).toBe('/');
-    expect(fake).toHaveBeenCalledTimes(2);
+    expect(requestsTo(fake).map(({ path }) => path)).toEqual([
+      '/api/auth/session',
+      '/api/me',
+      `/api/clients/${people.client.id}`,
+    ]);
   });
 
   it.each([

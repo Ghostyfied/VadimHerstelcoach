@@ -107,6 +107,8 @@ test.describe('an invitation', () => {
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(
       textIn(language, 'home.greeting', { name: account.name }),
     );
+    // The client home screen; nobody is on this client's team.
+    await expect(page.getByRole('main').getByText(textIn(language, 'home.noTeam'))).toBeVisible();
   });
 
   test('a used invitation shows the text for an invalid link and the way to sign in', async ({

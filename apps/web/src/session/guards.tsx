@@ -1,7 +1,7 @@
 import type { MeResponse } from '@herstelcoach/shared';
-import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Navigate, Outlet } from 'react-router';
+import { ClientHomePage } from '../screens/client-home/client-home-page.tsx';
 import { Button } from '../ui/button.tsx';
 import { ErrorNotice } from '../ui/error-notice.tsx';
 import { type SessionState, useMe, useSession } from './session-provider.tsx';
@@ -67,8 +67,8 @@ export function RequireRole({ audience }: { audience: Audience }) {
   return isFor(audience, me) ? <Outlet /> : <Navigate to={addressFor('full')} replace />;
 }
 
-/** The start page of a full session: a practitioner is sent on to the client list, a client sees `clientPage`. */
-export function StartPage({ clientPage }: { clientPage: ReactNode }) {
+/** The start page of a full session: a practitioner is sent on to the client list, a client sees their home screen. */
+export function StartPage() {
   const me = useMe();
-  return isFor('practitioner', me) ? <Navigate to="/clients" replace /> : clientPage;
+  return isFor('practitioner', me) ? <Navigate to="/clients" replace /> : <ClientHomePage />;
 }

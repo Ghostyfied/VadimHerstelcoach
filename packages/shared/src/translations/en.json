@@ -34,7 +34,12 @@
     "signOut": "Sign out"
   },
   "home": {
-    "greeting": "Hello {{name}}"
+    "greeting": "Hello {{name}}",
+    "team": "Your treatment team",
+    "loading": "Loading your treatment team…",
+    "noTeam": "There is no one on your treatment team yet.",
+    "inactive": "Currently unavailable",
+    "retry": "Try again"
   },
   "rail": {
     "label": "Main menu",
@@ -53,6 +58,11 @@
     "active": "Active",
     "withdrawn": "Withdrawn",
     "deactivated": "Deactivated"
+  },
+  "roleLabels": {
+    "physio": "Physiotherapist",
+    "strength_trainer": "Strength trainer",
+    "technique_analyst": "Technique analyst"
   },
   "languages": {
     "nl": "Dutch",
