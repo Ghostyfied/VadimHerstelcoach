@@ -12,8 +12,9 @@ import styles from './signed-in-layout.module.css';
 
 /**
  * The frame of the signed-in screens: the top bar with the person's name, settings and sign-out,
- * and for a practitioner the navigation rail beside the page. The language is the account's, so
- * there is no language switch here.
+ * and for a practitioner the navigation rail beside the page, whose column is then the wide one
+ * of a screen at a desk; a client's keeps the narrow one of a phone. The language is the
+ * account's, so there is no language switch here.
  */
 export function SignedInLayout() {
   const { t } = useTranslation();
@@ -35,6 +36,8 @@ export function SignedInLayout() {
     await refresh();
   }
 
+  const practitioner = state.status === 'full' && isFor('practitioner', state.me);
+
   return (
     <div className={styles.frame}>
       <TopBar title={t('app.title')}>
@@ -51,10 +54,8 @@ export function SignedInLayout() {
         )}
       </TopBar>
       <div className={styles.body}>
-        {state.status === 'full' && isFor('practitioner', state.me) && (
-          <NavigationRail isOwner={isFor('owner', state.me)} />
-        )}
-        <main className={styles.content}>
+        {practitioner && <NavigationRail isOwner={isFor('owner', state.me)} />}
+        <main className={practitioner ? `${styles.content} ${styles.wide}` : styles.content}>
           {failure !== null && <ErrorNotice code={failure} />}
           <Outlet />
         </main>

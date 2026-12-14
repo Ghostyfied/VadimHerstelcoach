@@ -1,5 +1,4 @@
 import {
-  type Account,
   makeAccount,
   makeMembership,
   makeOrganisation,
@@ -22,6 +21,10 @@ import {
 const INK = 'rgb(28, 33, 38)';
 const WHITE = 'rgb(255, 255, 255)';
 const LINE = 'rgb(231, 233, 236)';
+// A practitioner's column at 1280 pixels wide, as read from the running page: 60rem, in the middle
+// of the 1196 pixels beside the 84-pixel rail.
+const MAIN_WIDTH = 960;
+const MAIN_X = 202;
 
 type Style = Record<string, string>;
 
@@ -138,11 +141,15 @@ async function boxOf(
   return box;
 }
 
+/** The two languages of the interface: the rail's words differ in length between them. */
+const bothLanguages = ['en', 'nl'] as const;
+
 /**
  * An owner with one client on their team, signed in through both steps, on the client list: the
- * rail then holds every entry, and the panel a row.
+ * rail then holds every entry, and the panel a row. The two sign-in screens are in the browser's
+ * language, `browser`; what follows is in the account's, `language`, the browser's unless given.
  */
-async function openClientList(page: Page, language: Language): Promise<{ client: Account }> {
+async function openClientList(page: Page, browser: Language, language = browser): Promise<void> {
   const organisation = await makeOrganisation({ name: 'Praktijk Browsertest' });
   const owner = await makeAccount(organisation, {
     role: 'practitioner',
@@ -159,8 +166,8 @@ async function openClientList(page: Page, language: Language): Promise<{ client:
   });
   await makeMembership(client, owner);
   await page.goto('/sign-in');
-  await signIn(page, owner, language);
-  await giveCode(page, language);
+  await signIn(page, owner, browser);
+  await giveCode(page, browser);
   await expect(page).toHaveURL('/clients');
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(
     textIn(language, 'clients.heading'),
@@ -168,7 +175,6 @@ async function openClientList(page: Page, language: Language): Promise<{ client:
   const row = page.getByRole('main').getByRole('listitem');
   await expect(row.getByRole('link', { name: client.name })).toBeVisible();
   await expect(row.getByText(textIn(language, 'accountStates.active'))).toBeVisible();
-  return { client };
 }
 
 /** The sign-in screen, once the session check has answered and the form is shown. */
@@ -295,68 +301,81 @@ test.describe('the look of the client list, at both widths', () => {
 test.describe('the client list at 1280 pixels wide', () => {
   test.skip(({ viewport }) => viewport?.width !== 1280, 'This is the desktop width.');
 
-  test.beforeEach(async ({ page, language }) => {
+  test('the top bar is 60px tall', async ({ page, language }) => {
     await openClientList(page, language);
-  });
 
-  test('the top bar is 60px tall', async ({ page }) => {
     await expectStyle(page.getByRole('banner'), { height: '60px' });
   });
 
-  test('the rail is 84px wide down the left side, below the top bar, with the page’s content to its right', async ({
+  for (const words of bothLanguages) {
+    test(`the rail is 84px wide down the left side, below the top bar, with the page’s content to its right, for an account in ${words}`, async ({
+      page,
+      language,
+    }) => {
+      await openClientList(page, language, words);
+      const rail = page.getByRole('navigation', { name: textIn(words, 'rail.label') });
+      const bar = await boxOf(page.getByRole('banner'));
+      const box = await boxOf(rail);
+      const main = await boxOf(page.getByRole('main'));
+
+      expect(box.x).toBe(0);
+      expect(box.width).toBe(84);
+      expect(box.y).toBe(bar.y + bar.height);
+      expect(box.y + box.height).toBe(800);
+      expect(main.y).toBe(box.y);
+      // Each entry keeps inside the rail: a long word breaks where its text allows.
+      const entries = await rail.getByRole('link').all();
+      expect(entries).toHaveLength(3);
+      for (const entry of entries) {
+        const each = await boxOf(entry);
+        expect(each.x).toBeGreaterThanOrEqual(box.x);
+        expect(each.x + each.width).toBeLessThanOrEqual(box.x + box.width);
+      }
+    });
+  }
+
+  test('a practitioner’s page has the wide column of a screen at a desk, in the middle of the room beside the rail', async ({
     page,
-    text,
+    language,
   }) => {
-    const rail = page.getByRole('navigation', { name: text('rail.label') });
-    const bar = await boxOf(page.getByRole('banner'));
-    const box = await boxOf(rail);
+    await openClientList(page, language);
     const main = await boxOf(page.getByRole('main'));
 
-    expect(box.x).toBe(0);
-    expect(box.width).toBe(84);
-    expect(box.y).toBe(bar.y + bar.height);
-    expect(box.y + box.height).toBe(800);
-    expect(main.x).toBeGreaterThanOrEqual(84);
-    expect(main.y).toBe(box.y);
-    // Each entry keeps inside the rail: a long word breaks where its text allows.
-    for (const entry of await rail.getByRole('link').all()) {
-      const each = await boxOf(entry);
-      expect(each.x).toBeGreaterThanOrEqual(box.x);
-      expect(each.x + each.width).toBeLessThanOrEqual(box.x + box.width);
-    }
-    expect(await rail.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+    // 60rem, where the client's column and the old one are 40rem (640px).
+    expect(main.width).toBe(MAIN_WIDTH);
+    expect(main.x).toBe(MAIN_X);
+    await expectStyle(page.getByRole('main'), { 'padding-left': '20px', 'padding-right': '20px' });
   });
 });
 
 test.describe('the client list at 390 pixels wide', () => {
   test.skip(({ viewport }) => viewport?.width !== 390, 'This is the phone width.');
 
-  test.beforeEach(async ({ page, language }) => {
-    await openClientList(page, language);
-  });
+  for (const words of bothLanguages) {
+    test(`the rail is a bar across the top of the content, below the top bar, with its entries in a row and nothing scrolling sideways, for an account in ${words}`, async ({
+      page,
+      language,
+    }) => {
+      await openClientList(page, language, words);
+      const rail = page.getByRole('navigation', { name: textIn(words, 'rail.label') });
+      const bar = await boxOf(page.getByRole('banner'));
+      const box = await boxOf(rail);
+      const main = await boxOf(page.getByRole('main'));
 
-  test('the rail is a bar across the top of the content, below the top bar, with its entries in a row', async ({
-    page,
-    text,
-  }) => {
-    const rail = page.getByRole('navigation', { name: text('rail.label') });
-    const bar = await boxOf(page.getByRole('banner'));
-    const box = await boxOf(rail);
-    const main = await boxOf(page.getByRole('main'));
-
-    expect(box.x).toBe(0);
-    expect(box.width).toBe(390);
-    expect(box.y).toBe(bar.y + bar.height);
-    expect(main.y).toBeGreaterThanOrEqual(box.y + box.height);
-    const entries = await Promise.all((await rail.getByRole('link').all()).map(boxOf));
-    expect(entries).toHaveLength(3);
-    for (const entry of entries) {
-      expect(entry.y).toBe(entries[0]?.y);
-      expect(entry.x + entry.width).toBeLessThanOrEqual(390);
-    }
-  });
-
-  test('fits without sideways scrolling', async ({ page }) => {
-    await expectNoSidewaysScrolling(page, 390);
-  });
+      expect(box.x).toBe(0);
+      expect(box.width).toBe(390);
+      expect(box.y).toBe(bar.y + bar.height);
+      expect(main.y).toBeGreaterThanOrEqual(box.y + box.height);
+      // The page's column is the window's here, whoever is signed in.
+      expect(main.x).toBe(0);
+      expect(main.width).toBe(390);
+      const entries = await Promise.all((await rail.getByRole('link').all()).map(boxOf));
+      expect(entries).toHaveLength(3);
+      for (const entry of entries) {
+        expect(entry.y).toBe(entries[0]?.y);
+        expect(entry.x + entry.width).toBeLessThanOrEqual(390);
+      }
+      await expectNoSidewaysScrolling(page, 390);
+    });
+  }
 });

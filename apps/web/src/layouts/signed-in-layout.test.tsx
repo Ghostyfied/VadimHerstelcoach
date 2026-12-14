@@ -15,6 +15,7 @@ import {
   signedOutAnswer,
 } from '../../test-support/fake-api.ts';
 import { renderApp } from '../../test-support/render-app.tsx';
+import styles from './signed-in-layout.module.css';
 
 const me: MeResponse = {
   id: '3c5e0a7d-2b1f-4e8a-9d6c-7f0b1a2c3d4e',
@@ -110,6 +111,22 @@ describe('SignedInLayout', () => {
     expect(within(screen.getByRole('banner')).getByText(me.name)).toBeVisible();
     expect(railEntries()).toBeNull();
     expect(screen.queryByRole('navigation')).toBeNull();
+  });
+
+  it.each([
+    ['a practitioner’s page the wide column, for a screen at a desk', 'practitioner', true],
+    ['a client’s page the narrow column, for a phone', 'client', false],
+  ] as const)('gives %s', async (_, role, wide) => {
+    fakeApi(sessionAnswer({ kind: 'full' }), meAnswer({ ...me, role, isOwner: false }));
+    renderApp('/settings');
+
+    await screen.findByRole('heading', { level: 1, name: t('settings.heading') });
+    expect(
+      screen
+        .getByRole('main')
+        .className.split(' ')
+        .includes(styles.wide ?? 'no class'),
+    ).toBe(wide);
   });
 
   it('shows no navigation rail while the session is being checked', () => {

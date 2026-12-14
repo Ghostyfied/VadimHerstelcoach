@@ -3,7 +3,6 @@ import { render, screen, within } from '@testing-library/react';
 import { I18nextProvider } from 'react-i18next';
 import { MemoryRouter } from 'react-router';
 import { describe, expect, it } from 'vitest';
-import styles from './navigation-rail.module.css';
 import { NavigationRail } from './navigation-rail.tsx';
 
 function renderRail({ isOwner, at = '/clients' }: { isOwner: boolean; at?: string }) {
@@ -30,7 +29,6 @@ describe('NavigationRail', () => {
     const { rail, t } = renderRail({ isOwner: false });
 
     expect(entriesOf(rail)).toEqual([[t('rail.clients'), '/clients']]);
-    expect(rail).toHaveClass(styles.rail ?? '');
   });
 
   it('holds, for the owner, the client list, the practitioners and the team overview', () => {

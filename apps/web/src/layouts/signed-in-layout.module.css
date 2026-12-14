@@ -19,6 +19,11 @@
   padding: 24px 20px;
 }
 
+/* A practitioner's pages are built for a screen at a desk: lists and tables get more room. */
+.wide {
+  max-width: 60rem;
+}
+
 /* At a phone's width the rail is a bar across the top of the content. */
 @media (max-width: 860px) {
   .body {

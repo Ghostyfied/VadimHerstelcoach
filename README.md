@@ -181,7 +181,7 @@ pnpm e2e
   first run, the Playwright project `first-run`. It runs the setup command (see
   [Make the practice and its owner](#make-the-practice-and-its-owner)) against
   the browser-test database, with settings of its own and not your `.env`, and
-  follows the owner from the invitation email to the signed-in page. When it
+  follows the owner from the invitation email to the client list. When it
   fails, the other browser tests do not run. Running the tests at one screen
   width only, with `pnpm e2e --project desktop` or `pnpm e2e --project phone`,
   still runs it first.
