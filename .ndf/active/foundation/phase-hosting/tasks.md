@@ -91,9 +91,10 @@ Built in the session on the owner's computer, which runs Docker Desktop (`decisi
 
 ## Task 2: A stop closes the connections still open after 20 seconds
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
 **Class:** C2
 **Reviewers (declared):** tqg, pg
+**Cost:** class=C2+security · reviewers=tqg,pg,sr · promotions=1 · waivers=0 · dispatches=7 · runtime=14m
 **Files affected:**
 - `apps/api/src/server.ts`, `apps/api/src/server.int.test.ts` (modified)
 - `apps/api/test-support/test-server.entry.ts` (modified)
@@ -323,7 +324,7 @@ Built in the session on the owner's computer, which runs Docker Desktop (`decisi
 - The restore section says to restore only a backup the owner made and kept, that a restore brings back data removed after the backup, and gives the steps of `design.md` (Restore) with a new `DB_VOLUME`.
 - The backup section writes the daily job's output to a log file and gives the command that shows the newest backup's date, to be looked at weekly; it says not to remove the `caddy-data` volume.
 - The sections on the setup command and on `owner-recovery` say what the commands' exit statuses mean — status 1 after `setup` can mean "made, email not sent", after which `owner-recovery` sends a new invitation — and that a recovery of an active owner resets their second step, ends their sessions, clears their failed attempts and refuses a corrected address (`open-questions.md`, "What the hosting phase must settle for the server process", the `[foundation/sign-in][task-18]` bullet).
-- The section on installing a new version says what a stop does: the server is given 30 seconds, and an email still queued when it is killed — a password reset or a second-step setup link — is not sent, so the person asks again, for a reset after 5 minutes. It gives the way out of a stop that hangs, at the price of the emails still queued: the stop sent a second time, which the `[foundation/sign-in][task-9]` bullet there and `decisions.md`, entry [2026-12-11][l], name, and `docker compose kill server`, which this task adds as the way that works whatever a second signal does in a container.
+- The section on installing a new version says what a stop does: the server is given 30 seconds; 20 seconds in, it closes every connection still open, and a request it is still answering then fails for the person who sent it, who tries again, and can leave one error line in the server's log; and an email still queued when it is killed — a password reset or a second-step setup link — is not sent, so the person asks again, for a reset after 5 minutes. It gives the way out of a stop that hangs, at the price of the emails still queued: the stop sent a second time, which the `[foundation/sign-in][task-9]` bullet there and `decisions.md`, entry [2026-12-11][l], name, and `docker compose kill server`, which this task adds as the way that works whatever a second signal does in a container.
 - Each command that can run against the local stack is run once, as written, in the container check.
   - Verification: real-system exercise — the container check, steps 6, 8 and 9 (`design.md`, Verification ground truth), in Task 10.
 
