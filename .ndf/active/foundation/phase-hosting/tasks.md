@@ -66,9 +66,10 @@ Built in the session on the owner's computer, which runs Docker Desktop (`decisi
 
 ## Task 1: Passwords from files, and production refuses the example's placeholders
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
 **Class:** C3 +security
 **Reviewers (declared):** tqg, pg, sc, sr
+**Cost:** class=C3+security · reviewers=tqg,pg,sc,sr · promotions=0 · waivers=0 · dispatches=6 · runtime=12m
 **Files affected:**
 - `apps/api/src/config.ts`, `apps/api/src/config.test.ts` (modified)
 - `apps/api/src/cli/migrate.ts`, `apps/api/src/cli/migrate.test.ts` (modified)
