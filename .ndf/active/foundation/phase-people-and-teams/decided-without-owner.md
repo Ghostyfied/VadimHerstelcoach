@@ -195,6 +195,30 @@ that builds the page it measures.
 
 **To change it later.** Nothing to undo. Formal record: `decisions.md`, entry [2026-12-14][i].
 
+### 8. Task 12 — words on the client's home screen, and one piece of shared code (2026-12-14)
+
+**Where the workflow would have stopped.** The plan reviewer graded two wording choices on the
+client's home screen medium because no record covers them; wording the client reads is the
+owner's. The simplicity reviewer named a disagreement between tidying shared code now and keeping
+to the task's list of files, which the workflow hands to the owner.
+
+**Chosen.**
+1. *A team member whose account is not active* is shown to the client as "Op dit moment niet
+   beschikbaar" / "Currently unavailable" — not "inactief" or "gedeactiveerd". A client needs to
+   know the person cannot be reached, not what happened to a colleague's account. (Practitioners
+   will see the real state on their own screens.)
+2. *The three role names in Dutch:* Fysiotherapeut (the concept's word), Krachttrainer,
+   Techniekanalist. English: Physiotherapist, Strength trainer, Technique analyst.
+3. *Other words on the screen:* "Je behandelteam", "Er zit nog niemand in je behandelteam.",
+   "Je behandelteam wordt geladen…", "Opnieuw proberen".
+4. *Shared code:* the code with which a page fetches its data when it opens is now identical in
+   two pages, and three more pages need it. It becomes one shared piece as the first step of
+   Task 13 (both reviewers recommended that moment), not inside Task 12.
+
+**To change it later.** The words are in `packages/shared/src/translations/nl.json` and `en.json`
+(keys `home.*` and `roleLabels.*`); changing one is a one-line edit. Formal record:
+`decisions.md`, entry [2026-12-14][j].
+
 ### Smaller choices in Tasks 13 and 15's plan (2026-12-14)
 
 Two criteria were added to tasks not yet built, following from entries 2 and 4 above and the
