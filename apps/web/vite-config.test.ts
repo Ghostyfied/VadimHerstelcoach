@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { webConfig } from './vite.config.ts';
+import { webManifest } from './web-manifest.ts';
 
 const apiTarget = (proxy: unknown) => {
   const entry = (proxy as Record<string, unknown> | undefined)?.['/api'];
@@ -20,6 +21,16 @@ function refusalOf(env: Record<string, string | undefined>): Error {
 }
 
 describe('the web app build and server settings', () => {
+  it('has the web manifest plugin among its plugins', () => {
+    const names = (webConfig({}).plugins ?? [])
+      .flat()
+      .map((plugin) =>
+        plugin !== null && typeof plugin === 'object' && 'name' in plugin ? plugin.name : undefined,
+      );
+
+    expect(names).toContain(webManifest().name);
+  });
+
   it('puts no asset inline in the build', () => {
     expect(webConfig({}).build?.assetsInlineLimit).toBe(0);
   });

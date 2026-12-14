@@ -1,5 +1,6 @@
 import react from '@vitejs/plugin-react';
 import { defineConfig, type UserConfig } from 'vite';
+import { webManifest } from './web-manifest.ts';
 
 /** The server's port, which the server itself reads from `PORT` too. */
 function apiPort(value: string | undefined): number {
@@ -16,7 +17,7 @@ function apiPort(value: string | undefined): number {
 export function webConfig(env: Record<string, string | undefined>): UserConfig {
   const proxy = { '/api': { target: `http://127.0.0.1:${apiPort(env.PORT)}` } };
   return {
-    plugins: [react()],
+    plugins: [react(), webManifest()],
     build: { assetsInlineLimit: 0 },
     server: { proxy, strictPort: true },
     preview: {

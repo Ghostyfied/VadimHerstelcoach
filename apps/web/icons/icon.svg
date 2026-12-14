@@ -1,0 +1,5 @@
+<!-- biome-ignore lint/a11y/noSvgWithoutTitle: the source the PNG icons are drawn from, never placed in a page. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" fill="#0f5f66"/>
+  <path d="M144 112h80v112h64V112h80v288h-80V288h-64v112h-80z" fill="#ffffff"/>
+</svg>
