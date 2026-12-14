@@ -14,6 +14,7 @@ import {
   type Account,
   type AccountOptions,
   makeAccount,
+  makeSession,
   type Organisation,
   twoOrganisations,
 } from '../../test-support/factories.ts';
@@ -21,6 +22,7 @@ import { actorOf, signInAs } from '../../test-support/sign-in.ts';
 import type { Actor } from '../access/actor.ts';
 import {
   authorise,
+  type ClientScope,
   type ClientTeamScope,
   type OwnerScope,
   type OwnerTeamTarget,
@@ -33,6 +35,7 @@ import {
   activateInvitedAccount,
   changeState,
   clearSecondStep,
+  clientSummaryFields,
   confirmSecondStep,
   findOwner,
   insertInvitedAccount,
@@ -1170,6 +1173,84 @@ describe('lockClient', () => {
 
     expect(locked.clientId).toBe(client.id);
     expect(answers).toEqual([another.id]);
+  });
+});
+
+describe('clientSummaryFields', () => {
+  it("gives a member's ClientScope and the client's own the client's name and state, and nothing else", async () => {
+    const { first, client, member } = await clientScene();
+    // The client themself, signed in: what a session of theirs would give.
+    const self = actorOf({
+      account: client,
+      session: await makeSession(client, { expiresAt: new Date(now.getTime() + 60_000) }),
+      cookie: '',
+    });
+
+    const found = await inOrganisation(first, async (ctx) => [
+      await clientSummaryFields(ctx, await authorise.client(ctx, member, client.id)),
+      await clientSummaryFields(ctx, await authorise.client(ctx, self, client.id)),
+    ]);
+
+    expect(found).toEqual([
+      { name: 'Robin Proef', state: 'active' },
+      { name: 'Robin Proef', state: 'active' },
+    ]);
+  });
+
+  it.each(['invited', 'withdrawn', 'deactivated'] as const)(
+    'gives the state of a client who is %s',
+    async (state) => {
+      const { first, client, member } = await clientScene();
+      await workerOwnerPool().query('update accounts set state = $1 where id = $2', [
+        state,
+        client.id,
+      ]);
+
+      const found = await inOrganisation(first, async (ctx) =>
+        clientSummaryFields(ctx, await authorise.client(ctx, member, client.id)),
+      );
+
+      expect(found).toEqual({ name: 'Robin Proef', state });
+    },
+  );
+
+  it("gives nothing for a ClientScope of the second organisation's client, used in the first, and changes nothing there", async () => {
+    const { first, second } = await clientScene();
+    const otherClient = await makeAccount(second, { role: 'client' });
+    const otherMember = actorOf(
+      await signInAs(second, 'practitioner', { clock, memberOf: otherClient }),
+    );
+    const otherScope = await inOrganisation(second, (ctx) =>
+      authorise.client(ctx, otherMember, otherClient.id),
+    );
+    const before = await ownerRows('accounts', second);
+
+    const found = await inOrganisation(first, (ctx) => clientSummaryFields(ctx, otherScope));
+
+    expect(found).toBeNull();
+    expect(await ownerRows('accounts', second)).toEqual(before);
+  });
+
+  it('refuses, before any query, a copy of a ClientScope, an object with its fields, and a scope of another class', async () => {
+    const { first, client, member, owner, teamScope } = await clientScene();
+    const clientScope = await inOrganisation(first, (ctx) =>
+      authorise.client(ctx, member, client.id),
+    );
+    const scopes: unknown[] = [
+      { ...clientScope },
+      { clientId: client.id, viewer: 'team' },
+      teamScope,
+      authorise.practitioner(member),
+      authorise.owner(owner),
+    ];
+
+    const refusals = await Promise.all(
+      scopes.map((scope) =>
+        refusedBeforeAnyQueryWith(first, (ctx) => clientSummaryFields(ctx, scope as ClientScope)),
+      ),
+    );
+
+    expect(refusals).toEqual(Array(5).fill('Not a client scope.'));
   });
 });
 

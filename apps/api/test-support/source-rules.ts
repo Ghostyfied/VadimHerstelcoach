@@ -153,6 +153,10 @@ export const mayImportOfAccountsData = [
   'ListedPractitioner',
   'ActivePractitioner',
 ];
+// A client's team is written through the data file of team members, which the team service imports,
+// and the clients service, for the first member of the client it has just created.
+export const teamMembersDataFile = 'people/team-members.data.ts';
+export const mayImportTeamMembersData = ['people/teams.service.ts', 'people/clients.service.ts'];
 // The membership check is asked by authorise alone, and written in the file that holds it.
 export const mayNameIsActiveMember = ['access/authorise.ts', 'access/membership.data.ts'];
 // The owner checks are named where they are made, the route helper that puts them before an owner
@@ -383,6 +387,7 @@ function violationsIn(file: SourceFile, errorClasses: readonly string[]): Source
     checkWords(file.text, ownerMarkPattern, path, mayReadTheOwnerMark, 20, report);
     checkWords(file.text, lockClientPattern, path, mayNameLockClient, 21, report);
     checkBareIdAccountFunctions(file.text, path, imports, report);
+    checkImportedOnlyBy(path, imports, teamMembersDataFile, mayImportTeamMembersData, 24, report);
     checkDatabaseLibraries(file.text, path, imports, report);
     if (isUnder(path, ownerRouteFiles)) {
       checkWords(file.text, otherRegistrationPattern, path, [], 23, report);
@@ -533,6 +538,28 @@ function checkBareIdAccountFunctions(
         index,
         `takes ${taken.join(', ')} of ${specifier}, past the check on a bare account id`,
       );
+    }
+  }
+}
+
+/**
+ * Rule 24: the file `target`, imported or passed on — by a name, as a type or whole — by a file
+ * that is not one of `mayImport`.
+ */
+function checkImportedOnlyBy(
+  path: string,
+  imports: readonly Import[],
+  target: string,
+  mayImport: readonly string[],
+  rule: number,
+  report: Report,
+): void {
+  if (isUnder(path, mayImport)) {
+    return;
+  }
+  for (const { index, specifier, resolved } of imports) {
+    if (landsOn(resolved, target)) {
+      report(rule, index, `imports ${specifier}, which only ${mayImport.join(' and ')} import`);
     }
   }
 }

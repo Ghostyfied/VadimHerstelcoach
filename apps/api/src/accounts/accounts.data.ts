@@ -2,8 +2,10 @@ import type { RoleLabel } from '@herstelcoach/shared';
 import { and, asc, eq, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
 import { isAccountId } from '../access/access.rules.ts';
 import {
+  type ClientScope,
   type ClientTeamScope,
   checkTeamTarget,
+  isClientScope,
   isOwnerScope,
   isPractitionerScope,
   type OwnerScope,
@@ -225,6 +227,25 @@ export async function listActivePractitioners(
     .where(and(isPractitioner, eq(accounts.state, 'active')))
     .orderBy(asc(accounts.name), asc(accounts.id));
   return rows.map(({ roleLabel, ...row }) => ({ ...row, roleLabel: labelOf(roleLabel) }));
+}
+
+/**
+ * The name and state of the client the scope names, for the client's summary; null when the
+ * context cannot read that client. A value that is not a real `ClientScope` is refused with a plain
+ * error before any query.
+ */
+export async function clientSummaryFields(
+  ctx: OrganisationContext,
+  scope: ClientScope,
+): Promise<{ name: string; state: AccountRow['state'] } | null> {
+  if (!isClientScope(scope)) {
+    throw new Error('Not a client scope.');
+  }
+  const [row] = await ctx.tx
+    .select({ name: accounts.name, state: accounts.state })
+    .from(accounts)
+    .where(and(eq(accounts.id, scope.clientId), eq(accounts.role, 'client')));
+  return row ?? null;
 }
 
 /**

@@ -19,6 +19,7 @@ import {
   mayCastToAppPool,
   mayHoldOrganisationSetting,
   mayImportOfAccountsData,
+  mayImportTeamMembersData,
   mayMakeAScope,
   mayNameCheckWithinSlot,
   mayNameHostOrganisationSource,
@@ -41,6 +42,7 @@ import {
   type SourceFile,
   scopeClasses,
   scopeFile,
+  teamMembersDataFile,
 } from '../test-support/source-rules.ts';
 import { defineRoutes } from './http/routes.ts';
 
@@ -182,6 +184,7 @@ describe('the source rules, on the files under apps/api/src', () => {
     ...bareIdAccountFunctions.map(({ file: path }) => path),
     accountsDataFile,
     ...ownerRouteFiles,
+    teamMembersDataFile,
   ];
 
   it.each(pathsNamed)('reads %s, which a rule names', (path) => {
@@ -203,6 +206,7 @@ describe('the source rules, on the files under apps/api/src', () => {
     [passwordsFile, 'checkWithinSlot'],
     ['access/membership.data.ts', 'isActiveMember'],
     ['accounts/accounts.data.ts', 'lockClient'],
+    [teamMembersDataFile, 'addFirstMember'],
     ...bareIdAccountFunctions.map(({ file: path, name }) => [path, name]),
   ])('finds %s exporting %s, which its rule is about', (path, name) => {
     const text = files.find((source) => source.path === `apps/api/src/${path}`)?.text ?? '';
@@ -2008,6 +2012,77 @@ describe("findSourceViolations, on how the owner's route files register a route 
     ].join('\n');
 
     expect(rulesBroken(file('people/practitioners.routes.ts', text))).toEqual([]);
+  });
+});
+
+describe("findSourceViolations, on who writes a client's team (rule 24)", () => {
+  it('lets people/teams.service.ts and people/clients.service.ts import people/team-members.data.ts, and no other file', () => {
+    expect(teamMembersDataFile).toBe('people/team-members.data.ts');
+    expect(mayImportTeamMembersData).toEqual([
+      'people/teams.service.ts',
+      'people/clients.service.ts',
+    ]);
+  });
+
+  const imports = [
+    ['imported', "import { addFirstMember } from './team-members.data.ts';"],
+    [
+      'imported under another name',
+      "import { addFirstMember as firstMember } from './team-members.data.ts';",
+    ],
+    [
+      'imported beside others, over several lines',
+      "import {\n  addFirstMember,\n  type Thing,\n} from './team-members.data.ts';",
+    ],
+    ['imported as a type', "import type { Thing } from './team-members.data.ts';"],
+    ['imported without its extension', "import { addFirstMember } from './team-members.data';"],
+    ['taken as a namespace', "import * as members from './team-members.data.ts';"],
+    ['passed on', "export { addFirstMember } from './team-members.data.ts';"],
+    ['passed on as a whole', "export * from './team-members.data.ts';"],
+    [
+      'imported by the name of the api package',
+      "import { addFirstMember } from '@herstelcoach/api/src/people/team-members.data.ts';",
+    ],
+  ] as const;
+
+  it.each(imports)('reports it %s by another file of people', (_how, text) => {
+    for (const path of [
+      'people/practitioners.service.ts',
+      'people/clients.routes.ts',
+      'people/team-overview.routes.ts',
+      'people/teams.rules.ts',
+    ]) {
+      expect(rulesBroken(file(path, text)), path).toEqual([24]);
+    }
+  });
+
+  it.each(imports)('reports it %s by a file outside people', (_how, text) => {
+    const source = text.replace("'./team-members", "'./people/team-members");
+
+    expect(rulesBroken(file('app.ts', source)), source).toEqual([24]);
+  });
+
+  it.each(imports)('reports nothing for it %s by the two services', (_how, text) => {
+    for (const path of mayImportTeamMembersData) {
+      expect(rulesBroken(file(path, text)), path).toEqual([]);
+    }
+  });
+
+  it.each(imports)('reports nothing for it %s by a test file', (_how, text) => {
+    for (const path of ['people/clients.routes.int.test.ts', 'people/team-members.data.test.ts']) {
+      expect(rulesBroken(file(path, text)), path).toEqual([]);
+    }
+  });
+
+  it('reports nothing for another file of people, a longer name, or the path written in a text', () => {
+    const text = [
+      "import { canRemove } from './teams.rules.ts';",
+      "import { thing } from './team-members.data.extra.ts';",
+      "import { other } from './team-members.ts';",
+      "const path = 'people/team-members.data.ts';",
+    ].join('\n');
+
+    expect(rulesBroken(file('people/clients.routes.ts', text))).toEqual([]);
   });
 });
 
