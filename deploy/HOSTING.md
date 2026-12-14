@@ -811,6 +811,12 @@ Show the key and copy it into your password manager:
 sudo cat /etc/herstelcoach/secrets/second_step_key
 ```
 
+When it is in your password manager, wipe it from the screen:
+
+```sh
+clear
+```
+
 Show its name, and copy the value after `=` beside it:
 
 ```sh
@@ -883,12 +889,24 @@ On a new host, put the backup passphrase back first. The command asks for it
 and does not show what you type; paste it from your password manager:
 
 ```sh
-sudo bash -c 'umask 077 && read -r -s -p "Backup passphrase: " p && echo && printf "%s\n" "$p" > /root/herstelcoach-backup-passphrase'
+sudo bash -c 'umask 077 && set -C && read -r -s -p "Backup passphrase: " p && echo && printf "%s\n" "$p" > /root/herstelcoach-backup-passphrase'
 ```
 
-Decrypt the copy straight into the backup folder, which only its owner can
-open. The command ends by printing `DECRYPTED-OK`, and only when the copy
-decrypted whole and unchanged:
+First look whether the backup folder still holds the backup this copy was
+made from, under the same name without `.gpg`:
+
+```sh
+sudo ls /var/backups/herstelcoach
+```
+
+**If `herstelcoach-<STAMP>.dump` is in that list, do not decrypt anything:**
+the original is still there. Delete the copy you uploaded
+(`rm ~/herstelcoach-<STAMP>.dump.gpg`) and go on to "The steps" with the file
+that is there.
+
+Otherwise, decrypt the copy straight into the backup folder, which only its
+owner can open. The command ends by printing `DECRYPTED-OK`, and only when the
+copy decrypted whole and unchanged:
 
 ```sh
 sudo gpg --decrypt --batch --passphrase-file /root/herstelcoach-backup-passphrase --pinentry-mode loopback --output /var/backups/herstelcoach/herstelcoach-<STAMP>.dump ~/herstelcoach-<STAMP>.dump.gpg && echo DECRYPTED-OK
@@ -897,7 +915,8 @@ sudo gpg --decrypt --batch --passphrase-file /root/herstelcoach-backup-passphras
 **If the last line is not `DECRYPTED-OK`, or gpg prints a line with `WARNING`,
 `failed` or `bad` in it, stop.** The copy is damaged, was changed, or the
 passphrase is not the one it was made with. Do not restore it. Remove what the
-command wrote, and take another copy:
+command wrote, and take another copy. (You checked above that no file of this
+name was there before, so what is there now is only what this command wrote.)
 
 ```sh
 sudo rm -f /var/backups/herstelcoach/herstelcoach-<STAMP>.dump
@@ -1094,6 +1113,10 @@ sudo apt-get update
 sudo apt-get upgrade -y
 ```
 
+If a screen asks which services to restart, press Enter to accept what it
+proposes. If Docker itself is updated, the app's containers restart with it and
+the app is away for a moment.
+
 Download the new version:
 
 ```sh
@@ -1127,14 +1150,12 @@ docker compose up -d --wait
 ```
 
 If the file `/var/run/reboot-required` exists, an update needs the host to
-start again. Check, and restart when it does; the app comes back by itself:
+start again. This command restarts the host only when that file is there, and
+does nothing otherwise; after a restart your connection drops, and the app
+comes back by itself:
 
 ```sh
-ls /var/run/reboot-required
-```
-
-```sh
-sudo reboot
+test -e /var/run/reboot-required && sudo reboot
 ```
 
 **Do this once a month, also when the app has no new version.** `git pull`
