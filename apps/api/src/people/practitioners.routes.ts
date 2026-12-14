@@ -5,36 +5,18 @@ import {
   type PractitionerListResponse,
   practitionerInviteRequestSchema,
 } from '@herstelcoach/shared';
-import { linkTo } from '../accounts/links.ts';
+import { sendInvitationEmail } from '../accounts/invitation-email.ts';
 import { requestBody } from '../http/request-body.ts';
-import { defineRoutes, type SignedInDependencies } from '../http/routes.ts';
+import { defineRoutes } from '../http/routes.ts';
 import {
   deactivate,
   invite,
   list,
-  type NewInvitation,
   reactivate,
   resendInvitation,
   resetSecondStep,
   withdraw,
 } from './practitioners.service.ts';
-
-/**
- * Sends an invitation's link to its recipient; answers whether the mailer handed it on. Called
- * once the transaction that stored the link has committed, so a failed send leaves it stored.
- */
-function sendInvitation(
-  { mailer, config }: Pick<SignedInDependencies, 'mailer' | 'config'>,
-  { token, recipient }: NewInvitation,
-): Promise<boolean> {
-  return mailer.send({
-    to: recipient.email,
-    toName: recipient.name,
-    template: 'invitation',
-    language: recipient.language,
-    link: linkTo(config.publicBaseUrl, 'invitation', token),
-  });
-}
 
 /**
  * The owner's routes about the organisation's practitioners; a change asks for a fresh code.
@@ -71,7 +53,10 @@ export const practitionersRoutes = defineRoutes()
     );
     const body: PractitionerInviteResponse = {
       id: invited.accountId,
-      emailSent: await sendInvitation(deps, invited),
+      emailSent: await sendInvitationEmail(
+        { mailer: deps.mailer, publicBaseUrl: deps.config.publicBaseUrl },
+        invited,
+      ),
     };
     return c.json(body, 201);
   })
@@ -87,7 +72,10 @@ export const practitionersRoutes = defineRoutes()
       ),
     );
     const body: PractitionerInvitationResendResponse = {
-      emailSent: await sendInvitation(deps, invitation),
+      emailSent: await sendInvitationEmail(
+        { mailer: deps.mailer, publicBaseUrl: deps.config.publicBaseUrl },
+        invitation,
+      ),
     };
     return c.json(body);
   })

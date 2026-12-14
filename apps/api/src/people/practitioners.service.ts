@@ -3,6 +3,7 @@ import { isOwnerChangeScope, type OwnerChangeScope, type OwnerScope } from '../a
 import {
   reactivate as reactivateAccount,
   requirePractitioner,
+  resetActiveSecondStep,
   withdraw as withdrawAccount,
 } from '../accounts/account-states.service.ts';
 import { type ListedPractitioner, listPractitioners } from '../accounts/accounts.data.ts';
@@ -10,9 +11,8 @@ import {
   type InvitedAccount,
   inviteAccount,
   issueNewInvitation,
-  type Recipient,
+  type NewInvitation,
 } from '../accounts/invitations.service.ts';
-import { resetSecondStep as resetAccountSecondStep } from '../accounts/second-step.service.ts';
 import { deactivateAccount } from '../accounts/sessions.service.ts';
 import type { Clock } from '../clock.ts';
 import type { OrganisationContext } from '../db/database.ts';
@@ -25,9 +25,6 @@ export type PractitionerInvite = {
   readonly roleLabel: RoleLabel;
   readonly language: Language;
 };
-
-/** A new link to an invited practitioner: its token and whom to send it to. */
-export type NewInvitation = { readonly token: string; readonly recipient: Recipient };
 
 const ownAccount = 'The owner does not act on their own account here.';
 
@@ -128,7 +125,8 @@ export async function reactivate(
 
 /**
  * Resets an active practitioner's second step: it is cleared and every session of theirs ended, so
- * that their next correct password sends a setup link. Any other state is a conflict.
+ * that their next correct password sends a setup link. Any other state is a conflict, decided on
+ * the state read under the account's lock.
  */
 export async function resetSecondStep(
   ctx: OrganisationContext,
@@ -137,8 +135,5 @@ export async function resetSecondStep(
   clock: Clock,
 ): Promise<void> {
   const practitioner = await otherPractitioner(ctx, scope, id);
-  if (practitioner.state !== 'active') {
-    throw new ConflictError('Only an active practitioner has a second step to reset.');
-  }
-  await resetAccountSecondStep(ctx, practitioner.id, clock);
+  await resetActiveSecondStep(ctx, practitioner.id, clock);
 }

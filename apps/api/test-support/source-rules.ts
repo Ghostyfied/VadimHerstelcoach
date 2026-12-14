@@ -103,11 +103,7 @@ export const bareIdAccountFunctions: readonly {
     file: 'accounts/sessions.service.ts',
     mayImport: [practitionersService],
   },
-  {
-    name: 'resetSecondStep',
-    file: 'accounts/second-step.service.ts',
-    mayImport: [practitionersService],
-  },
+  { name: 'resetSecondStep', file: 'accounts/second-step.service.ts', mayImport: noFile },
   {
     name: 'withdraw',
     file: 'accounts/account-states.service.ts',
@@ -115,6 +111,11 @@ export const bareIdAccountFunctions: readonly {
   },
   {
     name: 'reactivate',
+    file: 'accounts/account-states.service.ts',
+    mayImport: [practitionersService],
+  },
+  {
+    name: 'resetActiveSecondStep',
     file: 'accounts/account-states.service.ts',
     mayImport: [practitionersService],
   },

@@ -1680,11 +1680,7 @@ describe('findSourceViolations, on the account functions that take a bare accoun
         file: 'accounts/sessions.service.ts',
         mayImport: practitionersService,
       },
-      {
-        name: 'resetSecondStep',
-        file: 'accounts/second-step.service.ts',
-        mayImport: practitionersService,
-      },
+      { name: 'resetSecondStep', file: 'accounts/second-step.service.ts', mayImport: [] },
       {
         name: 'withdraw',
         file: 'accounts/account-states.service.ts',
@@ -1692,6 +1688,11 @@ describe('findSourceViolations, on the account functions that take a bare accoun
       },
       {
         name: 'reactivate',
+        file: 'accounts/account-states.service.ts',
+        mayImport: practitionersService,
+      },
+      {
+        name: 'resetActiveSecondStep',
         file: 'accounts/account-states.service.ts',
         mayImport: practitionersService,
       },

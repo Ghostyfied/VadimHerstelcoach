@@ -14,6 +14,7 @@ import { type TestClock, testClock } from '../../test-support/clock.ts';
 import {
   ownerRow,
   ownerRows,
+  whileAccountRowIsHeld,
   workerAppPool,
   workerDatabase,
   workerOwnerPool,
@@ -863,6 +864,29 @@ describe('POST /api/practitioners/:id/invitation, for the owner', () => {
     expect(await bothOf(first, second)).toEqual(before);
     expect(routes.sent).toEqual([]);
   });
+
+  it.each([
+    ['a body that is not JSON', 'not json'],
+    ['a field beyond the corrected address', { isOwner: true }],
+    [
+      'a field beyond the corrected address, beside one',
+      { correctedEmail: 'juist@example.test', isOwner: true },
+    ],
+    ['a corrected address that is not a text', { correctedEmail: 5 }],
+    ['a corrected address that is null', { correctedEmail: null }],
+  ])('answers invalid_input for %s, changing nothing and sending nothing', async (_what, body) => {
+    const clock = testClock(moment);
+    const { first, second, owner } = await practice(clock);
+    const target = await accountIn(first, 'invited');
+    const routes = await setUp(clock);
+    const before = await bothOf(first, second);
+
+    const response = await routes.call('POST', pathOf('invitation', target.id), owner.cookie, body);
+
+    await expectRefused(response, 400, 'invalid_input');
+    expect(await bothOf(first, second)).toEqual(before);
+    expect(routes.sent).toEqual([]);
+  });
 });
 
 describe('POST /api/practitioners/:id/withdraw, for the owner', () => {
@@ -991,6 +1015,42 @@ describe('POST /api/practitioners/:id/second-step/reset, for the owner', () => {
     expect(
       (await ownerRows('second_step_links', first)).filter(
         (row) => row.account_id === target.account.id && row.ended_at === null,
+      ),
+    ).toHaveLength(1);
+  });
+
+  it("answers conflict, resetting nothing, when the practitioner is deactivated while the reset waits for their account's row", async () => {
+    const clock = testClock(moment);
+    const { first, owner } = await practice(clock);
+    const target = await signInAs(first, 'practitioner', {
+      clock,
+      secondStepAt: earlier,
+      account: { password, secondStep: confirmedSecondStep },
+    });
+    await makeRecoveryCode(target.account);
+    const routes = await setUp(clock);
+
+    const [response] = await whileAccountRowIsHeld(
+      target.account.id,
+      [
+        async () =>
+          routes.call('POST', pathOf('second-step/reset', target.account.id), owner.cookie),
+      ],
+      (holder) =>
+        holder.query("update accounts set state = 'deactivated' where id = $1", [
+          target.account.id,
+        ]),
+    );
+
+    await expectRefused(response, 409, 'conflict');
+    expect(await ownerRow('accounts', target.account.id)).toMatchObject({
+      state: 'deactivated',
+      second_step_confirmed_at: confirmedSecondStep.confirmedAt,
+    });
+    expect(await ownerRow('sessions', target.session.id)).toMatchObject({ ended_at: null });
+    expect(
+      (await ownerRows('recovery_codes', first)).filter(
+        (row) => row.account_id === target.account.id,
       ),
     ).toHaveLength(1);
   });

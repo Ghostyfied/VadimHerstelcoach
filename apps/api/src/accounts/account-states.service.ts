@@ -2,9 +2,10 @@ import { isAccountId } from '../access/access.rules.ts';
 import type { Clock } from '../clock.ts';
 import type { OrganisationContext } from '../db/database.ts';
 import { ConflictError, NotFoundError } from '../errors.ts';
-import { changeState, type Practitioner, practitionerById } from './accounts.data.ts';
+import { changeState, lockAccount, type Practitioner, practitionerById } from './accounts.data.ts';
 import { endOpenInvitations } from './invitations.data.ts';
 import { endOpenPasswordResets } from './password-resets.data.ts';
+import { resetSecondStep } from './second-step.service.ts';
 import { endOpenSecondStepLinks } from './second-step-links.data.ts';
 
 /**
@@ -62,4 +63,24 @@ export async function reactivate(
   const at = clock.now();
   await endOpenPasswordResets(ctx, accountId, at);
   await endOpenSecondStepLinks(ctx, accountId, at);
+}
+
+/**
+ * Resets the second step of an active account: locks the account's row, and only when the state
+ * read under that lock is `active` clears the second step, removes the recovery codes and ends
+ * every session and open setup link, in the context's one transaction — so that a deactivation or
+ * a withdrawal that commits first is seen. Any other account — one in another state, or one the
+ * context cannot read — is a conflict, and nothing is changed. The caller has found the id with
+ * `requirePractitioner`.
+ */
+export async function resetActiveSecondStep(
+  ctx: OrganisationContext,
+  accountId: string,
+  clock: Clock,
+): Promise<void> {
+  const account = await lockAccount(ctx, accountId);
+  if (account?.state !== 'active') {
+    throw new ConflictError('Only an active account has a second step to reset.');
+  }
+  await resetSecondStep(ctx, accountId, clock);
 }

@@ -60,6 +60,9 @@ export type Recipient = {
   readonly language: AccountRow['language'];
 };
 
+/** A new invitation link: its token and whom to send it to. What the invitation email is built from. */
+export type NewInvitation = { readonly token: string; readonly recipient: Recipient };
+
 /** What an invitation made: the account's id, the link's token and whom to send it to. */
 export type InvitedAccount = {
   readonly accountId: string;
@@ -377,7 +380,7 @@ export async function issueNewInvitation(
   accountId: string,
   { correctedEmail }: { readonly correctedEmail?: string },
   clock: Clock,
-): Promise<{ token: string; recipient: Recipient }> {
+): Promise<NewInvitation> {
   const email = correctedEmail === undefined ? undefined : storedAddress(correctedEmail);
   const account = await lockAccount(ctx, accountId);
   if (account === null) {

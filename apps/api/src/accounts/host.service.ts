@@ -6,13 +6,13 @@ import { ConflictError, InvalidInputError } from '../errors.ts';
 import type { Mailer } from '../mail/mailer.ts';
 import { findOwner, lockAccount, type OwnerAccount } from './accounts.data.ts';
 import { addressHash } from './hashing.ts';
+import { sendInvitationEmail } from './invitation-email.ts';
 import {
   createInvitedOwner,
   type InvitedOwnerInput,
   isStorableName,
   issueNewInvitation,
 } from './invitations.service.ts';
-import { linkTo } from './links.ts';
 import { insertOrganisation, organisationIdsAtMostTwo } from './organisations.data.ts';
 import { resetSecondStep } from './second-step.service.ts';
 
@@ -170,13 +170,17 @@ export function sendOwnerInvitation(
   { mailer, publicBaseUrl }: { readonly mailer: Mailer; readonly publicBaseUrl: string },
   invitation: OwnerInvitation,
 ): Promise<boolean> {
-  return mailer.send({
-    to: invitation.to,
-    toName: invitation.toName,
-    template: 'invitation',
-    language: invitation.language,
-    link: linkTo(publicBaseUrl, 'invitation', invitation.token),
-  });
+  return sendInvitationEmail(
+    { mailer, publicBaseUrl },
+    {
+      token: invitation.token,
+      recipient: {
+        email: invitation.to,
+        name: invitation.toName,
+        language: invitation.language,
+      },
+    },
+  );
 }
 
 /**

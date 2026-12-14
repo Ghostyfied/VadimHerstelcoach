@@ -8,6 +8,7 @@ import {
   ownerRow,
   ownerRows,
   refusedWithoutAStatement,
+  whileAccountRowIsHeld,
   workerAppPool,
   workerDatabase,
   workerOwnerPool,
@@ -18,6 +19,7 @@ import {
   makeAccount,
   makeInvitation,
   makePasswordReset,
+  makeRecoveryCode,
   makeSecondStepLink,
   makeSession,
   type Organisation,
@@ -25,7 +27,12 @@ import {
 } from '../../test-support/factories.ts';
 import { createIdentity } from '../db/identity.ts';
 import { ConflictError, LinkInvalidError, NotFoundError, SignInFailedError } from '../errors.ts';
-import { reactivate, requirePractitioner, withdraw } from './account-states.service.ts';
+import {
+  reactivate,
+  requirePractitioner,
+  resetActiveSecondStep,
+  withdraw,
+} from './account-states.service.ts';
 import { acceptInvitation, inspectInvitation } from './invitations.service.ts';
 import { completeReset } from './password-reset.service.ts';
 import { openSetupLink } from './second-step.service.ts';
@@ -374,4 +381,123 @@ describe('reactivate', () => {
     }
     expect(await rowsOf(first)).toEqual(before);
   });
+});
+
+describe('resetActiveSecondStep', () => {
+  const confirmedSecondStep = {
+    // 20 bytes: the library that makes the codes refuses a secret of fewer than 16.
+    secret: 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ',
+    confirmedAt: longAgo,
+  };
+
+  /** A practitioner in `state` with a confirmed second step, a recovery code, a session and an open setup link. */
+  async function withSecondStep(organisation: Organisation, state: Account['state'] = 'active') {
+    const account = await practitioner(organisation, { state, secondStep: confirmedSecondStep });
+    await makeRecoveryCode(account);
+    const session = await makeSession(account, { expiresAt: inAWeek });
+    const link = await makeSecondStepLink(account, { createdAt: earlier, expiresAt: inAnHour });
+    return { account, session, link };
+  }
+
+  /** `rowsOf`, with the organisation's recovery codes beside the rest. */
+  async function everythingOf(organisation: Organisation): Promise<Record<string, unknown[]>> {
+    return {
+      ...(await rowsOf(organisation)),
+      recovery_codes: await ownerRows('recovery_codes', organisation),
+    };
+  }
+
+  it("clears an active account's second step, removes its recovery codes and ends its sessions and open setup link at the clock's time, leaving another account and the second organisation as they were", async () => {
+    const [first, second] = await twoOrganisations();
+    const { account, session, link } = await withSecondStep(first);
+    const sibling = await withSecondStep(first);
+    await withSecondStep(second);
+    const before = await everythingOf(second);
+
+    await inOrganisation(first, (ctx) => resetActiveSecondStep(ctx, account.id, testClock(moment)));
+
+    expect(await ownerRow('accounts', account.id)).toMatchObject({
+      state: 'active',
+      second_step_secret: null,
+      second_step_key_id: null,
+      second_step_confirmed_at: null,
+      second_step_last_counter: null,
+    });
+    expect(await ownerRow('sessions', session.id)).toMatchObject({ ended_at: moment });
+    expect(await ownerRow('second_step_links', link.id)).toMatchObject({
+      ended_at: moment,
+      used_at: null,
+    });
+    expect(await ownerRows('recovery_codes', first)).toEqual([
+      expect.objectContaining({ account_id: sibling.account.id }),
+    ]);
+    expect(await ownerRow('accounts', sibling.account.id)).toMatchObject({
+      second_step_confirmed_at: longAgo,
+    });
+    expect(await ownerRow('sessions', sibling.session.id)).toMatchObject({ ended_at: null });
+    expect(await everythingOf(second)).toEqual(before);
+  });
+
+  it.each(['invited', 'withdrawn', 'deactivated'] as const)(
+    'refuses an account that is %s with a conflict and changes nothing',
+    async (state) => {
+      const [first] = await twoOrganisations();
+      const { account } = await withSecondStep(first, state);
+      const before = await everythingOf(first);
+
+      const refused = inOrganisation(first, (ctx) =>
+        resetActiveSecondStep(ctx, account.id, testClock(moment)),
+      );
+
+      await expect(refused).rejects.toBeInstanceOf(ConflictError);
+      expect(await everythingOf(first)).toEqual(before);
+    },
+  );
+
+  it("refuses an active account of the second organisation with a conflict, and changes nothing of that organisation's", async () => {
+    const [first, second] = await twoOrganisations();
+    const { account } = await withSecondStep(second);
+    const before = await everythingOf(second);
+
+    const refused = inOrganisation(first, (ctx) =>
+      resetActiveSecondStep(ctx, account.id, testClock(moment)),
+    );
+
+    await expect(refused).rejects.toBeInstanceOf(ConflictError);
+    expect(await everythingOf(second)).toEqual(before);
+  });
+
+  it.each([
+    ['deactivated', "update accounts set state = 'deactivated' where id = $1"],
+    ['withdrawn', "update accounts set state = 'withdrawn' where id = $1"],
+  ] as const)(
+    "reads the state under the account's lock: a reset that waits for the row while another transaction makes the account %s answers a conflict once that one commits, and resets nothing",
+    async (state, statement) => {
+      const [first] = await twoOrganisations();
+      const { account } = await withSecondStep(first);
+      const before = await everythingOf(first);
+
+      const [outcome] = await whileAccountRowIsHeld(
+        account.id,
+        [
+          () =>
+            inOrganisation(first, (ctx) =>
+              resetActiveSecondStep(ctx, account.id, testClock(moment)),
+            ).then(
+              () => 'reset',
+              (error: unknown) => error,
+            ),
+        ],
+        (holder) => holder.query(statement, [account.id]),
+      );
+
+      expect(outcome).toBeInstanceOf(ConflictError);
+      expect(await everythingOf(first)).toEqual({
+        ...before,
+        accounts: before.accounts?.map((row) =>
+          (row as { id: string }).id === account.id ? { ...(row as object), state } : row,
+        ),
+      });
+    },
+  );
 });
