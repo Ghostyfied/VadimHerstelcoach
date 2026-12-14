@@ -83,7 +83,17 @@ const routes = defineRoutes()
 
 const { app } = createApp({ ...deps, log: appLog, routeSets: [routes] });
 
-server = serveApp(app, config, writeLog, { deps, pool });
+// How long a stop waits for open connections, in milliseconds: set short by the tests that stop
+// a server while a client holds a request open, and the server's own default otherwise.
+const stopDeadline = process.env.STOP_DEADLINE_MS;
+
+server = serveApp(
+  app,
+  config,
+  writeLog,
+  { deps, pool },
+  stopDeadline === undefined ? undefined : Number(stopDeadline),
+);
 
 // Whether the pool was closed by the time the process ends.
 process.on('exit', () => {

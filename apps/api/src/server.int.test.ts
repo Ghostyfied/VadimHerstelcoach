@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setImmediate as settled, setTimeout as sleep } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
 import { healthResponseSchema } from '@herstelcoach/shared';
 import type { Pool } from 'pg';
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
@@ -482,6 +483,77 @@ describe('a started server stopped while its queue has work', { timeout: 30_000 
       }
     },
   );
+});
+
+describe('a started server stopped while a client holds a request open', {
+  timeout: 30_000,
+}, () => {
+  const stopDeadlineMs = 1000;
+
+  it('closes the connection still open once the stop deadline passes, then drains the queue, closes the pool once and exits successfully', async () => {
+    const server = await startServing(testServerEntry, workerAppUrl(), {
+      env: { STOP_DEADLINE_MS: String(stopDeadlineMs) },
+    });
+    const response = await fetch(`${server.base}/api/queue-work`, {
+      method: 'POST',
+      headers: fromOwnApp,
+    });
+    expect(response.status).toBe(202);
+    await untilLogged(server, 'test job started');
+    // A request whose body is never finished. The server answers its headers with 100 Continue,
+    // so the request is known to be in the server's hands before the stop.
+    const stalled = connect(server.port, server.hostname);
+    stalled.on('error', () => {});
+    const stalledClosed = new Promise<true>((resolve) =>
+      stalled.once('close', () => resolve(true)),
+    );
+    try {
+      await new Promise<void>((resolve) => stalled.once('connect', () => resolve()));
+      const continued = new Promise<void>((resolve) => stalled.once('data', () => resolve()));
+      stalled.write(
+        `POST /api/received HTTP/1.1\r\nHost: ${server.hostname}\r\nOrigin: ${publicBaseUrl}\r\n` +
+          'Content-Type: application/json\r\nContent-Length: 10\r\nExpect: 100-continue\r\n\r\n',
+      );
+      await continued;
+      stalled.write('12345');
+
+      const signalledAt = performance.now();
+      server.child.kill('SIGTERM');
+      const exitCode = await Promise.race([server.exited, sleep(stopDeadlineMs + 8000, 'running')]);
+      const stoppedAfter = performance.now() - signalledAt;
+
+      expect(exitCode).toBe(0);
+      expect(await Promise.race([stalledClosed, sleep(1000, false)])).toBe(true);
+      // Held by the open connection until the deadline, and not past it by more than the stop's
+      // own steps.
+      expect(stoppedAfter).toBeGreaterThanOrEqual(stopDeadlineMs - 50);
+      expect(stoppedAfter).toBeLessThan(stopDeadlineMs + 5000);
+      // The cut-off request's body read fails; this entry's app log fails on an error line, so
+      // the server's own guard logs it by class.
+      const cutOff = { event: 'unhandled fetch error', error: 'MarkerCarryingError' };
+      const logged = events(server);
+      expect(logged).toContainEqual(cutOff);
+      expect(logged.filter((line) => !isDeepStrictEqual(line, cutOff))).toEqual([
+        { event: 'test job started' },
+        { event: 'test job finished', answered: 1 },
+        { event: 'process exit', poolEnded: 'yes' },
+      ]);
+    } finally {
+      stalled.destroy();
+    }
+  });
+
+  it('stops without waiting for the deadline, given none, when no connection is open', async () => {
+    const server = await startServing(testServerEntry, workerAppUrl());
+
+    const signalledAt = performance.now();
+    server.child.kill('SIGTERM');
+
+    expect(await server.exited).toBe(0);
+    // The deadline, when none is given, is 20 seconds.
+    expect(performance.now() - signalledAt).toBeLessThan(5000);
+    expect(events(server)).toEqual([{ event: 'process exit', poolEnded: 'yes' }]);
+  });
 });
 
 describe('the test server entry', { timeout: 30_000 }, () => {
