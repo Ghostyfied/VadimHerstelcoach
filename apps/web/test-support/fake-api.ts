@@ -42,6 +42,8 @@ import {
   setupLinkOpenResponseSchema,
   setupStartResponseSchema,
   signInResponseSchema,
+  type TeamOverviewResponse,
+  teamOverviewResponseSchema,
 } from '@herstelcoach/shared';
 import { type Mock, vi } from 'vitest';
 
@@ -169,9 +171,15 @@ export function practitionerInvitationAnswer(body: PractitionerInvitationResendR
   return jsonAnswer(200, practitionerInvitationResendResponseSchema.parse(body));
 }
 
+/** `GET /api/team-overview`, parsed with `teamOverviewResponseSchema`. */
+export function teamOverviewAnswer(body: TeamOverviewResponse): Answer {
+  return jsonAnswer(200, teamOverviewResponseSchema.parse(body));
+}
+
 /**
- * A success without a body — `POST /api/auth/sign-out`, a team change, an owner's change of a
- * practitioner's state and `POST /api/me/reconfirm` answer 204, a reset request 202.
+ * A success without a body — `POST /api/auth/sign-out`, a team change, the owner's included, an
+ * owner's change of a practitioner's state and `POST /api/me/reconfirm` answer 204, a reset
+ * request 202.
  */
 export function noContentAnswer(status: 202 | 204): Answer {
   return async () => new Response(null, { status });

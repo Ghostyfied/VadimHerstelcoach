@@ -1,0 +1,19 @@
+/* The form that adds a member, under the team. */
+.adding {
+  padding-top: 12px;
+  border-top: var(--border-width) solid var(--colour-line);
+}
+
+.text {
+  margin: 0;
+}
+
+/* The practitioners to choose from, one below the other. */
+.candidate {
+  flex-basis: 100%;
+}
+
+.candidateText {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

@@ -14,6 +14,7 @@ import {
   requestsTo,
   sessionAnswer,
   signedOutAnswer,
+  teamOverviewAnswer,
 } from '../../test-support/fake-api.ts';
 import { renderApp } from '../../test-support/render-app.tsx';
 import { addressFor, isFor } from './guards.tsx';
@@ -218,21 +219,22 @@ describe('the guards by role', () => {
     },
   );
 
-  it.each([['owner', '/team-overview']] as const)(
-    'leave a %s at %s, which shows the not-found page inside the signed-in layout for now',
-    async (who, address) => {
-      const fake = fakeApi(...fullSessionOf(who));
+  it('leave the owner at the team overview, inside the signed-in layout', async () => {
+    const fake = fakeApi(
+      sessionAnswer({ kind: 'full' }),
+      meAnswer(people.owner),
+      teamOverviewAnswer({ clients: [] }),
+    );
 
-      const { router, t } = renderApp(address);
+    const { router, t } = renderApp('/team-overview');
 
-      const main = await screen.findByRole('main');
-      expect(
-        await within(main).findByRole('heading', { level: 1, name: t('notFound.heading') }),
-      ).toBeVisible();
-      expect(within(screen.getByRole('banner')).getByText(people[who].name)).toBeVisible();
-      expect(screen.getByRole('navigation', { name: t('rail.label') })).toBeVisible();
-      expect(router.state.location.pathname).toBe(address);
-      expect(fake).toHaveBeenCalledTimes(2);
-    },
-  );
+    const main = await screen.findByRole('main');
+    expect(
+      await within(main).findByRole('heading', { level: 1, name: t('teamOverview.heading') }),
+    ).toBeVisible();
+    expect(within(screen.getByRole('banner')).getByText(people.owner.name)).toBeVisible();
+    expect(screen.getByRole('navigation', { name: t('rail.label') })).toBeVisible();
+    expect(router.state.location.pathname).toBe('/team-overview');
+    expect(requestsTo(fake).at(-1)?.path).toBe('/api/team-overview');
+  });
 });

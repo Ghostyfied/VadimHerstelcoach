@@ -13,6 +13,7 @@ import { SettingsPage } from './screens/settings/settings-page.tsx';
 import { SetupPage } from './screens/setup/setup-page.tsx';
 import { SetupLinkPage } from './screens/setup-link/setup-link-page.tsx';
 import { SignInPage } from './screens/sign-in/sign-in-page.tsx';
+import { TeamOverviewPage } from './screens/team-overview/team-overview-page.tsx';
 import { RequireRole, RequireSession, StartPage } from './session/guards.tsx';
 import { ErrorNotice } from './ui/error-notice.tsx';
 
@@ -68,7 +69,7 @@ export const routes: RouteObject[] = [
                     element: <RequireRole audience="owner" />,
                     children: [
                       { path: 'practitioners', element: <PractitionersPage /> },
-                      { path: 'team-overview', element: <NotFoundPage /> },
+                      { path: 'team-overview', element: <TeamOverviewPage /> },
                     ],
                   },
                 ],

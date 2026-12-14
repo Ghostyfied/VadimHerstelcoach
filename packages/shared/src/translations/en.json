@@ -83,25 +83,30 @@
   },
   "teamPanel": {
     "heading": "Treatment team",
-    "you": "You",
-    "inactive": "Account not active",
     "remove": "Remove from the team",
     "leave": "Leave the team",
     "leaveQuestion": "If you leave the team, you can no longer open this client. A colleague on the team or the owner can add you again.",
     "leaveConfirm": "Yes, leave the team",
     "leaveCancel": "Stay on the team",
     "add": "Add a team member",
+    "conflict": {
+      "remove": "This member was not removed: the team would be left without an active member. The team is shown as it is now."
+    }
+  },
+  "teamMember": {
+    "you": "You",
+    "inactive": "Account not active"
+  },
+  "addMember": {
+    "heading": "Add a team member",
     "loading": "Loading the practitioners…",
     "retry": "Try again",
     "choose": "Who do you want to add?",
     "noneToAdd": "Every active practitioner is already on this team.",
     "chooseFirst": "Choose who you want to add.",
-    "addSubmit": "Add to the team",
+    "submit": "Add to the team",
     "cancel": "Cancel",
-    "conflict": {
-      "add": "This practitioner was not added: they are already on the team, or their account is no longer active. The team is shown as it is now.",
-      "remove": "This member was not removed: the team would be left without an active member. The team is shown as it is now."
-    }
+    "conflict": "This practitioner was not added: they are already on the team, or their account is no longer active. The team is shown as it is now."
   },
   "emailNotSent": {
     "text": "The invitation has been saved, but the email could not be sent.",
@@ -159,6 +164,23 @@
     "language": "Language of the practitioner's account",
     "submit": "Invite and send the invitation",
     "cancel": "Cancel"
+  },
+  "teamOverview": {
+    "heading": "Team overview",
+    "intro": "Every client with their treatment team. Only an active member of a client's team can open that client.",
+    "unattended": "Clients without an active team member: {{number}}",
+    "allAttended": "Every client has an active team member.",
+    "noActiveMember": "No active team member",
+    "emptyTeam": "Nobody is on this client's team.",
+    "empty": "There are no clients yet.",
+    "loading": "Loading the team overview…",
+    "retry": "Try again",
+    "add": "Add a team member",
+    "remove": "Remove from the team",
+    "done": {
+      "add": "{{name}} has been added to the team.",
+      "remove": "{{name}} has been removed from the team."
+    }
   },
   "reconfirm": {
     "heading": "Confirm with your code",

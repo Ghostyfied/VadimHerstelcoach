@@ -83,25 +83,30 @@
   },
   "teamPanel": {
     "heading": "Behandelteam",
-    "you": "Jij",
-    "inactive": "Account niet actief",
     "remove": "Uit het team halen",
     "leave": "Het team verlaten",
     "leaveQuestion": "Als je het team verlaat, kun je deze cliënt niet meer openen. Een collega in het team of de eigenaar kan je weer toevoegen.",
     "leaveConfirm": "Ja, het team verlaten",
     "leaveCancel": "In het team blijven",
     "add": "Teamlid toevoegen",
+    "conflict": {
+      "remove": "Dit teamlid is niet uit het team gehaald: dan zou er geen actief teamlid overblijven. Het team wordt nu getoond zoals het is."
+    }
+  },
+  "teamMember": {
+    "you": "Jij",
+    "inactive": "Account niet actief"
+  },
+  "addMember": {
+    "heading": "Teamlid toevoegen",
     "loading": "De behandelaars worden geladen…",
     "retry": "Opnieuw proberen",
     "choose": "Wie wil je toevoegen?",
     "noneToAdd": "Alle actieve behandelaars zitten al in dit team.",
     "chooseFirst": "Kies wie je wilt toevoegen.",
-    "addSubmit": "Aan het team toevoegen",
+    "submit": "Aan het team toevoegen",
     "cancel": "Annuleren",
-    "conflict": {
-      "add": "Deze behandelaar is niet toegevoegd: die zit al in het team, of het account is niet meer actief. Het team wordt nu getoond zoals het is.",
-      "remove": "Dit teamlid is niet uit het team gehaald: dan zou er geen actief teamlid overblijven. Het team wordt nu getoond zoals het is."
-    }
+    "conflict": "Deze behandelaar is niet toegevoegd: die zit al in het team, of het account is niet meer actief. Het team wordt nu getoond zoals het is."
   },
   "emailNotSent": {
     "text": "De uitnodiging is opgeslagen, maar de e-mail kon niet worden verstuurd.",
@@ -159,6 +164,23 @@
     "language": "Taal van het account van de behandelaar",
     "submit": "Uitnodigen en uitnodiging sturen",
     "cancel": "Annuleren"
+  },
+  "teamOverview": {
+    "heading": "Teamoverzicht",
+    "intro": "Alle cliënten met hun behandelteam. Alleen een actief lid van het team van een cliënt kan die cliënt openen.",
+    "unattended": "Cliënten zonder actief teamlid: {{number}}",
+    "allAttended": "Elke cliënt heeft een actief teamlid.",
+    "noActiveMember": "Geen actief teamlid",
+    "emptyTeam": "Er zit niemand in het team van deze cliënt.",
+    "empty": "Er zijn nog geen cliënten.",
+    "loading": "Het teamoverzicht wordt geladen…",
+    "retry": "Opnieuw proberen",
+    "add": "Teamlid toevoegen",
+    "remove": "Uit het team halen",
+    "done": {
+      "add": "{{name}} is aan het team toegevoegd.",
+      "remove": "{{name}} is uit het team gehaald."
+    }
   },
   "reconfirm": {
     "heading": "Bevestig met je code",

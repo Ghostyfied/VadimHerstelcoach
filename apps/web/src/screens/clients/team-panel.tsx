@@ -1,20 +1,18 @@
-import { activePractitionerListResponseSchema, type TeamMember } from '@herstelcoach/shared';
-import { type FormEvent, useId, useState } from 'react';
+import type { TeamMember } from '@herstelcoach/shared';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 import { apiRequest } from '../../api/api-client.ts';
 import { useMe } from '../../session/session-provider.tsx';
 import { useChange } from '../../session/use-change.ts';
-import { useLoaded } from '../../session/use-loaded.ts';
 import { AskFirst } from '../../ui/ask-first.tsx';
 import { Button } from '../../ui/button.tsx';
 import { ErrorNotice, Notice } from '../../ui/error-notice.tsx';
-import formStyles from '../../ui/form.module.css';
-import { LoadFailed } from '../../ui/load-failed.tsx';
 import { Panel } from '../../ui/panel.tsx';
-import rowStyles from '../../ui/person-row.module.css';
 import headingStyles from '../../ui/section-heading.module.css';
 import listStyles from '../../ui/separated-list.module.css';
+import { type ActivePractitioner, AddMemberForm } from '../team/add-member-form.tsx';
+import { TeamMemberRow } from '../team/team-member-row.tsx';
 import styles from './team-panel.module.css';
 
 interface TeamPanelProps {
@@ -67,15 +65,7 @@ export function TeamPanel({ clientId, team, reload }: TeamPanelProps) {
           {team.map((member) => {
             const own = member.id === me.id;
             return (
-              <li key={member.id} className={`${listStyles.item} ${rowStyles.row}`}>
-                <div className={rowStyles.who}>
-                  <span className={rowStyles.name}>
-                    <strong>{member.name}</strong>
-                    {own && <span>{t('teamPanel.you')}</span>}
-                  </span>
-                  <span>{t(`roleLabels.${member.roleLabel}`)}</span>
-                  {!member.active && <span>{t('teamPanel.inactive')}</span>}
-                </div>
+              <TeamMemberRow key={member.id} member={member} own={own}>
                 {!(member.active && activeMembers === 1) &&
                   (own && leaving ? (
                     <AskFirst
@@ -95,14 +85,14 @@ export function TeamPanel({ clientId, team, reload }: TeamPanelProps) {
                       </Button>
                     </div>
                   ))}
-              </li>
+              </TeamMemberRow>
             );
           })}
         </ul>
         {conflict !== null && <Notice>{t('teamPanel.conflict.remove')}</Notice>}
         {failure !== null && <ErrorNotice code={failure} />}
         {adding ? (
-          <AddMemberForm
+          <AddToTeam
             clientId={clientId}
             team={team}
             reload={reload}
@@ -121,10 +111,10 @@ export function TeamPanel({ clientId, team, reload }: TeamPanelProps) {
 }
 
 /**
- * The choice of an active practitioner of the organisation who is not on the team yet, loaded as
- * the form opens, and added on its button. A failed addition keeps what was chosen.
+ * The form that adds a member, sending the addition as the team's member who chose it: a failed
+ * addition keeps what was chosen.
  */
-function AddMemberForm({
+function AddToTeam({
   clientId,
   team,
   reload,
@@ -135,33 +125,13 @@ function AddMemberForm({
   reload: () => Promise<void>;
   onDone: () => void;
 }) {
-  const { t } = useTranslation();
-  const heading = useId();
-  const [chosen, setChosen] = useState<string | null>(null);
-  const [unchosen, setUnchosen] = useState(false);
-  const { state: practitioners, load } = useLoaded(() =>
-    apiRequest(activePractitionerListResponseSchema, '/active-practitioners'),
-  );
   const { failure, conflict, run } = useChange<'add'>(reload);
-  const candidates =
-    practitioners.status === 'loaded'
-      ? practitioners.value.practitioners.filter(
-          (practitioner) => !team.some((member) => member.id === practitioner.id),
-        )
-      : [];
-  // One chosen a moment ago who has since joined the team is no longer a choice.
-  const choice = candidates.some(({ id }) => id === chosen) ? chosen : null;
 
-  function add(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setUnchosen(choice === null);
-    if (choice === null) {
-      return;
-    }
+  function add(practitioner: ActivePractitioner) {
     void run('add', async () => {
       await apiRequest(null, membersPath(clientId), {
         method: 'POST',
-        body: { practitionerId: choice },
+        body: { practitionerId: practitioner.id },
       });
       onDone();
       await reload();
@@ -169,62 +139,12 @@ function AddMemberForm({
   }
 
   return (
-    <form
-      className={`${formStyles.form} ${formStyles.narrow} ${styles.adding}`}
-      aria-labelledby={heading}
-      noValidate
-      onSubmit={add}
-    >
-      <h3 id={heading} className={headingStyles.heading}>
-        {t('teamPanel.add')}
-      </h3>
-      {practitioners.status === 'loading' && (
-        <p className={styles.text}>{t('teamPanel.loading')}</p>
-      )}
-      {practitioners.status === 'failed' && (
-        <LoadFailed
-          code={practitioners.code}
-          retryLabel={t('teamPanel.retry')}
-          onRetry={() => void load()}
-        />
-      )}
-      {practitioners.status === 'loaded' && candidates.length === 0 && (
-        <p className={styles.text}>{t('teamPanel.noneToAdd')}</p>
-      )}
-      {candidates.length > 0 && (
-        <fieldset className={formStyles.choices}>
-          <legend className={formStyles.legend}>{t('teamPanel.choose')}</legend>
-          {candidates.map((practitioner) => (
-            <label key={practitioner.id} className={`${formStyles.choice} ${styles.candidate}`}>
-              <input
-                type="radio"
-                name="practitioner"
-                value={practitioner.id}
-                checked={choice === practitioner.id}
-                onChange={() => setChosen(practitioner.id)}
-              />
-              {/* The space keeps the name and the role label apart in the radio's spoken name. */}
-              <span className={styles.candidateText}>
-                <span>{practitioner.name}</span>{' '}
-                <span>{t(`roleLabels.${practitioner.roleLabel}`)}</span>
-              </span>
-            </label>
-          ))}
-        </fieldset>
-      )}
-      {unchosen && <Notice>{t('teamPanel.chooseFirst')}</Notice>}
-      {conflict !== null && <Notice>{t('teamPanel.conflict.add')}</Notice>}
-      {failure !== null && <ErrorNotice code={failure} />}
-      <div className={formStyles.actions}>
-        {candidates.length > 0 && (
-          <Button variant="primary" type="submit">
-            {t('teamPanel.addSubmit')}
-          </Button>
-        )}
-        <Button variant="secondary" onClick={onDone}>
-          {t('teamPanel.cancel')}
-        </Button>
-      </div>
-    </form>
+    <AddMemberForm
+      team={team}
+      onAdd={add}
+      onCancel={onDone}
+      conflict={conflict !== null}
+      failure={failure}
+    />
   );
 }

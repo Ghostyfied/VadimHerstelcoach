@@ -248,6 +248,36 @@ async function openPractitioners(page: Page, browser: Language, language = brows
   await expect(page.getByRole('main').getByRole('listitem')).toHaveCount(3);
 }
 
+/**
+ * The owner, signed in through both steps, on the team overview reached from the rail: a client
+ * on the owner's team, and one with nobody on it, marked. The sign-in screens are in the browser's
+ * language, `browser`; what follows is in the account's, `language`, the browser's unless given.
+ */
+async function openTeamOverview(page: Page, browser: Language, language = browser): Promise<void> {
+  const { practitioner: owner } = await makePractice(language, {
+    practitioner: 'Olga Eigenaar',
+    owner: true,
+    client: 'Chris Cliënt',
+  });
+  await makeAccount(
+    { id: owner.organisationId },
+    { role: 'client', name: 'Nora Niemand', language },
+  );
+  await page.goto('/sign-in');
+  await signIn(page, owner, browser);
+  await giveCode(page, browser);
+  await expect(page).toHaveURL('/clients');
+  await page
+    .getByRole('navigation', { name: textIn(language, 'rail.label') })
+    .getByRole('link', { name: textIn(language, 'rail.teamOverview') })
+    .click();
+  await expect(page).toHaveURL('/team-overview');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(
+    textIn(language, 'teamOverview.heading'),
+  );
+  await expect(page.getByRole('main').getByRole('region')).toHaveCount(2);
+}
+
 /** The sign-in screen, once the session check has answered and the form is shown. */
 async function openSignIn(page: Page, text: (key: string) => string): Promise<void> {
   await page.goto('/sign-in');
@@ -341,6 +371,12 @@ const signedInScreens: SignedInScreen[] = [
     open: openPractitioners,
     // The list and the outcome of the last change are in one block, the panel's one child.
     panel: (page) => page.getByRole('main').getByRole('list').locator('xpath=../..'),
+  },
+  {
+    name: 'the team overview',
+    open: openTeamOverview,
+    // Each client's block is the one child of a panel of its own.
+    panel: (page) => page.getByRole('main').getByRole('region').first().locator('..'),
   },
 ];
 
@@ -672,6 +708,78 @@ test.describe('the practitioners page at 390 pixels wide', () => {
         expect(box.x + box.width).toBeLessThanOrEqual(window.x + window.width);
         for (const button of await row.getByRole('button').all()) {
           const { x, width } = await boxOf(button);
+          expect(x + width).toBeLessThanOrEqual(box.x + box.width);
+        }
+      }
+      await expectNoSidewaysScrolling(page, 390);
+    });
+  }
+});
+
+test.describe('the team overview, at both widths', () => {
+  test('a client with no active member is marked in the brand colour: a pill beside the name, and a bar down the side of the block', async ({
+    page,
+    language,
+    text,
+  }) => {
+    await openTeamOverview(page, language);
+    const brand = await brandColour(page);
+    const marked = page.getByRole('main').getByRole('region', { name: 'Nora Niemand' });
+    const mark = marked.getByText(text('teamOverview.noActiveMember'), { exact: true });
+
+    await expectStyle(mark, { color: brand, 'border-top-color': brand, 'font-weight': '600' });
+    await expectStyle(marked, { 'border-left-color': brand, 'border-left-width': '4px' });
+    // The mark is beside the name, or right below it where the name leaves no room.
+    const name = await boxOf(marked.getByRole('heading', { level: 2 }));
+    const { y } = await boxOf(mark);
+    expect(y).toBeLessThan(name.y + 2 * name.height);
+    const unmarked = page.getByRole('main').getByRole('region', { name: 'Chris Cliënt' });
+    await expectStyle(unmarked, { 'border-left-width': '0px' });
+  });
+});
+
+test.describe('the team overview at 1280 pixels wide', () => {
+  test.skip(({ viewport }) => viewport?.width !== 1280, 'This is the desktop width.');
+
+  test('the form to add a member keeps a form’s narrow width inside the wide column', async ({
+    page,
+    language,
+    text,
+  }) => {
+    await openTeamOverview(page, language);
+    const block = page.getByRole('main').getByRole('region', { name: 'Nora Niemand' });
+    await block.getByRole('button', { name: text('teamOverview.add') }).click();
+    const form = block.getByRole('form', { name: text('addMember.heading') });
+    await expect(form.getByRole('radio')).toHaveCount(1);
+
+    expect((await boxOf(page.getByRole('main'))).width).toBe(MAIN_WIDTH);
+    expect((await boxOf(form)).width).toBe(FORM_WIDTH);
+  });
+});
+
+test.describe('the team overview at 390 pixels wide', () => {
+  test.skip(({ viewport }) => viewport?.width !== 390, 'This is the phone width.');
+
+  for (const words of bothLanguages) {
+    test(`each client’s block — the name, the mark, the members with their buttons, and an open form to add one — fits without sideways scrolling, for an account in ${words}`, async ({
+      page,
+      language,
+    }) => {
+      await openTeamOverview(page, language, words);
+      const main = page.getByRole('main');
+      const marked = main.getByRole('region', { name: 'Nora Niemand' });
+      await marked.getByRole('button', { name: textIn(words, 'teamOverview.add') }).click();
+      await expect(
+        marked.getByRole('form', { name: textIn(words, 'addMember.heading') }).getByRole('radio'),
+      ).toHaveCount(1);
+
+      const window = await boxOf(main);
+      for (const block of await main.getByRole('region').all()) {
+        const box = await boxOf(block);
+        expect(box.x).toBeGreaterThanOrEqual(window.x);
+        expect(box.x + box.width).toBeLessThanOrEqual(window.x + window.width);
+        for (const part of await block.locator('h2, span, button, label').all()) {
+          const { x, width } = await boxOf(part);
           expect(x + width).toBeLessThanOrEqual(box.x + box.width);
         }
       }

@@ -97,13 +97,13 @@ describe('the client summary', () => {
       expect(members).toHaveLength(2);
       const [sam, kees] = members as [HTMLElement, HTMLElement];
       expect(within(sam).getByText('Sam Proef')).toBeVisible();
-      expect(within(sam).getByText(t('teamPanel.you'))).toBeVisible();
+      expect(within(sam).getByText(t('teamMember.you'))).toBeVisible();
       expect(within(sam).getByText(t('roleLabels.physio'))).toBeVisible();
-      expect(within(sam).queryByText(t('teamPanel.inactive'))).toBeNull();
+      expect(within(sam).queryByText(t('teamMember.inactive'))).toBeNull();
       expect(within(kees).getByText('Kees Kracht')).toBeVisible();
-      expect(within(kees).queryByText(t('teamPanel.you'))).toBeNull();
+      expect(within(kees).queryByText(t('teamMember.you'))).toBeNull();
       expect(within(kees).getByText(t('roleLabels.strength_trainer'))).toBeVisible();
-      expect(within(kees).getByText(t('teamPanel.inactive'))).toBeVisible();
+      expect(within(kees).getByText(t('teamMember.inactive'))).toBeVisible();
       expect(within(main).queryByText(t('home.inactive'))).toBeNull();
       // An active client has no open invitation to act on.
       expect(within(main).queryByRole('button', { name: t('clientSummary.resend') })).toBeNull();

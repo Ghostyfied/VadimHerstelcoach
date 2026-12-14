@@ -79,10 +79,10 @@ for (const language of ['nl', 'en'] as const) {
       await expect(memberRow(page, practitioner.name).getByRole('button')).toHaveCount(0);
 
       await main.getByRole('button', { name: textIn(language, 'teamPanel.add') }).click();
-      const adding = main.getByRole('form', { name: textIn(language, 'teamPanel.add') });
+      const adding = main.getByRole('form', { name: textIn(language, 'addMember.heading') });
       await adding.getByRole('radio', { name: new RegExp(`^${kees.name} `) }).check();
       await expectNoTranslationKey(page);
-      await adding.getByRole('button', { name: textIn(language, 'teamPanel.addSubmit') }).click();
+      await adding.getByRole('button', { name: textIn(language, 'addMember.submit') }).click();
       // The server lists the team by name.
       await expect(memberNames(page)).toHaveText([kees.name, practitioner.name]);
       await expect(adding).toHaveCount(0);

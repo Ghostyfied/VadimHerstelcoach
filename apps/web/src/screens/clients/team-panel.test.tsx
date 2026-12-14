@@ -115,8 +115,8 @@ async function openAdding(
   user: ReturnType<typeof userEvent.setup>,
 ) {
   await user.click(within(main).getByRole('button', { name: t('teamPanel.add') }));
-  const form = within(main).getByRole('form', { name: t('teamPanel.add') });
-  await within(form).findByRole('group', { name: t('teamPanel.choose') });
+  const form = within(main).getByRole('form', { name: t('addMember.heading') });
+  await within(form).findByRole('group', { name: t('addMember.choose') });
   return form;
 }
 
@@ -243,7 +243,7 @@ describe('removing a member from the team', () => {
       t('teamPanel.conflict.remove'),
     );
     await waitFor(() =>
-      expect(within(rowOf(main, 'Kees Kracht')).getByText(t('teamPanel.inactive'))).toBeVisible(),
+      expect(within(rowOf(main, 'Kees Kracht')).getByText(t('teamMember.inactive'))).toBeVisible(),
     );
     expect(within(main).getByRole('alert')).toHaveTextContent(t('teamPanel.conflict.remove'));
     expect(summaryRequests(fake)).toBe(2);
@@ -326,10 +326,10 @@ describe('adding a member to the team', () => {
       ).not.toBeChecked();
       expect(within(form).queryByRole('radio', { name: /Sam Proef/ })).toBeNull();
       // The form's own action is its primary button.
-      expect(within(form).getByRole('button', { name: t('teamPanel.addSubmit') })).toHaveClass(
+      expect(within(form).getByRole('button', { name: t('addMember.submit') })).toHaveClass(
         buttonStyles.primary ?? 'primary',
       );
-      expect(within(form).getByRole('button', { name: t('teamPanel.cancel') })).toHaveClass(
+      expect(within(form).getByRole('button', { name: t('addMember.cancel') })).toHaveClass(
         buttonStyles.secondary ?? 'secondary',
       );
       expect(requestsTo(fake).slice(3)).toEqual([
@@ -349,7 +349,7 @@ describe('adding a member to the team', () => {
     const form = await openAdding(main, t, user);
 
     await user.click(within(form).getByRole('radio', { name: /Tara Techniek/ }));
-    await user.click(within(form).getByRole('button', { name: t('teamPanel.addSubmit') }));
+    await user.click(within(form).getByRole('button', { name: t('addMember.submit') }));
 
     await waitFor(() => expect(namesIn(main)).toEqual(['Sam Proef', 'Tara Techniek']));
     expect(within(main).queryByRole('form')).toBeNull();
@@ -368,9 +368,9 @@ describe('adding a member to the team', () => {
     );
     const form = await openAdding(main, t, user);
 
-    await user.click(within(form).getByRole('button', { name: t('teamPanel.addSubmit') }));
+    await user.click(within(form).getByRole('button', { name: t('addMember.submit') }));
 
-    expect(await within(form).findByRole('alert')).toHaveTextContent(t('teamPanel.chooseFirst'));
+    expect(await within(form).findByRole('alert')).toHaveTextContent(t('addMember.chooseFirst'));
     expect(requestsTo(fake)).toHaveLength(4);
   });
 
@@ -381,12 +381,12 @@ describe('adding a member to the team', () => {
       activePractitionersAnswer(activePractitioners),
     );
     await user.click(within(main).getByRole('button', { name: t('teamPanel.add') }));
-    const form = within(main).getByRole('form', { name: t('teamPanel.add') });
+    const form = within(main).getByRole('form', { name: t('addMember.heading') });
 
-    expect(await within(form).findByText(t('teamPanel.noneToAdd'))).toBeVisible();
+    expect(await within(form).findByText(t('addMember.noneToAdd'))).toBeVisible();
     expect(within(form).queryByRole('radio')).toBeNull();
 
-    await user.click(within(form).getByRole('button', { name: t('teamPanel.cancel') }));
+    await user.click(within(form).getByRole('button', { name: t('addMember.cancel') }));
     expect(within(main).queryByRole('form')).toBeNull();
   });
 
@@ -401,9 +401,9 @@ describe('adding a member to the team', () => {
     const form = await openAdding(main, t, user);
     await user.click(within(form).getByRole('radio', { name: /Kees Kracht/ }));
 
-    await user.click(within(form).getByRole('button', { name: t('teamPanel.addSubmit') }));
+    await user.click(within(form).getByRole('button', { name: t('addMember.submit') }));
 
-    expect(await within(main).findByRole('alert')).toHaveTextContent(t('teamPanel.conflict.add'));
+    expect(await within(main).findByRole('alert')).toHaveTextContent(t('addMember.conflict'));
     await waitFor(() => expect(summaryRequests(fake)).toBe(2));
     expect(within(form).getByRole('radio', { name: /Kees Kracht/ })).toBeChecked();
     expect(screen.queryByText(leakedMessage, { exact: false })).toBeNull();
@@ -420,7 +420,7 @@ describe('adding a member to the team', () => {
     const form = await openAdding(main, t, user);
     await user.click(within(form).getByRole('radio', { name: /Tara Techniek/ }));
 
-    await user.click(within(form).getByRole('button', { name: t('teamPanel.addSubmit') }));
+    await user.click(within(form).getByRole('button', { name: t('addMember.submit') }));
 
     await waitFor(() => expect(namesIn(main)).toEqual(['Sam Proef', 'Kees Kracht']));
     expect(within(main).queryByRole('alert')).toBeNull();
@@ -438,7 +438,7 @@ describe('adding a member to the team', () => {
     const form = await openAdding(main, t, user);
     await user.click(within(form).getByRole('radio', { name: /Tara Techniek/ }));
 
-    await user.click(within(form).getByRole('button', { name: t('teamPanel.addSubmit') }));
+    await user.click(within(form).getByRole('button', { name: t('addMember.submit') }));
 
     expect(await within(main).findByRole('alert')).toHaveTextContent(t('errors.not_found'));
     expect(within(main).queryByRole('form')).toBeNull();
@@ -458,7 +458,7 @@ describe('adding a member to the team', () => {
     const form = await openAdding(main, t, user);
     await user.click(within(form).getByRole('radio', { name: /Tara Techniek/ }));
 
-    await user.click(within(form).getByRole('button', { name: t('teamPanel.addSubmit') }));
+    await user.click(within(form).getByRole('button', { name: t('addMember.submit') }));
 
     expect(await within(form).findByRole('alert')).toHaveTextContent(t(`errors.${code}`));
     expect(within(form).getByRole('radio', { name: /Tara Techniek/ })).toBeChecked();
@@ -473,11 +473,11 @@ describe('adding a member to the team', () => {
       activePractitionersAnswer(activePractitioners),
     );
     await user.click(within(main).getByRole('button', { name: t('teamPanel.add') }));
-    const form = within(main).getByRole('form', { name: t('teamPanel.add') });
+    const form = within(main).getByRole('form', { name: t('addMember.heading') });
 
     expect(await within(form).findByRole('alert')).toHaveTextContent(t('errors.unexpected'));
     expect(within(main).queryByText(leakedMessage, { exact: false })).toBeNull();
-    await user.click(within(form).getByRole('button', { name: t('teamPanel.retry') }));
+    await user.click(within(form).getByRole('button', { name: t('addMember.retry') }));
 
     expect(await within(form).findAllByRole('radio')).toHaveLength(2);
   });
