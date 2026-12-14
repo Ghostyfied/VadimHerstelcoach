@@ -67,9 +67,15 @@ answer anyway. Answering "conflict" would tell someone who has just been removed
 the team's state. For the practitioner at the screen the difference is small: in both cases their
 removal did not happen and they are off the team.
 
-**What it changes for the screens (Task 13).** The team panel must treat "not found" on a team
-change as "you no longer have access to this client", not as an error — the same handling a
-removed practitioner needs on any page of that client.
+**What it changes for the screens (Task 13).** When adding or removing a team member is answered
+"not found", the team panel reloads the client's summary instead of showing a general error. The
+reload then shows either the "not found" page (the practitioner is no longer on the team) or the
+team as it now is (the colleague to add or remove was not found). Task 13 has a criterion for it.
+
+**What stays "conflict".** A member who removes themself when no other active member would remain —
+also when the two members of a team each remove themself at the same moment: one succeeds, the
+other is refused. The owner may still remove any member, the last one included; nothing changed
+there.
 
 **To change it later.** Small on the server (swap two checks in one function and the race test's
 expected answer), but it reopens the security reviewer's point from Task 5. Formal record:
