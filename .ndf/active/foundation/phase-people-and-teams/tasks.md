@@ -253,14 +253,16 @@ is as that read left it (`decisions.md`, entries [2026-12-13][j] and
 
 ## Task 9: A member's team changes
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
 **Class:** C3 +security
 **Reviewers (declared):** tqg, pg, sc, sr
+**Cost:** class=C3+security · reviewers=tqg,pg,sc,sr · promotions=0 · waivers=0 · dispatches=14 · runtime=40m
 **Files affected:**
 - `apps/api/src/people/teams.rules.ts`, `teams.service.ts` and their tests (new)
 - `apps/api/src/people/team-members.data.ts` and its test (modified: `addMember`, `endMember`)
 - `apps/api/src/people/clients.routes.ts` and its test (modified: the two team-member routes, the adding route's body read with the file's `bodyOf`, so that its refusal comes after the access check); `apps/api/src/app.int.test.ts` (modified: its list of registered routes)
 - `apps/api/test-support/route-tests.ts` (modified: its `call` sends a `DELETE` as well)
+- `apps/api/src/db/unique-violation.ts` and its test (new: `isUniqueViolation`); `apps/api/src/accounts/invitations.service.ts` (modified: uses it); `apps/api/test-support/databases.ts` (modified: `refusedInAFailedTransaction` takes a prepare step) — added by the task's fix round, decisions entry [2026-12-14][g]
 - `addMember` and `endMember` are reached only through `teams.service.ts` (source rule 24, built by Task 8, lets only the two `people` services import `team-members.data.ts`): `clients.routes.ts` calls the services, never the data file.
 
 **Acceptance criteria:**
@@ -284,7 +286,7 @@ is as that read left it (`decisions.md`, entries [2026-12-13][j] and
 **Reviewers (declared):** tqg, pg, sc, sr
 **Files affected:**
 - `apps/api/src/audit/audit.data.ts` and its test (new)
-- `apps/api/src/people/teams.service.ts` and its test (modified: `ownerAddMember`, `ownerRemoveMember`, `overview`)
+- `apps/api/src/people/teams.service.ts` and its test (modified: `ownerAddMember`, `ownerRemoveMember`, `overview`; the checks the member's and the owner's path share are taken out of the member's functions and shared, not copied — the owner's path has no second look and does not refuse the last active member; `decisions.md`, entry [2026-12-14][g])
 - `apps/api/src/people/team-overview.routes.ts` and its test (new); `apps/api/src/app.ts` (modified); `apps/api/src/app.int.test.ts` (modified: its list of registered routes)
 - `apps/api/test-support/source-rules.ts`, `apps/api/src/source-rules.test.ts` (modified: `appendAuditEntry` imported only by `teams.service.ts`; the `audit_log` table of `db/schema.ts` named only by `audit/audit.data.ts`; `team-overview.routes.ts` registers only with the owner methods, by joining the rule's list of owner route files)
 

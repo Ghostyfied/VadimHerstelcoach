@@ -80,3 +80,27 @@ there.
 **To change it later.** Small on the server (swap two checks in one function and the race test's
 expected answer), but it reopens the security reviewer's point from Task 5. Formal record:
 `decisions.md`, entry [2026-12-14][f].
+
+### 3. Task 9 — a second fix round for one missing test (2026-12-14)
+
+**Where the workflow would have stopped.** A task gets one fix round; a reviewer who still has a
+point above the lowest grade after it goes to the owner. After Task 9's fix round the test
+reviewer had one medium point left.
+
+**The point.** Adding a practitioner who is already on the team is refused as "conflict", also
+when the database's own uniqueness rule is what catches it. The fix round had removed a test that
+depended on timing (it forced a database deadlock). With it gone, no test would notice if the
+server one day answered every database error on that path as "conflict" — hiding real faults
+behind a harmless-looking answer.
+
+**Chosen.** One more small fix round: a test that makes the database give a different error (a
+lock wait that times out after 0.2 seconds — one fixed limit, no race between timers) and shows
+the server answers it as a general error, not "conflict". Test code only; nothing in the server
+changed.
+
+**Why.** The reviewer was right and the test is cheap. The alternatives were to accept the gap or
+to bring the timing-dependent test back.
+
+**To change it later.** Nothing to undo; the test can be deleted if it ever proves unstable (it
+was run five times in a row before it was committed). Formal record: `decisions.md`, entry
+[2026-12-14][g].
