@@ -2,7 +2,13 @@ import { randomUUID } from 'node:crypto';
 import { sql } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import { testClock } from '../../test-support/clock.ts';
-import { inOrganisation, ownerRow, ownerRows, refusal } from '../../test-support/databases.ts';
+import {
+  inOrganisation,
+  ownerRow,
+  ownerRows,
+  refusal,
+  refusedInAFailedTransaction,
+} from '../../test-support/databases.ts';
 import {
   makeAccount,
   makeMembership,
@@ -44,40 +50,6 @@ async function newClientIn(
     clock,
   );
   return newClient;
-}
-
-const rolledBack = new Error('Rolled back: the transaction was failed on purpose.');
-
-/**
- * What `call` threw when handed the `NewClient` made in the organisation's transaction, called
- * after that transaction had failed — in which the database answers every statement with an error
- * of its own, so an error of the function's own shows it refused before any query. The
- * transaction is rolled back.
- */
-async function refusedOnceFailed(
-  organisation: Organisation,
-  scope: PractitionerScope,
-  call: (ctx: OrganisationContext, newClient: NewClient) => Promise<unknown>,
-): Promise<unknown> {
-  let refused: unknown;
-  await inOrganisation(organisation, async (ctx) => {
-    const newClient = await newClientIn(ctx, scope);
-    await refusal(ctx.tx.execute(sql`select 1 / 0`));
-    refused = await call(ctx, newClient).then(
-      () => undefined,
-      (error: unknown) => error,
-    );
-    const after = await refusal(ctx.tx.execute(sql`select 1`));
-    if (after.code !== '25P02') {
-      throw new Error('The transaction had not failed, so it shows nothing.');
-    }
-    throw rolledBack;
-  }).catch((error: unknown) => {
-    if (error !== rolledBack) {
-      throw error;
-    }
-  });
-  return refused;
 }
 
 describe('addFirstMember', () => {
@@ -167,8 +139,10 @@ describe('addFirstMember', () => {
     const refusals = [];
     for (const forge of forgeries) {
       refusals.push(
-        await refusedOnceFailed(first, scope, (ctx, made) =>
-          addFirstMember(ctx, forge(made) as NewClient, scope, moment),
+        await refusedInAFailedTransaction(
+          first,
+          (ctx, made: NewClient) => addFirstMember(ctx, forge(made) as NewClient, scope, moment),
+          (ctx) => newClientIn(ctx, scope),
         ),
       );
     }
@@ -212,8 +186,10 @@ describe('addFirstMember', () => {
     const refusals = [];
     for (const wrong of scopes) {
       refusals.push(
-        await refusedOnceFailed(first, scope, (ctx, made) =>
-          addFirstMember(ctx, made, wrong as PractitionerScope, moment),
+        await refusedInAFailedTransaction(
+          first,
+          (ctx, made: NewClient) => addFirstMember(ctx, made, wrong as PractitionerScope, moment),
+          (ctx) => newClientIn(ctx, scope),
         ),
       );
     }
@@ -258,37 +234,6 @@ async function teamScene() {
     scope,
     membershipId: String(membership?.id),
   };
-}
-
-/**
- * What `call` threw when handed the client locked in the organisation's transaction under `scope`,
- * called after that transaction had failed — so an error of the function's own shows it refused
- * before any query. The transaction is rolled back.
- */
-async function refusedOnceLockedAndFailed(
-  organisation: Organisation,
-  scope: ClientTeamScope,
-  call: (ctx: OrganisationContext, locked: LockedClient) => Promise<unknown>,
-): Promise<unknown> {
-  let refused: unknown;
-  await inOrganisation(organisation, async (ctx) => {
-    const locked = await lockClient(ctx, scope);
-    await refusal(ctx.tx.execute(sql`select 1 / 0`));
-    refused = await call(ctx, locked).then(
-      () => undefined,
-      (error: unknown) => error,
-    );
-    const after = await refusal(ctx.tx.execute(sql`select 1`));
-    if (after.code !== '25P02') {
-      throw new Error('The transaction had not failed, so it shows nothing.');
-    }
-    throw rolledBack;
-  }).catch((error: unknown) => {
-    if (error !== rolledBack) {
-      throw error;
-    }
-  });
-  return refused;
 }
 
 /** Values that are not the real `LockedClient` they are made from. */
@@ -468,8 +413,10 @@ describe.each(lockedWrites)(
       const s = await teamScene();
       const before = await ownerRows('team_memberships', s.first);
 
-      const refused = await refusedOnceLockedAndFailed(s.first, s.scope, (ctx, made) =>
-        write(ctx, forge(made, s.scope) as LockedClient, s),
+      const refused = await refusedInAFailedTransaction(
+        s.first,
+        (ctx, made: LockedClient) => write(ctx, forge(made, s.scope) as LockedClient, s),
+        (ctx) => lockClient(ctx, s.scope),
       );
 
       expect(refused).toEqual(new Error('Not a locked client.'));

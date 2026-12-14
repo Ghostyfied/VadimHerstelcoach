@@ -17,6 +17,7 @@ import { type HostContext, isHostContext } from '../db/host-context.ts';
 import type { Identity, InvitationLookup } from '../db/identity.ts';
 import { organisationIdOf } from '../db/organisation-ref.ts';
 import type { accounts } from '../db/schema.ts';
+import { isUniqueViolation } from '../db/unique-violation.ts';
 import {
   ConflictError,
   EmailUnavailableError,
@@ -211,18 +212,7 @@ async function addressMayBeTaken<T>(work: Promise<T>): Promise<T> {
   try {
     return await work;
   } catch (error) {
-    const reasons = [error, error instanceof Error ? error.cause : undefined];
-    if (
-      reasons.some(
-        (reason) =>
-          typeof reason === 'object' &&
-          reason !== null &&
-          'code' in reason &&
-          reason.code === '23505' &&
-          'constraint' in reason &&
-          reason.constraint === 'accounts_email_unique',
-      )
-    ) {
+    if (isUniqueViolation(error, 'accounts_email_unique')) {
       throw new EmailUnavailableError('The address is not available.');
     }
     throw error;

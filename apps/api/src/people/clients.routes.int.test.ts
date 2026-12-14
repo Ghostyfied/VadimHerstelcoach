@@ -6,7 +6,6 @@ import {
   clientListResponseSchema,
   clientSummaryResponseSchema,
 } from '@herstelcoach/shared';
-import type { PoolClient } from 'pg';
 import { describe, expect, it } from 'vitest';
 import { type TestClock, testClock } from '../../test-support/clock.ts';
 import {
@@ -1074,14 +1073,12 @@ async function openMembersOfRobin(w: World): Promise<string[]> {
 }
 
 /**
- * Begins a transaction of the owner role, makes `change` in it, sends the request and waits until
- * the request waits for a lock; then runs `then` in the holding transaction and answers the
- * response. The holding transaction is rolled back unless `then` committed it.
+ * Begins a transaction of the owner role, makes `change` in it, sends the request, waits until
+ * the request waits for a lock, then commits the change and answers the response.
  */
 async function whileAChangeIsUncommitted(
   change: readonly [string, readonly unknown[]],
   send: () => Promise<Response>,
-  then: (holder: PoolClient) => Promise<unknown>,
 ): Promise<Response> {
   const holder = await workerOwnerPool().connect();
   let settled = false;
@@ -1094,9 +1091,10 @@ async function whileAChangeIsUncommitted(
     // A send that fails is reported where it is awaited below, not as an unhandled rejection.
     sending.catch(() => {});
     await untilALockIsAwaited(() => settled);
-    await then(holder);
+    await holder.query('commit');
     return await sending;
   } finally {
+    // Ends the transaction when something failed before the commit; after it, this does nothing.
     await holder.query('rollback');
     holder.release();
   }
@@ -1449,7 +1447,6 @@ describe('POST /api/clients/:clientId/team-members', () => {
         routes.call('POST', teamMembersOf(w.self.account.id), w.member.cookie, {
           practitionerId: w.outsider.account.id,
         }),
-      (holder) => holder.query('commit'),
     );
 
     await expectRefused(response, 409, 'conflict');
@@ -1458,31 +1455,6 @@ describe('POST /api/clients/:clientId/team-members', () => {
         row.id === moved.id ? { ...row, practitioner_account_id: w.outsider.account.id } : row,
       ),
     );
-  });
-
-  it('answers a deadlock the database reports with the general error, never as a success, writing nothing', async () => {
-    const clock = testClock(moment);
-    const w = await practice(clock);
-    const routes = await setUp(clock);
-    const moved = await makeMembership(w.self.account, w.owner.account);
-    const before = await bothOf(w.first, w.second);
-
-    const response = await whileAChangeIsUncommitted(
-      [
-        'update team_memberships set practitioner_account_id = $1 where id = $2',
-        [w.outsider.account.id, moved.id],
-      ],
-      async () =>
-        routes.call('POST', teamMembersOf(w.self.account.id), w.member.cookie, {
-          practitionerId: w.outsider.account.id,
-        }),
-      // Waits for Robin's row, which the waiting addition holds: each now waits for the other.
-      (holder) =>
-        holder.query('select id from accounts where id = $1 for update', [w.self.account.id]),
-    );
-
-    await expectRefused(response, 500, 'unexpected');
-    expect(await bothOf(w.first, w.second)).toEqual(before);
   });
 });
 

@@ -5,11 +5,14 @@ import { requirePractitioner } from '../accounts/account-states.service.ts';
 import { type LockedClient, lockClient } from '../accounts/accounts.data.ts';
 import type { Clock } from '../clock.ts';
 import type { OrganisationContext } from '../db/database.ts';
+import { isUniqueViolation } from '../db/unique-violation.ts';
 import { ConflictError, NotFoundError } from '../errors.ts';
 import { addMember as addMembership, endMember } from './team-members.data.ts';
 import { canRemove } from './teams.rules.ts';
 
 const noSuchClient = 'No such client.';
+const noSuchMember = 'No such member.';
+const alreadyAMember = 'The practitioner is already a member of the team.';
 
 /**
  * Locks the client of a member's scope and reads the client's team under that lock. The scope was
@@ -37,19 +40,8 @@ async function oneOpenMembership(work: Promise<void>): Promise<void> {
   try {
     await work;
   } catch (error) {
-    const reasons = [error, error instanceof Error ? error.cause : undefined];
-    if (
-      reasons.some(
-        (reason) =>
-          typeof reason === 'object' &&
-          reason !== null &&
-          'code' in reason &&
-          reason.code === '23505' &&
-          'constraint' in reason &&
-          reason.constraint === 'team_memberships_one_open',
-      )
-    ) {
-      throw new ConflictError('The practitioner is already a member of the team.');
+    if (isUniqueViolation(error, 'team_memberships_one_open')) {
+      throw new ConflictError(alreadyAMember);
     }
     throw error;
   }
@@ -73,7 +65,7 @@ export async function addMember(
     throw new ConflictError('Only an active practitioner joins a team.');
   }
   if (team.some((member) => member.practitionerId === practitioner.id)) {
-    throw new ConflictError('The practitioner is already a member of the team.');
+    throw new ConflictError(alreadyAMember);
   }
   await oneOpenMembership(addMembership(ctx, locked, practitioner.id, clock.now()));
 }
@@ -94,12 +86,12 @@ export async function removeMember(
 ): Promise<void> {
   const { locked, team } = await lockedTeamOfMember(ctx, scope);
   if (!isAccountId(practitionerId)) {
-    throw new NotFoundError('No such member.');
+    throw new NotFoundError(noSuchMember);
   }
   const removal = canRemove(team, practitionerId);
   const member = team.find((entry) => entry.practitionerId === practitionerId);
   if (removal === 'not_member' || member === undefined) {
-    throw new NotFoundError('No such member.');
+    throw new NotFoundError(noSuchMember);
   }
   if (removal === 'last_active') {
     throw new ConflictError('A team keeps one active member.');

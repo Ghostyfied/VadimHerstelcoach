@@ -283,18 +283,21 @@ const transactionFailed = '25P02';
 /**
  * What `work` threw in a transaction — the one `within` opens — that had already failed, in which
  * the database answers every further statement with an error of its own. So an error that is
- * `work`'s own shows that `work` refused before it sent the database anything. The transaction is
+ * `work`'s own shows that `work` refused before it sent the database anything. `prepare` runs in
+ * the transaction before it is failed, and `work` is handed what it made. The transaction is
  * rolled back.
  */
-async function refusedOnceFailed<Context extends { readonly tx: Transaction }>(
+async function refusedOnceFailed<Context extends { readonly tx: Transaction }, Prepared>(
   within: (run: (ctx: Context) => Promise<never>) => Promise<never>,
-  work: (ctx: Context) => Promise<unknown>,
+  prepare: (ctx: Context) => Promise<Prepared>,
+  work: (ctx: Context, prepared: Prepared) => Promise<unknown>,
 ): Promise<unknown> {
   const rolledBack = new Error('Rolled back: the transaction was failed on purpose.');
   let refused: unknown;
   await within(async (ctx) => {
+    const prepared = await prepare(ctx);
     await refusal(ctx.tx.execute(sql`select 1 / 0`));
-    refused = await work(ctx).then(
+    refused = await work(ctx, prepared).then(
       () => undefined,
       (error: unknown) => error,
     );
@@ -311,22 +314,36 @@ async function refusedOnceFailed<Context extends { readonly tx: Transaction }>(
   return refused;
 }
 
+const nothingPrepared = async (): Promise<undefined> => undefined;
+
 /**
  * What `work` threw in a transaction of the organisation that had already failed: an error of
- * `work`'s own shows that it refused before any query.
+ * `work`'s own shows that it refused before any query. With `prepare`, what `work` needs from the
+ * transaction itself — a client locked in it, a client just created in it — is made before the
+ * transaction is failed and handed to `work`.
  */
 export function refusedInAFailedTransaction(
   organisation: { readonly id: string },
   work: (ctx: OrganisationContext) => Promise<unknown>,
+): Promise<unknown>;
+export function refusedInAFailedTransaction<Prepared>(
+  organisation: { readonly id: string },
+  work: (ctx: OrganisationContext, prepared: Prepared) => Promise<unknown>,
+  prepare: (ctx: OrganisationContext) => Promise<Prepared>,
+): Promise<unknown>;
+export function refusedInAFailedTransaction<Prepared>(
+  organisation: { readonly id: string },
+  work: (ctx: OrganisationContext, prepared: Prepared | undefined) => Promise<unknown>,
+  prepare: (ctx: OrganisationContext) => Promise<Prepared | undefined> = nothingPrepared,
 ): Promise<unknown> {
-  return refusedOnceFailed((run) => inOrganisation(organisation, run), work);
+  return refusedOnceFailed((run) => inOrganisation(organisation, run), prepare, work);
 }
 
 /** The same under a host context, whose transaction the owner role holds. */
 export function refusedInAFailedHostTransaction(
   work: (ctx: HostContext) => Promise<unknown>,
 ): Promise<unknown> {
-  return refusedOnceFailed((run) => inHostContext(run), work);
+  return refusedOnceFailed((run) => inHostContext(run), nothingPrepared, work);
 }
 
 export async function closeWorkerConnections(): Promise<void> {
