@@ -160,6 +160,21 @@ export const mayNameOwnerChecks = ['access/', 'http/routes.ts', 'accounts/accoun
 // An actor's owner mark is read by the owner checks alone: a route that read it itself would be an
 // owner route without the owner methods, their fresh code and their mark in the registry.
 export const mayReadTheOwnerMark = ['access/'];
+// The route files of the owner's pages, which register every route with the owner methods, so that
+// none of their routes runs without the owner check, a change without its fresh code, or any of
+// them without its owner mark in the registry. The methods a route set registers a route with are
+// listed beside them.
+export const ownerRouteFiles = ['people/practitioners.routes.ts'];
+export const ownerRouteMethods = ['ownerRead', 'ownerChange'];
+export const routeSetMethods = [
+  'public',
+  'full',
+  'secondStep',
+  'setup',
+  'anySession',
+  'ownerRead',
+  'ownerChange',
+];
 // A library that can make a database pool, and where it may be imported as a value: a statement
 // that begins `import type` is the one import that is not a value import.
 export const databaseLibraries = [
@@ -262,6 +277,18 @@ const ownerMarkPattern = new RegExp(
   ].join('|'),
   'g',
 );
+// Rule 23: a registration of a route set that is not an owner method — called or taken after a dot
+// or an optional chain (a block comment between them included), by a quoted key, or taken out by
+// destructuring.
+const otherRegistrations = routeSetMethods.filter((method) => !ownerRouteMethods.includes(method));
+const otherRegistrationPattern = new RegExp(
+  [
+    String.raw`\.(?:\s|/\*[^]*?\*/)*(?:${otherRegistrations.join('|')})(?![\w$])`,
+    String.raw`\[\s*(['"\`])(?:${otherRegistrations.join('|')})\1\s*\]`,
+    String.raw`\{[^{}]*(?<![\w$])(?:${otherRegistrations.join('|')})(?![\w$])[^{}]*\}\s*=(?!=)`,
+  ].join('|'),
+  'g',
+);
 // Where an import or export statement may begin, and the one beginning that imports types alone:
 // `import type`, unless `type` is the name of a default import.
 const statementStartPattern = /(?<![\w$.])(?:import|export)(?![\w$])/g;
@@ -356,6 +383,9 @@ function violationsIn(file: SourceFile, errorClasses: readonly string[]): Source
     checkWords(file.text, lockClientPattern, path, mayNameLockClient, 21, report);
     checkBareIdAccountFunctions(file.text, path, imports, report);
     checkDatabaseLibraries(file.text, path, imports, report);
+    if (isUnder(path, ownerRouteFiles)) {
+      checkWords(file.text, otherRegistrationPattern, path, [], 23, report);
+    }
     if (isUnder(path, mayNotReadTheDatabaseClock)) {
       for (const match of file.text.matchAll(databaseClockPattern)) {
         report(9, match.index, `holds "${match[0]}"`);

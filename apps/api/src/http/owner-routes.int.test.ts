@@ -29,7 +29,7 @@ import {
 // the fixture's routes alone, and the server's registry must hold none. On, the test reads the
 // server's ownerChange routes beside the fixture's, and fails when the server's registry holds none,
 // so that it cannot pass on an empty list.
-const serverRegistersOwnerChangeRoutes = false;
+const serverRegistersOwnerChangeRoutes = true;
 
 const moment = new Date('2026-12-13T09:00:00.000Z');
 const minute = 60_000;

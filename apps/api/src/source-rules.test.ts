@@ -34,11 +34,15 @@ import {
   mayReadTheOwnerMark,
   organisationRefFile,
   ownerPool,
+  ownerRouteFiles,
+  ownerRouteMethods,
   passwordsFile,
+  routeSetMethods,
   type SourceFile,
   scopeClasses,
   scopeFile,
 } from '../test-support/source-rules.ts';
+import { defineRoutes } from './http/routes.ts';
 
 // This file is one of the files the real-files case reads, and it is held to rules 2, 3 and 8 like
 // any test file. So its example sources that break those rules are built by the two functions
@@ -177,6 +181,7 @@ describe('the source rules, on the files under apps/api/src', () => {
     ...mayNameLockClient.filter((path) => path.startsWith('accounts/')),
     ...bareIdAccountFunctions.map(({ file: path }) => path),
     accountsDataFile,
+    ...ownerRouteFiles,
   ];
 
   it.each(pathsNamed)('reads %s, which a rule names', (path) => {
@@ -1944,6 +1949,64 @@ describe('findSourceViolations, on the account functions that take a bare accoun
     const text = "export { addressRefused, nameRefused } from './invitations.service.ts';";
 
     expect(rulesBroken(file('accounts/host.service.ts', text))).toEqual([]);
+  });
+});
+
+describe("findSourceViolations, on how the owner's route files register a route (rule 23)", () => {
+  it('holds people/practitioners.routes.ts to the owner methods', () => {
+    expect(ownerRouteFiles).toEqual(['people/practitioners.routes.ts']);
+    expect(ownerRouteMethods).toEqual(['ownerRead', 'ownerChange']);
+  });
+
+  it('names every method a route set registers a route with, and nothing else', () => {
+    const set = defineRoutes();
+    const methods = Object.keys(set).filter((key) => key !== 'routes');
+
+    expect([...routeSetMethods].sort()).toEqual([...methods].sort());
+    for (const method of ownerRouteMethods) {
+      expect(routeSetMethods).toContain(method);
+    }
+  });
+
+  const registrations = [
+    ['a full route, chained', "  .full('GET', '/practitioners/mine', handler)"],
+    ['a full route, across a line', "defineRoutes()\n  .full(\n    'GET', '/x', handler)"],
+    ['a public route', "  .public('POST', '/practitioners/invite', handler)"],
+    ['a second-step route', "  .secondStep('POST', '/practitioners/step', handler)"],
+    ['a setup route', "  .setup('POST', '/practitioners/setup', handler)"],
+    ['a route of any session', "  .anySession('GET', '/practitioners/any', handler)"],
+    ['through an optional chain', "set?.full('GET', '/x', handler);"],
+    ['with a comment before the name', "set./**/full('GET', '/x', handler);"],
+    ['by a quoted key', "set['full']('GET', '/x', handler);"],
+    ['by a double-quoted key', 'set["public"]("GET", "/x", handler);'],
+    ['by a template key', "set[`anySession`]('GET', '/x', handler);"],
+    ['taken out by destructuring', "const { full } = defineRoutes();\nfull('GET', '/x', h);"],
+    ['taken out under another name', 'const { public: open } = defineRoutes();'],
+  ] as const;
+
+  it.each(registrations)('reports %s in the file', (_what, text) => {
+    expect(rulesBroken(file('people/practitioners.routes.ts', text)), text).toEqual([23]);
+  });
+
+  it.each(registrations)('reports nothing for %s in another routes file', (_what, text) => {
+    for (const path of ['people/clients.routes.ts', 'accounts/account.routes.ts']) {
+      expect(rulesBroken(file(path, text)), `${path}: ${text}`).toEqual([]);
+    }
+  });
+
+  it('reports nothing for the owner methods, the route set, a full session named in a comment, or a longer name', () => {
+    const text = [
+      '// Every route here takes a full session; a fresh code is asked for a change.',
+      'export const practitionersRoutes = defineRoutes()',
+      "  .ownerRead('GET', '/practitioners', handler)",
+      "  .ownerChange('POST', '/practitioners', handler)",
+      "  .ownerChange('POST', '/practitioners/:id/second-step/reset', handler);",
+      'const later = practitioner.fullName;',
+      'const label = account.setupLink;',
+      "const kind = 'full';",
+    ].join('\n');
+
+    expect(rulesBroken(file('people/practitioners.routes.ts', text))).toEqual([]);
   });
 });
 
