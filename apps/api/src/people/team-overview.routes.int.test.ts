@@ -306,6 +306,42 @@ describe('the team-overview changes, for every caller of kind D who is not the o
   );
 });
 
+describe("the team-overview routes, for a member of the client's team who is not the owner", () => {
+  const requests = [
+    ['GET', (): readonly [string, unknown] => [overviewPath, undefined], 200],
+    ...changes.map(
+      ([method, pathOf]) => [method, (w: World) => pathOf(w, w.robin.id), 204] as const,
+    ),
+  ] as const;
+
+  it.each(requests.map(([method, requestOn, served]) => ({ method, requestOn, served })))(
+    'answers $method not_allowed, their last code fresh, changing nothing and logging nothing',
+    async ({ method, requestOn, served }) => {
+      const clock = testClock(moment);
+      const w = await practice(clock);
+      // Being on Robin's team, with a code entered just now, is not the owner's access.
+      const member = await signInAs(w.first, 'practitioner', {
+        clock,
+        memberOf: w.robin,
+        secondStepAt: moment,
+        account: { name: 'Mo Medelid' },
+      });
+      const routes = await setUp(clock);
+      const before = await bothOf(w.first, w.second);
+      const [path, body] = requestOn(w);
+
+      const response = await routes.call(method, path, member.cookie, body);
+
+      expect(await response.clone().text()).not.toContain('Robin');
+      await expectRefused(response, 403, 'not_allowed');
+      expect(await bothOf(w.first, w.second)).toEqual(before);
+      expect(await ownerRows('audit_log', w.first)).toEqual([]);
+      // The route is there: the owner is served by the same request.
+      expect((await routes.call(method, path, w.owner.cookie, body)).status).toBe(served);
+    },
+  );
+});
+
 describe('the team-overview changes, for the owner of another organisation', () => {
   it.each(changes.map((change) => ({ method: change[0], change })))(
     'answers $method not_found for a client of this organisation, changing nothing in either',
