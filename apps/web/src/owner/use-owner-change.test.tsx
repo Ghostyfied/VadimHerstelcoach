@@ -41,13 +41,13 @@ const change = () => apiRequest(null, '/change', { method: 'POST' });
 async function renderScreen(...answers: Answer[]) {
   vi.spyOn(window.navigator, 'languages', 'get').mockReturnValue(['en']);
   const fake = fakeApi(sessionAnswer({ kind: 'second-step' }), ...answers);
-  render(
+  const { unmount } = render(
     <SessionProvider>
       <Screen />
     </SessionProvider>,
   );
   await waitFor(() => expect(screen.getByTestId('session')).toHaveTextContent('second-step'));
-  return { fake, user: userEvent.setup() };
+  return { fake, user: userEvent.setup(), unmount };
 }
 
 /** Starts the change, which is not awaited: it waits for the dialog. Returns the dialog. */
@@ -212,6 +212,33 @@ describe('useOwnerChange', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(screen.getByTestId('failure')).toHaveTextContent('none');
     expect(screen.getByTestId('conflict')).toHaveTextContent('none');
+  });
+
+  it('sends the change no second time when the page has gone by the time the code is accepted', async () => {
+    let answer: ((response: Response) => void) | undefined;
+    const held: Answer = () =>
+      new Promise<Response>((resolve) => {
+        answer = resolve;
+      });
+    const { fake, user, unmount } = await renderScreen(
+      errorOf('second_step_required'),
+      held,
+      noContentAnswer(204),
+    );
+    let ended: Promise<void> | undefined;
+    act(() => {
+      ended = run?.('deactivate', change);
+    });
+    const dialog = await screen.findByRole('dialog', { name: t('reconfirm.heading') });
+    await giveCode(dialog, user);
+    await waitFor(() => expect(pathsOf(fake)).toEqual(['/api/change', '/api/me/reconfirm']));
+
+    unmount();
+    answer?.(await noContentAnswer(204)());
+    await ended;
+
+    expect(pathsOf(fake)).toEqual(['/api/change', '/api/me/reconfirm']);
+    expect(reload).not.toHaveBeenCalled();
   });
 
   it('runs one change at a time: while the dialog is open, another change sends nothing', async () => {

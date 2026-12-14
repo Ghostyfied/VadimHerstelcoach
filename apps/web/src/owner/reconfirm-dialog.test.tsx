@@ -1,7 +1,7 @@
 import { createTranslator, type Language, languages } from '@herstelcoach/shared';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
-import { useState } from 'react';
+import { StrictMode, useState } from 'react';
 import { I18nextProvider } from 'react-i18next';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -13,6 +13,7 @@ import {
   pendingAnswer,
   requestsTo,
 } from '../../test-support/fake-api.ts';
+import { requestTimeLimitMs } from '../api/api-client.ts';
 import { ReconfirmDialog } from './reconfirm-dialog.tsx';
 
 const leakedMessage = 'A developer message that must never reach the screen';
@@ -71,7 +72,20 @@ function Opener() {
   );
 }
 
+/** A dialog that is open at once and that its page removes when the code was accepted. */
+function GoneOnceConfirmed({ onCancel }: { onCancel: () => void }) {
+  const [open, setOpen] = useState(true);
+  return open ? (
+    <ReconfirmDialog
+      onConfirmed={() => setOpen(false)}
+      onCancel={onCancel}
+      onSessionOver={() => setOpen(false)}
+    />
+  ) : null;
+}
+
 afterEach(() => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
@@ -302,6 +316,111 @@ describe('ReconfirmDialog', () => {
     await user.keyboard('{Escape}');
 
     expect(on.onCancel).toHaveBeenCalledTimes(1);
+  });
+
+  it('can be closed again once a check has run out of time, which is shown as a failure', async () => {
+    // Only the two timers the request's time limit is made of are faked. Testing Library's own
+    // waits rest on a timer too, so this test waits for nothing: it lets the time pass itself.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const { dialog, fake, on, t } = renderDialog('en', pendingAnswer);
+    fireEvent.change(within(dialog).getByLabelText(t('reconfirm.code')), {
+      target: { value: '123456' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: t('reconfirm.submit') }));
+    expect(requestsTo(fake)).toHaveLength(1);
+    const cancel = within(dialog).getByRole('button', { name: t('reconfirm.cancel') });
+
+    await act(() => vi.advanceTimersByTimeAsync(requestTimeLimitMs - 1));
+    fireEvent.click(cancel);
+    expect(on.onCancel).not.toHaveBeenCalled();
+    expect(within(dialog).queryByRole('alert')).toBeNull();
+
+    await act(() => vi.advanceTimersByTimeAsync(1));
+
+    expect(within(dialog).getByRole('alert')).toHaveTextContent(t('errors.unreachable'));
+    fireEvent.click(cancel);
+    expect(on.onCancel).toHaveBeenCalledTimes(1);
+    expect(on.onConfirmed).not.toHaveBeenCalled();
+  });
+
+  it('takes a close of the browser’s own, made while no code is being checked, as a cancel', () => {
+    const { dialog, fake, on } = renderDialog('en');
+
+    (dialog as HTMLDialogElement).close();
+
+    expect(on.onCancel).toHaveBeenCalledTimes(1);
+    expect(on.onConfirmed).not.toHaveBeenCalled();
+    expect(requestsTo(fake)).toEqual([]);
+  });
+
+  it('shows itself again when the browser closed it while a code is being checked, and still takes the answer', async () => {
+    let answer: ((response: Response) => void) | undefined;
+    const held: Answer = () =>
+      new Promise<Response>((resolve) => {
+        answer = resolve;
+      });
+    const showModal = vi.spyOn(HTMLDialogElement.prototype, 'showModal');
+    const { dialog, fake, on, t, user } = renderDialog('en', held);
+    await giveCode(dialog, t, user, '123456');
+    await waitFor(() => expect(requestsTo(fake)).toHaveLength(1));
+    expect(showModal).toHaveBeenCalledTimes(1);
+
+    (dialog as HTMLDialogElement).close();
+
+    expect(dialog).toHaveAttribute('open');
+    expect(showModal).toHaveBeenCalledTimes(2);
+    expect(on.onCancel).not.toHaveBeenCalled();
+
+    answer?.(await noContentAnswer(204)());
+
+    await waitFor(() => expect(on.onConfirmed).toHaveBeenCalledTimes(1));
+    expect(on.onCancel).not.toHaveBeenCalled();
+  });
+
+  it('opens and stays open where React runs its effects twice: its own close in between is no cancel', () => {
+    fakeApi();
+    const on = handlers();
+    const translator = createTranslator('en');
+    render(
+      <StrictMode>
+        <I18nextProvider i18n={translator}>
+          <ReconfirmDialog {...on} />
+        </I18nextProvider>
+      </StrictMode>,
+    );
+
+    expect(screen.getByRole('dialog', { name: translator.t('reconfirm.heading') })).toHaveAttribute(
+      'open',
+    );
+    expect(on.onCancel).not.toHaveBeenCalled();
+  });
+
+  it('takes no notice of a close that is reported while it is shown, as a browser reports one late', () => {
+    const { dialog, on } = renderDialog('en');
+
+    // A browser reports a close in a later turn: by then the dialog may be shown again.
+    dialog.dispatchEvent(new Event('close'));
+
+    expect(dialog).toHaveAttribute('open');
+    expect(on.onCancel).not.toHaveBeenCalled();
+  });
+
+  it('is closed by the page that removes it without that close being taken as a cancel', async () => {
+    const user = userEvent.setup();
+    fakeApi(noContentAnswer(204));
+    const onCancel = vi.fn();
+    const translator = createTranslator('en');
+    render(
+      <I18nextProvider i18n={translator}>
+        <GoneOnceConfirmed onCancel={onCancel} />
+      </I18nextProvider>,
+    );
+    const dialog = screen.getByRole('dialog', { name: translator.t('reconfirm.heading') });
+
+    await giveCode(dialog, translator.t, user, '123456');
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(onCancel).not.toHaveBeenCalled();
   });
 
   it('is closed once when the browser cancels it, as it does on Escape for a modal dialog', () => {

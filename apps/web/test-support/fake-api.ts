@@ -45,8 +45,11 @@ import {
 } from '@herstelcoach/shared';
 import { type Mock, vi } from 'vitest';
 
-/** One answer of the fake API: a response, or a request that fails before any response came. */
-export type Answer = () => Promise<Response>;
+/**
+ * One answer of the fake API: a response, or a request that fails before any response came. It is
+ * handed what `fetch` was called with, which most answers leave unread.
+ */
+export type Answer = (input?: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
 
 function jsonAnswer(status: number, body: unknown): Answer {
   return async () =>
@@ -189,8 +192,28 @@ export function malformedAnswer(
 /** A request that fails before any response came, as `fetch` reports a network failure. */
 export const noAnswer: Answer = () => Promise.reject(new TypeError('Failed to fetch'));
 
-/** A request that is never answered. */
-export const pendingAnswer: Answer = () => new Promise<Response>(() => {});
+/**
+ * A request that is never answered: it ends only when the app gives it up, as `fetch` ends a
+ * request whose signal is aborted — by failing with the signal's reason.
+ */
+export const pendingAnswer: Answer = (_input, init) =>
+  new Promise<Response>((_resolve, reject) => {
+    init?.signal?.addEventListener('abort', () => reject(init.signal?.reason));
+  });
+
+/**
+ * A response whose body never finishes arriving: reading it ends only when the app gives the
+ * request up, as a body's stream ends in an error once the request's signal is aborted.
+ */
+export const stalledBodyAnswer: Answer = async (_input, init) =>
+  new Response(
+    new ReadableStream({
+      start(controller) {
+        init?.signal?.addEventListener('abort', () => controller.error(init.signal?.reason));
+      },
+    }),
+    { status: 200, headers: { 'Content-Type': 'application/json' } },
+  );
 
 /**
  * Answers the web app's requests at the HTTP boundary, one answer per request in the given order;

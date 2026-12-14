@@ -26,7 +26,7 @@ const sixDigits = /^\d{6}$/;
  * and back to where it was when it is gone. Only six digits are sent, since anything else would
  * count as a wrong answer; a recovery code is not taken here. A wrong code is said in the dialog,
  * and the owner may type another. While a code is being checked the dialog stays: its answer is
- * the one thing that ends it then. The owner meets it often, so it asks in one line and the field
+ * the one thing that ends it then, and a request has a time limit, so an answer always comes. The owner meets it often, so it asks in one line and the field
  * comes at once; what explains a refused code stands below the buttons.
  */
 export function ReconfirmDialog({ onConfirmed, onCancel, onSessionOver }: ReconfirmDialogProps) {
@@ -65,6 +65,23 @@ export function ReconfirmDialog({ onConfirmed, onCancel, onSessionOver }: Reconf
     cancel();
   }
 
+  // A browser may close a modal dialog without asking, on a second Escape for one. The dialog is
+  // the page's to remove: closed under a code being checked it is shown again, and otherwise the
+  // close is the owner's cancel. The close this component makes itself as it goes is neither: by
+  // then React has taken the element from `dialog`. And a browser reports a close a turn late, so
+  // one that arrives while the dialog is shown — closed and shown again meanwhile — is nobody's.
+  function onBrowserClose() {
+    const element = dialog.current;
+    if (element === null || element.open) {
+      return;
+    }
+    if (sending.current) {
+      element.showModal();
+    } else {
+      onCancel();
+    }
+  }
+
   async function confirm(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const digits = code.replace(/\s/g, '');
@@ -96,6 +113,7 @@ export function ReconfirmDialog({ onConfirmed, onCancel, onSessionOver }: Reconf
       className={`${styles.dialog} ${formStyles.narrow}`}
       aria-labelledby={heading}
       onCancel={onBrowserCancel}
+      onClose={onBrowserClose}
     >
       <form className={formStyles.form} noValidate onSubmit={(event) => void confirm(event)}>
         <h2 id={heading} className={headingStyles.heading}>

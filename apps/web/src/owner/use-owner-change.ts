@@ -1,4 +1,4 @@
-import { createElement, type ReactNode, useCallback, useState } from 'react';
+import { createElement, type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError, apiErrorCodeOf } from '../api/api-client.ts';
 import { useChange } from '../session/use-change.ts';
 import { ReconfirmDialog } from './reconfirm-dialog.tsx';
@@ -21,14 +21,23 @@ interface OwnerChange<Action extends string> {
  * An owner's change, made through `useChange`. When the server answers that it wants a fresh code,
  * the same request waits for the dialog to give one, and is then sent once more; what that second
  * sending is answered is handled as the first's would be, and no other change starts meanwhile. A
- * dialog closed without a code ends the request with nothing changed and nothing to say; a session
- * the fifth wrong code ended is handed to the session, as any `not_signed_in`.
+ * dialog closed without a code ends the request with nothing changed and nothing to say, and so
+ * does a code accepted only after the page has gone; a session the fifth wrong code ended is
+ * handed to the session, as any `not_signed_in`.
  */
 export function useOwnerChange<Action extends string>(
   reload: () => Promise<void>,
 ): OwnerChange<Action> {
   const { failure, conflict, run: runChange } = useChange<Action>(reload);
   const [asking, setAsking] = useState<((answered: Answered) => void) | null>(null);
+  // Whether the page that asked is still there when the dialog's answer comes.
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   const askForCode = useCallback(
     () =>
@@ -56,7 +65,8 @@ export function useOwnerChange<Action extends string>(
         if (answered === 'session_over') {
           throw new ApiError('not_signed_in');
         }
-        if (answered === 'confirmed') {
+        // A code accepted after the page has gone changes nothing more: nobody is there to see it.
+        if (answered === 'confirmed' && mounted.current) {
           await request();
         }
       }),
