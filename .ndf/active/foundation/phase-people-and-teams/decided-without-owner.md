@@ -43,3 +43,34 @@ fetches a few more columns than it needs, on a rare action.
 **To change it later.** Small: allow `people/clients.service.ts` (and Task 9's service) in the
 rule's list and replace the five lines. Formal record: `decisions.md`, entry [2026-12-14][e],
 Alternatives considered.
+
+### 2. Task 9 — two members remove each other at the same moment (2026-12-14)
+
+**Where the workflow would have stopped.** A change to what a task must do (an acceptance
+criterion, and the requirement T20 behind it) is the owner's to approve. Task 9's implementer
+stopped before writing anything because two of the task's criteria contradicted each other.
+
+**The point.** A client's team has two members, A and B. A removes B while B removes A. The server
+handles one request first; say A's, so B is removed. What does B's request get?
+- The plan (requirement T20) said: refused as "conflict" — you cannot remove the last active member.
+- A later decision of this phase (Task 5, on the security reviewer's finding) said: a member who was
+  removed a moment before their request runs is answered "not found", like anyone who is not on the
+  team — and B is exactly that.
+Both cannot be true for the same request.
+
+**Chosen.** "Not found". Exactly one removal happens and one active member remains, as before; only
+the answer to the losing request changes.
+
+**Why.** By the time B's request runs, B is no longer on the team, and the server answers people
+who are not on a team "not found" everywhere else — B's next page load for this client gets that
+answer anyway. Answering "conflict" would tell someone who has just been removed something about
+the team's state. For the practitioner at the screen the difference is small: in both cases their
+removal did not happen and they are off the team.
+
+**What it changes for the screens (Task 13).** The team panel must treat "not found" on a team
+change as "you no longer have access to this client", not as an error — the same handling a
+removed practitioner needs on any page of that client.
+
+**To change it later.** Small on the server (swap two checks in one function and the race test's
+expected answer), but it reopens the security reviewer's point from Task 5. Formal record:
+`decisions.md`, entry [2026-12-14][f].

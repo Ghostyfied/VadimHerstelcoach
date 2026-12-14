@@ -260,6 +260,7 @@ is as that read left it (`decisions.md`, entries [2026-12-13][j] and
 - `apps/api/src/people/teams.rules.ts`, `teams.service.ts` and their tests (new)
 - `apps/api/src/people/team-members.data.ts` and its test (modified: `addMember`, `endMember`)
 - `apps/api/src/people/clients.routes.ts` and its test (modified: the two team-member routes, the adding route's body read with the file's `bodyOf`, so that its refusal comes after the access check); `apps/api/src/app.int.test.ts` (modified: its list of registered routes)
+- `apps/api/test-support/route-tests.ts` (modified: its `call` sends a `DELETE` as well)
 - `addMember` and `endMember` are reached only through `teams.service.ts` (source rule 24, built by Task 8, lets only the two `people` services import `team-members.data.ts`): `clients.routes.ts` calls the services, never the data file.
 
 **Acceptance criteria:**
@@ -268,7 +269,7 @@ is as that read left it (`decisions.md`, entries [2026-12-13][j] and
 - Adding: an active practitioner of the organisation is added; a client's id, an unknown id, one of another organisation or one that is not a canonical lower-case UUID — in the path or in the body, when adding and when removing — is `not_found`; an account that is not `active`, or one already a member, is `conflict`. The time of a change is read from the clock once, after the client's lock is held, so that two changes of one team are stamped in the order they are made. Removing: the membership keeps its row with `ended_at` and `ended_by` set; a non-member is `not_found`; the removal that would leave no active member is `conflict`; after removal the practitioner is answered `not_found` on that client.
 - `addMember` and `endMember` each refuse, with a plain error and before any query, a value that is not a real `LockedClient` of their own transaction (`isLockedClient(value, ctx)`) — a copy, a cast, or one kept from another transaction.
 - On a member's path the acting practitioner must still be an active member in the team read under the lock; a member removed or deactivated between the access check and the lock is answered `not_found`, with nothing written.
-- Two members removing each other at the same moment: exactly one removal happens, the other is `conflict`. Two requests adding the same practitioner at once: one adds, the other is `conflict`.
+- Two members removing each other at the same moment: exactly one removal happens and one active member remains; the other request is `not_found`, with nothing written, because the member who sent it has by then been removed (the criterion above; `decisions.md`, entry [2026-12-14][f]). Two requests adding the same practitioner at once: one adds, the other is `conflict`.
 
 **Test plan:**
 - Unit: `canRemove`'s cases.
