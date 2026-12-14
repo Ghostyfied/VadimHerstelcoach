@@ -104,3 +104,48 @@ to bring the timing-dependent test back.
 **To change it later.** Nothing to undo; the test can be deleted if it ever proves unstable (it
 was run five times in a row before it was committed). Formal record: `decisions.md`, entry
 [2026-12-14][g].
+
+### 4. Task 10 — the wording of one shared contract (2026-12-14)
+
+**Where the workflow would have stopped.** A change to the feature-wide contract document
+(`cross-phase.md`), which the other phases build on, is the owner's to approve.
+
+**The point.** That document said an audit-log entry is "a union keyed by action" (a separate
+shape per kind of entry). The phase's design and the code use one plain shape — the action, the
+client, the practitioner concerned — because the two kinds of entry this phase writes (a member
+added, a member removed) carry exactly the same fields.
+
+**Chosen.** Correct the contract document to describe the plain shape, and say that the later
+feature which adds an entry with different fields (the export and the deletion log) turns it into
+a union then. No code changed.
+
+**Why.** For two kinds with identical fields the two descriptions mean the same thing in the code;
+building the more elaborate form now would add nothing. The three records now agree.
+
+**To change it later.** A type-only change in one file when the later feature needs it. Formal
+record: `decisions.md`, entry [2026-12-14][h], point (6).
+
+### 5. Task 10 — a second fix round for one more test (2026-12-14)
+
+**Where the workflow would have stopped.** As in entry 3: after Task 10's one fix round the test
+reviewer had a medium point left.
+
+**The point.** The owner-only team routes were tested against a practitioner who is on no team, a
+client and someone not signed in. They were not tested against the most tempting case: a
+practitioner who is on that client's team (and so may change the team through the member's own
+routes) but is not the owner.
+
+**Chosen.** One more test-only fix round adding that case for the three owner routes: refused,
+nothing changed, no audit entry. Nothing in the server changed; the test passed at once.
+
+**Why.** It is a boundary the product depends on — being on a team must never give the owner's
+view of every client — and the test is small.
+
+**To change it later.** Nothing to undo. Formal record: `decisions.md`, entry [2026-12-14][h].
+
+### Smaller choices in Tasks 13 and 15's plan (2026-12-14)
+
+Two criteria were added to tasks not yet built, following from entries 2 and 4 above and the
+reviewers' reading of them, not from a new decision: when a team change is answered "not found"
+(someone else changed the team a moment earlier), the team panel (Task 13) and the owner's
+overview (Task 15) reload what they show instead of displaying a general error.

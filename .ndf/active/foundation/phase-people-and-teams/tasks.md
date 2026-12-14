@@ -281,14 +281,16 @@ is as that read left it (`decisions.md`, entries [2026-12-13][j] and
 
 ## Task 10: The team overview and the audit log
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
 **Class:** C3 +security
 **Reviewers (declared):** tqg, pg, sc, sr
+**Cost:** class=C3+security · reviewers=tqg,pg,sc,sr · promotions=0 · waivers=0 · dispatches=10 · runtime=31m
 **Files affected:**
 - `apps/api/src/audit/audit.data.ts` and its test (new)
 - `apps/api/src/people/teams.service.ts` and its test (modified: `ownerAddMember`, `ownerRemoveMember`, `overview`; the checks the member's and the owner's path share are taken out of the member's functions and shared, not copied — the owner's path has no second look and does not refuse the last active member; `decisions.md`, entry [2026-12-14][g])
 - `apps/api/src/people/team-overview.routes.ts` and its test (new); `apps/api/src/app.ts` (modified); `apps/api/src/app.int.test.ts` (modified: its list of registered routes)
-- `apps/api/test-support/source-rules.ts`, `apps/api/src/source-rules.test.ts` (modified: `appendAuditEntry` imported only by `teams.service.ts`; the `audit_log` table of `db/schema.ts` named only by `audit/audit.data.ts`; `team-overview.routes.ts` registers only with the owner methods, by joining the rule's list of owner route files)
+- `apps/api/test-support/source-rules.ts`, `apps/api/src/source-rules.test.ts` (modified: `appendAuditEntry` imported only by `teams.service.ts`; the `audit_log` table of `db/schema.ts` named only by `audit/audit.data.ts` — as built, its identifier and its SQL name alike, with `db/schema.ts`, `db/migrations/`, `db/schema-checks.expected.ts` and test files left out, decisions entry [2026-12-14][h], point (4); `team-overview.routes.ts` registers only with the owner methods, by joining the rule's list of owner route files)
+- `apps/api/test-support/route-tests.ts` (modified: `expectNoAuditEntryAfterEachTest`; the callers who are not the owner, shared by the owner routes' tests); `apps/api/src/people/clients.routes.int.test.ts`, `practitioners.routes.int.test.ts` (modified: each calls `expectNoAuditEntryAfterEachTest`, for the criterion on no other route writing an entry); `apps/api/test-support/databases.ts` (modified: `whileAChangeIsUncommitted` moved there from the clients route tests, now that two files use it) — as built, decisions entry [2026-12-14][h]
 
 **Acceptance criteria:**
 - `GET /team-overview` holds, for every client of the organisation, only `id` (the client's account id), `name`, `team` — each entry only `id` (the practitioner's account id), `name`, `roleLabel` and `active` — and `noActiveMember`, which is set exactly for clients with no active member — also when every member is deactivated.
@@ -421,7 +423,7 @@ is as that read left it (`decisions.md`, entries [2026-12-13][j] and
 **Acceptance criteria:**
 - The team overview lists every client with their name and team (name, role label, whether active) and marks a client with no active member; through `useOwnerChange` the owner adds any active practitioner, themself included, and removes any member.
 - After the owner adds themself, the client appears in the owner's client list and its summary opens.
-- A `conflict` answer shows the action's own text and reloads; every text comes from the translation files in both languages; a practitioner who is not the owner opening `/team-overview` sees no page, and the server refuses the request.
+- A `conflict` answer shows the action's own text and reloads; a `not_found` answer to adding or removing a member — a colleague removed that member a moment before, or the practitioner was not found — reloads the overview and is not shown as `ErrorNotice` (`decisions.md`, entry [2026-12-14][h]); every text comes from the translation files in both languages; a practitioner who is not the owner opening `/team-overview` sees no page, and the server refuses the request. The practitioners the owner may add come from `GET /active-practitioners`; both changes answer 204.
 
 **Test plan:**
 - Component: rows, the mark, the add and remove choices, answered by `fakeApi`, each answer parsed with its shared schema.
