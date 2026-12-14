@@ -113,9 +113,10 @@ Built in the session on the owner's computer, which runs Docker Desktop (`decisi
 
 ## Task 3: The web app can be added to a phone's home screen
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
 **Class:** C3
 **Reviewers (declared):** tqg, pg, sc
+**Cost:** class=C3 · reviewers=tqg,pg,sc · promotions=0 · waivers=0 · dispatches=5 · runtime=14m
 **Files affected:**
 - `apps/web/web-manifest.ts`, `apps/web/web-manifest.test.ts` (new)
 - `apps/web/icons/icon.svg`, `apps/web/public/icons/icon-192.png`, `apps/web/public/icons/icon-512.png`, `apps/web/public/icons/apple-touch-icon.png` (new)
