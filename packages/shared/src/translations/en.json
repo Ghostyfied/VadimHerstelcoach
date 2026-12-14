@@ -51,7 +51,59 @@
     "heading": "Clients",
     "loading": "Loading your clients…",
     "empty": "You are not on the treatment team of any client yet.",
-    "retry": "Try again"
+    "retry": "Try again",
+    "create": "Create a client"
+  },
+  "createClient": {
+    "heading": "New client",
+    "help": "The client receives an email with a link to choose a password. You become the first member of their treatment team.",
+    "name": "Name",
+    "email": "Email address",
+    "language": "Language of the client's account",
+    "submit": "Create client and send invitation",
+    "cancel": "Cancel"
+  },
+  "clientSummary": {
+    "heading": "Client",
+    "loading": "Loading the client…",
+    "retry": "Try again",
+    "toClients": "Back to your clients",
+    "state": "Status: {{state}}",
+    "created": "The client has been created and the invitation has been sent.",
+    "invitation": "Invitation",
+    "invitationOpen": "The client has not accepted the invitation yet.",
+    "resend": "Send the invitation again",
+    "correctedEmail": "Correct email address",
+    "correct": "Correct the address and send",
+    "invitationSent": "The invitation has been sent.",
+    "conflict": {
+      "resend": "The invitation was not sent: the client is no longer invited. The page now shows the client as they are.",
+      "correct": "The address was not corrected: the client is no longer invited. The page now shows the client as they are."
+    }
+  },
+  "teamPanel": {
+    "heading": "Treatment team",
+    "empty": "There is no one on this client's treatment team.",
+    "you": "You",
+    "inactive": "Account not active",
+    "remove": "Remove from the team",
+    "leave": "Leave the team",
+    "add": "Add a team member",
+    "loading": "Loading the practitioners…",
+    "retry": "Try again",
+    "choose": "Who do you want to add?",
+    "noneToAdd": "Every active practitioner is already on this team.",
+    "chooseFirst": "Choose who you want to add.",
+    "addSubmit": "Add to the team",
+    "cancel": "Cancel",
+    "conflict": {
+      "add": "This practitioner was not added: they are already on the team, or their account is no longer active. The team is shown as it is now.",
+      "remove": "This member was not removed: the team would be left without an active member. The team is shown as it is now."
+    }
+  },
+  "emailNotSent": {
+    "text": "The invitation has been saved, but the email could not be sent.",
+    "resend": "Send the email again"
   },
   "accountStates": {
     "invited": "Invited",

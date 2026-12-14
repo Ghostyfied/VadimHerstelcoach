@@ -1,58 +1,39 @@
-import { type ClientListResponse, clientListResponseSchema } from '@herstelcoach/shared';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { clientListResponseSchema } from '@herstelcoach/shared';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
-import { type ApiErrorCode, apiErrorCodeOf, apiRequest } from '../../api/api-client.ts';
-import { useSession } from '../../session/session-provider.tsx';
+import { apiRequest } from '../../api/api-client.ts';
+import { useLoaded } from '../../session/use-loaded.ts';
 import { Button } from '../../ui/button.tsx';
 import { ErrorNotice } from '../../ui/error-notice.tsx';
 import { PageHeading } from '../../ui/page-heading.tsx';
 import { Panel } from '../../ui/panel.tsx';
 import styles from './client-list-page.module.css';
-
-/** The clients as asked for: being loaded, answered, or what the request failed with. */
-type ListState =
-  | { status: 'loading' }
-  | { status: 'loaded'; clients: ClientListResponse['clients'] }
-  | { status: 'failed'; code: ApiErrorCode };
+import { summaryAddress } from './client-summary-page.tsx';
+import { CreateClientForm } from './create-client-form.tsx';
 
 /**
  * A practitioner's start page: the clients whose treatment team they are on, each with their
- * state and a link to their summary, as the server lists them. A session that is over when the
- * list is asked for is asked for again, and the guards send the person on.
+ * state and a link to their summary, as the server lists them, and the way to create a client. A
+ * session that is over when the list is asked for is asked for again, and the guards send the
+ * person on.
  */
 export function ClientListPage() {
   const { t } = useTranslation();
-  const { refresh } = useSession();
-  const [list, setList] = useState<ListState>({ status: 'loading' });
-  const asked = useRef(false);
-
-  const load = useCallback(async () => {
-    setList({ status: 'loading' });
-    try {
-      const { clients } = await apiRequest(clientListResponseSchema, '/clients');
-      setList({ status: 'loaded', clients });
-    } catch (error) {
-      const code = apiErrorCodeOf(error);
-      if (code === 'not_signed_in') {
-        await refresh();
-      } else {
-        setList({ status: 'failed', code });
-      }
-    }
-  }, [refresh]);
-
-  // Once, also where React runs an effect twice.
-  useEffect(() => {
-    if (!asked.current) {
-      asked.current = true;
-      void load();
-    }
-  }, [load]);
+  const { state: list, load } = useLoaded(() => apiRequest(clientListResponseSchema, '/clients'));
+  const [creating, setCreating] = useState(false);
 
   return (
     <div className={styles.page}>
-      <PageHeading>{t('clients.heading')}</PageHeading>
+      <div className={styles.top}>
+        <PageHeading>{t('clients.heading')}</PageHeading>
+        {!creating && (
+          <Button variant="primary" onClick={() => setCreating(true)}>
+            {t('clients.create')}
+          </Button>
+        )}
+      </div>
+      {creating && <CreateClientForm onCancel={() => setCreating(false)} />}
       <Panel>
         {list.status === 'loading' && <p className={styles.text}>{t('clients.loading')}</p>}
         {list.status === 'failed' && (
@@ -65,14 +46,14 @@ export function ClientListPage() {
             </div>
           </div>
         )}
-        {list.status === 'loaded' && list.clients.length === 0 && (
+        {list.status === 'loaded' && list.value.clients.length === 0 && (
           <p className={styles.text}>{t('clients.empty')}</p>
         )}
-        {list.status === 'loaded' && list.clients.length > 0 && (
+        {list.status === 'loaded' && list.value.clients.length > 0 && (
           <ul className={styles.list}>
-            {list.clients.map((client) => (
+            {list.value.clients.map((client) => (
               <li key={client.id} className={styles.row}>
-                <Link className={styles.name} to={`/clients/${encodeURIComponent(client.id)}`}>
+                <Link className={styles.name} to={summaryAddress(client.id)}>
                   {client.name}
                 </Link>
                 <span className={styles.state}>{t(`accountStates.${client.state}`)}</span>

@@ -1,0 +1,31 @@
+/* A practitioner's page: the wide column. Its forms keep the width of a client's column. */
+.page {
+  display: grid;
+  gap: 16px;
+}
+
+.text {
+  margin: 0;
+}
+
+.failed {
+  display: grid;
+  gap: 14px;
+}
+
+.section {
+  display: grid;
+  gap: 12px;
+}
+
+.heading {
+  margin: 0;
+  font-size: var(--font-size-body);
+  font-weight: var(--font-weight-strong);
+}
+
+.form {
+  display: grid;
+  gap: 14px;
+  max-width: 37.5rem;
+}

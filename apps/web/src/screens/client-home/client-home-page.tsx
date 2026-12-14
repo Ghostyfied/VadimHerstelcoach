@@ -1,19 +1,13 @@
-import { type ClientSummaryResponse, clientSummaryResponseSchema } from '@herstelcoach/shared';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { clientSummaryResponseSchema } from '@herstelcoach/shared';
 import { useTranslation } from 'react-i18next';
-import { type ApiErrorCode, apiErrorCodeOf, apiRequest } from '../../api/api-client.ts';
-import { useMe, useSession } from '../../session/session-provider.tsx';
+import { apiRequest } from '../../api/api-client.ts';
+import { useMe } from '../../session/session-provider.tsx';
+import { useLoaded } from '../../session/use-loaded.ts';
 import { Button } from '../../ui/button.tsx';
 import { ErrorNotice } from '../../ui/error-notice.tsx';
 import { PageHeading } from '../../ui/page-heading.tsx';
 import { Panel } from '../../ui/panel.tsx';
 import styles from './client-home-page.module.css';
-
-/** The client's team as asked for: being loaded, answered, or what the request failed with. */
-type TeamState =
-  | { status: 'loading' }
-  | { status: 'loaded'; team: ClientSummaryResponse['team'] }
-  | { status: 'failed'; code: ApiErrorCode };
 
 /**
  * A client's start page: a greeting by name, and the practitioners of their treatment team with
@@ -23,35 +17,9 @@ type TeamState =
 export function ClientHomePage() {
   const { t } = useTranslation();
   const me = useMe();
-  const { refresh } = useSession();
-  const [team, setTeam] = useState<TeamState>({ status: 'loading' });
-  const asked = useRef(false);
-
-  const load = useCallback(async () => {
-    setTeam({ status: 'loading' });
-    try {
-      const summary = await apiRequest(
-        clientSummaryResponseSchema,
-        `/clients/${encodeURIComponent(me.id)}`,
-      );
-      setTeam({ status: 'loaded', team: summary.team });
-    } catch (error) {
-      const code = apiErrorCodeOf(error);
-      if (code === 'not_signed_in') {
-        await refresh();
-      } else {
-        setTeam({ status: 'failed', code });
-      }
-    }
-  }, [me.id, refresh]);
-
-  // Once, also where React runs an effect twice.
-  useEffect(() => {
-    if (!asked.current) {
-      asked.current = true;
-      void load();
-    }
-  }, [load]);
+  const { state: summary, load } = useLoaded(() =>
+    apiRequest(clientSummaryResponseSchema, `/clients/${encodeURIComponent(me.id)}`),
+  );
 
   return (
     <div className={styles.page}>
@@ -59,10 +27,10 @@ export function ClientHomePage() {
       <Panel>
         <div className={styles.team}>
           <h2 className={styles.heading}>{t('home.team')}</h2>
-          {team.status === 'loading' && <p className={styles.text}>{t('home.loading')}</p>}
-          {team.status === 'failed' && (
+          {summary.status === 'loading' && <p className={styles.text}>{t('home.loading')}</p>}
+          {summary.status === 'failed' && (
             <div className={styles.failed}>
-              <ErrorNotice code={team.code} />
+              <ErrorNotice code={summary.code} />
               <div>
                 <Button variant="secondary" onClick={() => void load()}>
                   {t('home.retry')}
@@ -70,12 +38,12 @@ export function ClientHomePage() {
               </div>
             </div>
           )}
-          {team.status === 'loaded' && team.team.length === 0 && (
+          {summary.status === 'loaded' && summary.value.team.length === 0 && (
             <p className={styles.text}>{t('home.noTeam')}</p>
           )}
-          {team.status === 'loaded' && team.team.length > 0 && (
+          {summary.status === 'loaded' && summary.value.team.length > 0 && (
             <ul className={styles.list}>
-              {team.team.map((member) => (
+              {summary.value.team.map((member) => (
                 <li key={member.id} className={styles.member}>
                   <span className={styles.name}>{member.name}</span>
                   <span>{t(`roleLabels.${member.roleLabel}`)}</span>

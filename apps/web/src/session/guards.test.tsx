@@ -196,9 +196,29 @@ describe('the guards by role', () => {
     await waitFor(() => expect(router.state.location.pathname).toBe(to));
   });
 
+  it.each(['practitioner', 'owner'] as const)(
+    'leave a %s at a client’s summary, inside the signed-in layout',
+    async (who) => {
+      const address = '/clients/3c5e0a7d-2b1f-4e8a-9d6c-7f0b1a2c3d4f';
+      const fake = fakeApi(
+        sessionAnswer({ kind: 'full' }),
+        meAnswer(people[who]),
+        clientSummaryAnswer({ name: 'Chris Cliënt', state: 'active', team: [] }),
+      );
+
+      const { router, t } = renderApp(address);
+
+      const main = await screen.findByRole('main');
+      expect(
+        await within(main).findByRole('heading', { level: 1, name: 'Chris Cliënt' }),
+      ).toBeVisible();
+      expect(screen.getByRole('navigation', { name: t('rail.label') })).toBeVisible();
+      expect(router.state.location.pathname).toBe(address);
+      expect(requestsTo(fake).at(-1)?.path).toBe(`/api${address}`);
+    },
+  );
+
   it.each([
-    ['practitioner', '/clients/3c5e0a7d-2b1f-4e8a-9d6c-7f0b1a2c3d4f'],
-    ['owner', '/clients/3c5e0a7d-2b1f-4e8a-9d6c-7f0b1a2c3d4f'],
     ['owner', '/practitioners'],
     ['owner', '/team-overview'],
   ] as const)(

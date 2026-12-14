@@ -1,0 +1,93 @@
+.panel {
+  display: grid;
+  gap: 12px;
+}
+
+.heading {
+  margin: 0;
+  font-size: var(--font-size-body);
+  font-weight: var(--font-weight-strong);
+}
+
+.text {
+  margin: 0;
+}
+
+.list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* A member's name, role label and state on the left; the button that removes them on the right. */
+.member {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding-block: 10px;
+}
+
+.member:first-child {
+  padding-top: 0;
+}
+
+.member:last-child {
+  padding-bottom: 0;
+}
+
+.member + .member {
+  border-top: var(--border-width) solid var(--colour-line);
+}
+
+.who {
+  display: grid;
+  min-width: 0;
+}
+
+.name {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0 8px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* A form keeps the width of a client's column, also in a practitioner's wider one. */
+.form {
+  display: grid;
+  gap: 14px;
+  max-width: 37.5rem;
+  padding-top: 12px;
+  border-top: var(--border-width) solid var(--colour-line);
+}
+
+.choices {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.legend {
+  margin-bottom: 4px;
+  padding: 0;
+}
+
+.choice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}

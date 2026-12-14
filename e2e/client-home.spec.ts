@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import type { Language } from '@herstelcoach/shared';
-import type { Page } from '@playwright/test';
 import {
+  createClient,
   expect,
   expectNoTranslationKey,
   giveCode,
@@ -12,24 +11,6 @@ import {
   test,
   textIn,
 } from './fixtures.ts';
-
-// No screen creates a client yet, so the practitioner creates one through the route the web app
-// will use, from the signed-in page: the request is the browser's own, with the session's cookie.
-
-/** Creates a client through `POST /api/clients` as the signed-in practitioner; the server answers. */
-async function createClient(
-  page: Page,
-  client: { name: string; email: string; language: Language },
-): Promise<{ status: number; body: unknown }> {
-  return page.evaluate(async (body) => {
-    const response = await fetch('/api/clients', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    });
-    return { status: response.status, body: await response.json() };
-  }, client);
-}
 
 for (const language of ['nl', 'en'] as const) {
   test.describe(`in ${language === 'nl' ? 'Dutch' : 'English'}`, () => {
@@ -49,9 +30,7 @@ for (const language of ['nl', 'en'] as const) {
         language,
       };
 
-      const created = await createClient(page, client);
-      expect(created.status).toBe(201);
-      expect(created.body).toMatchObject({ emailSent: true });
+      await createClient(page, client, language);
       await page
         .getByRole('banner')
         .getByRole('button', { name: textIn(language, 'signedIn.signOut') })

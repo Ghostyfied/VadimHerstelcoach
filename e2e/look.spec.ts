@@ -1,24 +1,10 @@
-import {
-  makeAccount,
-  makeMembership,
-  makeOrganisation,
-} from '@herstelcoach/api/test-support/factories.ts';
 import type { Language } from '@herstelcoach/shared';
 import type { Locator, Page } from '@playwright/test';
-import {
-  expect,
-  giveCode,
-  makePerson,
-  PASSWORD,
-  SECOND_STEP_SECRET,
-  signIn,
-  test,
-  textIn,
-} from './fixtures.ts';
+import { expect, giveCode, makePerson, makePractice, signIn, test, textIn } from './fixtures.ts';
 
-// The readings of the concept that are binding on the sign-in screen, the client list and the
-// client home screen (`cross-phase.md`, Design, Verification ground truth); the brand colour is not
-// among them, because only its token is.
+// The readings of the concept that are binding on the sign-in screen, the client list, the client
+// summary and the client home screen (`cross-phase.md`, Design, Verification ground truth); the
+// brand colour is not among them, because only its token is.
 const INK = 'rgb(28, 33, 38)';
 const WHITE = 'rgb(255, 255, 255)';
 const LINE = 'rgb(231, 233, 236)';
@@ -31,6 +17,8 @@ const CLIENT_MAIN_WIDTH = 640;
 const CLIENT_MAIN_X = 320;
 // The settings' password field in a client's 40rem column, as read from the running page.
 const SETTINGS_FIELD_WIDTH = 558;
+// A form's own width, 37.5rem, whichever column it is in.
+const FORM_WIDTH = 600;
 
 type Style = Record<string, string>;
 
@@ -107,6 +95,19 @@ async function expectSecondaryButton(button: Locator): Promise<void> {
   });
 }
 
+/** Brand background and border, white text, weight 600, 13px, radius 9px. */
+async function expectPrimaryButton(page: Page, button: Locator): Promise<void> {
+  const brand = await brandColour(page);
+  await expectStyle(button, {
+    'background-color': brand,
+    color: WHITE,
+    'font-weight': '600',
+    'font-size': '13px',
+    ...radiusOf('9px'),
+    ...borderOf('1px', 'solid', brand),
+  });
+}
+
 /** Radius 16px, padding 18px by 20px. */
 async function expectPanel(panel: Locator): Promise<void> {
   await expectStyle(panel, {
@@ -166,21 +167,11 @@ const bothLanguages = ['en', 'nl'] as const;
  * language, `browser`; what follows is in the account's, `language`, the browser's unless given.
  */
 async function openClientList(page: Page, browser: Language, language = browser): Promise<void> {
-  const organisation = await makeOrganisation({ name: 'Praktijk Browsertest' });
-  const owner = await makeAccount(organisation, {
-    role: 'practitioner',
-    isOwner: true,
-    name: 'Olga Eigenaar',
-    language,
-    password: PASSWORD,
-    secondStep: { secret: SECOND_STEP_SECRET, confirmedAt: new Date() },
+  const { practitioner: owner, client } = await makePractice(language, {
+    practitioner: 'Olga Eigenaar',
+    owner: true,
+    client: 'Chris Cliënt',
   });
-  const client = await makeAccount(organisation, {
-    role: 'client',
-    name: 'Chris Cliënt',
-    language,
-  });
-  await makeMembership(client, owner);
   await page.goto('/sign-in');
   await signIn(page, owner, browser);
   await giveCode(page, browser);
@@ -189,8 +180,16 @@ async function openClientList(page: Page, browser: Language, language = browser)
     textIn(language, 'clients.heading'),
   );
   const row = page.getByRole('main').getByRole('listitem');
-  await expect(row.getByRole('link', { name: client.name })).toBeVisible();
+  await expect(row.getByRole('link', { name: client?.name ?? '' })).toBeVisible();
   await expect(row.getByText(textIn(language, 'accountStates.active'))).toBeVisible();
+}
+
+/** The client list as `openClientList` opens it, and from there the client's summary, its team shown. */
+async function openClientSummary(page: Page, browser: Language): Promise<void> {
+  await openClientList(page, browser);
+  await page.getByRole('main').getByRole('link', { name: 'Chris Cliënt' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Chris Cliënt');
+  await expect(page.getByRole('main').getByRole('listitem')).toHaveCount(1);
 }
 
 /**
@@ -199,19 +198,13 @@ async function openClientList(page: Page, browser: Language, language = browser)
  * what follows is in the account's, `language`, the browser's unless given.
  */
 async function openClientHome(page: Page, browser: Language, language = browser): Promise<void> {
-  const organisation = await makeOrganisation({ name: 'Praktijk Browsertest' });
-  const practitioner = await makeAccount(organisation, {
-    role: 'practitioner',
-    name: 'Pim Fysio',
-    language,
+  const { practitioner, client } = await makePractice(language, {
+    practitioner: 'Pim Fysio',
+    client: 'Chris Cliënt',
   });
-  const client = await makeAccount(organisation, {
-    role: 'client',
-    name: 'Chris Cliënt',
-    language,
-    password: PASSWORD,
-  });
-  await makeMembership(client, practitioner);
+  if (client === undefined) {
+    throw new Error('The practice has no client.');
+  }
   await page.goto('/sign-in');
   await signIn(page, client, browser);
   await expect(page).toHaveURL('/');
@@ -253,17 +246,7 @@ test.describe('the look of the sign-in screen at 1280 pixels wide', () => {
     page,
     text,
   }) => {
-    const brand = await brandColour(page);
-    const button = page.getByRole('button', { name: text('signIn.submit') });
-
-    await expectStyle(button, {
-      'background-color': brand,
-      color: WHITE,
-      'font-weight': '600',
-      'font-size': '13px',
-      ...radiusOf('9px'),
-      ...borderOf('1px', 'solid', brand),
-    });
+    await expectPrimaryButton(page, page.getByRole('button', { name: text('signIn.submit') }));
   });
 
   test('the secondary button: white with a 1px line border, ink text, weight 600, 13px, radius 9px', async ({
@@ -296,37 +279,83 @@ test.describe('the sign-in screen at 390 pixels wide', () => {
   });
 });
 
-// The client list holds no primary button yet: "create a client" brings the first one.
-test.describe('the look of the client list, at both widths', () => {
+/** A signed-in screen whose binding elements are read alike: how to open it, and where its panel is. */
+type SignedInScreen = {
+  name: string;
+  open: (page: Page, browser: Language) => Promise<void>;
+  panel: (page: Page) => Locator;
+};
+
+const signedInScreens: SignedInScreen[] = [
+  {
+    name: 'the client list',
+    open: openClientList,
+    panel: (page) => page.getByRole('main').getByRole('list').locator('..'),
+  },
+  {
+    name: 'the client summary',
+    open: openClientSummary,
+    // The team's list and heading are in one block, the panel's one child.
+    panel: (page) => page.getByRole('main').getByRole('list').locator('xpath=../..'),
+  },
+  {
+    name: 'the client home screen',
+    open: openClientHome,
+    // The list and its heading are in one block, the panel's one child.
+    panel: (page) => page.getByRole('main').getByRole('list').locator('xpath=../..'),
+  },
+];
+
+for (const screen of signedInScreens) {
+  test.describe(`the look of ${screen.name}, at both widths`, () => {
+    test.beforeEach(async ({ page, language }) => {
+      await screen.open(page, language);
+    });
+
+    test('the text is Figtree, served by the app, 15px on a 22.5px line, in ink on a white page', async ({
+      page,
+    }) => {
+      await expectTheText(page);
+    });
+
+    test('the top bar is in the brand colour', async ({ page }) => {
+      await expectStyle(page.getByRole('banner'), {
+        'background-color': await brandColour(page),
+      });
+    });
+
+    test('the secondary button, sign-out in the top bar: white with a 1px line border, ink text, weight 600, 13px, radius 9px', async ({
+      page,
+      text,
+    }) => {
+      await expectSecondaryButton(
+        page.getByRole('banner').getByRole('button', { name: text('signedIn.signOut') }),
+      );
+    });
+
+    test('the panel: radius 16px, padding 18px by 20px', async ({ page }) => {
+      await expectPanel(screen.panel(page));
+    });
+
+    test('the page heading: 22px, weight 600', async ({ page }) => {
+      await expectPageHeading(page);
+    });
+  });
+}
+
+test.describe('the client list, at both widths', () => {
   test.beforeEach(async ({ page, language }) => {
     await openClientList(page, language);
   });
 
-  test('the text is Figtree, served by the app, 15px on a 22.5px line, in ink on a white page', async ({
-    page,
-  }) => {
-    await expectTheText(page);
-  });
-
-  test('the top bar is in the brand colour', async ({ page }) => {
-    await expectStyle(page.getByRole('banner'), { 'background-color': await brandColour(page) });
-  });
-
-  test('the secondary button, sign-out in the top bar: white with a 1px line border, ink text, weight 600, 13px, radius 9px', async ({
+  test('the primary button, create a client: brand background and border, white text, weight 600, 13px, radius 9px', async ({
     page,
     text,
   }) => {
-    await expectSecondaryButton(
-      page.getByRole('banner').getByRole('button', { name: text('signedIn.signOut') }),
+    await expectPrimaryButton(
+      page,
+      page.getByRole('main').getByRole('button', { name: text('clients.create') }),
     );
-  });
-
-  test('the panel around the list: radius 16px, padding 18px by 20px', async ({ page }) => {
-    await expectPanel(page.getByRole('main').getByRole('list').locator('..'));
-  });
-
-  test('the page heading: 22px, weight 600', async ({ page }) => {
-    await expectPageHeading(page);
   });
 
   test('the navigation rail is white, and holds the owner’s three entries', async ({
@@ -401,6 +430,37 @@ test.describe('the client list at 1280 pixels wide', () => {
     await expectStyle(page.getByRole('main'), { 'padding-left': '20px', 'padding-right': '20px' });
   });
 
+  test('the form for a new client keeps a form’s narrow width, at the start of the wide column', async ({
+    page,
+    language,
+    text,
+  }) => {
+    await openClientList(page, language);
+    await page
+      .getByRole('main')
+      .getByRole('button', { name: text('clients.create') })
+      .click();
+    const form = page.getByRole('form', { name: text('createClient.heading') });
+    await expect(form).toBeVisible();
+    const panel = await boxOf(form.locator('..'));
+    const main = await boxOf(page.getByRole('main'));
+
+    expect(main.width).toBe(MAIN_WIDTH);
+    expect(panel.width).toBe(FORM_WIDTH);
+    expect(panel.x).toBe(main.x + 20);
+  });
+
+  test('a client’s summary has the wide column of a practitioner’s page', async ({
+    page,
+    language,
+  }) => {
+    await openClientSummary(page, language);
+    const main = await boxOf(page.getByRole('main'));
+
+    expect(main.width).toBe(MAIN_WIDTH);
+    expect(main.x).toBe(MAIN_X);
+  });
+
   test('a form keeps the narrow column whoever fills it in: a practitioner’s password field on the settings is as wide as a client’s', async ({
     page,
     language,
@@ -460,37 +520,9 @@ test.describe('the client list at 390 pixels wide', () => {
 });
 
 // The client home screen has no primary button: no action of its own.
-test.describe('the look of the client home screen, at both widths', () => {
+test.describe('the client home screen, at both widths', () => {
   test.beforeEach(async ({ page, language }) => {
     await openClientHome(page, language);
-  });
-
-  test('the text is Figtree, served by the app, 15px on a 22.5px line, in ink on a white page', async ({
-    page,
-  }) => {
-    await expectTheText(page);
-  });
-
-  test('the top bar is in the brand colour', async ({ page }) => {
-    await expectStyle(page.getByRole('banner'), { 'background-color': await brandColour(page) });
-  });
-
-  test('the secondary button, sign-out in the top bar: white with a 1px line border, ink text, weight 600, 13px, radius 9px', async ({
-    page,
-    text,
-  }) => {
-    await expectSecondaryButton(
-      page.getByRole('banner').getByRole('button', { name: text('signedIn.signOut') }),
-    );
-  });
-
-  test('the panel around the team: radius 16px, padding 18px by 20px', async ({ page }) => {
-    // The list and its heading are in one block, the panel's one child.
-    await expectPanel(page.getByRole('main').getByRole('list').locator('xpath=../..'));
-  });
-
-  test('the page heading: 22px, weight 600', async ({ page }) => {
-    await expectPageHeading(page);
   });
 
   test('has no primary button: its one button is sign-out, in the top bar, and none has the brand background', async ({

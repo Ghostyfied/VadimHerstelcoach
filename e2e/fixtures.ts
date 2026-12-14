@@ -6,6 +6,7 @@ import {
 import {
   type Account,
   makeAccount,
+  makeMembership,
   makeOrganisation,
 } from '@herstelcoach/api/test-support/factories.ts';
 import { E2E_OUTBOX } from '@herstelcoach/api/test-support/local-settings.ts';
@@ -127,6 +128,56 @@ export async function makePerson(person: Person, language: Language): Promise<Ac
   });
 }
 
+/** People of one organisation: a practitioner, their colleagues, and a client on their team. */
+export type Practice = {
+  practitioner: Account;
+  colleagues: Account[];
+  client: Account | undefined;
+};
+
+/**
+ * A new organisation of its own, its people in `language`, each with `PASSWORD`: a practitioner,
+ * the owner when `owner` is set, and a practitioner per name in `colleagues`, each with a confirmed
+ * second step; and, when `client` names one, an active client whose treatment team is the
+ * practitioner.
+ */
+export async function makePractice(
+  language: Language,
+  {
+    practitioner = 'Sam Proef',
+    owner = false,
+    colleagues = [],
+    client,
+  }: { practitioner?: string; owner?: boolean; colleagues?: string[]; client?: string } = {},
+): Promise<Practice> {
+  const organisation = await makeOrganisation({ name: 'Praktijk Browsertest' });
+  const aPractitioner = (name: string, isOwner: boolean) =>
+    makeAccount(organisation, {
+      role: 'practitioner',
+      isOwner,
+      name,
+      language,
+      password: PASSWORD,
+      secondStep: { secret: SECOND_STEP_SECRET, confirmedAt: new Date() },
+    });
+  const signingIn = await aPractitioner(practitioner, owner);
+  const others: Account[] = [];
+  for (const name of colleagues) {
+    others.push(await aPractitioner(name, false));
+  }
+  if (client === undefined) {
+    return { practitioner: signingIn, colleagues: others, client: undefined };
+  }
+  const theClient = await makeAccount(organisation, {
+    role: 'client',
+    name: client,
+    language,
+    password: PASSWORD,
+  });
+  await makeMembership(theClient, signingIn);
+  return { practitioner: signingIn, colleagues: others, client: theClient };
+}
+
 /** Fills in the sign-in screen, which the page shows in `language`, and presses "sign in". */
 export async function signIn(
   page: Page,
@@ -137,6 +188,29 @@ export async function signIn(
   await page.getByLabel(textIn(language, 'signIn.email'), { exact: true }).fill(account.email);
   await page.getByLabel(textIn(language, 'signIn.password'), { exact: true }).fill(password);
   await page.getByRole('button', { name: textIn(language, 'signIn.submit') }).click();
+}
+
+/**
+ * On the client list, which the page shows in `language`: creates `client` through the form for a
+ * new client, and waits for the new client's summary, which says the invitation was sent. Returns
+ * the summary's address.
+ */
+export async function createClient(
+  page: Page,
+  client: { name: string; email: string; language: Language },
+  language: Language,
+): Promise<string> {
+  const main = page.getByRole('main');
+  await main.getByRole('button', { name: textIn(language, 'clients.create') }).click();
+  const form = main.getByRole('form', { name: textIn(language, 'createClient.heading') });
+  await form.getByLabel(textIn(language, 'createClient.name'), { exact: true }).fill(client.name);
+  await form.getByLabel(textIn(language, 'createClient.email'), { exact: true }).fill(client.email);
+  await form.getByRole('radio', { name: textIn(language, `languages.${client.language}`) }).check();
+  await form.getByRole('button', { name: textIn(language, 'createClient.submit') }).click();
+  await expect(page).toHaveURL(/^[^#?]*\/clients\/[0-9a-f-]{36}$/);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(client.name);
+  await expect(main.getByRole('status')).toHaveText(textIn(language, 'clientSummary.created'));
+  return new URL(page.url()).pathname;
 }
 
 /** Gives the current code on the second screen, which the page shows in `language`. */

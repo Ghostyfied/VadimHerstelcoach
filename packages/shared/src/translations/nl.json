@@ -51,7 +51,59 @@
     "heading": "Cliënten",
     "loading": "Je cliënten worden geladen…",
     "empty": "Je zit nog in geen enkel behandelteam van een cliënt.",
-    "retry": "Opnieuw proberen"
+    "retry": "Opnieuw proberen",
+    "create": "Cliënt aanmaken"
+  },
+  "createClient": {
+    "heading": "Nieuwe cliënt",
+    "help": "De cliënt krijgt een e-mail met een link om een wachtwoord te kiezen. Jij wordt het eerste lid van het behandelteam.",
+    "name": "Naam",
+    "email": "E-mailadres",
+    "language": "Taal van het account van de cliënt",
+    "submit": "Cliënt aanmaken en uitnodiging sturen",
+    "cancel": "Annuleren"
+  },
+  "clientSummary": {
+    "heading": "Cliënt",
+    "loading": "De cliënt wordt geladen…",
+    "retry": "Opnieuw proberen",
+    "toClients": "Terug naar je cliënten",
+    "state": "Status: {{state}}",
+    "created": "De cliënt is aangemaakt en de uitnodiging is verstuurd.",
+    "invitation": "Uitnodiging",
+    "invitationOpen": "De cliënt heeft de uitnodiging nog niet aangenomen.",
+    "resend": "Uitnodiging opnieuw sturen",
+    "correctedEmail": "Juiste e-mailadres",
+    "correct": "Adres verbeteren en versturen",
+    "invitationSent": "De uitnodiging is verstuurd.",
+    "conflict": {
+      "resend": "De uitnodiging is niet verstuurd: de cliënt is niet meer uitgenodigd. De pagina toont de cliënt nu zoals die is.",
+      "correct": "Het adres is niet verbeterd: de cliënt is niet meer uitgenodigd. De pagina toont de cliënt nu zoals die is."
+    }
+  },
+  "teamPanel": {
+    "heading": "Behandelteam",
+    "empty": "Er zit niemand in het behandelteam van deze cliënt.",
+    "you": "Jij",
+    "inactive": "Account niet actief",
+    "remove": "Uit het team halen",
+    "leave": "Het team verlaten",
+    "add": "Teamlid toevoegen",
+    "loading": "De behandelaars worden geladen…",
+    "retry": "Opnieuw proberen",
+    "choose": "Wie wil je toevoegen?",
+    "noneToAdd": "Alle actieve behandelaars zitten al in dit team.",
+    "chooseFirst": "Kies wie je wilt toevoegen.",
+    "addSubmit": "Aan het team toevoegen",
+    "cancel": "Annuleren",
+    "conflict": {
+      "add": "Deze behandelaar is niet toegevoegd: die zit al in het team, of het account is niet meer actief. Het team wordt nu getoond zoals het is.",
+      "remove": "Dit teamlid is niet uit het team gehaald: dan zou er geen actief teamlid overblijven. Het team wordt nu getoond zoals het is."
+    }
+  },
+  "emailNotSent": {
+    "text": "De uitnodiging is opgeslagen, maar de e-mail kon niet worden verstuurd.",
+    "resend": "E-mail opnieuw sturen"
   },
   "accountStates": {
     "invited": "Uitgenodigd",

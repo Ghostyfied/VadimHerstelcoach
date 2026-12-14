@@ -3,8 +3,14 @@
 // every answer below that has a body is parsed with the schema its route answers with, so a fake
 // cannot drift from the contract.
 import {
+  type ActivePractitionerListResponse,
+  activePractitionerListResponseSchema,
+  type ClientCreateResponse,
+  type ClientInvitationResendResponse,
   type ClientListResponse,
   type ClientSummaryResponse,
+  clientCreateResponseSchema,
+  clientInvitationResendResponseSchema,
   clientListResponseSchema,
   clientSummaryResponseSchema,
   type ErrorCode,
@@ -121,7 +127,25 @@ export function clientSummaryAnswer(body: ClientSummaryResponse): Answer {
   return jsonAnswer(200, clientSummaryResponseSchema.parse(body));
 }
 
-/** A success without a body — `POST /api/auth/sign-out` answers 204, a reset request 202. */
+/** `POST /api/clients`: 201, parsed with `clientCreateResponseSchema`. */
+export function clientCreateAnswer(body: ClientCreateResponse): Answer {
+  return jsonAnswer(201, clientCreateResponseSchema.parse(body));
+}
+
+/** `POST /api/clients/:clientId/invitation`, parsed with `clientInvitationResendResponseSchema`. */
+export function clientInvitationAnswer(body: ClientInvitationResendResponse): Answer {
+  return jsonAnswer(200, clientInvitationResendResponseSchema.parse(body));
+}
+
+/** `GET /api/active-practitioners`, parsed with `activePractitionerListResponseSchema`. */
+export function activePractitionersAnswer(body: ActivePractitionerListResponse): Answer {
+  return jsonAnswer(200, activePractitionerListResponseSchema.parse(body));
+}
+
+/**
+ * A success without a body — `POST /api/auth/sign-out` and a team change answer 204, a reset
+ * request 202.
+ */
 export function noContentAnswer(status: 202 | 204): Answer {
   return async () => new Response(null, { status });
 }

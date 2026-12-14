@@ -2,6 +2,7 @@ import type { RouteObject } from 'react-router';
 import { PublicLayout } from './layouts/public-layout.tsx';
 import { SignedInLayout } from './layouts/signed-in-layout.tsx';
 import { ClientListPage } from './screens/clients/client-list-page.tsx';
+import { ClientSummaryPage } from './screens/clients/client-summary-page.tsx';
 import { InvitationPage } from './screens/invitation/invitation-page.tsx';
 import { NotFoundPage } from './screens/not-found/not-found-page.tsx';
 import { ForgotPasswordPage } from './screens/password-reset/forgot-password-page.tsx';
@@ -61,7 +62,7 @@ export const routes: RouteObject[] = [
                 element: <RequireRole audience="practitioner" />,
                 children: [
                   { path: 'clients', element: <ClientListPage /> },
-                  { path: 'clients/:clientId', element: <NotFoundPage /> },
+                  { path: 'clients/:clientId', element: <ClientSummaryPage /> },
                   {
                     element: <RequireRole audience="owner" />,
                     children: [
