@@ -38,7 +38,7 @@ async function invited(
 }
 
 test.describe('an invitation', () => {
-  test('an invited practitioner sets a password and the second step, sees ten recovery codes once and reaches the signed-in page', async ({
+  test('an invited practitioner sets a password and the second step, sees ten recovery codes once and reaches their client list', async ({
     page,
     language,
     text,
@@ -70,13 +70,14 @@ test.describe('an invitation', () => {
     await expectNoTranslationKey(page);
 
     await page.getByRole('button', { name: text('setup.saved') }).click();
-    await expect(page).toHaveURL('/');
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText(
-      textIn(language, 'home.greeting', { name: account.name }),
-    );
+    await expect(page).toHaveURL('/clients');
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(text('clients.heading'));
+    await expect(page.getByRole('banner').getByText(account.name)).toBeVisible();
+    await expectNoTranslationKey(page);
 
     await page.goto('/setup');
-    await expect(page).toHaveURL('/');
+    await expect(page).toHaveURL('/clients');
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(text('clients.heading'));
     await expect(page.getByText(codes[0] ?? '')).toHaveCount(0);
   });
 

@@ -1,0 +1,51 @@
+.page {
+  display: grid;
+  gap: 16px;
+}
+
+.text {
+  margin: 0;
+}
+
+.failed {
+  display: grid;
+  gap: 14px;
+}
+
+.list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+  padding-block: 10px;
+}
+
+.row:first-child {
+  padding-top: 0;
+}
+
+.row:last-child {
+  padding-bottom: 0;
+}
+
+.row + .row {
+  border-top: var(--border-width) solid var(--colour-line);
+}
+
+.name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-weight: var(--font-weight-strong);
+}
+
+.state {
+  flex: none;
+}

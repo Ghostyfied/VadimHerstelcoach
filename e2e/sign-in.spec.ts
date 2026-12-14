@@ -13,7 +13,7 @@ import {
 // its project unless it says otherwise, and leaves the rest of the database alone.
 
 test.describe('signing in', () => {
-  test('a practitioner gives their password and a code, reaches the signed-in page, and signs out', async ({
+  test('a practitioner gives their password and a code, reaches their client list, and signs out', async ({
     page,
     language,
     text,
@@ -26,10 +26,13 @@ test.describe('signing in', () => {
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(text('secondStep.heading'));
 
     await giveCode(page, language);
-    await expect(page).toHaveURL('/');
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText(
-      textIn(language, 'home.greeting', { name: practitioner.name }),
-    );
+    await expect(page).toHaveURL('/clients');
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(text('clients.heading'));
+    // The practitioner is on no client's team.
+    await expect(page.getByRole('main').getByText(text('clients.empty'))).toBeVisible();
+    await expect(
+      page.getByRole('navigation', { name: text('rail.label') }).getByRole('link'),
+    ).toHaveText([text('rail.clients')]);
     const banner = page.getByRole('banner');
     await expect(banner.getByText(practitioner.name)).toBeVisible();
     await expect(banner.getByRole('link', { name: text('signedIn.settings') })).toBeVisible();
@@ -135,8 +138,9 @@ test.describe('after sign-in, for a browser that prefers English', () => {
     // The second screen is a public one, before the account is known: the browser's language.
     await giveCode(page, 'en');
 
+    await expect(page).toHaveURL('/clients');
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(
-      textIn('nl', 'home.greeting', { name: practitioner.name }),
+      textIn('nl', 'clients.heading'),
     );
     await expect(page.locator('html')).toHaveAttribute('lang', 'nl');
     await expect(
@@ -145,8 +149,9 @@ test.describe('after sign-in, for a browser that prefers English', () => {
 
     await page.reload();
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(
-      textIn('nl', 'home.greeting', { name: practitioner.name }),
+      textIn('nl', 'clients.heading'),
     );
+    await expect(page.getByRole('main').getByText(textIn('nl', 'clients.empty'))).toBeVisible();
 
     await page.getByRole('button', { name: textIn('nl', 'signedIn.signOut') }).click();
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(

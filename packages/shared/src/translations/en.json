@@ -36,6 +36,24 @@
   "home": {
     "greeting": "Hello {{name}}"
   },
+  "rail": {
+    "label": "Main menu",
+    "clients": "Clients",
+    "practitioners": "Prac\u00adti\u00adtion\u00aders",
+    "teamOverview": "Team over\u00adview"
+  },
+  "clients": {
+    "heading": "Clients",
+    "loading": "Loading your clients…",
+    "empty": "You are not on the treatment team of any client yet.",
+    "retry": "Try again"
+  },
+  "accountStates": {
+    "invited": "Invited",
+    "active": "Active",
+    "withdrawn": "Withdrawn",
+    "deactivated": "Deactivated"
+  },
   "languages": {
     "nl": "Dutch",
     "en": "English"

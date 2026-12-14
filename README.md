@@ -322,8 +322,10 @@ are those of the English pages.
 3. The page shows ten recovery codes, once. Each works once, for when you cannot
    use the authenticator app. Write them down or keep them somewhere safe, then
    press "I have saved them".
-4. The start page says "Hello" and the owner's name: you are signed in as the
-   owner.
+4. The page "Clients" opens, with the owner's name in the top bar: you are
+   signed in as the owner. It lists the clients whose treatment team you are on;
+   until there are any, it says "You are not on the treatment team of any client
+   yet."
 
 From then on, signing in asks for the email address and the password, and then
 for the code from the authenticator app or one of the recovery codes.

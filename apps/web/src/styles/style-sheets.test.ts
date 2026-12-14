@@ -320,6 +320,7 @@ describe('the style sheets under apps/web/src', () => {
         'ui/panel.module.css',
         'ui/page-heading.module.css',
         'ui/top-bar.module.css',
+        'ui/navigation-rail.module.css',
       ]),
     );
   });
@@ -413,7 +414,9 @@ describe('the components under apps/web/src', () => {
         'ui/panel.tsx',
         'ui/page-heading.tsx',
         'ui/top-bar.tsx',
+        'ui/navigation-rail.tsx',
         'layouts/public-layout.tsx',
+        'layouts/signed-in-layout.tsx',
       ]),
     );
   });
@@ -436,6 +439,16 @@ describe('the components under apps/web/src', () => {
     expect(lastValueOf(ruleOf(button, 'primary'), background)).toBe('var(--colour-brand)');
     expect(lastValueOf(ruleOf(button, 'secondary'), ['border', 'border-color'])).toMatch(
       /var\(--colour-line\)/,
+    );
+  });
+
+  it('give the navigation rail its width from the token, on a white surface', () => {
+    const rail = readFileSync(join(sourceRoot, 'ui', 'navigation-rail.module.css'), 'utf8');
+    const declarations = ruleOf(rail, 'rail');
+
+    expect(lastValueOf(declarations, ['width'])).toBe('var(--rail-width)');
+    expect(lastValueOf(declarations, ['background', 'background-color'])).toBe(
+      'var(--colour-surface)',
     );
   });
 });
@@ -461,6 +474,7 @@ describe('tokens.css', () => {
       '--panel-padding-block': '18px',
       '--panel-padding-inline': '20px',
       '--top-bar-height': '60px',
+      '--rail-width': '84px',
     });
   });
 });

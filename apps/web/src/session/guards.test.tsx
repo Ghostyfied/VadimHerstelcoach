@@ -4,6 +4,7 @@ import { userEvent } from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   type Answer,
+  clientListAnswer,
   errorOf,
   fakeApi,
   meAnswer,
@@ -13,7 +14,7 @@ import {
   signedOutAnswer,
 } from '../../test-support/fake-api.ts';
 import { renderApp } from '../../test-support/render-app.tsx';
-import { addressFor } from './guards.tsx';
+import { addressFor, isFor } from './guards.tsx';
 
 const person: MeResponse = {
   id: '3c5e0a7d-2b1f-4e8a-9d6c-7f0b1a2c3d4e',
@@ -23,13 +24,31 @@ const person: MeResponse = {
   language: 'nl',
 };
 
+const people = {
+  client: { ...person, name: 'Chris Cliënt', role: 'client' },
+  practitioner: person,
+  owner: { ...person, name: 'Olga Eigenaar', isOwner: true },
+} satisfies Record<string, MeResponse>;
+
+type Who = keyof typeof people;
+
 /** The answers with which the session provider learns of each state. */
 const answersFor: Record<'signed-out' | 'second-step' | 'setup' | 'full', Answer[]> = {
   'signed-out': [signedOutAnswer],
   'second-step': [sessionAnswer({ kind: 'second-step' })],
   setup: [sessionAnswer({ kind: 'setup' })],
-  full: [sessionAnswer({ kind: 'full' }), meAnswer(person)],
+  // The person is a practitioner, who is sent on to the client list, which asks for the clients.
+  full: [sessionAnswer({ kind: 'full' }), meAnswer(person), clientListAnswer({ clients: [] })],
 };
+
+/** A full session of `who`, and the client list's answer for a practitioner who reaches it. */
+function fullSessionOf(who: Who): Answer[] {
+  return [
+    sessionAnswer({ kind: 'full' }),
+    meAnswer(people[who]),
+    clientListAnswer({ clients: [] }),
+  ];
+}
 
 beforeEach(() => {
   localStorage.clear();
@@ -50,6 +69,23 @@ describe('addressFor', () => {
   });
 });
 
+describe('isFor', () => {
+  it.each([
+    ['practitioner', 'client', false],
+    ['practitioner', 'practitioner', true],
+    ['practitioner', 'owner', true],
+    ['owner', 'client', false],
+    ['owner', 'practitioner', false],
+    ['owner', 'owner', true],
+  ] as const)('shows a page for the %s to the %s: %s', (audience, who, shown) => {
+    expect(isFor(audience, people[who])).toBe(shown);
+  });
+
+  it('shows no owner’s page to a client, whatever mark the answer holds', () => {
+    expect(isFor('owner', { ...people.client, isOwner: true })).toBe(false);
+  });
+});
+
 describe('the guards', () => {
   it.each([
     ['signed-out', '/', '/sign-in'],
@@ -61,9 +97,9 @@ describe('the guards', () => {
     ['setup', '/', '/setup'],
     ['setup', '/sign-in', '/setup'],
     ['setup', '/sign-in/code', '/setup'],
-    ['full', '/sign-in', '/'],
-    ['full', '/sign-in/code', '/'],
-    ['full', '/', '/'],
+    ['full', '/sign-in', '/clients'],
+    ['full', '/sign-in/code', '/clients'],
+    ['full', '/', '/clients'],
   ] as const)('send a %s person from %s to %s', async (status, from, to) => {
     fakeApi(...answersFor[status]);
 
@@ -115,4 +151,59 @@ describe('the guards', () => {
     expect(await screen.findByRole('heading', { name: t('notFound.heading') })).toBeVisible();
     expect(router.state.location.pathname).toBe('/no-such-page');
   });
+});
+
+describe('the guards by role', () => {
+  it('show a client the start page at /, with no client list', async () => {
+    const fake = fakeApi(...fullSessionOf('client'));
+
+    const { router, t } = renderApp('/');
+
+    expect(
+      await screen.findByRole('heading', {
+        level: 1,
+        name: t('home.greeting', { name: people.client.name }),
+      }),
+    ).toBeVisible();
+    expect(router.state.location.pathname).toBe('/');
+    expect(fake).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ['client', '/clients', '/'],
+    ['client', '/clients/3c5e0a7d-2b1f-4e8a-9d6c-7f0b1a2c3d4f', '/'],
+    ['client', '/practitioners', '/'],
+    ['client', '/team-overview', '/'],
+    ['practitioner', '/practitioners', '/clients'],
+    ['practitioner', '/team-overview', '/clients'],
+  ] as const)('send a %s from %s, which is not for them, to %s', async (who, from, to) => {
+    fakeApi(...fullSessionOf(who));
+
+    const { router } = renderApp(from);
+
+    await waitFor(() => expect(router.state.location.pathname).toBe(to));
+  });
+
+  it.each([
+    ['practitioner', '/clients/3c5e0a7d-2b1f-4e8a-9d6c-7f0b1a2c3d4f'],
+    ['owner', '/clients/3c5e0a7d-2b1f-4e8a-9d6c-7f0b1a2c3d4f'],
+    ['owner', '/practitioners'],
+    ['owner', '/team-overview'],
+  ] as const)(
+    'leave a %s at %s, which shows the not-found page inside the signed-in layout for now',
+    async (who, address) => {
+      const fake = fakeApi(...fullSessionOf(who));
+
+      const { router, t } = renderApp(address);
+
+      const main = await screen.findByRole('main');
+      expect(
+        await within(main).findByRole('heading', { level: 1, name: t('notFound.heading') }),
+      ).toBeVisible();
+      expect(within(screen.getByRole('banner')).getByText(people[who].name)).toBeVisible();
+      expect(screen.getByRole('navigation', { name: t('rail.label') })).toBeVisible();
+      expect(router.state.location.pathname).toBe(address);
+      expect(fake).toHaveBeenCalledTimes(2);
+    },
+  );
 });

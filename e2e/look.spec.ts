@@ -1,8 +1,24 @@
+import {
+  type Account,
+  makeAccount,
+  makeMembership,
+  makeOrganisation,
+} from '@herstelcoach/api/test-support/factories.ts';
+import type { Language } from '@herstelcoach/shared';
 import type { Locator, Page } from '@playwright/test';
-import { expect, test } from './fixtures.ts';
+import {
+  expect,
+  giveCode,
+  PASSWORD,
+  SECOND_STEP_SECRET,
+  signIn,
+  test,
+  textIn,
+} from './fixtures.ts';
 
-// The readings of the concept that are binding on the sign-in screen (`cross-phase.md`, Design,
-// Verification ground truth); the brand colour is not among them, because only its token is.
+// The readings of the concept that are binding on the sign-in screen and the client list
+// (`cross-phase.md`, Design, Verification ground truth); the brand colour is not among them,
+// because only its token is.
 const INK = 'rgb(28, 33, 38)';
 const WHITE = 'rgb(255, 255, 255)';
 const LINE = 'rgb(231, 233, 236)';
@@ -50,6 +66,111 @@ const radiusOf = (radius: string): Style =>
     ]),
   );
 
+/** Figtree, served by the app, 15px on a 22.5px line, in ink on a white page. */
+async function expectTheText(page: Page): Promise<void> {
+  const figtreeLoaded = await page.evaluate(async () => {
+    await document.fonts.ready;
+    return [...document.fonts].some(
+      (font) => font.family.replaceAll('"', '') === 'Figtree' && font.status === 'loaded',
+    );
+  });
+  expect(figtreeLoaded).toBe(true);
+
+  await expectStyle(page.locator('body'), {
+    'font-size': '15px',
+    'line-height': '22.5px',
+    color: INK,
+    'background-color': WHITE,
+  });
+  const family = await styleOf(page.locator('body'), ['font-family']);
+  expect(family['font-family']?.split(',')[0]?.replaceAll('"', '').trim()).toBe('Figtree');
+}
+
+/** White with a 1px line border, ink text, weight 600, 13px, radius 9px. */
+async function expectSecondaryButton(button: Locator): Promise<void> {
+  await expectStyle(button, {
+    'background-color': WHITE,
+    color: INK,
+    'font-weight': '600',
+    'font-size': '13px',
+    ...radiusOf('9px'),
+    ...borderOf('1px', 'solid', LINE),
+  });
+}
+
+/** Radius 16px, padding 18px by 20px. */
+async function expectPanel(panel: Locator): Promise<void> {
+  await expectStyle(panel, {
+    ...radiusOf('16px'),
+    'padding-top': '18px',
+    'padding-bottom': '18px',
+    'padding-left': '20px',
+    'padding-right': '20px',
+  });
+}
+
+/** The page's one heading of the first level: 22px, weight 600. */
+async function expectPageHeading(page: Page): Promise<void> {
+  await expectStyle(page.getByRole('heading', { level: 1 }), {
+    'font-size': '22px',
+    'font-weight': '600',
+  });
+}
+
+/** The page fits its window: nothing makes it scroll sideways. */
+async function expectNoSidewaysScrolling(page: Page, width: number): Promise<void> {
+  const widths = await page.evaluate(() => ({
+    content: document.documentElement.scrollWidth,
+    window: document.documentElement.clientWidth,
+  }));
+  expect(widths.window).toBe(width);
+  expect(widths.content).toBeLessThanOrEqual(widths.window);
+}
+
+/** The box `locator` takes up on the page, in pixels from the top left of the window. */
+async function boxOf(
+  locator: Locator,
+): Promise<{ x: number; y: number; width: number; height: number }> {
+  const box = await locator.boundingBox();
+  if (box === null) {
+    throw new Error('The element takes up no box on the page.');
+  }
+  return box;
+}
+
+/**
+ * An owner with one client on their team, signed in through both steps, on the client list: the
+ * rail then holds every entry, and the panel a row.
+ */
+async function openClientList(page: Page, language: Language): Promise<{ client: Account }> {
+  const organisation = await makeOrganisation({ name: 'Praktijk Browsertest' });
+  const owner = await makeAccount(organisation, {
+    role: 'practitioner',
+    isOwner: true,
+    name: 'Olga Eigenaar',
+    language,
+    password: PASSWORD,
+    secondStep: { secret: SECOND_STEP_SECRET, confirmedAt: new Date() },
+  });
+  const client = await makeAccount(organisation, {
+    role: 'client',
+    name: 'Chris Cliënt',
+    language,
+  });
+  await makeMembership(client, owner);
+  await page.goto('/sign-in');
+  await signIn(page, owner, language);
+  await giveCode(page, language);
+  await expect(page).toHaveURL('/clients');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(
+    textIn(language, 'clients.heading'),
+  );
+  const row = page.getByRole('main').getByRole('listitem');
+  await expect(row.getByRole('link', { name: client.name })).toBeVisible();
+  await expect(row.getByText(textIn(language, 'accountStates.active'))).toBeVisible();
+  return { client };
+}
+
 /** The sign-in screen, once the session check has answered and the form is shown. */
 async function openSignIn(page: Page, text: (key: string) => string): Promise<void> {
   await page.goto('/sign-in');
@@ -67,22 +188,7 @@ test.describe('the look of the sign-in screen at 1280 pixels wide', () => {
   test('the text is Figtree, served by the app, 15px on a 22.5px line, in ink on a white page', async ({
     page,
   }) => {
-    const figtreeLoaded = await page.evaluate(async () => {
-      await document.fonts.ready;
-      return [...document.fonts].some(
-        (font) => font.family.replaceAll('"', '') === 'Figtree' && font.status === 'loaded',
-      );
-    });
-    expect(figtreeLoaded).toBe(true);
-
-    await expectStyle(page.locator('body'), {
-      'font-size': '15px',
-      'line-height': '22.5px',
-      color: INK,
-      'background-color': WHITE,
-    });
-    const family = await styleOf(page.locator('body'), ['font-family']);
-    expect(family['font-family']?.split(',')[0]?.replaceAll('"', '').trim()).toBe('Figtree');
+    await expectTheText(page);
   });
 
   test('the top bar is in the brand colour and 60px tall', async ({ page }) => {
@@ -112,38 +218,19 @@ test.describe('the look of the sign-in screen at 1280 pixels wide', () => {
     page,
     text,
   }) => {
-    const button = page.getByRole('button', { name: text('language.switch') });
-
-    await expectStyle(button, {
-      'background-color': WHITE,
-      color: INK,
-      'font-weight': '600',
-      'font-size': '13px',
-      ...radiusOf('9px'),
-      ...borderOf('1px', 'solid', LINE),
-    });
+    await expectSecondaryButton(page.getByRole('button', { name: text('language.switch') }));
   });
 
   test('the panel around the form: radius 16px, padding 18px by 20px', async ({ page, text }) => {
     // The form holds the primary button and is the panel's one child.
     const form = page.locator('main form');
     await expect(form.getByRole('button', { name: text('signIn.submit') })).toBeVisible();
-    const panel = form.locator('..');
 
-    await expectStyle(panel, {
-      ...radiusOf('16px'),
-      'padding-top': '18px',
-      'padding-bottom': '18px',
-      'padding-left': '20px',
-      'padding-right': '20px',
-    });
+    await expectPanel(form.locator('..'));
   });
 
   test('the page heading: 22px, weight 600', async ({ page }) => {
-    await expectStyle(page.getByRole('heading', { level: 1 }), {
-      'font-size': '22px',
-      'font-weight': '600',
-    });
+    await expectPageHeading(page);
   });
 });
 
@@ -153,11 +240,123 @@ test.describe('the sign-in screen at 390 pixels wide', () => {
   test('fits without sideways scrolling', async ({ page, text }) => {
     await openSignIn(page, text);
 
-    const widths = await page.evaluate(() => ({
-      content: document.documentElement.scrollWidth,
-      window: document.documentElement.clientWidth,
-    }));
-    expect(widths.window).toBe(390);
-    expect(widths.content).toBeLessThanOrEqual(widths.window);
+    await expectNoSidewaysScrolling(page, 390);
+  });
+});
+
+// The client list holds no primary button yet: "create a client" brings the first one.
+test.describe('the look of the client list, at both widths', () => {
+  test.beforeEach(async ({ page, language }) => {
+    await openClientList(page, language);
+  });
+
+  test('the text is Figtree, served by the app, 15px on a 22.5px line, in ink on a white page', async ({
+    page,
+  }) => {
+    await expectTheText(page);
+  });
+
+  test('the top bar is in the brand colour', async ({ page }) => {
+    await expectStyle(page.getByRole('banner'), { 'background-color': await brandColour(page) });
+  });
+
+  test('the secondary button, sign-out in the top bar: white with a 1px line border, ink text, weight 600, 13px, radius 9px', async ({
+    page,
+    text,
+  }) => {
+    await expectSecondaryButton(
+      page.getByRole('banner').getByRole('button', { name: text('signedIn.signOut') }),
+    );
+  });
+
+  test('the panel around the list: radius 16px, padding 18px by 20px', async ({ page }) => {
+    await expectPanel(page.getByRole('main').getByRole('list').locator('..'));
+  });
+
+  test('the page heading: 22px, weight 600', async ({ page }) => {
+    await expectPageHeading(page);
+  });
+
+  test('the navigation rail is white, and holds the owner’s three entries', async ({
+    page,
+    text,
+  }) => {
+    const rail = page.getByRole('navigation', { name: text('rail.label') });
+
+    await expectStyle(rail, { 'background-color': WHITE });
+    await expect(rail.getByRole('link')).toHaveText([
+      text('rail.clients'),
+      text('rail.practitioners'),
+      text('rail.teamOverview'),
+    ]);
+  });
+});
+
+test.describe('the client list at 1280 pixels wide', () => {
+  test.skip(({ viewport }) => viewport?.width !== 1280, 'This is the desktop width.');
+
+  test.beforeEach(async ({ page, language }) => {
+    await openClientList(page, language);
+  });
+
+  test('the top bar is 60px tall', async ({ page }) => {
+    await expectStyle(page.getByRole('banner'), { height: '60px' });
+  });
+
+  test('the rail is 84px wide down the left side, below the top bar, with the page’s content to its right', async ({
+    page,
+    text,
+  }) => {
+    const rail = page.getByRole('navigation', { name: text('rail.label') });
+    const bar = await boxOf(page.getByRole('banner'));
+    const box = await boxOf(rail);
+    const main = await boxOf(page.getByRole('main'));
+
+    expect(box.x).toBe(0);
+    expect(box.width).toBe(84);
+    expect(box.y).toBe(bar.y + bar.height);
+    expect(box.y + box.height).toBe(800);
+    expect(main.x).toBeGreaterThanOrEqual(84);
+    expect(main.y).toBe(box.y);
+    // Each entry keeps inside the rail: a long word breaks where its text allows.
+    for (const entry of await rail.getByRole('link').all()) {
+      const each = await boxOf(entry);
+      expect(each.x).toBeGreaterThanOrEqual(box.x);
+      expect(each.x + each.width).toBeLessThanOrEqual(box.x + box.width);
+    }
+    expect(await rail.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+  });
+});
+
+test.describe('the client list at 390 pixels wide', () => {
+  test.skip(({ viewport }) => viewport?.width !== 390, 'This is the phone width.');
+
+  test.beforeEach(async ({ page, language }) => {
+    await openClientList(page, language);
+  });
+
+  test('the rail is a bar across the top of the content, below the top bar, with its entries in a row', async ({
+    page,
+    text,
+  }) => {
+    const rail = page.getByRole('navigation', { name: text('rail.label') });
+    const bar = await boxOf(page.getByRole('banner'));
+    const box = await boxOf(rail);
+    const main = await boxOf(page.getByRole('main'));
+
+    expect(box.x).toBe(0);
+    expect(box.width).toBe(390);
+    expect(box.y).toBe(bar.y + bar.height);
+    expect(main.y).toBeGreaterThanOrEqual(box.y + box.height);
+    const entries = await Promise.all((await rail.getByRole('link').all()).map(boxOf));
+    expect(entries).toHaveLength(3);
+    for (const entry of entries) {
+      expect(entry.y).toBe(entries[0]?.y);
+      expect(entry.x + entry.width).toBeLessThanOrEqual(390);
+    }
+  });
+
+  test('fits without sideways scrolling', async ({ page }) => {
+    await expectNoSidewaysScrolling(page, 390);
   });
 });

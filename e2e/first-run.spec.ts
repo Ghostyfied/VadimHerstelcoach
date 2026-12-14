@@ -13,7 +13,7 @@ import { runSetupCommand } from './run-cli.ts';
 // the first. Its project runs it alone, before every other test, at the desktop's width and in
 // its language; the same screens at both widths and in both languages are `invitation.spec.ts`'s.
 
-test('the owner the setup command makes follows the invitation from the email, sets a password and the second step, sees ten recovery codes once and reaches the signed-in page', async ({
+test('the owner the setup command makes follows the invitation from the email, sets a password and the second step, sees ten recovery codes once and reaches the client list', async ({
   page,
   language,
   text,
@@ -51,16 +51,18 @@ test('the owner the setup command makes follows the invitation from the email, s
   expectTenRecoveryCodes(codes);
 
   await page.getByRole('button', { name: text('setup.saved') }).click();
-  await expect(page).toHaveURL('/');
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText(
-    textIn(language, 'home.greeting', { name: owner.name }),
-  );
+  await expect(page).toHaveURL('/clients');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(text('clients.heading'));
+  await expect(page.getByRole('banner').getByText(owner.name)).toBeVisible();
+  // The owner is on no client's team yet, and has the owner's entries in the rail.
+  await expect(page.getByRole('main').getByText(text('clients.empty'))).toBeVisible();
+  await expect(
+    page.getByRole('navigation', { name: text('rail.label') }).getByRole('link'),
+  ).toHaveText([text('rail.clients'), text('rail.practitioners'), text('rail.teamOverview')]);
 
-  // Shown once: the setup is over, and its address sends the owner home.
+  // Shown once: the setup is over, and its address sends the owner to their start page.
   await page.goto('/setup');
-  await expect(page).toHaveURL('/');
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText(
-    textIn(language, 'home.greeting', { name: owner.name }),
-  );
+  await expect(page).toHaveURL('/clients');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(text('clients.heading'));
   await expect(page.getByText(codes[0] ?? '')).toHaveCount(0);
 });

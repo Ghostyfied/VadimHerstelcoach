@@ -2,15 +2,18 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, Outlet } from 'react-router';
 import { type ApiErrorCode, apiErrorCodeOf, apiRequest } from '../api/api-client.ts';
+import { isFor } from '../session/guards.tsx';
 import { useSession } from '../session/session-provider.tsx';
 import { Button } from '../ui/button.tsx';
 import { ErrorNotice } from '../ui/error-notice.tsx';
+import { NavigationRail } from '../ui/navigation-rail.tsx';
 import { TopBar } from '../ui/top-bar.tsx';
 import styles from './signed-in-layout.module.css';
 
 /**
- * The frame of the signed-in screens: the top bar with the person's name, settings and sign-out.
- * The language is the account's, so there is no language switch here.
+ * The frame of the signed-in screens: the top bar with the person's name, settings and sign-out,
+ * and for a practitioner the navigation rail beside the page. The language is the account's, so
+ * there is no language switch here.
  */
 export function SignedInLayout() {
   const { t } = useTranslation();
@@ -33,7 +36,7 @@ export function SignedInLayout() {
   }
 
   return (
-    <>
+    <div className={styles.frame}>
       <TopBar title={t('app.title')}>
         {state.status === 'full' && (
           <div className={styles.actions}>
@@ -47,10 +50,15 @@ export function SignedInLayout() {
           </div>
         )}
       </TopBar>
-      <main className={styles.content}>
-        {failure !== null && <ErrorNotice code={failure} />}
-        <Outlet />
-      </main>
-    </>
+      <div className={styles.body}>
+        {state.status === 'full' && isFor('practitioner', state.me) && (
+          <NavigationRail isOwner={isFor('owner', state.me)} />
+        )}
+        <main className={styles.content}>
+          {failure !== null && <ErrorNotice code={failure} />}
+          <Outlet />
+        </main>
+      </div>
+    </div>
   );
 }

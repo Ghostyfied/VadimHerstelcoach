@@ -3,6 +3,8 @@
 // every answer below that has a body is parsed with the schema its route answers with, so a fake
 // cannot drift from the contract.
 import {
+  type ClientListResponse,
+  clientListResponseSchema,
   type ErrorCode,
   type ErrorEnvelope,
   errorEnvelopeSchema,
@@ -105,6 +107,11 @@ export function setupStartAnswer(body: SetupStartResponse): Answer {
 /** `POST /api/auth/setup/confirm`, parsed with `setupConfirmResponseSchema`. */
 export function setupConfirmAnswer(body: SetupConfirmResponse): Answer {
   return jsonAnswer(200, setupConfirmResponseSchema.parse(body));
+}
+
+/** `GET /api/clients`, parsed with `clientListResponseSchema`. */
+export function clientListAnswer(body: ClientListResponse): Answer {
+  return jsonAnswer(200, clientListResponseSchema.parse(body));
 }
 
 /** A success without a body — `POST /api/auth/sign-out` answers 204, a reset request 202. */

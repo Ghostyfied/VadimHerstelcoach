@@ -36,6 +36,24 @@
   "home": {
     "greeting": "Hallo {{name}}"
   },
+  "rail": {
+    "label": "Hoofdmenu",
+    "clients": "Cliënten",
+    "practitioners": "Be\u00adhan\u00adde\u00adlaars",
+    "teamOverview": "Team\u00adover\u00adzicht"
+  },
+  "clients": {
+    "heading": "Cliënten",
+    "loading": "Je cliënten worden geladen…",
+    "empty": "Je zit nog in geen enkel behandelteam van een cliënt.",
+    "retry": "Opnieuw proberen"
+  },
+  "accountStates": {
+    "invited": "Uitgenodigd",
+    "active": "Actief",
+    "withdrawn": "Ingetrokken",
+    "deactivated": "Gedeactiveerd"
+  },
   "languages": {
     "nl": "Nederlands",
     "en": "Engels"

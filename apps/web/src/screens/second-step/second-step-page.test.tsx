@@ -4,6 +4,7 @@ import { userEvent } from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   type Answer,
+  clientListAnswer,
   errorOf,
   fakeApi,
   meAnswer,
@@ -69,25 +70,30 @@ describe('the second screen', () => {
   it.each([
     ['an authenticator code', '123456'],
     ['a recovery code as the setup screen shows it', 'ABCD EFGH IJKL MNOP'],
-  ])('sends %s as typed, then asks for the session again and goes home', async (_, code) => {
-    const user = userEvent.setup();
-    const page = await secondScreen(
-      'nl',
-      secondStepAnswer({ next: 'home' }),
-      sessionAnswer({ kind: 'full' }),
-      meAnswer(practitioner),
-    );
+  ])(
+    'sends %s as typed, then asks for the session again and goes on to the client list',
+    async (_, code) => {
+      const user = userEvent.setup();
+      const page = await secondScreen(
+        'nl',
+        secondStepAnswer({ next: 'home' }),
+        sessionAnswer({ kind: 'full' }),
+        meAnswer(practitioner),
+        clientListAnswer({ clients: [] }),
+      );
 
-    await user.type(page.codeField, code);
-    await user.click(page.submit);
+      await user.type(page.codeField, code);
+      await user.click(page.submit);
 
-    await waitFor(() => expect(page.router.state.location.pathname).toBe('/'));
-    expect(requestsTo(page.fake).slice(1)).toEqual([
-      { method: 'POST', path: '/api/auth/second-step', body: { code } },
-      { method: 'GET', path: '/api/auth/session', body: undefined },
-      { method: 'GET', path: '/api/me', body: undefined },
-    ]);
-  });
+      await waitFor(() => expect(page.router.state.location.pathname).toBe('/clients'));
+      expect(requestsTo(page.fake).slice(1)).toEqual([
+        { method: 'POST', path: '/api/auth/second-step', body: { code } },
+        { method: 'GET', path: '/api/auth/session', body: undefined },
+        { method: 'GET', path: '/api/me', body: undefined },
+        { method: 'GET', path: '/api/clients', body: undefined },
+      ]);
+    },
+  );
 
   const codes: ErrorCode[] = [
     'code_not_accepted',

@@ -4,6 +4,7 @@ import { userEvent } from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   type Answer,
+  clientListAnswer,
   errorOf,
   fakeApi,
   meAnswer,
@@ -187,13 +188,14 @@ describe('the setup screen', () => {
     expect(page.router.state.location.pathname).toBe('/setup');
   });
 
-  it('asks for the session once the codes are saved, after which the guard sends the person home', async () => {
+  it('asks for the session once the codes are saved, after which the guard sends the practitioner on to the client list', async () => {
     const user = userEvent.setup();
     const page = await scanStep({
       answers: [
         setupConfirmAnswer({ recoveryCodes }),
         sessionAnswer({ kind: 'full' }),
         meAnswer(practitioner),
+        clientListAnswer({ clients: [] }),
       ],
     });
     await user.type(page.codeField, '123456');
@@ -201,10 +203,11 @@ describe('the setup screen', () => {
 
     await user.click(await within(page.main).findByRole('button', { name: page.t('setup.saved') }));
 
-    await waitFor(() => expect(page.router.state.location.pathname).toBe('/'));
+    await waitFor(() => expect(page.router.state.location.pathname).toBe('/clients'));
     expect(requestsTo(page.fake).slice(3)).toEqual([
       { method: 'GET', path: '/api/auth/session', body: undefined },
       { method: 'GET', path: '/api/me', body: undefined },
+      { method: 'GET', path: '/api/clients', body: undefined },
     ]);
   });
 
