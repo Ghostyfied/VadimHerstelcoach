@@ -105,3 +105,39 @@ system's own path; the folder can then be deleted. Until then, `pnpm test` in a 
 two variables fails at the backup test with the message that names the missing tools.
 
 Record: none in `decisions.md`; this is the owner's machine, not the project.
+
+### 6. The hosting guide was written before the files it describes (2026-12-14)
+
+**Where the workflow would have stopped.** After Task 3 the next task, the backup command, needs
+the database superuser's password, which only the owner has. Every other open task builds on that
+one, except the guide.
+
+**Chosen.** Task 9, the guide (`deploy/HOSTING.md`), was built out of order, from the plan. Where
+the plan fixed no name — the folder on the host, the settings the owner fills in, the log file of
+the nightly backup — the guide fixed one, and the later tasks follow the guide.
+
+**Why.** Waiting would have left the phase idle. The container check at the end runs every command
+of the guide against the built files, so a command that does not fit is found there.
+
+**Changing it later.** Nothing to undo. Until the container check has run, no command in the guide
+has been tried: its last section says so.
+
+Record: `decisions.md`, entry [2026-12-14][w], items (1) to (4).
+
+### 7. The security review's second round on the guide was answered without a third (2026-12-14)
+
+**Where the workflow would have stopped.** A reviewer that still has points after a task's one fix
+round goes to the owner. The security review of the guide found ten points, none serious; all were
+fixed. Its re-check confirmed all ten and added four small ones about the fix itself — one a slip
+of mine: after a failed decryption of a backup copy, the guide's clean-up command could have
+deleted an original backup of the same name.
+
+**Chosen.** The four were fixed in a second change to the guide, and not sent for a third review.
+
+**Why.** The reviewer wrote that nothing needed a change before the task could close, and the four
+are one-line edits to a document.
+
+**Changing it later.** Ask for a security review of `deploy/HOSTING.md` at any time; the container
+check in Task 10 runs its commands in any case.
+
+Record: `decisions.md`, entry [2026-12-14][w], item (5).

@@ -260,7 +260,7 @@ Built in the session on the owner's computer, which runs Docker Desktop (`decisi
 **Acceptance criteria:**
 - `deploy/compose.yaml` runs `db`, `cli`, `server`, `proxy` and `restore` as `design.md` (Compose) gives them, with every interpolated value written `${NAME:?}`, a Compose secret for each of the six files under `${SECRETS_DIR:?}`, and every service logging through `json-file` with `max-size: 10m` and `max-file: 3`.
 - "The mail settings" the server and `cli` are given are the ones `readMail` in `config.ts` requires for sending through a mail server — `MAIL_TRANSPORT` (`smtp`; production refuses the file transport), `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE` and `MAIL_FROM` — with `SMTP_USER` and `SMTP_PASSWORD_FILE`.
-- `production.env.example` names every variable the production file requires, with placeholders under `.invalid` for addresses, `SECRETS_DIR=/etc/herstelcoach/secrets`, `BACKUP_DIR_HOST=/var/backups/herstelcoach` and `DB_VOLUME=herstelcoach-db`, and holds no secret.
+- `production.env.example` names every variable the production file requires — among them the ones the guide, written first, tells the owner to fill in: `SITE_ADDRESS`, `PUBLIC_BASE_URL`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `MAIL_FROM` and `SECOND_STEP_KEY_ID` (`decisions.md`, entry [2026-12-14][w]) — with placeholders under `.invalid` for addresses, `SECRETS_DIR=/etc/herstelcoach/secrets`, `BACKUP_DIR_HOST=/var/backups/herstelcoach` and `DB_VOLUME=herstelcoach-db`, and holds no secret.
 - `10-roles-and-database.sh` reads each role's password with psql's `\set … \`cat /run/secrets/…\``, so no password appears in a process's arguments; creates `herstelcoach_owner` and `herstelcoach_app` with `login nosuperuser nocreaterole nocreatedb noreplication nobypassrls`; creates `herstelcoach` owned by the owner role; and includes `/herstelcoach/database-rights.sql` with `owner_role` and `app_role` set.
 - The Compose configuration test, on the production file with `production.env.example`, fails when:
   - Compose does not accept the configuration, or the restore service is missing or has no profile;
@@ -299,7 +299,7 @@ Built in the session on the owner's computer, which runs Docker Desktop (`decisi
 **Acceptance criteria:**
 - `deploy/compose.local.yaml` changes only what `design.md` (Compose) lists: `APP_ENV=development` for `server` and `cli`; `SMTP_SECURE=false`; the proxy's ports replaced with `!override` by `127.0.0.1:${PROXY_PORT}:${PROXY_PORT}`; the mail viewer `axllent/mailpit` at a fixed version tag, its web port at `127.0.0.1:${MAIL_VIEWER_PORT}:8025`, with a health check, and `server` and `cli` depending on it.
 - `deploy/local.env` holds the values `design.md` (Compose, Environment files) lists and no secret.
-- `generate-secrets.sh [--local] <folder>` refuses a folder that already holds any of the six files; creates the folder with mode `0700`; writes each file with no trailing newline and mode `0444` — the passwords as 64 hexadecimal characters, the two keys as 32 random bytes in base64, from `openssl rand`; asks for the mail password without echoing it, or with `--local` uses a random value.
+- `generate-secrets.sh [--local] <folder>` refuses a folder that already holds any of the six files; takes a folder that exists and is empty as it is — the guide makes it first, owned by root with mode `0700` — and otherwise creates the folder with mode `0700`; writes each file with no trailing newline and mode `0444` — the passwords as 64 hexadecimal characters, the two keys as 32 random bytes in base64, from `openssl rand`; asks for the mail password without echoing it, or with `--local` uses a random value.
 - `pnpm stack:init` runs `generate-secrets.sh --local deploy/secrets.local` and copies `deploy/local.env` to `deploy/.env` when that file is absent; `pnpm stack:up` runs `docker compose up -d --build --wait` in `deploy/`.
 - `.gitignore` lists `deploy/secrets.local/` and `deploy/backups.local/`.
 - The Compose configuration test, on the two files with `local.env`, fails when a published port is not bound to `127.0.0.1` or is 3000, 3100, 5432 or 5433, or when the server or `cli` has `APP_ENV=production`; and Compose accepts the configuration.
@@ -317,9 +317,10 @@ Built in the session on the owner's computer, which runs Docker Desktop (`decisi
 
 ## Task 9: The hosting guide
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
 **Class:** C1 +security
 **Reviewers (declared):** sr
+**Cost:** class=C1+security · reviewers=sr · promotions=0 · waivers=0 · dispatches=3 · runtime=13m
 **Files affected:**
 - `deploy/HOSTING.md` (new)
 
@@ -373,6 +374,7 @@ Built in the session on the owner's computer, which runs Docker Desktop (`decisi
   9. The guide's `owner-recovery`, health check and logs commands, each run once as written, with the result recorded.
   - Verification: real-system exercise — the container check recipe in `.ndf/project/testing.md` (Verification recipes), as extended above, on the owner's computer with Docker Desktop.
 - When all nine steps have passed, the recipe is marked `proven` with the date.
+- The guide was written before the files it describes (`decisions.md`, entry [2026-12-14][w]). Step 9 therefore runs every command the guide gives that can run against the local stack, the update commands of its section on installing a new version among them, and each command or name the guide has that the built files do not bear out is corrected, in the guide or in the file, under this task. Once the check has run, the guide's section "The container check" says what ran and what it showed, in place of what is to be shown.
 - `.ndf/project/testing.md`, Known testing gaps: the "Containers" entry says what the container check now covers, and the entry lists what it cannot show — HTTPS on a real domain name, Linux file ownership on bind mounts, and the production configuration running with real settings.
 - `.ndf/project/testing.md`: Test infrastructure setup and the tier description say that the `deploy` project is part of `pnpm test` and not of `pnpm test:fast`, and that it needs the Docker client, the PostgreSQL 16 client tools of 16.10 or later on `PATH`, and the backup test's databases and roles, which `pnpm db:test:setup` makes.
 - `CLAUDE.project.md`, Required tooling, names the PostgreSQL 16 client tools, 16.10 or later, for `pnpm test`, and the Docker client for the Compose configuration test.
