@@ -10,6 +10,7 @@ import { describe, expect, it } from 'vitest';
 import { type TestClock, testClock } from '../../test-support/clock.ts';
 import {
   failingLastDatabase,
+  impatientDatabase,
   ownerRow,
   ownerRows,
   untilALockIsAwaited,
@@ -1455,6 +1456,37 @@ describe('POST /api/clients/:clientId/team-members', () => {
         row.id === moved.id ? { ...row, practitioner_account_id: w.outsider.account.id } : row,
       ),
     );
+  });
+
+  it('answers a general error and never conflict when the database refuses the addition for another reason — a wait for the index that it gives up — writing nothing', async () => {
+    const clock = testClock(moment);
+    const w = await practice(clock);
+    // A transaction of this app gives up a wait for a lock after 200 ms.
+    const routes = await setUp(clock, 'working', impatientDatabase());
+    const moved = await makeMembership(w.self.account, w.owner.account);
+    const before = await bothOf(w.first, w.second);
+
+    // The same uncommitted change as above, never committed: the addition gets past the client's
+    // lock and the team read, waits in the index, and the database ends that wait itself — a
+    // refusal that is not the index's.
+    const holder = await workerOwnerPool().connect();
+    let response: Response;
+    try {
+      await holder.query('begin');
+      await holder.query('update team_memberships set practitioner_account_id = $1 where id = $2', [
+        w.outsider.account.id,
+        moved.id,
+      ]);
+      response = await routes.call('POST', teamMembersOf(w.self.account.id), w.member.cookie, {
+        practitionerId: w.outsider.account.id,
+      });
+    } finally {
+      await holder.query('rollback');
+      holder.release();
+    }
+
+    await expectRefused(response, 500, 'unexpected');
+    expect(await bothOf(w.first, w.second)).toEqual(before);
   });
 });
 
