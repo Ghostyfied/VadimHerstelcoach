@@ -4,6 +4,7 @@ import { userEvent } from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   type Answer,
+  clientListAnswer,
   errorOf,
   fakeApi,
   meAnswer,
@@ -47,6 +48,7 @@ const recoveryCodes = [
 ];
 const leakedMessage = 'A developer message that must never reach the screen';
 const practitioner: MeResponse = {
+  id: '3c5e0a7d-2b1f-4e8a-9d6c-7f0b1a2c3d4e',
   name: 'Sam Proef',
   role: 'practitioner',
   isOwner: false,
@@ -114,6 +116,7 @@ describe('the setup screen', () => {
         within(page.main).getByRole('figure', { name: page.t('setup.key') }),
       ).toHaveTextContent(keyInFours);
       expect(page.codeField).toHaveAttribute('autocomplete', 'one-time-code');
+      expect(page.codeField).toHaveAttribute('inputmode', 'numeric');
       expect(requestsTo(page.fake)).toEqual([
         { method: 'GET', path: '/api/auth/session', body: undefined },
         { method: 'POST', path: '/api/auth/setup/start', body: undefined },
@@ -186,13 +189,14 @@ describe('the setup screen', () => {
     expect(page.router.state.location.pathname).toBe('/setup');
   });
 
-  it('asks for the session once the codes are saved, after which the guard sends the person home', async () => {
+  it('asks for the session once the codes are saved, after which the guard sends the practitioner on to the client list', async () => {
     const user = userEvent.setup();
     const page = await scanStep({
       answers: [
         setupConfirmAnswer({ recoveryCodes }),
         sessionAnswer({ kind: 'full' }),
         meAnswer(practitioner),
+        clientListAnswer({ clients: [] }),
       ],
     });
     await user.type(page.codeField, '123456');
@@ -200,10 +204,11 @@ describe('the setup screen', () => {
 
     await user.click(await within(page.main).findByRole('button', { name: page.t('setup.saved') }));
 
-    await waitFor(() => expect(page.router.state.location.pathname).toBe('/'));
+    await waitFor(() => expect(page.router.state.location.pathname).toBe('/clients'));
     expect(requestsTo(page.fake).slice(3)).toEqual([
       { method: 'GET', path: '/api/auth/session', body: undefined },
       { method: 'GET', path: '/api/me', body: undefined },
+      { method: 'GET', path: '/api/clients', body: undefined },
     ]);
   });
 

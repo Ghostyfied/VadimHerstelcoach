@@ -16,6 +16,7 @@ import {
 import { SessionProvider, type SessionState, useMe, useSession } from './session-provider.tsx';
 
 const dutchClient: MeResponse = {
+  id: '3c5e0a7d-2b1f-4e8a-9d6c-7f0b1a2c3d4e',
   name: 'Sam Proef',
   role: 'client',
   isOwner: false,

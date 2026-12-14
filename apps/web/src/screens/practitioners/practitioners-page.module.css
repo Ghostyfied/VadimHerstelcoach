@@ -1,0 +1,37 @@
+.page {
+  display: grid;
+  gap: 16px;
+}
+
+/* The heading, and beside it the button that invites a practitioner; below it where there is no room. */
+.top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+}
+
+/* What the last change did, above the list. */
+.panel {
+  display: grid;
+  gap: 12px;
+}
+
+.text {
+  margin: 0;
+}
+
+/* What is shown of a practitioner takes the room there is, and the actions go below it when it needs more. */
+.who {
+  flex: 1 1 16rem;
+}
+
+.email {
+  overflow-wrap: anywhere;
+}
+
+/* The form for a corrected address: below the practitioner, on a line of its own; what is in it keeps a form's width. */
+.below {
+  flex-basis: 100%;
+}

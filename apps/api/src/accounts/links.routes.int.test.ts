@@ -18,7 +18,7 @@ import {
   workerDatabase,
   workerOwnerPool,
 } from '../../test-support/databases.ts';
-import { testDependencies } from '../../test-support/dependencies.ts';
+import { fromOwnApp, testDependencies, testSettings } from '../../test-support/dependencies.ts';
 import {
   type AccountOptions,
   makeAccount,
@@ -34,22 +34,14 @@ import { newToken, tokenHash } from '../access/tokens.ts';
 import { buildApp } from '../app.ts';
 import { createAttemptStore } from '../db/attempts.ts';
 import { createIdentity, type Identity } from '../db/identity.ts';
-import type { HandlerSettings, RouteDependencies } from '../http/routes.ts';
+import type { RouteDependencies } from '../http/routes.ts';
 import { addressHash } from './hashing.ts';
 import { verify } from './passwords.ts';
-
-const config: HandlerSettings = {
-  appEnv: 'test',
-  publicBaseUrl: 'http://localhost:5173',
-  secondStepKey: { id: 'not-used', key: Buffer.alloc(32, 1) },
-  addressHashKey: Buffer.alloc(32, 2),
-};
 
 const moment = new Date('2026-12-11T09:00:00.000Z');
 const earlier = new Date('2026-12-11T08:30:00.000Z');
 const inAnHour = new Date('2026-12-11T10:00:00.000Z');
 const inAWeek = new Date('2026-12-18T09:00:00.000Z');
-const fromOwnApp = { 'Content-Type': 'application/json', Origin: config.publicBaseUrl };
 const password = 'paars-konijn-zingt-41';
 const ninetyDaysInSeconds = 90 * 24 * 60 * 60;
 const thirtyMinutesInSeconds = 30 * 60;
@@ -67,7 +59,7 @@ function build(parts: Parts = {}) {
   const clock = testClock(moment);
   const { app } = buildApp(
     testDependencies({
-      config,
+      config: testSettings,
       db: workerDatabase(),
       identity: createIdentity(workerAppPool()),
       attempts: createAttemptStore(workerAppPool()),
@@ -278,12 +270,12 @@ async function invited(
 /** Counts one failed attempt for `email`, through the real store, at the test's moment. */
 async function oneFailedAttempt(email: string): Promise<void> {
   await createAttemptStore(workerAppPool()).recordFirst(
-    addressHash(email, config.addressHashKey),
+    addressHash(email, testSettings.addressHashKey),
     moment,
   );
 }
 
-const attemptsOf = (email: string) => attemptsFor(email, config.addressHashKey);
+const attemptsOf = (email: string) => attemptsFor(email, testSettings.addressHashKey);
 
 /** The real identity lookups, counting how often an invitation is looked up. */
 function countingIdentity() {

@@ -42,7 +42,7 @@ function answer(outcome: SessionCheck, wrong: () => AppError): void {
 /**
  * The account routes, about the signed-in person themself; each takes a full session, and acts on
  * the account and the session of the gate's `Actor`, never on one a request names.
- * `GET /me`: the person's name, role, owner mark and language, and nothing else.
+ * `GET /me`: the person's account id, name, role, owner mark and language, and nothing else.
  * `PUT /me/language`: the language of the next answer and the next email; 204.
  * `POST /me/password`: a new password, given the current one; 204, and the cookie stays. One
  * change of an account runs at a time; another sent meanwhile is `too_many_attempts`, uncounted.

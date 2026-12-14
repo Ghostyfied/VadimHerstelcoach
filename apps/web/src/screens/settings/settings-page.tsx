@@ -13,9 +13,11 @@ import { useMe, useSession } from '../../session/session-provider.tsx';
 import { useSubmit } from '../../session/use-submit.ts';
 import { Button } from '../../ui/button.tsx';
 import { ErrorNotice, Notice } from '../../ui/error-notice.tsx';
+import formStyles from '../../ui/form.module.css';
 import { NewPasswordField, useNewPassword } from '../../ui/new-password-field.tsx';
 import { PageHeading } from '../../ui/page-heading.tsx';
 import { Panel } from '../../ui/panel.tsx';
+import headingStyles from '../../ui/section-heading.module.css';
 import { TextField } from '../../ui/text-field.tsx';
 import styles from './settings-page.module.css';
 
@@ -27,7 +29,7 @@ export function SettingsPage() {
   const { t } = useTranslation();
 
   return (
-    <div className={styles.page}>
+    <div className={`${styles.page} ${formStyles.narrow}`}>
       <PageHeading>{t('settings.heading')}</PageHeading>
       <LanguageForm />
       <PasswordForm />
@@ -64,13 +66,13 @@ function LanguageForm() {
 
   return (
     <Panel>
-      <form className={styles.form} aria-labelledby={heading} noValidate onSubmit={save}>
-        <h2 id={heading} className={styles.heading}>
+      <form className={formStyles.form} aria-labelledby={heading} noValidate onSubmit={save}>
+        <h2 id={heading} className={headingStyles.heading}>
           {t('settings.language')}
         </h2>
-        <div className={styles.choices}>
+        <div className={formStyles.choices}>
           {languages.map((language) => (
-            <label key={language} className={styles.choice}>
+            <label key={language} className={formStyles.choice}>
               <input
                 type="radio"
                 name="language"
@@ -88,7 +90,7 @@ function LanguageForm() {
             {t('settings.languageSaved')}
           </p>
         )}
-        <div className={styles.actions}>
+        <div className={formStyles.actions}>
           <Button variant="primary" type="submit">
             {t('settings.languageSubmit')}
           </Button>
@@ -129,8 +131,8 @@ function PasswordForm() {
 
   return (
     <Panel>
-      <form className={styles.form} aria-labelledby={heading} noValidate onSubmit={change}>
-        <h2 id={heading} className={styles.heading}>
+      <form className={formStyles.form} aria-labelledby={heading} noValidate onSubmit={change}>
+        <h2 id={heading} className={headingStyles.heading}>
           {t('settings.password')}
         </h2>
         <TextField
@@ -153,7 +155,7 @@ function PasswordForm() {
             {t('settings.passwordChanged')}
           </p>
         )}
-        <div className={styles.actions}>
+        <div className={formStyles.actions}>
           <Button variant="primary" type="submit">
             {t('settings.passwordSubmit')}
           </Button>

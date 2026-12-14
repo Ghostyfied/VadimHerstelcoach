@@ -50,6 +50,18 @@ describe('TextField', () => {
     },
   );
 
+  it('asks a phone for its keys for numbers only when told to', () => {
+    render(
+      <>
+        <TextField label="Code" type="text" inputMode="numeric" value="" onChange={() => {}} />
+        <TextField label="Name" type="text" value="" onChange={() => {}} />
+      </>,
+    );
+
+    expect(screen.getByLabelText('Code')).toHaveAttribute('inputmode', 'numeric');
+    expect(screen.getByLabelText('Name')).not.toHaveAttribute('inputmode');
+  });
+
   it('hands each change to onChange', async () => {
     const onChange = vi.fn();
     render(<Controlled onChange={onChange} />);

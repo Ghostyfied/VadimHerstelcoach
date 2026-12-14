@@ -1,12 +1,11 @@
 import { errorEnvelopeSchema } from '@herstelcoach/shared';
 import { describe, expect, it } from 'vitest';
-import { testDependencies } from '../../test-support/dependencies.ts';
+import { fromOwnApp, testDependencies, testSettings } from '../../test-support/dependencies.ts';
 import { captureLog } from '../../test-support/log-capture.ts';
 import { errorCodeOf } from '../../test-support/responses.ts';
 import { newToken } from '../access/tokens.ts';
 import { buildApp } from '../app.ts';
 import type { Database } from '../db/database.ts';
-import type { HandlerSettings } from '../http/routes.ts';
 import { passwordSlots } from './passwords.ts';
 
 // What the password-reset routes refuse, and what the request route answers, before anything is
@@ -14,14 +13,6 @@ import { passwordSlots } from './passwords.ts';
 // and no mailer — each fails the request that calls it — and a database that runs no
 // transaction. Everything that reaches data is in `password-reset.service.int.test.ts`.
 
-const config: HandlerSettings = {
-  appEnv: 'test',
-  publicBaseUrl: 'http://localhost:5173',
-  secondStepKey: { id: 'not-used', key: Buffer.alloc(32, 1) },
-  addressHashKey: Buffer.alloc(32, 2),
-};
-
-const fromOwnApp = { 'Content-Type': 'application/json', Origin: config.publicBaseUrl };
 const fromElsewhere = { 'Content-Type': 'application/json', Origin: 'https://elsewhere.example' };
 const password = 'paars-konijn-zingt-41';
 const email = 'kim@example.test';
@@ -34,7 +25,7 @@ const db: Database = {
 
 function build() {
   const capture = captureLog();
-  const deps = testDependencies({ config, db, log: capture.log });
+  const deps = testDependencies({ config: testSettings, db, log: capture.log });
   const { app } = buildApp(deps);
   const post =
     (path: string) =>

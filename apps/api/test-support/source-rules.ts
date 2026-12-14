@@ -70,6 +70,135 @@ export const passwordsFile = 'accounts/passwords.ts';
 export const mayNameCheckWithinSlot = ['accounts/passwords.ts', 'accounts/sign-in.service.ts'];
 // The hashing library and the slots are reached through passwords.ts and nothing else.
 export const mayReachPasswordHashing = ['accounts/passwords.ts'];
+// The classes of the scopes `authorise` gives, which a file of access alone may make.
+export const scopeFile = 'access/authorise.ts';
+export const scopeClasses = [
+  'ClientScope',
+  'ClientTeamScope',
+  'PractitionerScope',
+  'OwnerScope',
+  'OwnerChangeScope',
+];
+export const mayMakeAScope = ['access/'];
+// The values beside the scopes that carry a client's id into a data function, each a class that
+// its own file alone may make; like a scope, nothing may cast to one.
+export const guardedValueClasses = [
+  { name: 'LockedClient', file: 'accounts/accounts.data.ts' },
+  { name: 'NewClient', file: 'accounts/invitations.service.ts' },
+];
+// A client's row is locked by the team service alone, and named where the lock is written.
+export const mayNameLockClient = ['accounts/accounts.data.ts', 'people/teams.service.ts'];
+// The account functions that take a bare account id, the file under accounts that holds each, and
+// the files outside accounts that may import it: the services that put a check in front of it.
+const practitionersService = 'people/practitioners.service.ts';
+const clientsService = 'people/clients.service.ts';
+const noFile: readonly string[] = [];
+export const bareIdAccountFunctions: readonly {
+  readonly name: string;
+  readonly file: string;
+  readonly mayImport: readonly string[];
+}[] = [
+  {
+    name: 'deactivateAccount',
+    file: 'accounts/sessions.service.ts',
+    mayImport: [practitionersService],
+  },
+  { name: 'resetSecondStep', file: 'accounts/second-step.service.ts', mayImport: noFile },
+  {
+    name: 'withdraw',
+    file: 'accounts/account-states.service.ts',
+    mayImport: [practitionersService],
+  },
+  {
+    name: 'reactivate',
+    file: 'accounts/account-states.service.ts',
+    mayImport: [practitionersService],
+  },
+  {
+    name: 'resetActiveSecondStep',
+    file: 'accounts/account-states.service.ts',
+    mayImport: [practitionersService],
+  },
+  {
+    name: 'issueNewInvitation',
+    file: 'accounts/invitations.service.ts',
+    mayImport: [practitionersService, clientsService],
+  },
+  {
+    name: 'inviteAccount',
+    file: 'accounts/invitations.service.ts',
+    mayImport: [practitionersService, clientsService],
+  },
+  { name: 'createInvitedAccount', file: 'accounts/invitations.service.ts', mayImport: noFile },
+  { name: 'endOpenInvitations', file: 'accounts/invitations.data.ts', mayImport: noFile },
+  { name: 'endOpenPasswordResets', file: 'accounts/password-resets.data.ts', mayImport: noFile },
+  {
+    name: 'endOpenSecondStepLinks',
+    file: 'accounts/second-step-links.data.ts',
+    mayImport: noFile,
+  },
+];
+// The data file of accounts holds the writes that take a bare account id — a state, a password, an
+// address, a second step — so it is closed to every file outside accounts but for these names: the
+// reads and the lock that take a scope, the class the lock gives and its check, and their types.
+export const accountsDataFile = 'accounts/accounts.data.ts';
+export const mayImportOfAccountsData = [
+  'listPractitioners',
+  'listActivePractitioners',
+  'clientSummaryFields',
+  'lockClient',
+  'LockedClient',
+  'isLockedClient',
+  'Practitioner',
+  'ListedPractitioner',
+  'ActivePractitioner',
+];
+// A client's team is written through the data file of team members, which the team service imports,
+// and the clients service, for the first member of the client it has just created.
+export const teamMembersDataFile = 'people/team-members.data.ts';
+export const mayImportTeamMembersData = ['people/teams.service.ts', 'people/clients.service.ts'];
+// The membership check is asked by authorise alone, and written in the file that holds it.
+export const mayNameIsActiveMember = ['access/authorise.ts', 'access/membership.data.ts'];
+// The owner checks are named where they are made, the route helper that puts them before an owner
+// route's handler, and the re-confirmation route, which checks the owner itself.
+export const mayNameOwnerChecks = ['access/', 'http/routes.ts', 'accounts/account.routes.ts'];
+// An actor's owner mark is read by the owner checks alone: a route that read it itself would be an
+// owner route without the owner methods, their fresh code and their mark in the registry.
+export const mayReadTheOwnerMark = ['access/'];
+// The route files of the owner's pages, which register every route with the owner methods, so that
+// none of their routes runs without the owner check, a change without its fresh code, or any of
+// them without its owner mark in the registry. The methods a route set registers a route with are
+// listed beside them.
+export const ownerRouteFiles = ['people/practitioners.routes.ts', 'people/team-overview.routes.ts'];
+export const ownerRouteMethods = ['ownerRead', 'ownerChange'];
+export const routeSetMethods = [
+  'public',
+  'full',
+  'secondStep',
+  'setup',
+  'anySession',
+  'ownerRead',
+  'ownerChange',
+];
+// An audit-log entry is appended by the owner's team change alone: the file that appends one is
+// imported or passed on by the team service and no other file.
+export const auditDataFile = 'audit/audit.data.ts';
+export const mayImportAuditData = ['people/teams.service.ts'];
+// The audit log's table is named — by its identifier in the schema or by its SQL name — by the
+// file that appends to it, and where the table and its grants are made: the schema, the
+// migrations, and the schema checks' expected description of the grants.
+export const mayNameTheAuditLog = [
+  'audit/audit.data.ts',
+  'db/schema.ts',
+  'db/migrations/',
+  'db/schema-checks.expected.ts',
+];
+// A library that can make a database pool, and where it may be imported as a value: a statement
+// that begins `import type` is the one import that is not a value import.
+export const databaseLibraries = [
+  { library: 'pg', mayImportAsValue: ['db/'] },
+  { library: 'drizzle-orm/node-postgres', mayImportAsValue: ['db/', 'cli/'] },
+];
 
 // An import by this name, followed by a path, names a file under apps/api.
 export const apiPackageName = '@herstelcoach/api';
@@ -99,6 +228,92 @@ const errorClassPattern = /\bexport\s+class\s+([A-Za-z_$][\w$]*)/g;
 const checkWithinSlotPattern = /\bcheckWithinSlot\b/g;
 const hashingLibraryPattern = /@node-rs\/argon2/g;
 const passwordSlotsPattern = /\bpasswordSlots\b/g;
+// One of `names`, a class, by its name or reached through a namespace.
+const guardedClass = (names: readonly string[]): string =>
+  String.raw`(?:[\w$]+\s*\.\s*)*(?:${names.join('|')})(?![\w$])`;
+// One of the classes `names` made: constructed, extended, its prototype taken, or the class
+// imported under another name, which would hide the rest.
+const makingPattern = (names: readonly string[]): RegExp =>
+  new RegExp(
+    [
+      String.raw`\bnew\s+${guardedClass(names)}`,
+      String.raw`\bextends\s+${guardedClass(names)}`,
+      String.raw`\bReflect\s*\.\s*construct\s*\(\s*${guardedClass(names)}`,
+      String.raw`(?<![\w$])${guardedClass(names)}\s*\.\s*prototype\b`,
+      String.raw`(?<![\w$.])(?:${names.join('|')})\s+as\b`,
+    ].join('|'),
+    'g',
+  );
+// A cast to one of the classes `names` in either form TypeScript has. With `as`: to the class, to
+// a list of it, or to a generic type that wraps it (`as Promise<X>`, `as readonly X[]`). With angle
+// brackets before a value (`<X>value`): the bracket follows no name, which is what tells it from
+// the arguments of a generic type or call (`Promise<X>`, `first<X>(…)`).
+const castPattern = (names: readonly string[]): RegExp =>
+  new RegExp(
+    [
+      String.raw`\bas\s+(?:readonly\s+)?(?:[\w$.]+\s*<\s*(?:readonly\s+)?)*${guardedClass(names)}`,
+      String.raw`(?<![\w$)\]>.])<\s*(?:readonly\s+)?${guardedClass(names)}\s*(?:\[\s*\]\s*)?>\s*[\w$({[]`,
+    ].join('|'),
+    'g',
+  );
+// Rule 16: the scopes, which the files of access alone may make, and each value beside them, which
+// its own file alone may make; nothing may cast to any of them.
+const guardedClasses = [
+  { making: makingPattern(scopeClasses), cast: castPattern(scopeClasses), mayMake: mayMakeAScope },
+  ...guardedValueClasses.map(({ name, file }) => ({
+    making: makingPattern([name]),
+    cast: castPattern([name]),
+    mayMake: [file],
+  })),
+];
+const lockClientPattern = /(?<![\w$])lockClient(?![\w$])/g;
+// What an import or export statement takes all of its module with.
+const wholeModulePattern = /\*/;
+// A statement that passes on what it takes of its module: `export … from`.
+const passedOnPattern = /^export(?![\w$])/;
+const isActiveMemberPattern = /\bisActiveMember\b/g;
+// The audit log's table: the schema's identifier or the SQL name, in any case, as SQL folds an
+// unquoted name; a longer name, such as one of the table's constraints, is not the table.
+const auditLogPattern = /(?<![\w$])(?:auditLog|audit_log)(?![\w$])/gi;
+// Every use of authorise but two: one of the three checks any module may call, taken directly
+// after a dot, and authorise as a plain name in an import list. What is left is an owner check, or
+// authorise copied, handed on or renamed, which would hide one. A path that ends in authorise.ts
+// is no use of it.
+const ownerCheckPattern = new RegExp(
+  [
+    String.raw`(?<![\w$/])authorise(?![\w$])`,
+    String.raw`(?!\s*\.\s*(?:client|clientAsPractitioner|practitioner)(?![\w$]))`,
+    String.raw`(?!(?<=\bimport\s*(?:type\s+)?\{[^{}]*authorise)\s*(?:,[^{}]*)?\}\s*from\b)`,
+  ].join(''),
+  'g',
+);
+// The owner mark of an actor's account: read after a dot or an optional chain, by a quoted key, or
+// taken out of an account that is itself a member of something. A row's own mark, such as
+// `account.isOwner` on a variable or `{ isOwner } = found`, is no actor's.
+const ownerMarkPattern = new RegExp(
+  [
+    String.raw`\.\s*account\s*\??\.\s*isOwner(?![\w$])`,
+    String.raw`\.\s*account\s*(?:\?\.\s*)?\[\s*(['"\`])isOwner\1\s*\]`,
+    String.raw`\{[^{}]*(?<![\w$])isOwner(?![\w$])[^{}]*\}\s*=[^;=\n]*\.\s*account(?![\w$])(?!\s*[.?[(])`,
+  ].join('|'),
+  'g',
+);
+// Rule 23: a registration of a route set that is not an owner method — called or taken after a dot
+// or an optional chain (a block comment between them included), by a quoted key, or taken out by
+// destructuring.
+const otherRegistrations = routeSetMethods.filter((method) => !ownerRouteMethods.includes(method));
+const otherRegistrationPattern = new RegExp(
+  [
+    String.raw`\.(?:\s|/\*[^]*?\*/)*(?:${otherRegistrations.join('|')})(?![\w$])`,
+    String.raw`\[\s*(['"\`])(?:${otherRegistrations.join('|')})\1\s*\]`,
+    String.raw`\{[^{}]*(?<![\w$])(?:${otherRegistrations.join('|')})(?![\w$])[^{}]*\}\s*=(?!=)`,
+  ].join('|'),
+  'g',
+);
+// Where an import or export statement may begin, and the one beginning that imports types alone:
+// `import type`, unless `type` is the name of a default import.
+const statementStartPattern = /(?<![\w$.])(?:import|export)(?![\w$])/g;
+const typeOnlyStatementPattern = /^import\s+type(?![\w$])(?!\s*(?:,|from\s*['"]))/;
 // SQL that reads the database's own clock. A `now(` after a dot is a call on an object, such as
 // the injected clock or Date, unless the object is PostgreSQL's catalogue.
 const databaseClockPattern = new RegExp(
@@ -179,6 +394,22 @@ function violationsIn(file: SourceFile, errorClasses: readonly string[]): Source
     checkWords(file.text, checkWithinSlotPattern, path, mayNameCheckWithinSlot, 12, report);
     checkWords(file.text, hashingLibraryPattern, path, mayReachPasswordHashing, 12, report);
     checkWords(file.text, passwordSlotsPattern, path, mayReachPasswordHashing, 12, report);
+    for (const { making, cast, mayMake } of guardedClasses) {
+      checkWords(file.text, making, path, mayMake, 16, report);
+      checkWords(file.text, cast, path, [], 16, report);
+    }
+    checkWords(file.text, isActiveMemberPattern, path, mayNameIsActiveMember, 17, report);
+    checkWords(file.text, ownerCheckPattern, path, mayNameOwnerChecks, 19, report);
+    checkWords(file.text, ownerMarkPattern, path, mayReadTheOwnerMark, 20, report);
+    checkWords(file.text, lockClientPattern, path, mayNameLockClient, 21, report);
+    checkBareIdAccountFunctions(file.text, path, imports, report);
+    checkImportedOnlyBy(path, imports, teamMembersDataFile, mayImportTeamMembersData, 24, report);
+    checkImportedOnlyBy(path, imports, auditDataFile, mayImportAuditData, 25, report);
+    checkWords(file.text, auditLogPattern, path, mayNameTheAuditLog, 26, report);
+    checkDatabaseLibraries(file.text, path, imports, report);
+    if (isUnder(path, ownerRouteFiles)) {
+      checkWords(file.text, otherRegistrationPattern, path, [], 23, report);
+    }
     if (isUnder(path, mayNotReadTheDatabaseClock)) {
       for (const match of file.text.matchAll(databaseClockPattern)) {
         report(9, match.index, `holds "${match[0]}"`);
@@ -261,6 +492,115 @@ function checkHostCommand(
   for (const match of text.matchAll(statementInCommandPattern)) {
     report(14, match.index, `a host command holds "${match[0]}"`);
   }
+}
+
+/** Rule 18: a library that can make a pool, imported as a value where no pool may be made. */
+function checkDatabaseLibraries(
+  text: string,
+  path: string,
+  imports: readonly Import[],
+  report: Report,
+): void {
+  for (const { index, specifier, resolved } of imports) {
+    const entry = databaseLibraries.find(
+      ({ library }) => specifier === library || specifier.startsWith(`${library}/`),
+    );
+    if (
+      resolved !== undefined ||
+      entry === undefined ||
+      isUnder(path, entry.mayImportAsValue) ||
+      typeOnlyStatementPattern.test(text.slice(statementStart(text, index)))
+    ) {
+      continue;
+    }
+    report(18, index, `imports ${specifier} as a value, where no pool may be made`);
+  }
+}
+
+/**
+ * Rule 22: what takes a bare account id is reached only where a check stands in front of it. A
+ * file outside accounts imports a named account function only if the table lets it, and of the
+ * data file of accounts only the names on its list — by a name, under another name, or with the
+ * whole file. A file of accounts may import all of it, and passes none of it on: a re-export
+ * would hand it to every file that may import accounts, under whatever name.
+ */
+function checkBareIdAccountFunctions(
+  text: string,
+  path: string,
+  imports: readonly Import[],
+  report: Report,
+): void {
+  const inAccounts = path.startsWith('accounts/');
+  for (const { index, specifier, resolved } of imports) {
+    const statement = text.slice(statementStart(text, index), index);
+    if (inAccounts && !passedOnPattern.test(statement)) {
+      continue;
+    }
+    const whole = wholeModulePattern.test(statement);
+    const names = namesTakenIn(statement);
+    const taken = bareIdAccountFunctions
+      .filter(({ file }) => landsOn(resolved, file))
+      .filter(({ mayImport }) => inAccounts || !mayImport.includes(path))
+      .filter(({ name }) => whole || names.includes(name))
+      .map(({ name }) => name);
+    if (landsOn(resolved, accountsDataFile)) {
+      taken.push(
+        ...(whole
+          ? ['all of it']
+          : names.filter((name) => !mayImportOfAccountsData.includes(name))),
+      );
+    }
+    if (taken.length > 0) {
+      report(
+        22,
+        index,
+        `takes ${taken.join(', ')} of ${specifier}, past the check on a bare account id`,
+      );
+    }
+  }
+}
+
+/**
+ * Rule 24: the file `target`, imported or passed on — by a name, as a type or whole — by a file
+ * that is not one of `mayImport`.
+ */
+function checkImportedOnlyBy(
+  path: string,
+  imports: readonly Import[],
+  target: string,
+  mayImport: readonly string[],
+  rule: number,
+  report: Report,
+): void {
+  if (isUnder(path, mayImport)) {
+    return;
+  }
+  for (const { index, specifier, resolved } of imports) {
+    if (landsOn(resolved, target)) {
+      report(rule, index, `imports ${specifier}, which only ${mayImport.join(' and ')} import`);
+    }
+  }
+}
+
+/** The names an import or export statement takes of its module, as the module exports them. */
+function namesTakenIn(statement: string): string[] {
+  const list = /\{([^{}]*)\}/.exec(statement)?.[1] ?? '';
+  return list
+    .split(',')
+    .map((taken) => /^\s*(?:type\s+(?!as\s|\s*$))?([\w$]+)/.exec(taken)?.[1] ?? '')
+    .filter((name) => name !== '');
+}
+
+/** Where the import or export statement that holds `index` begins: its last keyword before it. */
+function statementStart(text: string, index: number): number {
+  let start = index;
+  for (const match of text.matchAll(statementStartPattern)) {
+    if (match.index > index) {
+      break;
+    }
+    start = match.index;
+  }
+  return start;
 }
 
 function checkOrganisationRef(text: string, path: string, report: Report): void {

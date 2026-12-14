@@ -8,7 +8,6 @@ import {
   setUpSecondStep,
   signIn,
   test,
-  textIn,
 } from './fixtures.ts';
 
 // Each test makes an organisation and a practitioner without a second step of its own, in the
@@ -40,10 +39,9 @@ test.describe('a second-step setup link', () => {
     expectTenRecoveryCodes(codes);
 
     await page.getByRole('button', { name: text('setup.saved') }).click();
-    await expect(page).toHaveURL('/');
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText(
-      textIn(language, 'home.greeting', { name: practitioner.name }),
-    );
+    await expect(page).toHaveURL('/clients');
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(text('clients.heading'));
+    await expect(page.getByRole('banner').getByText(practitioner.name)).toBeVisible();
   });
 
   test('a used setup link shows the text for an invalid link once the button is pressed', async ({

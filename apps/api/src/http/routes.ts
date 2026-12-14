@@ -1,5 +1,6 @@
 import type { Context } from 'hono';
 import type { Actor } from '../access/actor.ts';
+import { authorise, type OwnerChangeScope, type OwnerScope } from '../access/authorise.ts';
 import type { Background } from '../background.ts';
 import type { Clock } from '../clock.ts';
 import type { Config } from '../config.ts';
@@ -12,7 +13,15 @@ import type { PendingSession, ResolvedSession } from './session.ts';
 
 export type AppEnv = { Variables: { requestId: string; session: ResolvedSession } };
 
-export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+const changeMethods = ['POST', 'PUT', 'PATCH', 'DELETE'] as const;
+
+/** The methods an owner change may be registered for: every one but GET. */
+export type ChangeMethod = (typeof changeMethods)[number];
+
+export type HttpMethod = 'GET' | ChangeMethod;
+
+/** An owner-only route, for reading (`read`) or for a change that needs a fresh code (`change`). */
+export type OwnerMark = 'read' | 'change';
 
 /**
  * The session a route accepts: none needed (`public`), a full one (`full`), only a second-step
@@ -62,6 +71,18 @@ export type PendingHandler = (
   deps: PendingDependencies,
   pending: PendingSession,
 ) => Answer;
+export type OwnerReadHandler = (
+  c: Context<AppEnv>,
+  deps: SignedInDependencies,
+  actor: Actor,
+  owner: OwnerScope,
+) => Answer;
+export type OwnerChangeHandler = (
+  c: Context<AppEnv>,
+  deps: SignedInDependencies,
+  actor: Actor,
+  owner: OwnerChangeScope,
+) => Answer;
 export type AnySessionHandler = (
   c: Context<AppEnv>,
   deps: SignedInDependencies,
@@ -78,14 +99,16 @@ type Route<Kind extends RouteKind, Handler> = {
 export type RouteDefinition =
   | Route<'public', RouteHandler>
   | Route<'full', FullHandler>
+  | (Route<'full', FullHandler> & { readonly owner: OwnerMark })
   | Route<'secondStep' | 'setup', PendingHandler>
   | Route<'anySession', AnySessionHandler>;
 
-/** A route as `createApp` registered it, with its full path under `/api`. */
+/** A route as `createApp` registered it, with its full path under `/api`; an owner route marked. */
 export type RegisteredRoute = {
   readonly method: HttpMethod;
   readonly path: string;
   readonly kind: RouteKind;
+  readonly owner?: OwnerMark;
 };
 
 type Path = `/${string}`;
@@ -97,6 +120,8 @@ export type RouteSet = {
   secondStep(method: HttpMethod, path: Path, handler: PendingHandler): RouteSet;
   setup(method: HttpMethod, path: Path, handler: PendingHandler): RouteSet;
   anySession(method: HttpMethod, path: Path, handler: AnySessionHandler): RouteSet;
+  ownerRead(method: 'GET', path: Path, handler: OwnerReadHandler): RouteSet;
+  ownerChange(method: ChangeMethod, path: Path, handler: OwnerChangeHandler): RouteSet;
 };
 
 /**
@@ -106,6 +131,11 @@ export type RouteSet = {
  *
  * A GET route changes nothing: the cross-site request check lets GET and HEAD through and holds
  * every other method to its rule, so a GET that changed something could be called from any site.
+ *
+ * An owner route is a route of a full session whose handler runs only for the owner, and is handed
+ * the owner's scope beside the actor: `ownerRead` registers a GET behind `authorise.owner`, and
+ * `ownerChange` any other method behind `authorise.ownerChange`, which also asks for a fresh code.
+ * Either refuses, when it is registered, a method it does not take.
  */
 export function defineRoutes(): RouteSet {
   const routes: RouteDefinition[] = [];
@@ -129,6 +159,33 @@ export function defineRoutes(): RouteSet {
     },
     anySession(method, path, handler) {
       routes.push({ method, path, kind: 'anySession', handler });
+      return set;
+    },
+    ownerRead(method, path, handler) {
+      if (method !== 'GET') {
+        throw new Error('An owner read is registered for GET only.');
+      }
+      routes.push({
+        method,
+        path,
+        kind: 'full',
+        owner: 'read',
+        handler: (c, deps, actor) => handler(c, deps, actor, authorise.owner(actor)),
+      });
+      return set;
+    },
+    ownerChange(method, path, handler) {
+      if (!changeMethods.includes(method)) {
+        throw new Error('An owner change is registered for POST, PUT, PATCH or DELETE only.');
+      }
+      routes.push({
+        method,
+        path,
+        kind: 'full',
+        owner: 'change',
+        handler: (c, deps, actor) =>
+          handler(c, deps, actor, authorise.ownerChange(actor, deps.clock)),
+      });
       return set;
     },
   };

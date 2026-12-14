@@ -34,7 +34,175 @@
     "signOut": "Uitloggen"
   },
   "home": {
-    "greeting": "Hallo {{name}}"
+    "greeting": "Hallo {{name}}",
+    "team": "Je behandelteam",
+    "loading": "Je behandelteam wordt geladen…",
+    "noTeam": "Er zit nog niemand in je behandelteam.",
+    "inactive": "Op dit moment niet beschikbaar",
+    "retry": "Opnieuw proberen"
+  },
+  "rail": {
+    "label": "Hoofdmenu",
+    "clients": "Cliënten",
+    "practitioners": "Be\u00adhan\u00adde\u00adlaars",
+    "teamOverview": "Team\u00adover\u00adzicht"
+  },
+  "clients": {
+    "heading": "Cliënten",
+    "loading": "Je cliënten worden geladen…",
+    "empty": "Je zit nog in geen enkel behandelteam van een cliënt.",
+    "retry": "Opnieuw proberen",
+    "create": "Cliënt aanmaken"
+  },
+  "createClient": {
+    "heading": "Nieuwe cliënt",
+    "help": "De cliënt krijgt een e-mail met een link om een wachtwoord te kiezen. Jij wordt het eerste lid van het behandelteam.",
+    "name": "Naam",
+    "email": "E-mailadres",
+    "language": "Taal van het account van de cliënt",
+    "submit": "Cliënt aanmaken en uitnodiging sturen",
+    "cancel": "Annuleren"
+  },
+  "clientSummary": {
+    "heading": "Cliënt",
+    "loading": "De cliënt wordt geladen…",
+    "retry": "Opnieuw proberen",
+    "toClients": "Terug naar je cliënten",
+    "state": "Status: {{state}}",
+    "created": "De cliënt is aangemaakt en de uitnodiging is verstuurd.",
+    "invitation": "Uitnodiging",
+    "invitationOpen": "De cliënt heeft de uitnodiging nog niet aangenomen.",
+    "resend": "Uitnodiging opnieuw sturen",
+    "correctedEmail": "Juiste e-mailadres",
+    "correct": "Adres verbeteren en versturen",
+    "invitationSent": "De uitnodiging is verstuurd.",
+    "conflict": {
+      "resend": "De uitnodiging is niet verstuurd: de cliënt is niet meer uitgenodigd. De pagina toont de cliënt nu zoals die is.",
+      "correct": "Het adres is niet verbeterd: de cliënt is niet meer uitgenodigd. De pagina toont de cliënt nu zoals die is."
+    }
+  },
+  "teamPanel": {
+    "heading": "Behandelteam",
+    "remove": "Uit het team halen",
+    "leave": "Het team verlaten",
+    "leaveQuestion": "Als je het team verlaat, kun je deze cliënt niet meer openen. Een collega in het team of de eigenaar kan je weer toevoegen.",
+    "leaveConfirm": "Ja, het team verlaten",
+    "leaveCancel": "In het team blijven",
+    "add": "Teamlid toevoegen",
+    "conflict": {
+      "remove": "Dit teamlid is niet uit het team gehaald: dan zou er geen actief teamlid overblijven. Het team wordt nu getoond zoals het is."
+    }
+  },
+  "teamMember": {
+    "you": "Jij",
+    "inactive": "Account niet actief"
+  },
+  "addMember": {
+    "heading": "Teamlid toevoegen",
+    "loading": "De behandelaars worden geladen…",
+    "retry": "Opnieuw proberen",
+    "choose": "Wie wil je toevoegen?",
+    "noneToAdd": "Alle actieve behandelaars zitten al in dit team.",
+    "chooseFirst": "Kies wie je wilt toevoegen.",
+    "submit": "Aan het team toevoegen",
+    "cancel": "Annuleren",
+    "conflict": "Deze behandelaar is niet toegevoegd: die zit al in het team, of het account is niet meer actief. Het team wordt nu getoond zoals het is."
+  },
+  "emailNotSent": {
+    "text": "De uitnodiging is opgeslagen, maar de e-mail kon niet worden verstuurd.",
+    "resend": "E-mail opnieuw sturen"
+  },
+  "practitioners": {
+    "heading": "Behandelaars",
+    "loading": "De behandelaars worden geladen…",
+    "retry": "Opnieuw proberen",
+    "owner": "Eigenaar",
+    "invite": "Behandelaar uitnodigen",
+    "resend": "Uitnodiging opnieuw sturen",
+    "correct": "Adres verbeteren",
+    "withdraw": "Uitnodiging intrekken",
+    "deactivate": "Deactiveren",
+    "reactivate": "Weer activeren",
+    "resetSecondStep": "Tweede stap resetten",
+    "cancel": "Annuleren",
+    "correctedEmail": "Juiste e-mailadres",
+    "correctSubmit": "Verbeteren en versturen",
+    "withdrawnHint": "Nodig dit adres opnieuw uit om deze behandelaar terug te halen.",
+    "question": {
+      "deactivate": "{{name}} deactiveren? Diegene wordt meteen overal uitgelogd en kan pas weer inloggen als je het account weer activeert. Diegene blijft in de behandelteams van cliënten, maar telt niet meer als actief teamlid.",
+      "resetSecondStep": "De tweede stap van {{name}} resetten? Diegene wordt meteen overal uitgelogd. Bij de volgende keer inloggen met het wachtwoord krijgt diegene een e-mail met een link om de tweede stap opnieuw in te stellen — behalve als zo'n link in de vijf minuten daarvoor al is gemaakt: dan komt er geen nieuwe e-mail, en logt diegene na vijf minuten opnieuw in."
+    },
+    "confirm": {
+      "deactivate": "Ja, deactiveren",
+      "resetSecondStep": "Ja, resetten"
+    },
+    "done": {
+      "invite": "{{name}} is uitgenodigd en de uitnodiging is verstuurd.",
+      "resend": "De uitnodiging aan {{name}} is opnieuw verstuurd.",
+      "correct": "Het adres van {{name}} is verbeterd en de uitnodiging is verstuurd.",
+      "withdraw": "De uitnodiging aan {{name}} is ingetrokken.",
+      "deactivate": "{{name}} is gedeactiveerd en overal uitgelogd.",
+      "reactivate": "{{name}} is weer actief.",
+      "resetSecondStep": "De tweede stap van {{name}} is gereset."
+    },
+    "conflict": {
+      "resend": "De uitnodiging is niet verstuurd: {{name}} is niet meer uitgenodigd. De lijst toont nu iedereen zoals die is.",
+      "correct": "Het adres is niet verbeterd: {{name}} is niet meer uitgenodigd. De lijst toont nu iedereen zoals die is.",
+      "withdraw": "De uitnodiging is niet ingetrokken: {{name}} is niet meer uitgenodigd. De lijst toont nu iedereen zoals die is.",
+      "deactivate": "{{name}} is niet gedeactiveerd: het account is niet meer actief. De lijst toont nu iedereen zoals die is.",
+      "reactivate": "{{name}} is niet weer geactiveerd: het account is niet meer gedeactiveerd. De lijst toont nu iedereen zoals die is.",
+      "resetSecondStep": "De tweede stap van {{name}} is niet gereset: het account is niet meer actief. De lijst toont nu iedereen zoals die is."
+    }
+  },
+  "invitePractitioner": {
+    "heading": "Nieuwe behandelaar",
+    "help": "De behandelaar krijgt een e-mail met een link om een wachtwoord te kiezen, en stelt daarna de tweede stap in. Heb je eerder een uitnodiging aan dit adres ingetrokken, dan wordt die behandelaar opnieuw uitgenodigd met deze gegevens.",
+    "name": "Naam",
+    "email": "E-mailadres",
+    "roleLabel": "Rol",
+    "chooseRole": "Kies een rol.",
+    "language": "Taal van het account van de behandelaar",
+    "submit": "Uitnodigen en uitnodiging sturen",
+    "cancel": "Annuleren"
+  },
+  "teamOverview": {
+    "heading": "Teamoverzicht",
+    "intro": "Alle cliënten met hun behandelteam. Alleen een actief lid van het team van een cliënt kan die cliënt openen.",
+    "unattended": "Cliënten zonder actief teamlid: {{number}}",
+    "allAttended": "Elke cliënt heeft een actief teamlid.",
+    "noActiveMember": "Geen actief teamlid",
+    "emptyTeam": "Er zit niemand in het team van deze cliënt.",
+    "empty": "Er zijn nog geen cliënten.",
+    "loading": "Het teamoverzicht wordt geladen…",
+    "retry": "Opnieuw proberen",
+    "add": "Teamlid toevoegen",
+    "remove": "Uit het team halen",
+    "done": {
+      "add": "{{name}} is aan het team toegevoegd.",
+      "remove": "{{name}} is uit het team gehaald."
+    }
+  },
+  "reconfirm": {
+    "heading": "Bevestig met je code",
+    "ask": "Voor deze wijziging is een verse code uit je authenticator-app nodig: vul de zes cijfers in die de app nu laat zien.",
+    "justUsed": "Een code die je net hebt gebruikt, wordt niet geaccepteerd: wacht dan op de volgende.",
+    "counted": "Elke code die niet wordt geaccepteerd telt mee: bij de vijfde word je uitgelogd, en log je opnieuw in.",
+    "noRecoveryCode": "Een herstelcode werkt hier niet. Ben je je authenticator-app kwijt? Dan moet je tweede stap op de server opnieuw worden ingesteld met het commando owner-recovery, zoals de handleiding beschrijft onder “Recover the owner's access”.",
+    "code": "Code uit de app",
+    "notSixDigits": "Vul de zes cijfers van de code in.",
+    "submit": "Bevestigen",
+    "cancel": "Annuleren"
+  },
+  "accountStates": {
+    "invited": "Uitgenodigd",
+    "active": "Actief",
+    "withdrawn": "Ingetrokken",
+    "deactivated": "Gedeactiveerd"
+  },
+  "roleLabels": {
+    "physio": "Fysiotherapeut",
+    "strength_trainer": "Krachttrainer",
+    "technique_analyst": "Techniekanalist"
   },
   "languages": {
     "nl": "Nederlands",

@@ -42,6 +42,8 @@ export const expectedSchema: ExpectedSchema = {
     sessions: ['SELECT', 'INSERT'],
     recovery_codes: ['SELECT', 'INSERT', 'DELETE'],
     sign_in_attempts: ['SELECT', 'INSERT', 'DELETE'],
+    team_memberships: ['SELECT', 'INSERT'],
+    audit_log: ['SELECT', 'INSERT'],
   },
   columnGrants: {
     accounts: updatable(
@@ -61,16 +63,22 @@ export const expectedSchema: ExpectedSchema = {
     second_step_links: updatable('used_at', 'ended_at'),
     sessions: updatable('ended_at', 'second_step_at', 'failed_checks'),
     recovery_codes: updatable('used_at'),
+    team_memberships: updatable('ended_at', 'ended_by'),
   },
   functions: [
-    'account_by_email(text)',
-    'session_by_token_hash(bytea)',
-    'invitation_by_token_hash(bytea)',
-    'password_reset_by_token_hash(bytea)',
-    'second_step_link_by_token_hash(bytea)',
-  ].map((signature) => ({
-    signature,
-    securityDefiner: true,
-    executableBy: ['herstelcoach_app'],
-  })),
+    // The function of the trigger that refuses any update of an ended membership. A trigger runs
+    // its function without asking whether the role that fires it may execute it.
+    { signature: 'team_membership_end_is_final()', securityDefiner: false, executableBy: [] },
+    ...[
+      'account_by_email(text)',
+      'session_by_token_hash(bytea)',
+      'invitation_by_token_hash(bytea)',
+      'password_reset_by_token_hash(bytea)',
+      'second_step_link_by_token_hash(bytea)',
+    ].map((signature) => ({
+      signature,
+      securityDefiner: true,
+      executableBy: ['herstelcoach_app'],
+    })),
+  ],
 };

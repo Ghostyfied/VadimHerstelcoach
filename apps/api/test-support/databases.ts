@@ -5,6 +5,7 @@ import {
   type Database,
   type OrganisationContext,
   type OrganisationSource,
+  type Transaction,
 } from '../src/db/database.ts';
 import { type HostContext, openHostContext } from '../src/db/host-context.ts';
 import { mintOrganisationRef } from '../src/db/organisation-ref.ts';
@@ -203,6 +204,35 @@ export async function whileAccountRowIsHeld<const S extends readonly (() => Prom
 }
 
 /**
+ * Begins a transaction of the owner role, makes `change` in it, sends the request, waits until
+ * the request waits for a lock, then commits the change and answers the response. For showing
+ * what work does when it meets a change another transaction has made and not yet committed.
+ */
+export async function whileAChangeIsUncommitted(
+  change: readonly [string, readonly unknown[]],
+  send: () => Promise<Response>,
+): Promise<Response> {
+  const holder = await workerOwnerPool().connect();
+  let settled = false;
+  try {
+    await holder.query('begin');
+    await holder.query(change[0], [...change[1]]);
+    const sending = send().finally(() => {
+      settled = true;
+    });
+    // A send that fails is reported where it is awaited below, not as an unhandled rejection.
+    sending.catch(() => {});
+    await untilALockIsAwaited(() => settled);
+    await holder.query('commit');
+    return await sending;
+  } finally {
+    // Ends the transaction when something failed before the commit; after it, this does nothing.
+    await holder.query('rollback');
+    holder.release();
+  }
+}
+
+/**
  * Every row of one organisation in a table, every column, read through the owner role: what a
  * test compares before and after to show that an organisation's rows were left as they were.
  */
@@ -213,7 +243,9 @@ export async function ownerRows(
     | 'password_resets'
     | 'recovery_codes'
     | 'second_step_links'
-    | 'sessions',
+    | 'sessions'
+    | 'team_memberships'
+    | 'audit_log',
   organisation: { readonly id: string },
 ): Promise<Record<string, unknown>[]> {
   const { rows } = await workerOwnerPool().query(
@@ -221,6 +253,126 @@ export async function ownerRows(
     [organisation.id],
   );
   return rows;
+}
+
+/** One row of `table`, every column, read through the owner role. */
+export async function ownerRow(
+  table: string,
+  id: string,
+): Promise<Record<string, unknown> | undefined> {
+  const { rows } = await workerOwnerPool().query(
+    `select * from ${escapeIdentifier(table)} where id = $1`,
+    [id],
+  );
+  return rows[0];
+}
+
+/** The ids of the rows of `table` that the transaction can read, in order. */
+export async function idsOf(tx: Transaction, table: string): Promise<string[]> {
+  const { rows } = await tx.execute<{ id: string }>(
+    sql`select id from ${sql.identifier(table)} order by id`,
+  );
+  return rows.map((row) => row.id);
+}
+
+/**
+ * The error the database answered a refused statement with, read from the driver's error: its
+ * `code`, and where the database gives them its `constraint`, `column` and `message`. A statement
+ * that was not refused fails the test.
+ */
+export async function refusal(work: Promise<unknown>): Promise<Record<string, unknown>> {
+  try {
+    await work;
+  } catch (error) {
+    return ((error as { cause?: unknown }).cause ?? error) as Record<string, unknown>;
+  }
+  throw new Error('The statement was not refused.');
+}
+
+/**
+ * What `work` threw in the organisation's context — undefined when it threw nothing — after which
+ * the transaction still worked: a statement the database had refused would have ended it.
+ */
+export async function refusedWithoutAStatement(
+  organisation: { readonly id: string },
+  work: (ctx: OrganisationContext) => Promise<unknown>,
+): Promise<unknown> {
+  return inOrganisation(organisation, async (ctx) => {
+    const refused = await work(ctx).then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+    await ctx.tx.execute(sql`select 1`);
+    return refused;
+  });
+}
+
+const transactionFailed = '25P02';
+
+/**
+ * What `work` threw in a transaction — the one `within` opens — that had already failed, in which
+ * the database answers every further statement with an error of its own. So an error that is
+ * `work`'s own shows that `work` refused before it sent the database anything. `prepare` runs in
+ * the transaction before it is failed, and `work` is handed what it made. The transaction is
+ * rolled back.
+ */
+async function refusedOnceFailed<Context extends { readonly tx: Transaction }, Prepared>(
+  within: (run: (ctx: Context) => Promise<never>) => Promise<never>,
+  prepare: (ctx: Context) => Promise<Prepared>,
+  work: (ctx: Context, prepared: Prepared) => Promise<unknown>,
+): Promise<unknown> {
+  const rolledBack = new Error('Rolled back: the transaction was failed on purpose.');
+  let refused: unknown;
+  await within(async (ctx) => {
+    const prepared = await prepare(ctx);
+    await refusal(ctx.tx.execute(sql`select 1 / 0`));
+    refused = await work(ctx, prepared).then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+    const after = await refusal(ctx.tx.execute(sql`select 1`));
+    if (after.code !== transactionFailed) {
+      throw new Error('The transaction had not failed, so it shows nothing.');
+    }
+    throw rolledBack;
+  }).catch((error: unknown) => {
+    if (error !== rolledBack) {
+      throw error;
+    }
+  });
+  return refused;
+}
+
+const nothingPrepared = async (): Promise<undefined> => undefined;
+
+/**
+ * What `work` threw in a transaction of the organisation that had already failed: an error of
+ * `work`'s own shows that it refused before any query. With `prepare`, what `work` needs from the
+ * transaction itself — a client locked in it, a client just created in it — is made before the
+ * transaction is failed and handed to `work`.
+ */
+export function refusedInAFailedTransaction(
+  organisation: { readonly id: string },
+  work: (ctx: OrganisationContext) => Promise<unknown>,
+): Promise<unknown>;
+export function refusedInAFailedTransaction<Prepared>(
+  organisation: { readonly id: string },
+  work: (ctx: OrganisationContext, prepared: Prepared) => Promise<unknown>,
+  prepare: (ctx: OrganisationContext) => Promise<Prepared>,
+): Promise<unknown>;
+export function refusedInAFailedTransaction<Prepared>(
+  organisation: { readonly id: string },
+  work: (ctx: OrganisationContext, prepared: Prepared | undefined) => Promise<unknown>,
+  prepare: (ctx: OrganisationContext) => Promise<Prepared | undefined> = nothingPrepared,
+): Promise<unknown> {
+  return refusedOnceFailed((run) => inOrganisation(organisation, run), prepare, work);
+}
+
+/** The same under a host context, whose transaction the owner role holds. */
+export function refusedInAFailedHostTransaction(
+  work: (ctx: HostContext) => Promise<unknown>,
+): Promise<unknown> {
+  return refusedOnceFailed((run) => inHostContext(run), nothingPrepared, work);
 }
 
 export async function closeWorkerConnections(): Promise<void> {

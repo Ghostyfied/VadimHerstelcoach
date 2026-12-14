@@ -1,0 +1,43 @@
+/* A form keeps its width also on a practitioner's wider page: on the form, or on what holds it. */
+.narrow {
+  max-width: var(--width-form);
+}
+
+/* A form: its fields, texts and buttons one below the other. */
+.form {
+  display: grid;
+  gap: 14px;
+}
+
+/* The buttons of a form, side by side while there is room. */
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+/* A choice among a few: radio buttons, side by side while there is room. On a fieldset or a div. */
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.legend {
+  width: 100%;
+  margin-bottom: 4px;
+  padding: 0;
+}
+
+/* One choice: the radio button, and beside it its text, which wraps beside the button. */
+.choice {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}

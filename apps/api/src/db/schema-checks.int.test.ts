@@ -138,6 +138,19 @@ describe('the schema checks', () => {
     ]);
   });
 
+  it('report the trigger function of team_memberships, which runs for the application role, when the list leaves it out', async () => {
+    const violations = violationsAfter(async () => {}, {
+      ...expectedSchema,
+      functions: expectedSchema.functions.filter(
+        (listed) => listed.signature !== 'team_membership_end_is_final()',
+      ),
+    });
+
+    await expect(violations).resolves.toEqual([
+      'public.team_membership_end_is_final() is a function not on the list',
+    ]);
+  });
+
   it('report a table without row-level security', async () => {
     const violations = violationsAfter((client) => makeThings(client, { rowLevelSecurity: false }));
 

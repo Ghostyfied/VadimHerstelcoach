@@ -3,6 +3,16 @@
 // every answer below that has a body is parsed with the schema its route answers with, so a fake
 // cannot drift from the contract.
 import {
+  type ActivePractitionerListResponse,
+  activePractitionerListResponseSchema,
+  type ClientCreateResponse,
+  type ClientInvitationResendResponse,
+  type ClientListResponse,
+  type ClientSummaryResponse,
+  clientCreateResponseSchema,
+  clientInvitationResendResponseSchema,
+  clientListResponseSchema,
+  clientSummaryResponseSchema,
   type ErrorCode,
   type ErrorEnvelope,
   errorEnvelopeSchema,
@@ -14,6 +24,12 @@ import {
   invitationInspectResponseSchema,
   type MeResponse,
   meResponseSchema,
+  type PractitionerInvitationResendResponse,
+  type PractitionerInviteResponse,
+  type PractitionerListResponse,
+  practitionerInvitationResendResponseSchema,
+  practitionerInviteResponseSchema,
+  practitionerListResponseSchema,
   type SecondStepResponse,
   type SessionResponse,
   type SetupConfirmResponse,
@@ -26,11 +42,16 @@ import {
   setupLinkOpenResponseSchema,
   setupStartResponseSchema,
   signInResponseSchema,
+  type TeamOverviewResponse,
+  teamOverviewResponseSchema,
 } from '@herstelcoach/shared';
 import { type Mock, vi } from 'vitest';
 
-/** One answer of the fake API: a response, or a request that fails before any response came. */
-export type Answer = () => Promise<Response>;
+/**
+ * One answer of the fake API: a response, or a request that fails before any response came. It is
+ * handed what `fetch` was called with, which most answers leave unread.
+ */
+export type Answer = (input?: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
 
 function jsonAnswer(status: number, body: unknown): Answer {
   return async () =>
@@ -107,7 +128,59 @@ export function setupConfirmAnswer(body: SetupConfirmResponse): Answer {
   return jsonAnswer(200, setupConfirmResponseSchema.parse(body));
 }
 
-/** A success without a body — `POST /api/auth/sign-out` answers 204, a reset request 202. */
+/** `GET /api/clients`, parsed with `clientListResponseSchema`. */
+export function clientListAnswer(body: ClientListResponse): Answer {
+  return jsonAnswer(200, clientListResponseSchema.parse(body));
+}
+
+/** `GET /api/clients/:clientId`, parsed with `clientSummaryResponseSchema`. */
+export function clientSummaryAnswer(body: ClientSummaryResponse): Answer {
+  return jsonAnswer(200, clientSummaryResponseSchema.parse(body));
+}
+
+/** `POST /api/clients`: 201, parsed with `clientCreateResponseSchema`. */
+export function clientCreateAnswer(body: ClientCreateResponse): Answer {
+  return jsonAnswer(201, clientCreateResponseSchema.parse(body));
+}
+
+/** `POST /api/clients/:clientId/invitation`, parsed with `clientInvitationResendResponseSchema`. */
+export function clientInvitationAnswer(body: ClientInvitationResendResponse): Answer {
+  return jsonAnswer(200, clientInvitationResendResponseSchema.parse(body));
+}
+
+/** `GET /api/active-practitioners`, parsed with `activePractitionerListResponseSchema`. */
+export function activePractitionersAnswer(body: ActivePractitionerListResponse): Answer {
+  return jsonAnswer(200, activePractitionerListResponseSchema.parse(body));
+}
+
+/** `GET /api/practitioners`, parsed with `practitionerListResponseSchema`. */
+export function practitionerListAnswer(body: PractitionerListResponse): Answer {
+  return jsonAnswer(200, practitionerListResponseSchema.parse(body));
+}
+
+/** `POST /api/practitioners`: 201, parsed with `practitionerInviteResponseSchema`. */
+export function practitionerInviteAnswer(body: PractitionerInviteResponse): Answer {
+  return jsonAnswer(201, practitionerInviteResponseSchema.parse(body));
+}
+
+/**
+ * `POST /api/practitioners/:id/invitation`, parsed with
+ * `practitionerInvitationResendResponseSchema`.
+ */
+export function practitionerInvitationAnswer(body: PractitionerInvitationResendResponse): Answer {
+  return jsonAnswer(200, practitionerInvitationResendResponseSchema.parse(body));
+}
+
+/** `GET /api/team-overview`, parsed with `teamOverviewResponseSchema`. */
+export function teamOverviewAnswer(body: TeamOverviewResponse): Answer {
+  return jsonAnswer(200, teamOverviewResponseSchema.parse(body));
+}
+
+/**
+ * A success without a body — `POST /api/auth/sign-out`, a team change, the owner's included, an
+ * owner's change of a practitioner's state and `POST /api/me/reconfirm` answer 204, a reset
+ * request 202.
+ */
 export function noContentAnswer(status: 202 | 204): Answer {
   return async () => new Response(null, { status });
 }
@@ -127,8 +200,28 @@ export function malformedAnswer(
 /** A request that fails before any response came, as `fetch` reports a network failure. */
 export const noAnswer: Answer = () => Promise.reject(new TypeError('Failed to fetch'));
 
-/** A request that is never answered. */
-export const pendingAnswer: Answer = () => new Promise<Response>(() => {});
+/**
+ * A request that is never answered: it ends only when the app gives it up, as `fetch` ends a
+ * request whose signal is aborted — by failing with the signal's reason.
+ */
+export const pendingAnswer: Answer = (_input, init) =>
+  new Promise<Response>((_resolve, reject) => {
+    init?.signal?.addEventListener('abort', () => reject(init.signal?.reason));
+  });
+
+/**
+ * A response whose body never finishes arriving: reading it ends only when the app gives the
+ * request up, as a body's stream ends in an error once the request's signal is aborted.
+ */
+export const stalledBodyAnswer: Answer = async (_input, init) =>
+  new Response(
+    new ReadableStream({
+      start(controller) {
+        init?.signal?.addEventListener('abort', () => controller.error(init.signal?.reason));
+      },
+    }),
+    { status: 200, headers: { 'Content-Type': 'application/json' } },
+  );
 
 /**
  * Answers the web app's requests at the HTTP boundary, one answer per request in the given order;

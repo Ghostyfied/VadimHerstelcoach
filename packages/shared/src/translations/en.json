@@ -34,7 +34,175 @@
     "signOut": "Sign out"
   },
   "home": {
-    "greeting": "Hello {{name}}"
+    "greeting": "Hello {{name}}",
+    "team": "Your treatment team",
+    "loading": "Loading your treatment team…",
+    "noTeam": "There is no one on your treatment team yet.",
+    "inactive": "Currently unavailable",
+    "retry": "Try again"
+  },
+  "rail": {
+    "label": "Main menu",
+    "clients": "Clients",
+    "practitioners": "Prac\u00adti\u00adtion\u00aders",
+    "teamOverview": "Team over\u00adview"
+  },
+  "clients": {
+    "heading": "Clients",
+    "loading": "Loading your clients…",
+    "empty": "You are not on the treatment team of any client yet.",
+    "retry": "Try again",
+    "create": "Create a client"
+  },
+  "createClient": {
+    "heading": "New client",
+    "help": "The client receives an email with a link to choose a password. You become the first member of their treatment team.",
+    "name": "Name",
+    "email": "Email address",
+    "language": "Language of the client's account",
+    "submit": "Create client and send invitation",
+    "cancel": "Cancel"
+  },
+  "clientSummary": {
+    "heading": "Client",
+    "loading": "Loading the client…",
+    "retry": "Try again",
+    "toClients": "Back to your clients",
+    "state": "Status: {{state}}",
+    "created": "The client has been created and the invitation has been sent.",
+    "invitation": "Invitation",
+    "invitationOpen": "The client has not accepted the invitation yet.",
+    "resend": "Send the invitation again",
+    "correctedEmail": "Correct email address",
+    "correct": "Correct the address and send",
+    "invitationSent": "The invitation has been sent.",
+    "conflict": {
+      "resend": "The invitation was not sent: the client is no longer invited. The page now shows the client as they are.",
+      "correct": "The address was not corrected: the client is no longer invited. The page now shows the client as they are."
+    }
+  },
+  "teamPanel": {
+    "heading": "Treatment team",
+    "remove": "Remove from the team",
+    "leave": "Leave the team",
+    "leaveQuestion": "If you leave the team, you can no longer open this client. A colleague on the team or the owner can add you again.",
+    "leaveConfirm": "Yes, leave the team",
+    "leaveCancel": "Stay on the team",
+    "add": "Add a team member",
+    "conflict": {
+      "remove": "This member was not removed: the team would be left without an active member. The team is shown as it is now."
+    }
+  },
+  "teamMember": {
+    "you": "You",
+    "inactive": "Account not active"
+  },
+  "addMember": {
+    "heading": "Add a team member",
+    "loading": "Loading the practitioners…",
+    "retry": "Try again",
+    "choose": "Who do you want to add?",
+    "noneToAdd": "Every active practitioner is already on this team.",
+    "chooseFirst": "Choose who you want to add.",
+    "submit": "Add to the team",
+    "cancel": "Cancel",
+    "conflict": "This practitioner was not added: they are already on the team, or their account is no longer active. The team is shown as it is now."
+  },
+  "emailNotSent": {
+    "text": "The invitation has been saved, but the email could not be sent.",
+    "resend": "Send the email again"
+  },
+  "practitioners": {
+    "heading": "Practitioners",
+    "loading": "Loading the practitioners…",
+    "retry": "Try again",
+    "owner": "Owner",
+    "invite": "Invite a practitioner",
+    "resend": "Send the invitation again",
+    "correct": "Correct the address",
+    "withdraw": "Withdraw the invitation",
+    "deactivate": "Deactivate",
+    "reactivate": "Reactivate",
+    "resetSecondStep": "Reset the second step",
+    "cancel": "Cancel",
+    "correctedEmail": "Correct email address",
+    "correctSubmit": "Correct and send",
+    "withdrawnHint": "Invite this address again to bring this practitioner back.",
+    "question": {
+      "deactivate": "Deactivate {{name}}? They are signed out everywhere at once and cannot sign in until you reactivate them. They stay on their clients' treatment teams, but no longer count as an active member.",
+      "resetSecondStep": "Reset the second step of {{name}}? They are signed out everywhere at once. The next time they sign in with their password, they receive an email with a link to set up the second step again — unless such a link was made in the five minutes before: then no new email comes, and they sign in again after five minutes."
+    },
+    "confirm": {
+      "deactivate": "Yes, deactivate",
+      "resetSecondStep": "Yes, reset"
+    },
+    "done": {
+      "invite": "{{name}} has been invited and the invitation has been sent.",
+      "resend": "The invitation to {{name}} has been sent again.",
+      "correct": "The address of {{name}} has been corrected and the invitation has been sent.",
+      "withdraw": "The invitation to {{name}} has been withdrawn.",
+      "deactivate": "{{name}} has been deactivated and signed out everywhere.",
+      "reactivate": "{{name}} is active again.",
+      "resetSecondStep": "The second step of {{name}} has been reset."
+    },
+    "conflict": {
+      "resend": "The invitation was not sent: {{name}} is no longer invited. The list now shows everyone as they are.",
+      "correct": "The address was not corrected: {{name}} is no longer invited. The list now shows everyone as they are.",
+      "withdraw": "The invitation was not withdrawn: {{name}} is no longer invited. The list now shows everyone as they are.",
+      "deactivate": "{{name}} was not deactivated: the account is no longer active. The list now shows everyone as they are.",
+      "reactivate": "{{name}} was not reactivated: the account is no longer deactivated. The list now shows everyone as they are.",
+      "resetSecondStep": "The second step of {{name}} was not reset: the account is no longer active. The list now shows everyone as they are."
+    }
+  },
+  "invitePractitioner": {
+    "heading": "New practitioner",
+    "help": "The practitioner receives an email with a link to choose a password, and then sets up the second step. If you withdrew an invitation to this address before, that practitioner is invited again with these details.",
+    "name": "Name",
+    "email": "Email address",
+    "roleLabel": "Role",
+    "chooseRole": "Choose a role.",
+    "language": "Language of the practitioner's account",
+    "submit": "Invite and send the invitation",
+    "cancel": "Cancel"
+  },
+  "teamOverview": {
+    "heading": "Team overview",
+    "intro": "Every client with their treatment team. Only an active member of a client's team can open that client.",
+    "unattended": "Clients without an active team member: {{number}}",
+    "allAttended": "Every client has an active team member.",
+    "noActiveMember": "No active team member",
+    "emptyTeam": "Nobody is on this client's team.",
+    "empty": "There are no clients yet.",
+    "loading": "Loading the team overview…",
+    "retry": "Try again",
+    "add": "Add a team member",
+    "remove": "Remove from the team",
+    "done": {
+      "add": "{{name}} has been added to the team.",
+      "remove": "{{name}} has been removed from the team."
+    }
+  },
+  "reconfirm": {
+    "heading": "Confirm with your code",
+    "ask": "This change needs a fresh code from your authenticator app: enter the six digits the app shows now.",
+    "justUsed": "A code you have just used is not accepted: wait for the next one.",
+    "counted": "Every code that is not accepted counts: at the fifth you are signed out, and you sign in again.",
+    "noRecoveryCode": "A recovery code does not work here. Lost your authenticator app? Then your second step has to be reset on the server with the owner-recovery command, as the guide describes under “Recover the owner's access”.",
+    "code": "Code from the app",
+    "notSixDigits": "Enter the six digits of the code.",
+    "submit": "Confirm",
+    "cancel": "Cancel"
+  },
+  "accountStates": {
+    "invited": "Invited",
+    "active": "Active",
+    "withdrawn": "Withdrawn",
+    "deactivated": "Deactivated"
+  },
+  "roleLabels": {
+    "physio": "Physiotherapist",
+    "strength_trainer": "Strength trainer",
+    "technique_analyst": "Technique analyst"
   },
   "languages": {
     "nl": "Dutch",

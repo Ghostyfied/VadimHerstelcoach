@@ -72,6 +72,7 @@ test.describe('the settings', () => {
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(
       textIn(other, 'home.greeting', { name: client.name }),
     );
+    await expect(page.getByRole('main').getByText(textIn(other, 'home.noTeam'))).toBeVisible();
 
     await page.getByRole('button', { name: textIn(other, 'signedIn.signOut') }).click();
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(
@@ -142,6 +143,8 @@ test.describe('the settings', () => {
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(
       textIn(language, 'home.greeting', { name: client.name }),
     );
+    // The client home screen; nobody is on this client's team.
+    await expect(page.getByRole('main').getByText(textIn(language, 'home.noTeam'))).toBeVisible();
   });
 });
 

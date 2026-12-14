@@ -3,7 +3,10 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import { escapeIdentifier } from 'pg';
 import { describe, expect, it } from 'vitest';
 import {
+  idsOf,
   organisationSource,
+  ownerRow,
+  refusal,
   workerAppPool,
   workerDatabase,
   workerOwnerPool,
@@ -41,18 +44,6 @@ const moment = new Date('2026-12-11T09:00:00.000Z');
 const inAWeek = new Date('2026-12-18T09:00:00.000Z');
 const secret = 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP';
 
-/** What the database answered a refused statement with, read from the driver's error. */
-async function refusal(work: Promise<unknown>): Promise<{ code?: string; constraint?: string }> {
-  try {
-    await work;
-  } catch (error) {
-    const driverError = (error as { cause?: unknown }).cause ?? error;
-    const { code, constraint } = driverError as { code?: string; constraint?: string };
-    return constraint === undefined ? { code } : { code, constraint };
-  }
-  throw new Error('The statement was not refused.');
-}
-
 function ownerDb() {
   return drizzle({ client: workerOwnerPool() });
 }
@@ -62,22 +53,6 @@ function inOrganisation<T>(
   fn: (tx: Transaction) => Promise<T>,
 ): Promise<T> {
   return workerDatabase().inOrganisation(organisationSource(organisation), ({ tx }) => fn(tx));
-}
-
-async function idsOf(tx: Transaction, table: string): Promise<string[]> {
-  const { rows } = await tx.execute<{ id: string }>(
-    sql`select id from ${sql.identifier(table)} order by id`,
-  );
-  return rows.map((row) => row.id);
-}
-
-/** One row of `table`, every column, read through the owner role. */
-async function ownerRow(table: string, id: string): Promise<Record<string, unknown> | undefined> {
-  const { rows } = await workerOwnerPool().query(
-    `select * from ${escapeIdentifier(table)} where id = $1`,
-    [id],
-  );
-  return rows[0];
 }
 
 let addresses = 0;
@@ -236,7 +211,7 @@ describe.each(organisationTables)('$table, with two organisations', (spec) => {
       inOrganisation(first, (tx) => spec.insert(tx, second.id, otherAccount.id)),
     );
 
-    expect(refused).toEqual({ code: '42501' });
+    expect(refused).toMatchObject({ code: '42501' });
     const { rows } = await workerOwnerPool().query(
       `select count(*)::int as count from ${escapeIdentifier(spec.table)} where organisation_id = $1`,
       [second.id],
@@ -254,7 +229,7 @@ describe.each(tablesReferringToAnAccount)('$table, referring to an account', (sp
       ownerDb().transaction((tx) => spec.insert(tx, first.id, otherAccount.id)),
     );
 
-    expect(refused).toEqual({ code: '23503', constraint: `${spec.table}_account_fk` });
+    expect(refused).toMatchObject({ code: '23503', constraint: `${spec.table}_account_fk` });
   });
 
   it("refuses the same row from inside the first organisation's context", async () => {
@@ -265,7 +240,7 @@ describe.each(tablesReferringToAnAccount)('$table, referring to an account', (sp
       inOrganisation(first, (tx) => spec.insert(tx, first.id, otherAccount.id)),
     );
 
-    expect(refused).toEqual({ code: '23503', constraint: `${spec.table}_account_fk` });
+    expect(refused).toMatchObject({ code: '23503', constraint: `${spec.table}_account_fk` });
   });
 
   it('accepts the row when it names an account of its own organisation', async () => {
@@ -311,7 +286,7 @@ describe('accounts, inserted by the application role', () => {
       ),
     );
 
-    expect(refused).toEqual({ code: '23505', constraint: 'accounts_one_owner' });
+    expect(refused).toMatchObject({ code: '23505', constraint: 'accounts_one_owner' });
   });
 });
 
@@ -334,7 +309,7 @@ describe('the application role, on the columns and rows its grants leave out', (
       ),
     );
 
-    expect(refused).toEqual({ code: '42501' });
+    expect(refused).toMatchObject({ code: '42501' });
   });
 
   it.each([
@@ -357,7 +332,7 @@ describe('the application role, on the columns and rows its grants leave out', (
       ),
     );
 
-    expect(refused).toEqual({ code: '42501' });
+    expect(refused).toMatchObject({ code: '42501' });
   });
 
   it.each(['accounts', 'invitations', 'password_resets', 'second_step_links', 'sessions'])(
@@ -373,7 +348,7 @@ describe('the application role, on the columns and rows its grants leave out', (
         ),
       );
 
-      expect(refused).toEqual({ code: '42501' });
+      expect(refused).toMatchObject({ code: '42501' });
       expect(await ownerRow(table, row?.id ?? '')).toBeDefined();
     },
   );
@@ -437,7 +412,7 @@ describe('the checks and unique indexes of the sign-in tables', () => {
   it('refuses an address that is not in its lower-cased form', async () => {
     const [first] = await twoOrganisations();
 
-    await expect(accountIn(first, { email: 'Anna@example.test' })).resolves.toEqual({
+    await expect(accountIn(first, { email: 'Anna@example.test' })).resolves.toMatchObject({
       code: '23514',
       constraint: 'accounts_email_lower_case',
     });
@@ -448,7 +423,7 @@ describe('the checks and unique indexes of the sign-in tables', () => {
     await makeAccount(first, { email: 'anna@example.test' });
 
     for (const organisation of [first, second]) {
-      await expect(accountIn(organisation, { email: 'anna@example.test' })).resolves.toEqual({
+      await expect(accountIn(organisation, { email: 'anna@example.test' })).resolves.toMatchObject({
         code: '23505',
         constraint: 'accounts_email_unique',
       });
@@ -461,7 +436,7 @@ describe('the checks and unique indexes of the sign-in tables', () => {
     const accepted = await makeAccount(first, { name: 'é'.repeat(100) });
 
     expect(accepted.name).toHaveLength(100);
-    await expect(accountIn(first, { name: 'a'.repeat(101) })).resolves.toEqual({
+    await expect(accountIn(first, { name: 'a'.repeat(101) })).resolves.toMatchObject({
       code: '23514',
       constraint: 'accounts_name_length',
     });
@@ -490,7 +465,7 @@ describe('the checks and unique indexes of the sign-in tables', () => {
   ])('refuses a name with %s', async (_what, name) => {
     const [first] = await twoOrganisations();
 
-    await expect(accountIn(first, { name })).resolves.toEqual({
+    await expect(accountIn(first, { name })).resolves.toMatchObject({
       code: '23514',
       constraint: 'accounts_name_no_control',
     });
@@ -502,7 +477,7 @@ describe('the checks and unique indexes of the sign-in tables', () => {
   ])('refuses a name that is %s', async (_what, name) => {
     const [first] = await twoOrganisations();
 
-    await expect(accountIn(first, { name })).resolves.toEqual({
+    await expect(accountIn(first, { name })).resolves.toMatchObject({
       code: '23514',
       constraint: 'accounts_name_not_blank',
     });
@@ -562,7 +537,7 @@ describe('the checks and unique indexes of the sign-in tables', () => {
   ])('refuses a %s outside its values', async (_what, fields, constraint) => {
     const [first] = await twoOrganisations();
 
-    await expect(accountIn(first, fields as AccountOptions)).resolves.toEqual({
+    await expect(accountIn(first, fields as AccountOptions)).resolves.toMatchObject({
       code: '23514',
       constraint,
     });
@@ -575,7 +550,7 @@ describe('the checks and unique indexes of the sign-in tables', () => {
       { role: 'client', roleLabel: 'physio' },
       { role: 'practitioner', roleLabel: null },
     ] as const) {
-      await expect(accountIn(first, fields)).resolves.toEqual({
+      await expect(accountIn(first, fields)).resolves.toMatchObject({
         code: '23514',
         constraint: 'accounts_role_label_practitioners',
       });
@@ -585,7 +560,7 @@ describe('the checks and unique indexes of the sign-in tables', () => {
   it('refuses the owner mark on a client', async () => {
     const [first] = await twoOrganisations();
 
-    await expect(accountIn(first, { role: 'client', isOwner: true })).resolves.toEqual({
+    await expect(accountIn(first, { role: 'client', isOwner: true })).resolves.toMatchObject({
       code: '23514',
       constraint: 'accounts_owner_practitioner',
     });
@@ -596,7 +571,7 @@ describe('the checks and unique indexes of the sign-in tables', () => {
     await makeAccount(first, { role: 'practitioner', isOwner: true });
     await makeAccount(second, { role: 'practitioner', isOwner: true });
 
-    await expect(accountIn(first, { role: 'practitioner', isOwner: true })).resolves.toEqual({
+    await expect(accountIn(first, { role: 'practitioner', isOwner: true })).resolves.toMatchObject({
       code: '23505',
       constraint: 'accounts_one_owner',
     });
@@ -613,7 +588,7 @@ describe('the checks and unique indexes of the sign-in tables', () => {
   ])('refuses %s', async (_what, fields, check) => {
     const [first] = await twoOrganisations();
 
-    await expect(accountIn(first, { role: 'practitioner', ...fields })).resolves.toEqual({
+    await expect(accountIn(first, { role: 'practitioner', ...fields })).resolves.toMatchObject({
       code: '23514',
       constraint: `accounts_second_step_${check}`,
     });
@@ -657,7 +632,7 @@ describe('the checks and unique indexes of the sign-in tables', () => {
           sql`second_step_secret = null, second_step_key_id = null, second_step_confirmed_at = null`,
         ),
       ),
-    ).resolves.toEqual({ code: '23514', constraint: 'accounts_second_step_counter' });
+    ).resolves.toMatchObject({ code: '23514', constraint: 'accounts_second_step_counter' });
     await clear(
       sql`second_step_secret = null, second_step_key_id = null, second_step_confirmed_at = null, second_step_last_counter = null`,
     );
@@ -681,11 +656,11 @@ describe('the checks and unique indexes of the sign-in tables', () => {
       const stored = tokenHash(newToken());
       await insert(stored);
 
-      await expect(refusal(insert(Buffer.alloc(31, 1)))).resolves.toEqual({
+      await expect(refusal(insert(Buffer.alloc(31, 1)))).resolves.toMatchObject({
         code: '23514',
         constraint: `${table}_token_hash_length`,
       });
-      await expect(refusal(insert(stored))).resolves.toEqual({
+      await expect(refusal(insert(stored))).resolves.toMatchObject({
         code: '23505',
         constraint: `${table}_token_hash_unique`,
       });
@@ -703,7 +678,7 @@ describe('the checks and unique indexes of the sign-in tables', () => {
           [first.id, account.id, Buffer.alloc(33, 1)],
         ),
       ),
-    ).resolves.toEqual({ code: '23514', constraint: 'recovery_codes_code_hash_length' });
+    ).resolves.toMatchObject({ code: '23514', constraint: 'recovery_codes_code_hash_length' });
     await expect(
       refusal(
         workerOwnerPool().query(
@@ -711,7 +686,7 @@ describe('the checks and unique indexes of the sign-in tables', () => {
           [Buffer.alloc(31, 1), moment],
         ),
       ),
-    ).resolves.toEqual({ code: '23514', constraint: 'sign_in_attempts_address_hash_length' });
+    ).resolves.toMatchObject({ code: '23514', constraint: 'sign_in_attempts_address_hash_length' });
   });
 
   it('refuses a session of another kind and a negative count of failed checks', async () => {
@@ -720,10 +695,10 @@ describe('the checks and unique indexes of the sign-in tables', () => {
 
     await expect(
       refusal(makeSession(account, { expiresAt: inAWeek, kind: 'other' as 'full' })),
-    ).resolves.toEqual({ code: '23514', constraint: 'sessions_kind_values' });
+    ).resolves.toMatchObject({ code: '23514', constraint: 'sessions_kind_values' });
     await expect(
       refusal(makeSession(account, { expiresAt: inAWeek, failedChecks: -1 })),
-    ).resolves.toEqual({ code: '23514', constraint: 'sessions_failed_checks_not_negative' });
+    ).resolves.toMatchObject({ code: '23514', constraint: 'sessions_failed_checks_not_negative' });
   });
 
   it('gives a new session no failed checks, and no table a time the database chose', async () => {

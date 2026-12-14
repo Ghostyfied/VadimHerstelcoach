@@ -4,6 +4,7 @@ import { userEvent } from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   type Answer,
+  clientSummaryAnswer,
   errorOf,
   fakeApi,
   meAnswer,
@@ -21,7 +22,13 @@ const email = 'sam@example.test';
 const password = 'a password of some length';
 const leakedMessage = 'A developer message that must never reach the screen';
 
-const client: MeResponse = { name: 'Sam Proef', role: 'client', isOwner: false, language: 'nl' };
+const client: MeResponse = {
+  id: '3c5e0a7d-2b1f-4e8a-9d6c-7f0b1a2c3d4e',
+  name: 'Sam Proef',
+  role: 'client',
+  isOwner: false,
+  language: 'nl',
+};
 
 /** The sign-in screen for a signed-out person: its form's fields and its button. */
 async function signInScreen(preferred: Language = 'nl', ...answers: Answer[]) {
@@ -86,17 +93,22 @@ describe('the sign-in screen', () => {
       signInAnswer({ next: 'home' }),
       sessionAnswer({ kind: 'full' }),
       meAnswer(client),
+      // The client's start page asks for the client's own summary.
+      clientSummaryAnswer({ name: client.name, state: 'active', team: [] }),
     );
 
     await fillAndSubmit(page);
 
     await waitFor(() => expect(page.router.state.location.pathname).toBe('/'));
-    expect(requestsTo(page.fake)).toEqual([
-      { method: 'GET', path: '/api/auth/session', body: undefined },
-      { method: 'POST', path: '/api/auth/sign-in', body: { email, password } },
-      { method: 'GET', path: '/api/auth/session', body: undefined },
-      { method: 'GET', path: '/api/me', body: undefined },
-    ]);
+    await waitFor(() =>
+      expect(requestsTo(page.fake)).toEqual([
+        { method: 'GET', path: '/api/auth/session', body: undefined },
+        { method: 'POST', path: '/api/auth/sign-in', body: { email, password } },
+        { method: 'GET', path: '/api/auth/session', body: undefined },
+        { method: 'GET', path: '/api/me', body: undefined },
+        { method: 'GET', path: `/api/clients/${client.id}`, body: undefined },
+      ]),
+    );
   });
 
   it('submits with Enter in the password field', async () => {

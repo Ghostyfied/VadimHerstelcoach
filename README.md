@@ -181,7 +181,7 @@ pnpm e2e
   first run, the Playwright project `first-run`. It runs the setup command (see
   [Make the practice and its owner](#make-the-practice-and-its-owner)) against
   the browser-test database, with settings of its own and not your `.env`, and
-  follows the owner from the invitation email to the signed-in page. When it
+  follows the owner from the invitation email to the client list. When it
   fails, the other browser tests do not run. Running the tests at one screen
   width only, with `pnpm e2e --project desktop` or `pnpm e2e --project phone`,
   still runs it first.
@@ -322,8 +322,10 @@ are those of the English pages.
 3. The page shows ten recovery codes, once. Each works once, for when you cannot
    use the authenticator app. Write them down or keep them somewhere safe, then
    press "I have saved them".
-4. The start page says "Hello" and the owner's name: you are signed in as the
-   owner.
+4. The page "Clients" opens, with the owner's name in the top bar: you are
+   signed in as the owner. It lists the clients whose treatment team you are on;
+   until there are any, it says "You are not on the treatment team of any client
+   yet."
 
 From then on, signing in asks for the email address and the password, and then
 for the code from the authenticator app or one of the recovery codes.
@@ -387,9 +389,10 @@ What it does depends on whether the owner has set a password yet.
   It then prints `Corrected the owner's email address and made a new invitation
   and sent it by email; the earlier link no longer works.`
 
-- **The owner has set a password** — and has lost both the authenticator app
-  and the recovery codes. The command resets the owner's second step, ends all
-  their sessions and clears their failed sign-in attempts. It prints:
+- **The owner has set a password** — and can no longer give a code from the
+  authenticator app, whether or not any recovery codes are left. The command
+  resets the owner's second step, ends all their sessions and clears their
+  failed sign-in attempts. It prints:
 
   ```text
   Reset the owner's second step and ended their sessions. Their next sign-in sends a setup link by email; if none arrives, one was made in the last 5 minutes: sign in again after that.

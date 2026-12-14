@@ -1,0 +1,23 @@
+.page {
+  display: grid;
+  gap: 16px;
+}
+
+.team {
+  display: grid;
+  gap: 12px;
+}
+
+.text {
+  margin: 0;
+}
+
+/* A member's name, then their role label and, when they are not active, that mark below it. */
+.member {
+  display: grid;
+}
+
+.name {
+  overflow-wrap: anywhere;
+  font-weight: var(--font-weight-strong);
+}

@@ -86,7 +86,7 @@ for (const language of ['nl', 'en'] as const) {
       await expectNoTranslationKey(page);
     });
 
-    test('no visible text on the second screen and the signed-in page equals a translation key', async ({
+    test('no visible text on the second screen and the client list equals a translation key', async ({
       page,
     }) => {
       const practitioner = await makePerson('practitioner', language);
@@ -101,8 +101,11 @@ for (const language of ['nl', 'en'] as const) {
 
       await giveCode(page, language);
       await expect(page.getByRole('heading', { level: 1 })).toHaveText(
-        textIn(language, 'home.greeting', { name: practitioner.name }),
+        textIn(language, 'clients.heading'),
       );
+      await expect(
+        page.getByRole('main').getByText(textIn(language, 'clients.empty')),
+      ).toBeVisible();
       await expect(page.locator('html')).toHaveAttribute('lang', language);
       await expectNoTranslationKey(page);
     });

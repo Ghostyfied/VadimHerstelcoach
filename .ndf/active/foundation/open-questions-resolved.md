@@ -1,5 +1,18 @@
 <!-- Open questions that a decision resolved, moved here from open-questions.md. Newest first. -->
 
+## [OPEN] Description statements corrected on the last check, not re-checked [affects: phase-sign-in]
+
+**Author:** /implement (ghosty session)
+At the close of the `sign-in` phase, 2026-12-13, the third and last round of the check of the system description against the code found one statement that could be read wrongly; it was corrected from the code and no round was left to check the correction. A later close whose check covers `architecture/accounts.md` settles this entry.
+- `.ndf/project/architecture/accounts.md`, "The password slots": the page said "Who may name them is source rule 12" after a sentence about `checkWithinSlot` and `withSlot`. It now says that source rule 12 covers who may name `checkWithinSlot`, `passwordSlots` and the hashing library, and that no rule says who may name `withSlot` (`apps/api/test-support/source-rules.ts`: `mayNameCheckWithinSlot`, `mayReachPasswordHashing`).
+**Resolved by:** the check of the system description at the close of the `people-and-teams` phase, 2026-12-14, which covered `architecture/accounts.md` whole — the sentence holds as written: source rule 12 covers who may name `checkWithinSlot`, `passwordSlots` and the hashing library, and no rule names `withSlot` (`apps/api/test-support/source-rules.ts`: `mayNameCheckWithinSlot`, `mayReachPasswordHashing`)
+
+## [OPEN] Nothing stops a module outside `db` from making a database pool of its own [affects: phase-sign-in, phase-people-and-teams]
+
+**Author:** /implement (ghosty session)
+The source rules keep the owner role's pool in `cli` and the application pool out of routes and services files, and `createDatabase` takes only an `AppPool`. None of the eight rules refuses `import { Pool } from 'pg'` in a module other than `db`, so a file there could make a pool of its own and query through it, past `inOrganisation`. Today only `db/pool.ts`, `db/owner-pool.ts` and tests make a pool. Such a pool on the server's own database address still connects as the application role, which the row-level security policies bind, and source rule 5 keeps the organisation setting from being written outside `db`; but the check `createAppPool` makes on each new connection would not run on it. security-reviewer noted this on `[foundation/skeleton][task-12]` as outside the eight rules and a question for the design: a ninth rule that lets only `db` import `pg`. To decide when the next phase that adds a module is planned.
+**Resolved by:** [2026-12-13][k] — K2 correction: phase-people-and-teams design.md and tasks.md, and cross-phase.md — the audit log's time, the organisation in a scope, a rule on importing `pg`, and what the earlier phases left to this one
+
 ## [OPEN] Four places where the README leaves its reader guessing [affects: phase-sign-in, phase-hosting]
 
 **Author:** /implement (ghosty session)

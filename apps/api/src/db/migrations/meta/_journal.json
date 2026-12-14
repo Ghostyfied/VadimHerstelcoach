@@ -43,6 +43,20 @@
       "when": 1797003871180,
       "tag": "0005_sign_in_attempts_indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797187784648,
+      "tag": "0006_team_tables",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797187791346,
+      "tag": "0007_team_grants_and_trigger",
+      "breakpoints": true
     }
   ]
 }

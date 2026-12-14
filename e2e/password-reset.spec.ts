@@ -69,6 +69,8 @@ test.describe('a forgotten password', () => {
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(
       textIn(language, 'home.greeting', { name: client.name }),
     );
+    // The client home screen; nobody is on this client's team.
+    await expect(page.getByRole('main').getByText(textIn(language, 'home.noTeam'))).toBeVisible();
   });
 
   test('an address without an account is shown the same message', async ({ page, text }) => {

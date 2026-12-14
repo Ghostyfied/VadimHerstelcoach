@@ -234,6 +234,100 @@ export const recoveryCodes = pgTable(
   ],
 ).enableRLS();
 
+// A practitioner's place on a client's treatment team. Each reference to an account carries the
+// organisation, and the two team references also the role, held by a column that is always that
+// role. An end is written once: a trigger refuses every update of a membership that has ended.
+export const teamMemberships = pgTable(
+  'team_memberships',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organisationId: uuid('organisation_id').notNull(),
+    clientAccountId: uuid('client_account_id').notNull(),
+    clientRole: text('client_role').$type<'client'>().notNull().default('client'),
+    practitionerAccountId: uuid('practitioner_account_id').notNull(),
+    practitionerRole: text('practitioner_role')
+      .$type<'practitioner'>()
+      .notNull()
+      .default('practitioner'),
+    startedAt: time('started_at').notNull(),
+    endedAt: time('ended_at'),
+    addedBy: uuid('added_by').notNull(),
+    endedBy: uuid('ended_by'),
+  },
+  (table) => [
+    foreignKey({
+      name: 'team_memberships_client_fk',
+      columns: [table.organisationId, table.clientAccountId, table.clientRole],
+      foreignColumns: [accounts.organisationId, accounts.id, accounts.role],
+    }),
+    foreignKey({
+      name: 'team_memberships_practitioner_fk',
+      columns: [table.organisationId, table.practitionerAccountId, table.practitionerRole],
+      foreignColumns: [accounts.organisationId, accounts.id, accounts.role],
+    }),
+    foreignKey({
+      name: 'team_memberships_added_by_fk',
+      columns: [table.organisationId, table.addedBy],
+      foreignColumns: [accounts.organisationId, accounts.id],
+    }),
+    foreignKey({
+      name: 'team_memberships_ended_by_fk',
+      columns: [table.organisationId, table.endedBy],
+      foreignColumns: [accounts.organisationId, accounts.id],
+    }),
+    check('team_memberships_client_role_value', sql`${table.clientRole} = 'client'`),
+    check(
+      'team_memberships_practitioner_role_value',
+      sql`${table.practitionerRole} = 'practitioner'`,
+    ),
+    check(
+      'team_memberships_end_complete',
+      sql`(${table.endedAt} is null) = (${table.endedBy} is null)`,
+    ),
+    check(
+      'team_memberships_end_not_before_start',
+      sql`${table.endedAt} is null or ${table.endedAt} >= ${table.startedAt}`,
+    ),
+    uniqueIndex('team_memberships_one_open')
+      .on(table.clientAccountId, table.practitionerAccountId)
+      .where(sql`${table.endedAt} is null`),
+    isolationPolicy('team_memberships_isolation', table.organisationId),
+  ],
+).enableRLS();
+
+// What an owner did that reached a client without team membership. Written by the server, with
+// the time from its clock; never changed or removed.
+export const auditLog = pgTable(
+  'audit_log',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organisationId: uuid('organisation_id').notNull(),
+    action: text('action').$type<'team_member_added' | 'team_member_removed'>().notNull(),
+    actorAccountId: uuid('actor_account_id').notNull(),
+    clientAccountId: uuid('client_account_id'),
+    subjectAccountId: uuid('subject_account_id'),
+    createdAt: time('created_at').notNull(),
+  },
+  (table) => [
+    foreignKey({
+      name: 'audit_log_actor_fk',
+      columns: [table.organisationId, table.actorAccountId],
+      foreignColumns: [accounts.organisationId, accounts.id],
+    }),
+    foreignKey({
+      name: 'audit_log_client_fk',
+      columns: [table.organisationId, table.clientAccountId],
+      foreignColumns: [accounts.organisationId, accounts.id],
+    }),
+    foreignKey({
+      name: 'audit_log_subject_fk',
+      columns: [table.organisationId, table.subjectAccountId],
+      foreignColumns: [accounts.organisationId, accounts.id],
+    }),
+    isolationPolicy('audit_log_isolation', table.organisationId),
+  ],
+).enableRLS();
+
 // Holds no organisation's data: the schema checks' one named exception, without a policy.
 export const signInAttempts = pgTable(
   'sign_in_attempts',

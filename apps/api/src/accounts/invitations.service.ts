@@ -1,11 +1,23 @@
+import {
+  isOwnerChangeScope,
+  isPractitionerScope,
+  type OwnerChangeScope,
+  type PractitionerScope,
+} from '../access/authorise.ts';
 import { isTokenText, newToken, tokenHash } from '../access/tokens.ts';
 import type { Clock } from '../clock.ts';
 import { bareAddressSchema } from '../config.ts';
-import type { Database, OrganisationContext, OrganisationSource } from '../db/database.ts';
+import type {
+  Database,
+  OrganisationContext,
+  OrganisationSource,
+  Transaction,
+} from '../db/database.ts';
 import { type HostContext, isHostContext } from '../db/host-context.ts';
 import type { Identity, InvitationLookup } from '../db/identity.ts';
 import { organisationIdOf } from '../db/organisation-ref.ts';
 import type { accounts } from '../db/schema.ts';
+import { isUniqueViolation } from '../db/unique-violation.ts';
 import {
   ConflictError,
   EmailUnavailableError,
@@ -17,6 +29,8 @@ import {
   activateInvitedAccount,
   insertInvitedAccount,
   lockAccount,
+  recipientOf,
+  reopenPractitioner,
   setAccountEmail,
 } from './accounts.data.ts';
 import { addressForm } from './hashing.ts';
@@ -39,6 +53,70 @@ export type InvitedAccountInput = {
 
 /** Whom the setup command makes the owner: a practitioner. */
 export type InvitedOwnerInput = Extract<InvitedAccountInput, { role: 'practitioner' }>;
+
+/** Whom an invitation's email goes to: the address as stored, the name and the language. */
+export type Recipient = {
+  readonly email: string;
+  readonly name: string;
+  readonly language: AccountRow['language'];
+};
+
+/** A new invitation link: its token and whom to send it to. What the invitation email is built from. */
+export type NewInvitation = { readonly token: string; readonly recipient: Recipient };
+
+/** What an invitation made: the account's id, the link's token and whom to send it to. */
+export type InvitedAccount = {
+  readonly accountId: string;
+  readonly token: string;
+  readonly recipient: Recipient;
+};
+
+/** The scopes a service invites under: a practitioner's own for a client, the owner's for a change for a practitioner. */
+export type InvitingScope = PractitionerScope | OwnerChangeScope;
+
+// Known to this file only, so nothing else can pass the constructor's check.
+const newClientKey = Symbol('inviteAccount');
+
+let makeNewClient: (tx: Transaction, clientId: string, organisationId: string) => NewClient;
+let wasCreatedIn: (value: unknown, tx: Transaction) => boolean;
+
+/**
+ * A client `inviteAccount` has just created, given only by it: the client's id and the
+ * organisation's id. Made unforgeable as the scopes are: a private field makes the type its own,
+ * the constructor refuses every caller but this file, and an instance is frozen. That private
+ * field is the transaction that created the client, so that one kept after it ended is told from
+ * one whose client is still being created.
+ */
+export class NewClient {
+  readonly #tx: Transaction;
+  readonly clientId: string;
+  readonly organisationId: string;
+
+  private constructor(key: symbol, tx: Transaction, clientId: string, organisationId: string) {
+    if (key !== newClientKey) {
+      throw new Error('Only inviteAccount makes a new client.');
+    }
+    this.#tx = tx;
+    this.clientId = clientId;
+    this.organisationId = organisationId;
+    Object.freeze(this);
+  }
+
+  static {
+    makeNewClient = (tx, clientId, organisationId) =>
+      new NewClient(newClientKey, tx, clientId, organisationId);
+    wasCreatedIn = (value, tx) =>
+      typeof value === 'object' && value !== null && #tx in value && value.#tx === tx;
+  }
+}
+
+/**
+ * Whether `value` is a `NewClient` that `inviteAccount` gave in the transaction of `ctx`, where
+ * its client was created; false for a copy or a cast, and for one given in another transaction.
+ */
+export function isNewClient(value: unknown, ctx: OrganisationContext): value is NewClient {
+  return wasCreatedIn(value, ctx.tx);
+}
 
 /** An accepted invitation: the session made, its kind, and the address whose attempts may go. */
 export type AcceptedInvitation = {
@@ -134,18 +212,7 @@ async function addressMayBeTaken<T>(work: Promise<T>): Promise<T> {
   try {
     return await work;
   } catch (error) {
-    const reasons = [error, error instanceof Error ? error.cause : undefined];
-    if (
-      reasons.some(
-        (reason) =>
-          typeof reason === 'object' &&
-          reason !== null &&
-          'code' in reason &&
-          reason.code === '23505' &&
-          'constraint' in reason &&
-          reason.constraint === 'accounts_email_unique',
-      )
-    ) {
+    if (isUniqueViolation(error, 'accounts_email_unique')) {
       throw new EmailUnavailableError('The address is not available.');
     }
     throw error;
@@ -225,19 +292,85 @@ export function createInvitedOwner(
 }
 
 /**
+ * Invites someone to the organisation of the scope its caller invites under, in the caller's
+ * organisation context, and answers the account's id, the link's token and the recipient; for a
+ * client also the `NewClient` that the client's first team membership takes. A withdrawn
+ * practitioner of the organisation with the address, invited again as a practitioner, is
+ * reopened: invited, with the new name, role label and language, and a new link, its earlier
+ * links ended. For any other address an account has — here or in another organisation — the
+ * insert is refused by the address's unique index, so both are `email_unavailable` alike, the
+ * transaction ended by the refused statement in either case. A client is never reopened. A
+ * practitioner is invited under the owner's change scope and a client under a practitioner's
+ * scope. A host context, under which the scope alone would name the organisation, and a value
+ * that is not the real scope its role is invited under are refused before any statement.
+ */
+export function inviteAccount(
+  ctx: OrganisationContext,
+  organisation: PractitionerScope,
+  input: Extract<InvitedAccountInput, { role: 'client' }>,
+  clock: Clock,
+): Promise<InvitedAccount & { readonly newClient: NewClient }>;
+export function inviteAccount(
+  ctx: OrganisationContext,
+  organisation: OwnerChangeScope,
+  input: InvitedOwnerInput,
+  clock: Clock,
+): Promise<InvitedAccount>;
+export async function inviteAccount(
+  ctx: OrganisationContext,
+  organisation: InvitingScope,
+  input: InvitedAccountInput,
+  clock: Clock,
+): Promise<InvitedAccount | (InvitedAccount & { readonly newClient: NewClient })> {
+  if (isHostContext(ctx)) {
+    throw new Error('An invitation is made only under an organisation context.');
+  }
+  if (
+    input.role === 'practitioner'
+      ? !isOwnerChangeScope(organisation)
+      : !isPractitionerScope(organisation)
+  ) {
+    throw new Error('Not the scope this invitation is made under.');
+  }
+  const organisationId = organisationIdOf(organisation.organisation);
+  const email = storedAddress(input.email);
+  checkName(input.name);
+  const recipient = { email, name: input.name, language: input.language };
+  if (input.role === 'practitioner') {
+    const reopened = await reopenPractitioner(ctx, email, input);
+    if (reopened !== null) {
+      await endOpenInvitations(ctx, reopened, clock.now());
+      const token = await newInvitation(ctx, organisationId, reopened, clock);
+      return { accountId: reopened, token, recipient };
+    }
+  }
+  const { accountId, token } = await createInvited(ctx, organisation, input, false, clock);
+  if (input.role === 'client') {
+    return {
+      accountId,
+      token,
+      recipient,
+      newClient: makeNewClient(ctx.tx, accountId, organisationId),
+    };
+  }
+  return { accountId, token, recipient };
+}
+
+/**
  * Ends the open links of an invited account, expired ones too, changes its address when a
  * corrected one is given, and makes a new link in the account's own organisation, valid for 7
- * days; returns its token. An account the context cannot read is `not_found`, one that is no
- * longer invited a conflict, and a corrected address another account has `email_unavailable`.
- * Under a host context every organisation's account can be read: the command that calls this
- * finds the account itself, in the same transaction, and never takes its id from outside.
+ * days; returns its token and the recipient, at the address as now stored. An account the context
+ * cannot read is `not_found`, one that is no longer invited a conflict, and a corrected address
+ * another account has — here or in another organisation — `email_unavailable`. Under a host
+ * context every organisation's account can be read: the command that calls this finds the
+ * account itself, in the same transaction, and never takes its id from outside.
  */
 export async function issueNewInvitation(
   ctx: OrganisationContext | HostContext,
   accountId: string,
   { correctedEmail }: { readonly correctedEmail?: string },
   clock: Clock,
-): Promise<{ token: string }> {
+): Promise<NewInvitation> {
   const email = correctedEmail === undefined ? undefined : storedAddress(correctedEmail);
   const account = await lockAccount(ctx, accountId);
   if (account === null) {
@@ -250,7 +383,11 @@ export async function issueNewInvitation(
   if (email !== undefined) {
     await addressMayBeTaken(setAccountEmail(ctx, accountId, email));
   }
-  return { token: await newInvitation(ctx, account.organisationId, accountId, clock) };
+  const recipient = await recipientOf(ctx, accountId);
+  if (recipient === null) {
+    throw new Error('The locked account could not be read.');
+  }
+  return { token: await newInvitation(ctx, account.organisationId, accountId, clock), recipient };
 }
 
 /**

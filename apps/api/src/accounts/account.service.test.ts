@@ -9,18 +9,22 @@ describe('currentAccount', () => {
     ['a practitioner', { role: 'practitioner', isOwner: false, language: 'en' }],
     ['the owner', { role: 'practitioner', isOwner: true, language: 'nl' }],
   ] as const)(
-    "answers %s's name, role, owner mark and language, and nothing else",
+    "answers %s's id, name, role, owner mark and language, and nothing else",
     (_who, fields) => {
       const account = { id: '6f1c2f0e-58a5-4a6e-9c53-0f6f8f1d2a10', name: 'Kim Proef', ...fields };
 
       const answer = currentAccount(account);
 
-      expect(answer).toEqual({ name: 'Kim Proef', ...fields });
+      expect(answer).toEqual({
+        id: '6f1c2f0e-58a5-4a6e-9c53-0f6f8f1d2a10',
+        name: 'Kim Proef',
+        ...fields,
+      });
       expect(meResponseSchema.parse(answer)).toEqual(answer);
     },
   );
 
-  it('copies no field beyond the four, whatever else the account it is handed carries', () => {
+  it('copies no field beyond the five, whatever else the account it is handed carries', () => {
     const account = {
       id: '6f1c2f0e-58a5-4a6e-9c53-0f6f8f1d2a10',
       name: 'Kim Proef',
@@ -31,6 +35,7 @@ describe('currentAccount', () => {
     };
 
     expect(Object.keys(currentAccount(account)).sort()).toEqual([
+      'id',
       'isOwner',
       'language',
       'name',

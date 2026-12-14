@@ -7,12 +7,14 @@ import { hash } from '../src/accounts/passwords.ts';
 import { encryptSecret } from '../src/accounts/second-step-secret.ts';
 import {
   accounts,
+  auditLog,
   invitations,
   organisations,
   passwordResets,
   recoveryCodes,
   secondStepLinks,
   sessions,
+  teamMemberships,
 } from '../src/db/schema.ts';
 import { workerOwnerPool } from './databases.ts';
 import { LOCAL_SECOND_STEP_KEY, LOCAL_SECOND_STEP_KEY_ID } from './local-settings.ts';
@@ -24,6 +26,8 @@ export type PasswordReset = typeof passwordResets.$inferSelect;
 export type SecondStepLink = typeof secondStepLinks.$inferSelect;
 export type Session = typeof sessions.$inferSelect;
 export type RecoveryCode = typeof recoveryCodes.$inferSelect;
+export type TeamMembership = typeof teamMemberships.$inferSelect;
+export type AuditEntry = typeof auditLog.$inferSelect;
 
 /** The owner pool every factory inserts through. */
 function factoryPool(): Pool {
@@ -204,4 +208,61 @@ export async function makeRecoveryCode(
     })
     .returning();
   return { ...inserted(rows, 'recovery code'), code };
+}
+
+type MembershipOptions = {
+  /** A fixed time early in 2026 unless given. */
+  startedAt?: Date;
+  /** Open unless given; an ended membership is ended by `endedBy`, the practitioner by default. */
+  endedAt?: Date | null;
+  /** The practitioner unless given. */
+  addedBy?: { readonly id: string };
+  endedBy?: { readonly id: string };
+};
+
+const membershipStart = new Date('2026-01-01T09:00:00.000Z');
+
+/** Inserts `practitioner`'s membership of `client`'s treatment team, open unless told otherwise. */
+export async function makeMembership(
+  client: Owner,
+  practitioner: { readonly id: string },
+  { startedAt = membershipStart, endedAt = null, addedBy, endedBy }: MembershipOptions = {},
+): Promise<TeamMembership> {
+  const rows = await factoryDb()
+    .insert(teamMemberships)
+    .values({
+      organisationId: client.organisationId,
+      clientAccountId: client.id,
+      practitionerAccountId: practitioner.id,
+      startedAt,
+      addedBy: (addedBy ?? practitioner).id,
+      endedAt,
+      endedBy: endedAt === null ? null : (endedBy ?? practitioner).id,
+    })
+    .returning();
+  return inserted(rows, 'team membership');
+}
+
+type AuditEntryOptions = Partial<
+  Pick<typeof auditLog.$inferInsert, 'action' | 'clientAccountId' | 'subjectAccountId'>
+> & {
+  /** When the entry was written; a factory reads no clock. */
+  createdAt: Date;
+};
+
+/** Inserts an audit-log entry of `actor`'s organisation, `team_member_added` unless told otherwise. */
+export async function makeAuditEntry(
+  actor: Owner,
+  { action = 'team_member_added', ...fields }: AuditEntryOptions,
+): Promise<AuditEntry> {
+  const rows = await factoryDb()
+    .insert(auditLog)
+    .values({
+      organisationId: actor.organisationId,
+      actorAccountId: actor.id,
+      action,
+      ...fields,
+    })
+    .returning();
+  return inserted(rows, 'audit-log entry');
 }
