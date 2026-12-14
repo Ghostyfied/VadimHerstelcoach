@@ -177,19 +177,20 @@ is as that read left it (`decisions.md`, entries [2026-12-13][j] and
 
 ## Task 6: Invitations — inviting, reopening, resending
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
 **Class:** C3 +security
 **Reviewers (declared):** tqg, pg, sc, sr
+**Cost:** class=C3+security · reviewers=tqg,pg,sc,sr · promotions=0 · waivers=0 · dispatches=11 · runtime=41m
 **Files affected:**
 - `apps/api/src/accounts/invitations.service.ts` and its test (modified: `inviteAccount`, `NewClient`; `issueNewInvitation` returns `{ token, recipient }` — its `ConflictError`, `EmailUnavailableError` and `NotFoundError` are built already)
-- `apps/api/src/accounts/accounts.data.ts` and its test (modified: `accountByEmail`, `reopenPractitioner`)
+- `apps/api/src/accounts/accounts.data.ts` and its test (modified: `reopenPractitioner`, by address in one statement — the read `accountByEmail` first planned is not built — and `recipientOf`)
 - `apps/api/src/accounts/host.service.ts` and its test (modified: reads the new return of `issueNewInvitation`)
 - `apps/api/test-support/source-rules.ts`, `apps/api/src/source-rules.test.ts` (modified)
 
 **Acceptance criteria:**
-- `inviteAccount` takes an organisation context only, never the host context, and the organisation the way the built `createInvitedAccount` does — a source, which is the scope its caller invites under — creates an `invited` account with its first link for a new address, and returns the account id, the token and the recipient; for a client it also returns a `NewClient` holding the new client's id and the organisation's id, made only in `invitations.service.ts` (the source rules fail on a cast to it or on making it elsewhere).
+- `inviteAccount` takes an organisation context only, never the host context, and the scope its caller invites under — a real `OwnerChangeScope` for a practitioner, a real `PractitionerScope` for a client, anything else refused before any statement — and creates an `invited` account with its first link for a new address, and returns the account id, the token and the recipient; for a client it also returns a `NewClient` holding the new client's id and the organisation's id, made only in `invitations.service.ts` (the source rules fail on a cast to it or on making it elsewhere).
 - `NewClient` has a check of its own, as the scope classes have, for the data function that takes one (`design.md`, Access, "A data function checks what it is handed").
-- Inviting the address of a `withdrawn` practitioner of the caller's organisation, as a practitioner, reopens it: `invited`, with the new name, role label and language, a new link, the earlier links ended. Any other existing address — in the caller's organisation or another, a client's or an active practitioner's — throws `EmailUnavailableError`, and the two cases' answers cannot be told apart. A client is never reopened.
+- Inviting the address of a `withdrawn` practitioner of the caller's organisation, as a practitioner, reopens it: `invited`, with the new name, role label and language, a new link, the earlier links ended. Any other existing address — in the caller's organisation or another, a client's or an active practitioner's — throws `EmailUnavailableError`, and the two cases' answers cannot be told apart — after either, the transaction is failed. A withdrawn practitioner's row that holds the owner mark, a password or a second-step secret is not reopened. A client is never reopened.
 - `issueNewInvitation` returns the new token and the recipient (after any correction), and — both as the `sign-in` phase built them — on an account that is not `invited` throws `ConflictError` and changes nothing; a corrected address that has an account, in the caller's organisation or another, throws `EmailUnavailableError` and changes nothing, the two cases alike. The owner-recovery command still works as the `sign-in` phase's tests say.
 
 **Test plan:**
@@ -238,7 +239,7 @@ is as that read left it (`decisions.md`, entries [2026-12-13][j] and
 - The client list holds exactly the clients on whose team the caller is an active member — for a practitioner and for the owner — each with only `id`, `name` and `state`. The summary holds only `name`, `state` and `team`, each team entry only `id` (the practitioner's account id), `name`, `roleLabel` and `active`, the same for a member and for the client; a practitioner whose membership has ended, the owner not on the team and a practitioner of another organisation are answered `not_found`.
 - A member resends and corrects an `invited` client's invitation, the earlier link ended, `emailSent` in the answer; on a client who is not `invited` it is `conflict`; a corrected address that has an account, in either organisation, is `email_unavailable` with nothing changed, the two answers alike; nobody else may.
 - `GET /active-practitioners` holds id, name and role label of the organisation's `active` practitioners only.
-- `addFirstMember` and `clientSummaryFields` each refuse, with a plain error and before any query, a value that is not the real `NewClient`, `PractitionerScope` or `ClientScope` they take — a copy or a cast included.
+- `addFirstMember` and `clientSummaryFields` each refuse, with a plain error and before any query, a value that is not the real `NewClient`, `PractitionerScope` or `ClientScope` they take — a copy or a cast included, and a `NewClient` kept from another transaction (`isNewClient(value, ctx)`). The first member is the practitioner of the `PractitionerScope`, never read from the `NewClient`.
 - With two organisations, `team-members.data` and the reads used here neither read nor change the second organisation's rows.
 
 **Test plan:**
