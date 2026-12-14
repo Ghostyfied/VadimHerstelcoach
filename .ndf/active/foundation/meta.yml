@@ -21,7 +21,7 @@ phases:
     title: "People and teams: practitioners, clients, treatment teams, the owner's team overview"
     owner: ghosty
     branch: feature/foundation/phase-people-and-teams
-    status: in-progress
+    status: shipped
     depends_on: [skeleton, sign-in]
   - slug: hosting
     title: "Hosting: containers, proxy, backup and restore, hosting guide, the container check"

@@ -295,7 +295,7 @@ The project holds no code yet, so this stage writes the system map itself.
 - `architecture/access.md` (new) — the authorisation module: the actor, the scopes, session kinds, the owner-only paths, the "not found" rule.
 - `architecture/accounts.md` (new) — account states, the session model, the second step, the token rules.
 
-The close writes the three pages from the shipped code; a part with less to say stays in its map entry.
+The close writes the three pages from the shipped code; a part with less to say stays in its map entry. The `people-and-teams` phase added a fourth, `architecture/people.md` (declared in that phase's `design.md`).
 
 ### Components and interfaces
 <!-- The interface contract here is also carried under "## Module decomposition → Module contracts" above; a signature/contract change must update BOTH sections. -->

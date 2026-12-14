@@ -1,5 +1,18 @@
 <!-- Append new entries at top. Newest first. -->
 
+## [2026-12-14][n] — The close of the `people-and-teams` phase: merged into the integration branch as one commit, the system description, and two leftovers [affects: phase-people-and-teams, phase-hosting]
+
+**Author:** /implement (ghosty session)
+**Decision.** Made with no choice put to the owner, under their instruction of 2026-12-14 (`phase-people-and-teams/decided-without-owner.md`, entry 12).
+(1) The `people-and-teams` phase reaches `feature/foundation/integration` as a single squash commit (option A of three; the others were a fast-forward and a merge commit). Its step-by-step commits stay on `feature/foundation/phase-people-and-teams`, which is kept until the feature closes.
+(2) The system description is brought to the phase as built: the map, the pages on access, accounts and data isolation, and a new page `architecture/people.md`; the audit module has a map entry and no page. The check against the code ran its three rounds; what the last round found is corrected from the code and listed in `open-questions.md`, "Description statements corrected on the last check, not re-checked", tagged for this phase. The entry of that title from the `sign-in` close is settled by this check and moved to `open-questions-resolved.md`.
+(3) The open entry "What the plans of `sign-in` and `people-and-teams` do not yet account for in the built skeleton" stays open, with a line that this phase's part is read and done: one bullet of it still speaks to `hosting`.
+(4) The parked note on hardening the audit-log table is cut down to what is left: a check on `action`, for the feature that adds actions, and a role-carrying reference for the client column, for when the table gets a second writer. The grant without `created_at` is dropped: the column has no default, so every insert gives it.
+**Rationale.** (1) The owner chose a squash for `skeleton` and for `sign-in` (entries [2026-12-10][n] and [2026-12-13][i]); the code on the integration branch is the same with each option, and the integration branch stood at the commit this phase was cut from. (3) Moving the entry to the resolved file would take a bullet the next phase must read out of the open list. (4) security-reviewer's reading at Task 10 (entry [2026-12-14][h], Impact).
+**Alternatives considered.** (1) A fast-forward, which would put the phase's commits on the integration branch one by one; a merge commit over them. (3) Moving the entry and copying the `hosting` bullet into an entry of its own.
+**Impact.** `meta.yml` (the phase reads shipped); the tag `feature-foundation-phase-people-and-teams-complete` on the squash commit. The owner pushes the phase branch, the integration branch and the tag (entry [2026-12-12][b]). `.ndf/project/architecture.md` and `.ndf/project/architecture/`; `open-questions.md`, `open-questions-resolved.md`; `cross-phase.md` (Description: four pages).
+**Open questions created.** `open-questions.md`, "Description statements corrected on the last check, not re-checked" [affects: phase-people-and-teams].
+
 ## [2026-12-14][m] — Task 15 of people-and-teams: the team overview screen as built, the mark, and the pieces it shares with the team panel [affects: phase-people-and-teams]
 
 **Author:** task-implementer (ghosty session)

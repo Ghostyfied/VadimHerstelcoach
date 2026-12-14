@@ -325,7 +325,35 @@ about how the page looks open. How the owner's own page looks is the owner's.
 in `apps/web/src/styles/tokens.css` plus its line in the tokens test; the words are under
 `teamOverview.*` in the translation files. Formal record: `decisions.md`, entry [2026-12-14][m].
 
+### 12. The phase's close — how it reaches the integration branch, and two leftovers (2026-12-14)
+
+**Where the workflow would have stopped.** At a phase's close the workflow asks the owner how the
+phase branch is merged into `feature/foundation/integration`: one squashed commit, a fast-forward
+of all its commits, or a merge commit.
+
+**Chosen.**
+1. *Squash* — one commit on the integration branch, as you chose for `skeleton` and for `sign-in`.
+   The phase's single commits stay on the phase branch
+   `feature/foundation/phase-people-and-teams`, which is kept. Nothing was pushed: the squash
+   commit and the tag `feature-foundation-phase-people-and-teams-complete` exist locally only,
+   and the three push commands are in the closing message of the session.
+2. *The long open entry on what the earlier plans had not accounted for* (`open-questions.md`,
+   "What the plans of `sign-in` and `people-and-teams` do not yet account for in the built
+   skeleton") stays open, with a line added that this phase's part is read and done. It is not
+   moved to the resolved file because one of its bullets still speaks to `hosting` (the README).
+3. *The parked note on hardening the audit-log table* is cut down to what is left: a check on the
+   `action` column belongs to the feature that adds a second kind of action, and a stricter
+   reference for the client column is worth doing when a second piece of code writes to the
+   table. The third idea, forbidding the app to set the time itself, is dropped: the column has
+   no default, so every insert must give the time anyway. Nothing was built for any of the three.
+
+**To change it later.** 1: before you push, the squash can be redone as another kind of merge — the
+phase branch holds everything; after the push it is history. 2 and 3: wording in
+`.ndf/active/foundation/open-questions.md` only. Formal record: `decisions.md`, entry [2026-12-14][n].
+
 ### Smaller choices in Tasks 13 and 15's plan (2026-12-14)
+
+Written while those two tasks were still to be built; both are built now, as described here.
 
 Two criteria were added to tasks not yet built, following from entries 2 and 4 above and the
 reviewers' reading of them, not from a new decision: when a team change is answered "not found"

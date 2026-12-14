@@ -1,5 +1,12 @@
 <!-- Open questions that a decision resolved, moved here from open-questions.md. Newest first. -->
 
+## [OPEN] Description statements corrected on the last check, not re-checked [affects: phase-sign-in]
+
+**Author:** /implement (ghosty session)
+At the close of the `sign-in` phase, 2026-12-13, the third and last round of the check of the system description against the code found one statement that could be read wrongly; it was corrected from the code and no round was left to check the correction. A later close whose check covers `architecture/accounts.md` settles this entry.
+- `.ndf/project/architecture/accounts.md`, "The password slots": the page said "Who may name them is source rule 12" after a sentence about `checkWithinSlot` and `withSlot`. It now says that source rule 12 covers who may name `checkWithinSlot`, `passwordSlots` and the hashing library, and that no rule says who may name `withSlot` (`apps/api/test-support/source-rules.ts`: `mayNameCheckWithinSlot`, `mayReachPasswordHashing`).
+**Resolved by:** the check of the system description at the close of the `people-and-teams` phase, 2026-12-14, which covered `architecture/accounts.md` whole — the sentence holds as written: source rule 12 covers who may name `checkWithinSlot`, `passwordSlots` and the hashing library, and no rule names `withSlot` (`apps/api/test-support/source-rules.ts`: `mayNameCheckWithinSlot`, `mayReachPasswordHashing`)
+
 ## [OPEN] Nothing stops a module outside `db` from making a database pool of its own [affects: phase-sign-in, phase-people-and-teams]
 
 **Author:** /implement (ghosty session)
