@@ -84,17 +84,20 @@ export async function appWithRecordingMailer(
     deps,
     outbox,
     sent,
-    /** A request to the app; a body that is a text is sent as it is, any other as JSON. */
-    call: (method: 'GET' | 'POST', path: string, cookie?: string, body: unknown = {}) =>
+    /**
+     * A request to the app. A POST carries a body: one that is a text is sent as it is, any other as
+     * JSON. A GET and a DELETE carry none.
+     */
+    call: (method: 'GET' | 'POST' | 'DELETE', path: string, cookie?: string, body: unknown = {}) =>
       app.request(path, {
         method,
         headers: {
           ...(method === 'GET' ? {} : fromOwnApp),
           ...(cookie === undefined ? {} : { Cookie: cookie }),
         },
-        ...(method === 'GET'
-          ? {}
-          : { body: typeof body === 'string' ? body : JSON.stringify(body) }),
+        ...(method === 'POST'
+          ? { body: typeof body === 'string' ? body : JSON.stringify(body) }
+          : {}),
       }),
   };
 }

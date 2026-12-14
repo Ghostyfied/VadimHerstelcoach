@@ -6,6 +6,7 @@ import {
   type ClientSummaryResponse,
   clientCreateRequestSchema,
   invitationResendRequestSchema,
+  teamMemberAddRequestSchema,
 } from '@herstelcoach/shared';
 import type { Context } from 'hono';
 import type { z } from 'zod';
@@ -14,6 +15,7 @@ import { sendInvitationEmail } from '../accounts/invitation-email.ts';
 import { requestBody } from '../http/request-body.ts';
 import { defineRoutes } from '../http/routes.ts';
 import { activePractitioners, create, list, resendInvitation, summary } from './clients.service.ts';
+import { addMember, removeMember } from './teams.service.ts';
 
 /**
  * The request's body parsed with `schema`, read before the transaction opens and handed over once
@@ -46,6 +48,12 @@ async function bodyOf<Schema extends z.ZodType>(
  * `POST /clients/:clientId/invitation`: for a member, a new link to an invited client, at a
  * corrected address when one is given; whether the email was sent. A client who is not invited is a
  * conflict.
+ * `POST /clients/:clientId/team-members`: for a member, an active practitioner of the organisation
+ * added to the client's team; 204. A practitioner who is not active, or already a member, is a
+ * conflict.
+ * `DELETE /clients/:clientId/team-members/:practitionerId`: for a member, the practitioner's
+ * membership of the team ended, the member's own included; 204. The removal that would leave the
+ * team no active member is a conflict.
  * `GET /active-practitioners`: the organisation's active practitioners, with id, name and role
  * label.
  * A client is not allowed the routes about no one client; anyone who may not reach a client is
@@ -113,6 +121,29 @@ export const clientsRoutes = defineRoutes()
     };
     return c.json(body);
   })
+  .full('POST', '/clients/:clientId/team-members', async (c, { db, clock }, actor) => {
+    const input = await bodyOf(c, teamMemberAddRequestSchema);
+    await db.inOrganisation(actor, async (ctx) => {
+      const scope = await authorise.clientAsPractitioner(ctx, actor, c.req.param('clientId') ?? '');
+      await addMember(ctx, scope, input().practitionerId, clock);
+    });
+    return c.body(null, 204);
+  })
+  .full(
+    'DELETE',
+    '/clients/:clientId/team-members/:practitionerId',
+    async (c, { db, clock }, actor) => {
+      await db.inOrganisation(actor, async (ctx) => {
+        const scope = await authorise.clientAsPractitioner(
+          ctx,
+          actor,
+          c.req.param('clientId') ?? '',
+        );
+        await removeMember(ctx, scope, c.req.param('practitionerId') ?? '', clock);
+      });
+      return c.body(null, 204);
+    },
+  )
   .full('GET', '/active-practitioners', async (c, { db }, actor) => {
     const practitioners = await db.inOrganisation(actor, async (ctx) =>
       activePractitioners(ctx, authorise.practitioner(actor)),

@@ -6,12 +6,14 @@ import {
   clientListResponseSchema,
   clientSummaryResponseSchema,
 } from '@herstelcoach/shared';
+import type { PoolClient } from 'pg';
 import { describe, expect, it } from 'vitest';
 import { type TestClock, testClock } from '../../test-support/clock.ts';
 import {
   failingLastDatabase,
   ownerRow,
   ownerRows,
+  untilALockIsAwaited,
   whileAccountRowIsHeld,
   workerDatabase,
   workerOwnerPool,
@@ -31,7 +33,7 @@ import {
   stateOf,
   tokenOf,
 } from '../../test-support/route-tests.ts';
-import { signInAs } from '../../test-support/sign-in.ts';
+import { type SignedIn, signInAs } from '../../test-support/sign-in.ts';
 import { tokenHash } from '../access/tokens.ts';
 import type { Database } from '../db/database.ts';
 
@@ -1028,5 +1030,802 @@ describe('GET /api/active-practitioners', () => {
     expect(activePractitionerListResponseSchema.parse(await response.json())).toEqual({
       practitioners: [{ id: w.elsewhere.account.id, name: 'Els Elders', roleLabel: 'physio' }],
     });
+  });
+});
+
+const teamMembersOf = (clientId: string): string => `/api/clients/${clientId}/team-members`;
+const teamMemberOf = (clientId: string, practitionerId: string): string =>
+  `/api/clients/${clientId}/team-members/${practitionerId}`;
+const minute = 60_000;
+
+/** Robin's team gains a second active member, Cor, signed in. */
+const colleagueIn = (w: World, clock: TestClock) =>
+  signInAs(w.first, 'practitioner', {
+    clock,
+    memberOf: w.self.account,
+    account: { name: 'Cor Collega' },
+  });
+
+/** That the response is the empty 204 of a team change: no body, so no membership's id. */
+async function expectChanged(response: Response): Promise<void> {
+  expect(response.status).toBe(204);
+  expect(await response.text()).toBe('');
+}
+
+/** The one of `answers` with `status`. */
+function answerWith(answers: readonly Response[], status: number): Response {
+  const found = answers.find((answer) => answer.status === status);
+  if (found === undefined) {
+    throw new Error(`No answer has the status ${status}.`);
+  }
+  return found;
+}
+
+/** The rows of Robin's team in the first organisation, as the owner role sees them. */
+const robinsTeam = async (w: World) =>
+  rowsOfAccount('team_memberships', w.first, w.self.account.id);
+
+/** The open memberships of Robin's team, as practitioner ids, sorted. */
+async function openMembersOfRobin(w: World): Promise<string[]> {
+  return (await robinsTeam(w))
+    .filter((row) => row.ended_at === null)
+    .map((row) => String(row.practitioner_account_id))
+    .sort();
+}
+
+/**
+ * Begins a transaction of the owner role, makes `change` in it, sends the request and waits until
+ * the request waits for a lock; then runs `then` in the holding transaction and answers the
+ * response. The holding transaction is rolled back unless `then` committed it.
+ */
+async function whileAChangeIsUncommitted(
+  change: readonly [string, readonly unknown[]],
+  send: () => Promise<Response>,
+  then: (holder: PoolClient) => Promise<unknown>,
+): Promise<Response> {
+  const holder = await workerOwnerPool().connect();
+  let settled = false;
+  try {
+    await holder.query('begin');
+    await holder.query(change[0], [...change[1]]);
+    const sending = send().finally(() => {
+      settled = true;
+    });
+    // A send that fails is reported where it is awaited below, not as an unhandled rejection.
+    sending.catch(() => {});
+    await untilALockIsAwaited(() => settled);
+    await then(holder);
+    return await sending;
+  } finally {
+    await holder.query('rollback');
+    holder.release();
+  }
+}
+
+describe('the team-member routes, for the callers of kind B', () => {
+  /** Each route, with what a member sends it. */
+  const requestOf = (method: 'POST' | 'DELETE', w: World) =>
+    method === 'POST'
+      ? ([teamMembersOf(w.self.account.id), { practitionerId: w.outsider.account.id }] as const)
+      : ([teamMemberOf(w.self.account.id, w.member.account.id), undefined] as const);
+
+  it.each(
+    kindBRefused.flatMap(([who, status, code, cookieOf]) =>
+      (['POST', 'DELETE'] as const).map((method) => ({ method, who, status, code, cookieOf })),
+    ),
+  )(
+    'answers $method for $who with $status $code, changing nothing',
+    async ({ method, status, code, cookieOf }) => {
+      const clock = testClock(moment);
+      const w = await practice(clock);
+      const colleague = await colleagueIn(w, clock);
+      const routes = await setUp(clock);
+      const before = await bothOf(w.first, w.second);
+      const [path, body] = requestOf(method, w);
+
+      const response = await routes.call(method, path, cookieOf(w), body);
+
+      await expectRefused(response, status, code);
+      expect(await bothOf(w.first, w.second)).toEqual(before);
+      // The route is there: a member is served by it.
+      await expectChanged(await routes.call(method, path, colleague.cookie, body));
+    },
+  );
+
+  it.each([
+    ['POST', (w: World) => teamMembersOf(w.self.account.id)],
+    ['DELETE', (w: World) => teamMemberOf(w.self.account.id, w.member.account.id)],
+  ] as const)(
+    'answers %s not_allowed to the client about their own team, and not_found to them for a text that is no id, changing nothing',
+    async (method, pathOf) => {
+      const clock = testClock(moment);
+      const w = await practice(clock);
+      const routes = await setUp(clock);
+      const before = await bothOf(w.first, w.second);
+      const body = { practitionerId: w.outsider.account.id };
+
+      await expectRefused(
+        await routes.call(method, pathOf(w), w.self.cookie, body),
+        403,
+        'not_allowed',
+      );
+      await expectRefused(
+        await routes.call(
+          method,
+          method === 'POST' ? teamMembersOf('abc') : teamMemberOf('abc', w.member.account.id),
+          w.self.cookie,
+          body,
+        ),
+        404,
+        'not_found',
+      );
+      expect(await bothOf(w.first, w.second)).toEqual(before);
+    },
+  );
+
+  it.each([
+    ['abc, a text that is not an id', () => 'abc'],
+    ["the client's id in upper case", (w: World) => w.self.account.id.toUpperCase()],
+    ['an unknown id', () => randomUUID()],
+    ["another organisation's client", (w: World) => w.elsewhereClient.id],
+  ])(
+    'answers not_found to a member for %s in the path, adding and removing, changing nothing',
+    async (_what, idOf) => {
+      const clock = testClock(moment);
+      const w = await practice(clock);
+      await colleagueIn(w, clock);
+      const routes = await setUp(clock);
+      const before = await bothOf(w.first, w.second);
+
+      await expectRefused(
+        await routes.call('POST', teamMembersOf(idOf(w)), w.member.cookie, {
+          practitionerId: w.outsider.account.id,
+        }),
+        404,
+        'not_found',
+      );
+      await expectRefused(
+        await routes.call('DELETE', teamMemberOf(idOf(w), w.member.account.id), w.member.cookie),
+        404,
+        'not_found',
+      );
+      expect(await bothOf(w.first, w.second)).toEqual(before);
+      // The routes are there: the member is served by them on Robin.
+      await expectChanged(
+        await routes.call('POST', teamMembersOf(w.self.account.id), w.member.cookie, {
+          practitionerId: w.outsider.account.id,
+        }),
+      );
+      await expectChanged(
+        await routes.call(
+          'DELETE',
+          teamMemberOf(w.self.account.id, w.outsider.account.id),
+          w.member.cookie,
+        ),
+      );
+    },
+  );
+
+  it('writes no name to the application log, adding or removing', async () => {
+    const clock = testClock(moment);
+    const w = await practice(clock);
+    const routes = await setUp(clock);
+
+    await expectChanged(
+      await routes.call('POST', teamMembersOf(w.self.account.id), w.member.cookie, {
+        practitionerId: w.outsider.account.id,
+      }),
+    );
+    await expectChanged(
+      await routes.call(
+        'DELETE',
+        teamMemberOf(w.self.account.id, w.outsider.account.id),
+        w.member.cookie,
+      ),
+    );
+
+    const logged = JSON.stringify(routes.capture.entries);
+    expect(routes.capture.entries).not.toEqual([]);
+    for (const name of ['Robin Cliënt', 'Bo Lid', 'Olle Buiten']) {
+      expect(logged).not.toContain(name);
+    }
+  });
+});
+
+describe('POST /api/clients/:clientId/team-members', () => {
+  it('adds an active practitioner of the organisation to the team, started now and added by the member, answers 204 with no body, and changes nothing else; the practitioner then reaches the client', async () => {
+    const clock = testClock(moment);
+    const w = await practice(clock);
+    const routes = await setUp(clock);
+    const team = await robinsTeam(w);
+    const beforeSecond = await stateOf(w.second);
+    const { team_memberships: _memberships, ...rest } = await stateOf(w.first);
+
+    await expectChanged(
+      await routes.call('POST', teamMembersOf(w.self.account.id), w.member.cookie, {
+        practitionerId: w.outsider.account.id,
+      }),
+    );
+
+    const after = await robinsTeam(w);
+    expect(after.filter((row) => !team.some(({ id }) => id === row.id))).toEqual([
+      expect.objectContaining({
+        organisation_id: w.first.id,
+        practitioner_account_id: w.outsider.account.id,
+        started_at: moment,
+        added_by: w.member.account.id,
+        ended_at: null,
+        ended_by: null,
+      }),
+    ]);
+    expect(after.filter((row) => team.some(({ id }) => id === row.id))).toEqual(team);
+    const { team_memberships: _changed, ...restAfter } = await stateOf(w.first);
+    expect(restAfter).toEqual(rest);
+    expect(await stateOf(w.second)).toEqual(beforeSecond);
+    await expectServed(routes, 'GET', summaryOf(w.self.account.id), w.outsider.cookie);
+  });
+
+  it('adds again a practitioner whose membership has ended, keeping the ended row as it was', async () => {
+    const clock = testClock(moment);
+    const w = await practice(clock);
+    const ended = await makeMembership(w.self.account, w.outsider.account, { endedAt });
+    const routes = await setUp(clock);
+    const endedRow = await ownerRow('team_memberships', ended.id);
+
+    await expectChanged(
+      await routes.call('POST', teamMembersOf(w.self.account.id), w.member.cookie, {
+        practitionerId: w.outsider.account.id,
+      }),
+    );
+
+    expect(await ownerRow('team_memberships', ended.id)).toEqual(endedRow);
+    expect(
+      (await robinsTeam(w)).filter((row) => row.practitioner_account_id === w.outsider.account.id),
+    ).toEqual(
+      expect.arrayContaining([
+        endedRow,
+        expect.objectContaining({ ended_at: null, started_at: moment }),
+      ]),
+    );
+    expect(await openMembersOfRobin(w)).toEqual(
+      [w.member.account.id, w.outsider.account.id].sort(),
+    );
+  });
+
+  it.each([
+    ["another client's id", (w: World) => w.anotherClient.account.id],
+    ["the client's own id", (w: World) => w.self.account.id],
+    ['an unknown id', () => randomUUID()],
+    ["a practitioner of another organisation's id", (w: World) => w.elsewhere.account.id],
+    ['abc, a text that is not an id', () => 'abc'],
+    ["a practitioner's id in upper case", (w: World) => w.outsider.account.id.toUpperCase()],
+  ])(
+    'answers not_found for %s as the practitioner to add, changing nothing',
+    async (_what, idOf) => {
+      const clock = testClock(moment);
+      const w = await practice(clock);
+      const routes = await setUp(clock);
+      const before = await bothOf(w.first, w.second);
+
+      const response = await routes.call(
+        'POST',
+        teamMembersOf(w.self.account.id),
+        w.member.cookie,
+        {
+          practitionerId: idOf(w),
+        },
+      );
+
+      await expectRefused(response, 404, 'not_found');
+      expect(await bothOf(w.first, w.second)).toEqual(before);
+      await expectChanged(
+        await routes.call('POST', teamMembersOf(w.self.account.id), w.member.cookie, {
+          practitionerId: w.outsider.account.id,
+        }),
+      );
+    },
+  );
+
+  it.each(['invited', 'withdrawn', 'deactivated'] as const)(
+    'answers conflict for a practitioner who is %s, changing nothing',
+    async (state) => {
+      const clock = testClock(moment);
+      const w = await practice(clock);
+      const practitioner = await makeAccount(w.first, { role: 'practitioner', state });
+      const routes = await setUp(clock);
+      const before = await bothOf(w.first, w.second);
+
+      const response = await routes.call(
+        'POST',
+        teamMembersOf(w.self.account.id),
+        w.member.cookie,
+        {
+          practitionerId: practitioner.id,
+        },
+      );
+
+      await expectRefused(response, 409, 'conflict');
+      expect(await bothOf(w.first, w.second)).toEqual(before);
+    },
+  );
+
+  it.each([
+    ['the member themself', (w: World) => w.member.account.id, async () => {}],
+    [
+      'another active member',
+      (w: World) => w.outsider.account.id,
+      (w: World) => makeMembership(w.self.account, w.outsider.account),
+    ],
+    [
+      'a deactivated member, whose membership is open',
+      (w: World) => w.outsider.account.id,
+      async (w: World) => {
+        await makeMembership(w.self.account, w.outsider.account);
+        await workerOwnerPool().query("update accounts set state = 'deactivated' where id = $1", [
+          w.outsider.account.id,
+        ]);
+      },
+    ],
+  ] as const)(
+    'answers conflict for %s, already a member, changing nothing',
+    async (_what, idOf, arrange) => {
+      const clock = testClock(moment);
+      const w = await practice(clock);
+      await arrange(w);
+      const routes = await setUp(clock);
+      const before = await bothOf(w.first, w.second);
+
+      const response = await routes.call(
+        'POST',
+        teamMembersOf(w.self.account.id),
+        w.member.cookie,
+        {
+          practitionerId: idOf(w),
+        },
+      );
+
+      await expectRefused(response, 409, 'conflict');
+      expect(await bothOf(w.first, w.second)).toEqual(before);
+    },
+  );
+
+  it.each([
+    ['a body that is not JSON', 'not json'],
+    ['a field beyond the practitioner', { practitionerId: randomUUID(), isOwner: true }],
+    ['no practitioner', {}],
+    ['a practitioner that is not a text', { practitionerId: 42 }],
+  ])('answers invalid_input for %s from a member, changing nothing', async (_what, body) => {
+    const clock = testClock(moment);
+    const w = await practice(clock);
+    const routes = await setUp(clock);
+    const before = await bothOf(w.first, w.second);
+
+    const response = await routes.call(
+      'POST',
+      teamMembersOf(w.self.account.id),
+      w.member.cookie,
+      body,
+    );
+
+    await expectRefused(response, 400, 'invalid_input');
+    expect(await bothOf(w.first, w.second)).toEqual(before);
+  });
+
+  it('answers the access check before the body: not_found to a practitioner not on the team and not_allowed to the client, each sending a body that is not JSON', async () => {
+    const clock = testClock(moment);
+    const w = await practice(clock);
+    const routes = await setUp(clock);
+    const before = await bothOf(w.first, w.second);
+
+    await expectRefused(
+      await routes.call('POST', teamMembersOf(w.self.account.id), w.outsider.cookie, 'not json'),
+      404,
+      'not_found',
+    );
+    await expectRefused(
+      await routes.call('POST', teamMembersOf(w.self.account.id), w.self.cookie, 'not json'),
+      403,
+      'not_allowed',
+    );
+    expect(await bothOf(w.first, w.second)).toEqual(before);
+  });
+
+  it('answers conflict, from the unique index on open memberships, when the same open membership commits while the addition waits for it, writing nothing of its own', async () => {
+    const clock = testClock(moment);
+    const w = await practice(clock);
+    const routes = await setUp(clock);
+    // Moving the owner's open membership of Robin's team to Olle makes the same open membership
+    // as the addition's without locking Robin's account row, as an insert's reference check would:
+    // the addition gets past the client's lock and the team read, and meets it in the index.
+    const moved = await makeMembership(w.self.account, w.owner.account);
+    const team = await robinsTeam(w);
+
+    const response = await whileAChangeIsUncommitted(
+      [
+        'update team_memberships set practitioner_account_id = $1 where id = $2',
+        [w.outsider.account.id, moved.id],
+      ],
+      async () =>
+        routes.call('POST', teamMembersOf(w.self.account.id), w.member.cookie, {
+          practitionerId: w.outsider.account.id,
+        }),
+      (holder) => holder.query('commit'),
+    );
+
+    await expectRefused(response, 409, 'conflict');
+    expect(await robinsTeam(w)).toEqual(
+      team.map((row) =>
+        row.id === moved.id ? { ...row, practitioner_account_id: w.outsider.account.id } : row,
+      ),
+    );
+  });
+
+  it('answers a deadlock the database reports with the general error, never as a success, writing nothing', async () => {
+    const clock = testClock(moment);
+    const w = await practice(clock);
+    const routes = await setUp(clock);
+    const moved = await makeMembership(w.self.account, w.owner.account);
+    const before = await bothOf(w.first, w.second);
+
+    const response = await whileAChangeIsUncommitted(
+      [
+        'update team_memberships set practitioner_account_id = $1 where id = $2',
+        [w.outsider.account.id, moved.id],
+      ],
+      async () =>
+        routes.call('POST', teamMembersOf(w.self.account.id), w.member.cookie, {
+          practitionerId: w.outsider.account.id,
+        }),
+      // Waits for Robin's row, which the waiting addition holds: each now waits for the other.
+      (holder) =>
+        holder.query('select id from accounts where id = $1 for update', [w.self.account.id]),
+    );
+
+    await expectRefused(response, 500, 'unexpected');
+    expect(await bothOf(w.first, w.second)).toEqual(before);
+  });
+});
+
+describe('DELETE /api/clients/:clientId/team-members/:practitionerId', () => {
+  it("ends another member's membership, keeping its row with ended_at and ended_by set, answers 204 with no body, and changes nothing else; the removed practitioner is then not_found on the client", async () => {
+    const clock = testClock(moment);
+    const w = await practice(clock);
+    const colleague = await colleagueIn(w, clock);
+    const routes = await setUp(clock);
+    const team = await robinsTeam(w);
+    const beforeSecond = await stateOf(w.second);
+
+    await expectChanged(
+      await routes.call(
+        'DELETE',
+        teamMemberOf(w.self.account.id, colleague.account.id),
+        w.member.cookie,
+      ),
+    );
+
+    expect(await robinsTeam(w)).toEqual(
+      team.map((row) =>
+        row.practitioner_account_id === colleague.account.id
+          ? { ...row, ended_at: moment, ended_by: w.member.account.id }
+          : row,
+      ),
+    );
+    expect(await stateOf(w.second)).toEqual(beforeSecond);
+    await expectRefused(
+      await routes.call('GET', summaryOf(w.self.account.id), colleague.cookie),
+      404,
+      'not_found',
+    );
+    await expectServed(routes, 'GET', summaryOf(w.self.account.id), w.member.cookie);
+  });
+
+  it('lets a member remove themself while another member is active; they are then not_found on the client', async () => {
+    const clock = testClock(moment);
+    const w = await practice(clock);
+    const colleague = await colleagueIn(w, clock);
+    const routes = await setUp(clock);
+
+    await expectChanged(
+      await routes.call(
+        'DELETE',
+        teamMemberOf(w.self.account.id, w.member.account.id),
+        w.member.cookie,
+      ),
+    );
+
+    expect(await openMembersOfRobin(w)).toEqual([colleague.account.id]);
+    await expectRefused(
+      await routes.call('GET', summaryOf(w.self.account.id), w.member.cookie),
+      404,
+      'not_found',
+    );
+    await expectServed(routes, 'GET', summaryOf(w.self.account.id), colleague.cookie);
+  });
+
+  it('removes a deactivated member, the remover staying the active one', async () => {
+    const clock = testClock(moment);
+    const w = await practice(clock);
+    const deactivated = await makeAccount(w.first, { role: 'practitioner', state: 'deactivated' });
+    await makeMembership(w.self.account, deactivated);
+    const routes = await setUp(clock);
+
+    await expectChanged(
+      await routes.call('DELETE', teamMemberOf(w.self.account.id, deactivated.id), w.member.cookie),
+    );
+
+    expect(await openMembersOfRobin(w)).toEqual([w.member.account.id]);
+  });
+
+  it.each([
+    ['the only member', async () => {}],
+    [
+      "while the team's only other member is deactivated",
+      async (w: World) => {
+        const deactivated = await makeAccount(w.first, {
+          role: 'practitioner',
+          state: 'deactivated',
+        });
+        await makeMembership(w.self.account, deactivated);
+      },
+    ],
+  ])(
+    'answers conflict to a member removing themself as %s, the last active member, changing nothing',
+    async (_what, arrange) => {
+      const clock = testClock(moment);
+      const w = await practice(clock);
+      await arrange(w);
+      const routes = await setUp(clock);
+      const before = await bothOf(w.first, w.second);
+
+      const response = await routes.call(
+        'DELETE',
+        teamMemberOf(w.self.account.id, w.member.account.id),
+        w.member.cookie,
+      );
+
+      await expectRefused(response, 409, 'conflict');
+      expect(await bothOf(w.first, w.second)).toEqual(before);
+    },
+  );
+
+  it.each([
+    ['a practitioner who is not a member', (w: World) => w.outsider.account.id],
+    ['a practitioner whose membership has ended', (w: World) => w.owner.account.id],
+    ["a client's id", (w: World) => w.anotherClient.account.id],
+    ["the client's own id", (w: World) => w.self.account.id],
+    ['an unknown id', () => randomUUID()],
+    ["a practitioner of another organisation's id", (w: World) => w.elsewhere.account.id],
+    ['abc, a text that is not an id', () => 'abc'],
+    ["a member's id in upper case", (w: World) => w.member.account.id.toUpperCase()],
+  ])(
+    'answers not_found for %s as the practitioner to remove, changing nothing',
+    async (_what, idOf) => {
+      const clock = testClock(moment);
+      const w = await practice(clock);
+      const colleague = await colleagueIn(w, clock);
+      await makeMembership(w.self.account, w.owner.account, { endedAt });
+      const routes = await setUp(clock);
+      const before = await bothOf(w.first, w.second);
+
+      const response = await routes.call(
+        'DELETE',
+        teamMemberOf(w.self.account.id, idOf(w)),
+        w.member.cookie,
+      );
+
+      await expectRefused(response, 404, 'not_found');
+      expect(await bothOf(w.first, w.second)).toEqual(before);
+      await expectChanged(
+        await routes.call(
+          'DELETE',
+          teamMemberOf(w.self.account.id, colleague.account.id),
+          w.member.cookie,
+        ),
+      );
+    },
+  );
+});
+
+describe("a member's team change and the client's row lock", () => {
+  // A member's change, with Cor as the colleague: adding Olle, or removing Cor.
+  const changes = [
+    [
+      'adding',
+      (w: World, _colleague: SignedIn) =>
+        [
+          'POST',
+          teamMembersOf(w.self.account.id),
+          { practitionerId: w.outsider.account.id },
+        ] as const,
+    ],
+    [
+      'removing',
+      (w: World, colleague: SignedIn) =>
+        ['DELETE', teamMemberOf(w.self.account.id, colleague.account.id), undefined] as const,
+    ],
+  ] as const;
+
+  const secondLooks = [
+    [
+      'whose membership is ended',
+      (w: World) =>
+        [
+          'update team_memberships set ended_at = $1, ended_by = $2 where client_account_id = $3 and practitioner_account_id = $2',
+          [moment, w.member.account.id, w.self.account.id],
+        ] as const,
+    ],
+    [
+      'whose account is deactivated',
+      (w: World) =>
+        ["update accounts set state = 'deactivated' where id = $1", [w.member.account.id]] as const,
+    ],
+  ] as const;
+
+  it.each(
+    changes.flatMap(([change, requestOf]) =>
+      secondLooks.map(([what, changeOf]) => ({ change, requestOf, what, changeOf })),
+    ),
+  )(
+    "answers not_found to a member $what while their $change waits for the client's row, writing nothing",
+    async ({ requestOf, changeOf }) => {
+      const clock = testClock(moment);
+      const w = await practice(clock);
+      const colleague = await colleagueIn(w, clock);
+      const routes = await setUp(clock);
+      const [method, path, body] = requestOf(w, colleague);
+      const [statement, values] = changeOf(w);
+      const others = (await robinsTeam(w)).filter(
+        (row) => row.practitioner_account_id !== w.member.account.id,
+      );
+      const beforeSecond = await stateOf(w.second);
+
+      let changed = false;
+
+      const [{ response, waited }] = await whileAccountRowIsHeld(
+        w.self.account.id,
+        [
+          async () => {
+            const answer = await routes.call(method, path, w.member.cookie, body);
+            return { response: answer, waited: changed };
+          },
+        ],
+        async (holder) => {
+          await holder.query(statement, [...values]);
+          changed = true;
+        },
+      );
+
+      // The request waited for the client's row while the change was made.
+      expect(waited).toBe(true);
+      await expectRefused(response, 404, 'not_found');
+      expect(
+        (await robinsTeam(w)).filter((row) => row.practitioner_account_id !== w.member.account.id),
+      ).toEqual(others);
+      expect(await stateOf(w.second)).toEqual(beforeSecond);
+    },
+  );
+
+  it.each(changes)(
+    "stamps %s with the clock's time once the client's row is held, not when the request came in",
+    async (change, requestOf) => {
+      const clock = testClock(moment);
+      const w = await practice(clock);
+      const colleague = await colleagueIn(w, clock);
+      const routes = await setUp(clock);
+      const [method, path, body] = requestOf(w, colleague);
+
+      const [response] = await whileAccountRowIsHeld(
+        w.self.account.id,
+        [async () => routes.call(method, path, w.member.cookie, body)],
+        async () => clock.advance(minute),
+      );
+
+      await expectChanged(response);
+      const later = new Date(moment.getTime() + minute);
+      const changed = (await robinsTeam(w)).filter(
+        (row) =>
+          row.practitioner_account_id ===
+          (change === 'adding' ? w.outsider.account.id : colleague.account.id),
+      );
+      expect(changed).toEqual([
+        expect.objectContaining(change === 'adding' ? { started_at: later } : { ended_at: later }),
+      ]);
+    },
+  );
+
+  it('runs two members removing each other at the same moment one after the other: one is removed, the other request is not_found with nothing written by it, and one active member remains', async () => {
+    const clock = testClock(moment);
+    const w = await practice(clock);
+    const colleague = await colleagueIn(w, clock);
+    const routes = await setUp(clock);
+    const team = await robinsTeam(w);
+
+    const answers = await whileAccountRowIsHeld(w.self.account.id, [
+      async () =>
+        routes.call(
+          'DELETE',
+          teamMemberOf(w.self.account.id, colleague.account.id),
+          w.member.cookie,
+        ),
+      async () =>
+        routes.call(
+          'DELETE',
+          teamMemberOf(w.self.account.id, w.member.account.id),
+          colleague.cookie,
+        ),
+    ]);
+
+    expect(answers.map(({ status }) => status).sort()).toEqual([204, 404]);
+    const winner = answers[0]?.status === 204 ? w.member : colleague;
+    const loser = winner === w.member ? colleague : w.member;
+    await expectRefused(answerWith(answers, 404), 404, 'not_found');
+    expect(await robinsTeam(w)).toEqual(
+      team.map((row) =>
+        row.practitioner_account_id === loser.account.id
+          ? { ...row, ended_at: moment, ended_by: winner.account.id }
+          : row,
+      ),
+    );
+    expect(await openMembersOfRobin(w)).toEqual([winner.account.id]);
+  });
+
+  it('runs the two members of a team each removing themself at the same moment one after the other: one is removed, the other is conflict with nothing written by it, and one active member remains', async () => {
+    const clock = testClock(moment);
+    const w = await practice(clock);
+    const colleague = await colleagueIn(w, clock);
+    const routes = await setUp(clock);
+    const team = await robinsTeam(w);
+
+    const answers = await whileAccountRowIsHeld(w.self.account.id, [
+      async () =>
+        routes.call(
+          'DELETE',
+          teamMemberOf(w.self.account.id, w.member.account.id),
+          w.member.cookie,
+        ),
+      async () =>
+        routes.call(
+          'DELETE',
+          teamMemberOf(w.self.account.id, colleague.account.id),
+          colleague.cookie,
+        ),
+    ]);
+
+    expect(answers.map(({ status }) => status).sort()).toEqual([204, 409]);
+    const removed = answers[0]?.status === 204 ? w.member : colleague;
+    const remaining = removed === w.member ? colleague : w.member;
+    await expectRefused(answerWith(answers, 409), 409, 'conflict');
+    expect(await robinsTeam(w)).toEqual(
+      team.map((row) =>
+        row.practitioner_account_id === removed.account.id
+          ? { ...row, ended_at: moment, ended_by: removed.account.id }
+          : row,
+      ),
+    );
+    expect(await openMembersOfRobin(w)).toEqual([remaining.account.id]);
+  });
+
+  it('runs two requests adding the same practitioner at once one after the other: one adds, the other is conflict, and one open membership is made', async () => {
+    const clock = testClock(moment);
+    const w = await practice(clock);
+    const colleague = await colleagueIn(w, clock);
+    const routes = await setUp(clock);
+
+    const answers = await whileAccountRowIsHeld(w.self.account.id, [
+      async () =>
+        routes.call('POST', teamMembersOf(w.self.account.id), w.member.cookie, {
+          practitionerId: w.outsider.account.id,
+        }),
+      async () =>
+        routes.call('POST', teamMembersOf(w.self.account.id), colleague.cookie, {
+          practitionerId: w.outsider.account.id,
+        }),
+    ]);
+
+    expect(answers.map(({ status }) => status).sort()).toEqual([204, 409]);
+    await expectRefused(answerWith(answers, 409), 409, 'conflict');
+    expect(
+      (await robinsTeam(w)).filter((row) => row.practitioner_account_id === w.outsider.account.id),
+    ).toEqual([expect.objectContaining({ ended_at: null, started_at: moment })]);
   });
 });
