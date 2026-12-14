@@ -169,7 +169,7 @@ export const mayReadTheOwnerMark = ['access/'];
 // none of their routes runs without the owner check, a change without its fresh code, or any of
 // them without its owner mark in the registry. The methods a route set registers a route with are
 // listed beside them.
-export const ownerRouteFiles = ['people/practitioners.routes.ts'];
+export const ownerRouteFiles = ['people/practitioners.routes.ts', 'people/team-overview.routes.ts'];
 export const ownerRouteMethods = ['ownerRead', 'ownerChange'];
 export const routeSetMethods = [
   'public',
@@ -179,6 +179,19 @@ export const routeSetMethods = [
   'anySession',
   'ownerRead',
   'ownerChange',
+];
+// An audit-log entry is appended by the owner's team change alone: the file that appends one is
+// imported or passed on by the team service and no other file.
+export const auditDataFile = 'audit/audit.data.ts';
+export const mayImportAuditData = ['people/teams.service.ts'];
+// The audit log's table is named — by its identifier in the schema or by its SQL name — by the
+// file that appends to it, and where the table and its grants are made: the schema, the
+// migrations, and the schema checks' expected description of the grants.
+export const mayNameTheAuditLog = [
+  'audit/audit.data.ts',
+  'db/schema.ts',
+  'db/migrations/',
+  'db/schema-checks.expected.ts',
 ];
 // A library that can make a database pool, and where it may be imported as a value: a statement
 // that begins `import type` is the one import that is not a value import.
@@ -259,6 +272,9 @@ const wholeModulePattern = /\*/;
 // A statement that passes on what it takes of its module: `export … from`.
 const passedOnPattern = /^export(?![\w$])/;
 const isActiveMemberPattern = /\bisActiveMember\b/g;
+// The audit log's table: the schema's identifier or the SQL name, in any case, as SQL folds an
+// unquoted name; a longer name, such as one of the table's constraints, is not the table.
+const auditLogPattern = /(?<![\w$])(?:auditLog|audit_log)(?![\w$])/gi;
 // Every use of authorise but two: one of the three checks any module may call, taken directly
 // after a dot, and authorise as a plain name in an import list. What is left is an owner check, or
 // authorise copied, handed on or renamed, which would hide one. A path that ends in authorise.ts
@@ -388,6 +404,8 @@ function violationsIn(file: SourceFile, errorClasses: readonly string[]): Source
     checkWords(file.text, lockClientPattern, path, mayNameLockClient, 21, report);
     checkBareIdAccountFunctions(file.text, path, imports, report);
     checkImportedOnlyBy(path, imports, teamMembersDataFile, mayImportTeamMembersData, 24, report);
+    checkImportedOnlyBy(path, imports, auditDataFile, mayImportAuditData, 25, report);
+    checkWords(file.text, auditLogPattern, path, mayNameTheAuditLog, 26, report);
     checkDatabaseLibraries(file.text, path, imports, report);
     if (isUnder(path, ownerRouteFiles)) {
       checkWords(file.text, otherRegistrationPattern, path, [], 23, report);

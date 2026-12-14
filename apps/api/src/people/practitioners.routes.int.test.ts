@@ -30,6 +30,7 @@ import { readOutbox } from '../../test-support/outbox.ts';
 import {
   appWithRecordingMailer,
   bothOf,
+  expectNoAuditEntryAfterEachTest,
   expectRefused,
   stateOf,
   tokenOf,
@@ -46,6 +47,9 @@ const config: HandlerSettings = {
     key: Buffer.from(LOCAL_SECOND_STEP_KEY, 'base64'),
   },
 };
+
+// No route of this file writes to the audit log: only the owner's team changes do.
+expectNoAuditEntryAfterEachTest();
 
 const moment = new Date('2026-12-14T09:00:00.000Z');
 const minute = 60_000;

@@ -6,6 +6,7 @@ import {
   actorFile,
   apiPackageName,
   applicationPool,
+  auditDataFile,
   bareIdAccountFunctions,
   cliFilesOnTheDatabaseItself,
   databaseLibraries,
@@ -18,6 +19,7 @@ import {
   hostContextFile,
   mayCastToAppPool,
   mayHoldOrganisationSetting,
+  mayImportAuditData,
   mayImportOfAccountsData,
   mayImportTeamMembersData,
   mayMakeAScope,
@@ -30,6 +32,7 @@ import {
   mayNameMintOrganisationRef,
   mayNameOpenHostContext,
   mayNameOwnerChecks,
+  mayNameTheAuditLog,
   mayNotReadTheDatabaseClock,
   mayReachPasswordHashing,
   mayReadTheOwnerMark,
@@ -185,6 +188,9 @@ describe('the source rules, on the files under apps/api/src', () => {
     accountsDataFile,
     ...ownerRouteFiles,
     teamMembersDataFile,
+    auditDataFile,
+    ...mayImportAuditData,
+    ...mayNameTheAuditLog,
   ];
 
   it.each(pathsNamed)('reads %s, which a rule names', (path) => {
@@ -207,6 +213,7 @@ describe('the source rules, on the files under apps/api/src', () => {
     ['access/membership.data.ts', 'isActiveMember'],
     ['accounts/accounts.data.ts', 'lockClient'],
     [teamMembersDataFile, 'addFirstMember'],
+    [auditDataFile, 'appendAuditEntry'],
     ...bareIdAccountFunctions.map(({ file: path, name }) => [path, name]),
   ])('finds %s exporting %s, which its rule is about', (path, name) => {
     const text = files.find((source) => source.path === `apps/api/src/${path}`)?.text ?? '';
@@ -1958,8 +1965,11 @@ describe('findSourceViolations, on the account functions that take a bare accoun
 });
 
 describe("findSourceViolations, on how the owner's route files register a route (rule 23)", () => {
-  it('holds people/practitioners.routes.ts to the owner methods', () => {
-    expect(ownerRouteFiles).toEqual(['people/practitioners.routes.ts']);
+  it('holds people/practitioners.routes.ts and people/team-overview.routes.ts to the owner methods', () => {
+    expect(ownerRouteFiles).toEqual([
+      'people/practitioners.routes.ts',
+      'people/team-overview.routes.ts',
+    ]);
     expect(ownerRouteMethods).toEqual(['ownerRead', 'ownerChange']);
   });
 
@@ -1989,8 +1999,10 @@ describe("findSourceViolations, on how the owner's route files register a route 
     ['taken out under another name', 'const { public: open } = defineRoutes();'],
   ] as const;
 
-  it.each(registrations)('reports %s in the file', (_what, text) => {
-    expect(rulesBroken(file('people/practitioners.routes.ts', text)), text).toEqual([23]);
+  it.each(registrations)('reports %s in either file', (_what, text) => {
+    for (const path of ownerRouteFiles) {
+      expect(rulesBroken(file(path, text)), `${path}: ${text}`).toEqual([23]);
+    }
   });
 
   it.each(registrations)('reports nothing for %s in another routes file', (_what, text) => {
@@ -2089,6 +2101,119 @@ describe("findSourceViolations, on who writes a client's team (rule 24)", () => 
     const text = "const members = await import('./team-members.data.ts');";
 
     expect(rulesBroken(file('people/clients.routes.ts', text))).toEqual([6]);
+  });
+});
+
+describe('findSourceViolations, on who appends to the audit log (rule 25)', () => {
+  it('lets people/teams.service.ts import audit/audit.data.ts, and no other file', () => {
+    expect(auditDataFile).toBe('audit/audit.data.ts');
+    expect(mayImportAuditData).toEqual(['people/teams.service.ts']);
+  });
+
+  const imports = [
+    ['imported', "import { appendAuditEntry } from '../audit/audit.data.ts';"],
+    [
+      'imported under another name',
+      "import { appendAuditEntry as log } from '../audit/audit.data.ts';",
+    ],
+    ['imported as a type', "import type { AuditEntry } from '../audit/audit.data.ts';"],
+    ['imported without its extension', "import { appendAuditEntry } from '../audit/audit.data';"],
+    ['taken as a namespace', "import * as audit from '../audit/audit.data.ts';"],
+    ['passed on', "export { appendAuditEntry } from '../audit/audit.data.ts';"],
+    ['passed on as a whole', "export * from '../audit/audit.data.ts';"],
+    [
+      'imported by the name of the api package',
+      "import { appendAuditEntry } from '@herstelcoach/api/src/audit/audit.data.ts';",
+    ],
+  ] as const;
+
+  it.each(imports)('reports it %s by another file of people', (_how, text) => {
+    for (const path of [
+      'people/clients.service.ts',
+      'people/practitioners.service.ts',
+      'people/team-overview.routes.ts',
+      'people/team-members.data.ts',
+    ]) {
+      expect(rulesBroken(file(path, text)), path).toEqual([25]);
+    }
+  });
+
+  it.each(imports)(
+    'reports it %s by a file outside people, one of audit included',
+    (_how, text) => {
+      expect(rulesBroken(file('app.ts', text.replace("'../audit/", "'./audit/")))).toEqual([25]);
+      expect(rulesBroken(file('audit/index.ts', text.replace("'../audit/", "'./")))).toEqual([25]);
+    },
+  );
+
+  it.each(imports)('reports nothing for it %s by the team service or a test file', (_how, text) => {
+    for (const path of ['people/teams.service.ts', 'people/team-overview.routes.int.test.ts']) {
+      expect(rulesBroken(file(path, text)), path).toEqual([]);
+    }
+  });
+});
+
+describe("findSourceViolations, on naming the audit log's table (rule 26)", () => {
+  it('lets audit/audit.data.ts, the schema, the migrations and the expected grants name it, and no other file', () => {
+    expect(mayNameTheAuditLog).toEqual([
+      'audit/audit.data.ts',
+      'db/schema.ts',
+      'db/migrations/',
+      'db/schema-checks.expected.ts',
+    ]);
+  });
+
+  const namings = [
+    ['written to through the query builder', 'await ctx.tx.insert(auditLog).values(entry);'],
+    ['imported from the schema', "import { accounts, auditLog } from '../db/schema.ts';"],
+    ['imported under another name', "import { auditLog as log } from '../db/schema.ts';"],
+    ['reached through a namespace', 'await ctx.tx.insert(schema.auditLog).values(entry);'],
+    ['reached by a quoted key', "await ctx.tx.insert(schema['auditLog']).values(entry);"],
+    ['written to in SQL', 'await ctx.tx.execute(sql`insert into audit_log (id) values (1)`);'],
+    ['in SQL, in capitals', "await pool.query('INSERT INTO AUDIT_LOG VALUES ($1)', [id]);"],
+    ['in SQL, with its schema', "const statement = 'select * from public.audit_log';"],
+    ['in a comment', '// Writes to audit_log as well.'],
+  ] as const;
+
+  it.each(namings)('reports the table %s outside those files', (_what, text) => {
+    for (const path of [
+      'people/teams.service.ts',
+      'people/team-members.data.ts',
+      'accounts/accounts.data.ts',
+      'access/membership.data.ts',
+      'db/database.ts',
+      'audit/other.data.ts',
+    ]) {
+      expect(rulesBroken(file(path, text)), path).toEqual([26]);
+    }
+  });
+
+  it.each(namings)(
+    'reports nothing for the table %s in those files or a test file',
+    (_what, text) => {
+      for (const path of [
+        'audit/audit.data.ts',
+        'db/schema.ts',
+        'db/migrations/0008_more.sql',
+        'db/migrations/meta/0008_snapshot.json',
+        'db/schema-checks.expected.ts',
+        'people/team-overview.routes.int.test.ts',
+      ]) {
+        expect(rulesBroken(file(path, text)), path).toEqual([]);
+      }
+    },
+  );
+
+  it("reports nothing for a longer name — one of the table's constraints or policy — or the words audit log", () => {
+    const text = [
+      "const constraint = 'audit_log_actor_fk';",
+      "const policy = 'audit_log_isolation';",
+      'const auditLogEntry = entry;',
+      '// One entry in the audit log, and an audit-log entry.',
+      "import { appendAuditEntry } from '../audit/audit.data.ts';",
+    ].join('\n');
+
+    expect(rulesBroken(file('people/teams.service.ts', text))).toEqual([]);
   });
 });
 
@@ -2251,6 +2376,8 @@ describe('findSourceViolations, on test files', () => {
     ["the actor's owner mark (rule 20)", 'expect(actor.account.isOwner).toBe(true);'],
     ['the database driver as a value (rule 18)', importing('pg')],
     ['the query builder on pg as a value (rule 18)', importing('drizzle-orm/node-postgres')],
+    ['the file that appends to the audit log (rule 25)', importing('../audit/audit.data.ts')],
+    ["the audit log's table (rule 26)", 'await tx.insert(auditLog).values(entry);'],
   ])('reports nothing for %s', (_what, text) => {
     expect(rulesBroken(file('http/routes.test.ts', text))).toEqual([]);
     expect(rulesBroken(file('http/routes.int.test.ts', text))).toEqual([]);

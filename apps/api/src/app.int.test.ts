@@ -74,7 +74,7 @@ describe('GET /api/health', () => {
 });
 
 describe('buildApp — registered routes', () => {
-  it("registers the health check, sign-in, the two invitation routes, the opening of a setup link and the request and completion of a password reset as public routes, the second step for a second-step session, the two setup routes for a setup session, the session and sign-out routes for any session, the four account routes for a full session, the owner's practitioners routes, the list as an owner read and the six actions as owner changes, and the seven clients routes for a full session", () => {
+  it("registers the health check, sign-in, the two invitation routes, the opening of a setup link and the request and completion of a password reset as public routes, the second step for a second-step session, the two setup routes for a setup session, the session and sign-out routes for any session, the four account routes for a full session, the owner's practitioners routes, the list as an owner read and the six actions as owner changes, the seven clients routes for a full session, and the owner's team-overview routes, the overview as an owner read and its two team changes as owner changes", () => {
     const { routes } = buildApp(
       testDependencies({ config, db: workerDatabase(), log: captureLog().log }),
     );
@@ -124,6 +124,19 @@ describe('buildApp — registered routes', () => {
         kind: 'full',
       },
       { method: 'GET', path: '/api/active-practitioners', kind: 'full' },
+      { method: 'GET', path: '/api/team-overview', kind: 'full', owner: 'read' },
+      {
+        method: 'POST',
+        path: '/api/team-overview/:clientId/members',
+        kind: 'full',
+        owner: 'change',
+      },
+      {
+        method: 'DELETE',
+        path: '/api/team-overview/:clientId/members/:practitionerId',
+        kind: 'full',
+        owner: 'change',
+      },
     ]);
   });
 

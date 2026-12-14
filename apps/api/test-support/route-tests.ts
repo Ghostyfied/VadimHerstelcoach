@@ -1,7 +1,7 @@
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { expect, onTestFinished } from 'vitest';
+import { afterEach, expect, onTestFinished } from 'vitest';
 import { tokenHash } from '../src/access/tokens.ts';
 import { buildApp } from '../src/app.ts';
 import { createAttemptStore } from '../src/db/attempts.ts';
@@ -132,4 +132,18 @@ export async function expectRefused(
 ): Promise<void> {
   expect(response.status).toBe(status);
   expect(await errorCodeOf(response)).toBe(code);
+}
+
+/**
+ * Fails every test of the calling file after which the audit log holds an entry, in either
+ * organisation or any other: for the tests of routes that write none. The tables are emptied before
+ * each test, so what the log holds after one is what that test's requests wrote.
+ */
+export function expectNoAuditEntryAfterEachTest(): void {
+  afterEach(async () => {
+    const { rows } = await workerOwnerPool().query<{ entries: number }>(
+      'select count(*)::int as entries from audit_log',
+    );
+    expect(rows[0]?.entries, 'entries in the audit log after the test').toBe(0);
+  });
 }

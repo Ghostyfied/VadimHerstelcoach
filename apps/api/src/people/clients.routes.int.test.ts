@@ -29,6 +29,7 @@ import { readOutbox } from '../../test-support/outbox.ts';
 import {
   appWithRecordingMailer,
   bothOf,
+  expectNoAuditEntryAfterEachTest,
   expectRefused,
   stateOf,
   tokenOf,
@@ -36,6 +37,9 @@ import {
 import { type SignedIn, signInAs } from '../../test-support/sign-in.ts';
 import { tokenHash } from '../access/tokens.ts';
 import type { Database } from '../db/database.ts';
+
+// No route of this file writes to the audit log: only the owner's team changes do.
+expectNoAuditEntryAfterEachTest();
 
 const moment = new Date('2026-12-14T09:00:00.000Z');
 const day = 24 * 60 * 60_000;
