@@ -3,10 +3,10 @@ import { useTranslation } from 'react-i18next';
 import { apiRequest } from '../../api/api-client.ts';
 import { useMe } from '../../session/session-provider.tsx';
 import { useLoaded } from '../../session/use-loaded.ts';
-import { Button } from '../../ui/button.tsx';
-import { ErrorNotice } from '../../ui/error-notice.tsx';
+import { LoadFailed } from '../../ui/load-failed.tsx';
 import { PageHeading } from '../../ui/page-heading.tsx';
 import { Panel } from '../../ui/panel.tsx';
+import listStyles from '../../ui/separated-list.module.css';
 import styles from './client-home-page.module.css';
 
 /**
@@ -29,22 +29,19 @@ export function ClientHomePage() {
           <h2 className={styles.heading}>{t('home.team')}</h2>
           {summary.status === 'loading' && <p className={styles.text}>{t('home.loading')}</p>}
           {summary.status === 'failed' && (
-            <div className={styles.failed}>
-              <ErrorNotice code={summary.code} />
-              <div>
-                <Button variant="secondary" onClick={() => void load()}>
-                  {t('home.retry')}
-                </Button>
-              </div>
-            </div>
+            <LoadFailed
+              code={summary.code}
+              retryLabel={t('home.retry')}
+              onRetry={() => void load()}
+            />
           )}
           {summary.status === 'loaded' && summary.value.team.length === 0 && (
             <p className={styles.text}>{t('home.noTeam')}</p>
           )}
           {summary.status === 'loaded' && summary.value.team.length > 0 && (
-            <ul className={styles.list}>
+            <ul className={listStyles.list}>
               {summary.value.team.map((member) => (
-                <li key={member.id} className={styles.member}>
+                <li key={member.id} className={`${listStyles.item} ${styles.member}`}>
                   <span className={styles.name}>{member.name}</span>
                   <span>{t(`roleLabels.${member.roleLabel}`)}</span>
                   {!member.active && <span>{t('home.inactive')}</span>}

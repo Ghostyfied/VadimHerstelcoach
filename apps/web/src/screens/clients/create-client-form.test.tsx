@@ -129,6 +129,8 @@ describe('creating a client', () => {
     ).toBeVisible();
     expect(within(main).getByRole('status')).toHaveTextContent(t('clientSummary.created'));
     expect(within(main).queryByRole('alert')).toBeNull();
+    // Said once: what the form handed over is gone from the address's state once it was read.
+    await waitFor(() => expect(router.state.location.state).toBeNull());
     expect(requestsTo(fake).slice(3)).toEqual([
       {
         method: 'POST',
@@ -172,7 +174,9 @@ describe('creating a client', () => {
   ] as const)(
     'shows the text for %s and keeps what was typed and chosen',
     async (code, failure) => {
-      const { user, router, form, t } = await openForm('en', failure);
+      // A Dutch account starts on Dutch: the English chosen here is the person's own choice.
+      const { user, router, form, t } = await openForm('nl', failure);
+      expect(within(form).getByRole('radio', { name: t('languages.nl') })).toBeChecked();
       await fillIn(user, form, t);
 
       await user.click(within(form).getByRole('button', { name: t('createClient.submit') }));

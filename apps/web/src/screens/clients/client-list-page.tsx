@@ -5,9 +5,10 @@ import { Link } from 'react-router';
 import { apiRequest } from '../../api/api-client.ts';
 import { useLoaded } from '../../session/use-loaded.ts';
 import { Button } from '../../ui/button.tsx';
-import { ErrorNotice } from '../../ui/error-notice.tsx';
+import { LoadFailed } from '../../ui/load-failed.tsx';
 import { PageHeading } from '../../ui/page-heading.tsx';
 import { Panel } from '../../ui/panel.tsx';
+import listStyles from '../../ui/separated-list.module.css';
 import styles from './client-list-page.module.css';
 import { summaryAddress } from './client-summary-page.tsx';
 import { CreateClientForm } from './create-client-form.tsx';
@@ -37,22 +38,19 @@ export function ClientListPage() {
       <Panel>
         {list.status === 'loading' && <p className={styles.text}>{t('clients.loading')}</p>}
         {list.status === 'failed' && (
-          <div className={styles.failed}>
-            <ErrorNotice code={list.code} />
-            <div>
-              <Button variant="secondary" onClick={() => void load()}>
-                {t('clients.retry')}
-              </Button>
-            </div>
-          </div>
+          <LoadFailed
+            code={list.code}
+            retryLabel={t('clients.retry')}
+            onRetry={() => void load()}
+          />
         )}
         {list.status === 'loaded' && list.value.clients.length === 0 && (
           <p className={styles.text}>{t('clients.empty')}</p>
         )}
         {list.status === 'loaded' && list.value.clients.length > 0 && (
-          <ul className={styles.list}>
+          <ul className={listStyles.list}>
             {list.value.clients.map((client) => (
-              <li key={client.id} className={styles.row}>
+              <li key={client.id} className={`${listStyles.item} ${styles.row}`}>
                 <Link className={styles.name} to={summaryAddress(client.id)}>
                   {client.name}
                 </Link>

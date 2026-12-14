@@ -13,13 +13,6 @@
   margin: 0;
 }
 
-.list {
-  display: grid;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
 /* A member's name, role label and state on the left; the button that removes them on the right. */
 .member {
   display: flex;
@@ -27,19 +20,6 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px 16px;
-  padding-block: 10px;
-}
-
-.member:first-child {
-  padding-top: 0;
-}
-
-.member:last-child {
-  padding-bottom: 0;
-}
-
-.member + .member {
-  border-top: var(--border-width) solid var(--colour-line);
 }
 
 .who {
@@ -55,39 +35,27 @@
   overflow-wrap: anywhere;
 }
 
-/* A form keeps the width of a client's column, also in a practitioner's wider one. */
-.form {
+/* What leaving the team means, with the buttons to do it or not: below the member, at a form's width. */
+.leaving {
   display: grid;
-  gap: 14px;
-  max-width: 37.5rem;
+  flex-basis: 100%;
+  gap: 10px;
+  max-width: var(--width-form);
+}
+
+/* A form keeps the width of a client's column, also in a practitioner's wider one. */
+.adding {
+  max-width: var(--width-form);
   padding-top: 12px;
   border-top: var(--border-width) solid var(--colour-line);
 }
 
-.choices {
-  display: grid;
-  gap: 8px;
+/* The practitioners to choose from, one below the other. */
+.candidate {
+  flex-basis: 100%;
+}
+
+.candidateText {
   min-width: 0;
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-
-.legend {
-  margin-bottom: 4px;
-  padding: 0;
-}
-
-.choice {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 8px;
-}
-
-.actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 12px;
+  overflow-wrap: anywhere;
 }

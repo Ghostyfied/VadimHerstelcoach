@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react';
-import { apiErrorCodeOf } from '../../api/api-client.ts';
-import { useSubmit } from '../../session/use-submit.ts';
+import { apiErrorCodeOf } from '../api/api-client.ts';
+import { useSubmit } from './use-submit.ts';
 
 interface Change<Action extends string> {
   /** The code of the last try that failed, when the screen has no words of its own for it. */
@@ -12,16 +12,13 @@ interface Change<Action extends string> {
 }
 
 /**
- * A change sent from a client's summary. The screen offers only what the summary it shows allows,
- * so a `conflict` means the client changed since it was loaded: the action is held, for the screen
- * to say in its own words, and the summary is loaded again. With `notFoundReloads`, a `not_found`
- * loads it again too, with nothing to say: the reload shows what is there now. Every other failure
- * is held by its code.
+ * A change sent from a screen that shows what the server holds. The screen offers only what the
+ * state it shows allows, so a `conflict` means that state changed since it was loaded: the action
+ * is held, for the screen to say in its own words, and `reload` loads the state again. A
+ * `not_found` loads it again too, with nothing to say: the reload shows what is there now, or
+ * that the person no longer reaches it. Every other failure is held by its code.
  */
-export function useChange<Action extends string>(
-  reload: () => Promise<void>,
-  { notFoundReloads }: { notFoundReloads: boolean },
-): Change<Action> {
+export function useChange<Action extends string>(reload: () => Promise<void>): Change<Action> {
   const { failure, submit } = useSubmit();
   const [conflict, setConflict] = useState<Action | null>(null);
 
@@ -36,14 +33,14 @@ export function useChange<Action extends string>(
           if (code === 'conflict') {
             setConflict(action);
             await reload();
-          } else if (code === 'not_found' && notFoundReloads) {
+          } else if (code === 'not_found') {
             await reload();
           } else {
             throw error;
           }
         }
       }),
-    [submit, reload, notFoundReloads],
+    [submit, reload],
   );
 
   return { failure, conflict, run };

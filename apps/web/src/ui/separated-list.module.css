@@ -1,0 +1,23 @@
+/* A list inside a panel: its items one below the other, a line between each two. */
+.list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.item {
+  padding-block: 10px;
+}
+
+.item:first-child {
+  padding-top: 0;
+}
+
+.item:last-child {
+  padding-bottom: 0;
+}
+
+.item + .item {
+  border-top: var(--border-width) solid var(--colour-line);
+}

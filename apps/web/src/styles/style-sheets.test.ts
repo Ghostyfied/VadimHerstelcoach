@@ -487,6 +487,7 @@ describe('tokens.css', () => {
       '--panel-padding-inline': '20px',
       '--top-bar-height': '60px',
       '--rail-width': '84px',
+      '--width-form': '37.5rem',
     });
   });
 });

@@ -8,11 +8,6 @@
   margin: 0;
 }
 
-.failed {
-  display: grid;
-  gap: 14px;
-}
-
 .section {
   display: grid;
   gap: 12px;
@@ -24,8 +19,6 @@
   font-weight: var(--font-weight-strong);
 }
 
-.form {
-  display: grid;
-  gap: 14px;
-  max-width: 37.5rem;
+.narrow {
+  max-width: var(--width-form);
 }

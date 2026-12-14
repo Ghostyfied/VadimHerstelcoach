@@ -4,12 +4,15 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 import { apiRequest } from '../../api/api-client.ts';
 import { useMe } from '../../session/session-provider.tsx';
+import { useChange } from '../../session/use-change.ts';
 import { useLoaded } from '../../session/use-loaded.ts';
 import { Button } from '../../ui/button.tsx';
 import { ErrorNotice, Notice } from '../../ui/error-notice.tsx';
+import formStyles from '../../ui/form.module.css';
+import { LoadFailed } from '../../ui/load-failed.tsx';
 import { Panel } from '../../ui/panel.tsx';
+import listStyles from '../../ui/separated-list.module.css';
 import styles from './team-panel.module.css';
-import { useChange } from './use-change.ts';
 
 interface TeamPanelProps {
   clientId: string;
@@ -25,19 +28,22 @@ function membersPath(clientId: string): string {
 /**
  * A client's treatment team on their summary: each member, and the changes a member of the team
  * makes — adding an active practitioner, and removing a member, themself included. The removal
- * that would leave the team with no active member is not offered. After a change the summary is
- * loaded again; a practitioner who has left the team no longer reaches the client, and goes to
- * their client list instead.
+ * that would leave the team with no active member is not offered. Leaving the team oneself is
+ * asked about first, since only someone else can undo it. After a change the summary is loaded
+ * again; a practitioner who has left the team no longer reaches the client, and goes to their
+ * client list instead.
  */
 export function TeamPanel({ clientId, team, reload }: TeamPanelProps) {
   const { t } = useTranslation();
   const me = useMe();
   const navigate = useNavigate();
   const [adding, setAdding] = useState(false);
-  const { failure, conflict, run } = useChange<'remove'>(reload, { notFoundReloads: true });
+  const [leaving, setLeaving] = useState(false);
+  const { failure, conflict, run } = useChange<'remove'>(reload);
   const activeMembers = team.filter((member) => member.active).length;
 
   function remove(member: TeamMember) {
+    setLeaving(false);
     void run('remove', async () => {
       await apiRequest(null, `${membersPath(clientId)}/${encodeURIComponent(member.id)}`, {
         method: 'DELETE',
@@ -54,31 +60,46 @@ export function TeamPanel({ clientId, team, reload }: TeamPanelProps) {
     <Panel>
       <div className={styles.panel}>
         <h2 className={styles.heading}>{t('teamPanel.heading')}</h2>
-        {team.length === 0 ? (
-          <p className={styles.text}>{t('teamPanel.empty')}</p>
-        ) : (
-          <ul className={styles.list}>
-            {team.map((member) => (
-              <li key={member.id} className={styles.member}>
+        <ul className={listStyles.list}>
+          {team.map((member) => {
+            const own = member.id === me.id;
+            return (
+              <li key={member.id} className={`${listStyles.item} ${styles.member}`}>
                 <div className={styles.who}>
                   <span className={styles.name}>
                     <strong>{member.name}</strong>
-                    {member.id === me.id && <span>{t('teamPanel.you')}</span>}
+                    {own && <span>{t('teamPanel.you')}</span>}
                   </span>
                   <span>{t(`roleLabels.${member.roleLabel}`)}</span>
                   {!member.active && <span>{t('teamPanel.inactive')}</span>}
                 </div>
-                {!(member.active && activeMembers === 1) && (
-                  <div>
-                    <Button variant="secondary" onClick={() => remove(member)}>
-                      {t(member.id === me.id ? 'teamPanel.leave' : 'teamPanel.remove')}
-                    </Button>
-                  </div>
-                )}
+                {!(member.active && activeMembers === 1) &&
+                  (own && leaving ? (
+                    <div className={styles.leaving}>
+                      <p className={styles.text}>{t('teamPanel.leaveQuestion')}</p>
+                      <div className={formStyles.actions}>
+                        <Button variant="secondary" onClick={() => remove(member)}>
+                          {t('teamPanel.leaveConfirm')}
+                        </Button>
+                        <Button variant="secondary" onClick={() => setLeaving(false)}>
+                          {t('teamPanel.leaveCancel')}
+                        </Button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div>
+                      <Button
+                        variant="secondary"
+                        onClick={() => (own ? setLeaving(true) : remove(member))}
+                      >
+                        {t(own ? 'teamPanel.leave' : 'teamPanel.remove')}
+                      </Button>
+                    </div>
+                  ))}
               </li>
-            ))}
-          </ul>
-        )}
+            );
+          })}
+        </ul>
         {conflict !== null && <Notice>{t('teamPanel.conflict.remove')}</Notice>}
         {failure !== null && <ErrorNotice code={failure} />}
         {adding ? (
@@ -122,7 +143,7 @@ function AddMemberForm({
   const { state: practitioners, load } = useLoaded(() =>
     apiRequest(activePractitionerListResponseSchema, '/active-practitioners'),
   );
-  const { failure, conflict, run } = useChange<'add'>(reload, { notFoundReloads: true });
+  const { failure, conflict, run } = useChange<'add'>(reload);
   const candidates =
     practitioners.status === 'loaded'
       ? practitioners.value.practitioners.filter(
@@ -149,7 +170,12 @@ function AddMemberForm({
   }
 
   return (
-    <form className={styles.form} aria-labelledby={heading} noValidate onSubmit={add}>
+    <form
+      className={`${formStyles.form} ${styles.adding}`}
+      aria-labelledby={heading}
+      noValidate
+      onSubmit={add}
+    >
       <h3 id={heading} className={styles.heading}>
         {t('teamPanel.add')}
       </h3>
@@ -157,23 +183,20 @@ function AddMemberForm({
         <p className={styles.text}>{t('teamPanel.loading')}</p>
       )}
       {practitioners.status === 'failed' && (
-        <>
-          <ErrorNotice code={practitioners.code} />
-          <div>
-            <Button variant="secondary" onClick={() => void load()}>
-              {t('teamPanel.retry')}
-            </Button>
-          </div>
-        </>
+        <LoadFailed
+          code={practitioners.code}
+          retryLabel={t('teamPanel.retry')}
+          onRetry={() => void load()}
+        />
       )}
       {practitioners.status === 'loaded' && candidates.length === 0 && (
         <p className={styles.text}>{t('teamPanel.noneToAdd')}</p>
       )}
       {candidates.length > 0 && (
-        <fieldset className={styles.choices}>
-          <legend className={styles.legend}>{t('teamPanel.choose')}</legend>
+        <fieldset className={formStyles.choices}>
+          <legend className={formStyles.legend}>{t('teamPanel.choose')}</legend>
           {candidates.map((practitioner) => (
-            <label key={practitioner.id} className={styles.choice}>
+            <label key={practitioner.id} className={`${formStyles.choice} ${styles.candidate}`}>
               <input
                 type="radio"
                 name="practitioner"
@@ -182,8 +205,10 @@ function AddMemberForm({
                 onChange={() => setChosen(practitioner.id)}
               />
               {/* The space keeps the name and the role label apart in the radio's spoken name. */}
-              <span className={styles.name}>{practitioner.name}</span>{' '}
-              <span>{t(`roleLabels.${practitioner.roleLabel}`)}</span>
+              <span className={styles.candidateText}>
+                <span>{practitioner.name}</span>{' '}
+                <span>{t(`roleLabels.${practitioner.roleLabel}`)}</span>
+              </span>
             </label>
           ))}
         </fieldset>
@@ -191,9 +216,9 @@ function AddMemberForm({
       {unchosen && <Notice>{t('teamPanel.chooseFirst')}</Notice>}
       {conflict !== null && <Notice>{t('teamPanel.conflict.add')}</Notice>}
       {failure !== null && <ErrorNotice code={failure} />}
-      <div className={styles.actions}>
+      <div className={formStyles.actions}>
         {candidates.length > 0 && (
-          <Button variant="secondary" type="submit">
+          <Button variant="primary" type="submit">
             {t('teamPanel.addSubmit')}
           </Button>
         )}

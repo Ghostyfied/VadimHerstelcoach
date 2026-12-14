@@ -97,7 +97,7 @@ describe('useLoaded', () => {
       answer?.(await clientListAnswer(one)());
     });
 
-    expect(page()).toHaveTextContent('loaded Chris Cliënt');
+    await waitFor(() => expect(page()).toHaveTextContent('loaded Chris Cliënt'));
     expect(asks(fake)).toBe(1);
   });
 
@@ -142,6 +142,26 @@ describe('useLoaded', () => {
     ]);
   });
 
+  it('shows no failure while the session is asked for again after not_signed_in', async () => {
+    const fake = fakeApi(
+      sessionAnswer({ kind: 'second-step' }),
+      errorOf('not_signed_in'),
+      pendingAnswer,
+    );
+    renderPage();
+
+    await waitFor(() =>
+      expect(requestsTo(fake).map(({ path }) => path)).toEqual([
+        '/api/auth/session',
+        '/api/clients',
+        '/api/auth/session',
+      ]),
+    );
+    // The session's answer is still awaited: the page is as it was, with nothing refused to show.
+    expect(page()).toHaveTextContent('loading');
+    expect(page()).not.toHaveTextContent('failed');
+  });
+
   it('loads again on request after a failure, showing loading until the new answer comes', async () => {
     const fake = fakeApi(
       sessionAnswer({ kind: 'second-step' }),
@@ -177,7 +197,7 @@ describe('useLoaded', () => {
     await act(async () => {
       answer?.(await clientListAnswer(two)());
     });
-    expect(page()).toHaveTextContent('loaded Chris Cliënt, Dana Nieuw');
+    await waitFor(() => expect(page()).toHaveTextContent('loaded Chris Cliënt, Dana Nieuw'));
   });
 
   it('gives the answer to the latest request, also when an earlier one is answered after it', async () => {
@@ -196,7 +216,7 @@ describe('useLoaded', () => {
 
     act(() => void loadAgain?.());
     await act(async () => loadAgain?.());
-    expect(page()).toHaveTextContent('loaded Chris Cliënt, Dana Nieuw');
+    await waitFor(() => expect(page()).toHaveTextContent('loaded Chris Cliënt, Dana Nieuw'));
 
     await act(async () => {
       first?.(await clientListAnswer(one)());

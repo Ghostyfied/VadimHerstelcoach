@@ -23,6 +23,7 @@ import {
   sessionAnswer,
 } from '../../../test-support/fake-api.ts';
 import { renderApp } from '../../../test-support/render-app.tsx';
+import buttonStyles from '../../ui/button.module.css';
 
 const leakedMessage = 'A developer message that must never reach the screen';
 const clientId = '0b6f8f0e-4c1d-4a57-9a3e-1d2c3b4a5f60';
@@ -178,7 +179,29 @@ describe('removing a member from the team', () => {
     ]);
   });
 
-  it('takes a practitioner who leaves the team to their client list, which they no longer reach the client from', async () => {
+  it.each(['nl', 'en'] as const)(
+    'asks first, in %s, when the practitioner leaves the team themself, sends nothing until they confirm, and offers to leave again after "stay"',
+    async (language) => {
+      const { fake, t, user, main } = await teamOf(language, [sam, kees]);
+      const own = () => rowOf(main, 'Sam Proef');
+
+      await user.click(within(own()).getByRole('button', { name: t('teamPanel.leave') }));
+
+      expect(within(own()).getByText(t('teamPanel.leaveQuestion'))).toBeVisible();
+      expect(within(own()).queryByRole('button', { name: t('teamPanel.leave') })).toBeNull();
+      const confirm = within(own()).getByRole('button', { name: t('teamPanel.leaveConfirm') });
+      expect(confirm).toHaveClass(buttonStyles.secondary ?? 'secondary');
+      expect(requestsTo(fake)).toHaveLength(3);
+
+      await user.click(within(own()).getByRole('button', { name: t('teamPanel.leaveCancel') }));
+
+      expect(within(own()).queryByText(t('teamPanel.leaveQuestion'))).toBeNull();
+      expect(within(own()).getByRole('button', { name: t('teamPanel.leave') })).toBeVisible();
+      expect(requestsTo(fake)).toHaveLength(3);
+    },
+  );
+
+  it('takes a practitioner who confirms leaving the team to their client list, which they no longer reach the client from', async () => {
     const { router, fake, t, user, main } = await teamOf(
       'en',
       [sam, kees],
@@ -188,6 +211,9 @@ describe('removing a member from the team', () => {
 
     await user.click(
       within(rowOf(main, 'Sam Proef')).getByRole('button', { name: t('teamPanel.leave') }),
+    );
+    await user.click(
+      within(rowOf(main, 'Sam Proef')).getByRole('button', { name: t('teamPanel.leaveConfirm') }),
     );
 
     await waitFor(() => expect(router.state.location.pathname).toBe('/clients'));
@@ -208,6 +234,9 @@ describe('removing a member from the team', () => {
 
     await user.click(
       within(rowOf(main, 'Sam Proef')).getByRole('button', { name: t('teamPanel.leave') }),
+    );
+    await user.click(
+      within(rowOf(main, 'Sam Proef')).getByRole('button', { name: t('teamPanel.leaveConfirm') }),
     );
 
     expect(await within(main).findByRole('alert')).toHaveTextContent(
@@ -296,7 +325,13 @@ describe('adding a member to the team', () => {
         }),
       ).not.toBeChecked();
       expect(within(form).queryByRole('radio', { name: /Sam Proef/ })).toBeNull();
-      expect(within(form).getByRole('button', { name: t('teamPanel.addSubmit') })).toBeVisible();
+      // The form's own action is its primary button.
+      expect(within(form).getByRole('button', { name: t('teamPanel.addSubmit') })).toHaveClass(
+        buttonStyles.primary ?? 'primary',
+      );
+      expect(within(form).getByRole('button', { name: t('teamPanel.cancel') })).toHaveClass(
+        buttonStyles.secondary ?? 'secondary',
+      );
       expect(requestsTo(fake).slice(3)).toEqual([
         { method: 'GET', path: '/api/active-practitioners', body: undefined },
       ]);

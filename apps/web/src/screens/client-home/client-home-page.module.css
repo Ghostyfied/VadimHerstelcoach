@@ -18,34 +18,9 @@
   margin: 0;
 }
 
-.failed {
-  display: grid;
-  gap: 14px;
-}
-
-.list {
-  display: grid;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
 /* A member's name, then their role label and, when they are not active, that mark below it. */
 .member {
   display: grid;
-  padding-block: 10px;
-}
-
-.member:first-child {
-  padding-top: 0;
-}
-
-.member:last-child {
-  padding-bottom: 0;
-}
-
-.member + .member {
-  border-top: var(--border-width) solid var(--colour-line);
 }
 
 .name {

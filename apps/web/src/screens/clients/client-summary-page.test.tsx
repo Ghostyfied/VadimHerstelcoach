@@ -5,7 +5,7 @@ import {
   type Language,
   type MeResponse,
 } from '@herstelcoach/shared';
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -113,16 +113,6 @@ describe('the client summary', () => {
     },
   );
 
-  it.each(['nl', 'en'] as const)(
-    'says, in %s, that a member is not active in words of its own, not the client home’s',
-    (language) => {
-      const { t } = createTranslator(language);
-
-      expect(t('teamPanel.inactive')).not.toBe(t('home.inactive'));
-      expect(t('teamPanel.inactive')).not.toBe('teamPanel.inactive');
-    },
-  );
-
   it('puts the client’s id in the address as one part of it, whatever it holds', async () => {
     const fake = fakeApi(
       sessionAnswer({ kind: 'full' }),
@@ -136,6 +126,36 @@ describe('the client summary', () => {
         { method: 'GET', path: '/api/clients/a%2Fb%3Fc%23d', body: undefined },
       ]),
     );
+  });
+
+  it('shows another client’s summary as a page of its own: it asks for that client and holds nothing of the first', async () => {
+    const otherId = '9d8c7b6a-5f4e-4d3c-8b2a-1f0e9d8c7b6a';
+    const other: ClientSummaryResponse = {
+      name: 'Dana Ander',
+      state: 'active',
+      team: [{ id: practitionerId, name: 'Sam Proef', roleLabel: 'physio', active: true }],
+    };
+    const { main, router, fake } = await summaryOf(
+      'en',
+      clientSummaryAnswer(invited),
+      clientSummaryAnswer(other),
+    );
+    await within(main).findByRole('heading', { level: 1, name: 'Chris Cliënt' });
+
+    await act(async () => {
+      await router.navigate(`/clients/${otherId}`);
+    });
+
+    expect(
+      await within(main).findByRole('heading', { level: 1, name: 'Dana Ander' }),
+    ).toBeVisible();
+    expect(within(main).queryByText('Chris Cliënt')).toBeNull();
+    expect(within(main).queryByText('Kees Kracht')).toBeNull();
+    expect(within(main).getAllByRole('listitem')).toHaveLength(1);
+    expect(requestsTo(fake).slice(2)).toEqual([
+      { method: 'GET', path: summaryPath, body: undefined },
+      { method: 'GET', path: `/api/clients/${otherId}`, body: undefined },
+    ]);
   });
 
   it.each(['nl', 'en'] as const)(
@@ -256,9 +276,11 @@ describe('the invitation of an invited client, on the summary', () => {
 
     await user.click(await within(main).findByRole('button', { name: t('clientSummary.resend') }));
 
-    expect(await within(main).findByRole('status')).toHaveTextContent(
-      t('clientSummary.invitationSent'),
-    );
+    const said = await within(main).findByRole('status');
+    expect(said).toHaveTextContent(t('clientSummary.invitationSent'));
+    // Said at the top of the panel, above the button that was pressed, where it is seen.
+    const resend = within(main).getByRole('button', { name: t('clientSummary.resend') });
+    expect(said.compareDocumentPosition(resend) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
     expect(requestsTo(fake).slice(3)).toEqual([{ method: 'POST', path: invitationPath, body: {} }]);
   });
 
@@ -272,7 +294,11 @@ describe('the invitation of an invited client, on the summary', () => {
     );
 
     await user.click(await within(main).findByRole('button', { name: t('clientSummary.resend') }));
-    expect(await within(main).findByRole('alert')).toHaveTextContent(t('emailNotSent.text'));
+    const notSent = await within(main).findByRole('alert');
+    expect(notSent).toHaveTextContent(t('emailNotSent.text'));
+    // Said at the top of the panel too.
+    const resend = within(main).getByRole('button', { name: t('clientSummary.resend') });
+    expect(notSent.compareDocumentPosition(resend) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
     await user.click(within(main).getByRole('button', { name: t('emailNotSent.resend') }));
     // Not sent a second time: still said so.
     await waitFor(() => expect(requestsTo(fake)).toHaveLength(5));
@@ -315,7 +341,6 @@ describe('the invitation of an invited client, on the summary', () => {
 
   it.each([
     ['email_unavailable', errorOf('email_unavailable')],
-    ['not_found', errorOf('not_found')],
     ['unreachable', noAnswer],
   ] as const)(
     'shows the text for %s when correcting the address, and keeps what was typed',
@@ -335,6 +360,39 @@ describe('the invitation of an invited client, on the summary', () => {
       expect(field).toHaveValue('taken@example.test');
       expect(within(main).queryByRole('status')).toBeNull();
       expect(summaryRequests(fake)).toBe(1);
+    },
+  );
+
+  it.each([
+    ['resend', 'clientSummary.resend'],
+    ['correct', 'clientSummary.correct'],
+  ] as const)(
+    'loads the summary again when the %s action is answered not_found, which shows the not-found text and nothing of the client to a practitioner who no longer reaches them',
+    async (_action, button) => {
+      const { main, fake, t, user } = await summaryOf(
+        'en',
+        clientSummaryAnswer(invited),
+        errorOf('not_found', leakedMessage),
+        errorOf('not_found', leakedMessage),
+      );
+      const correction = await within(main).findByRole('form', {
+        name: t('clientSummary.invitation'),
+      });
+      await user.type(
+        within(correction).getByLabelText(t('clientSummary.correctedEmail')),
+        'chris@example.test',
+      );
+
+      await user.click(within(main).getByRole('button', { name: t(button) }));
+
+      expect(await within(main).findByRole('alert')).toHaveTextContent(t('errors.not_found'));
+      expect(within(main).getAllByRole('alert')).toHaveLength(1);
+      expect(within(main).queryByText('Chris Cliënt')).toBeNull();
+      expect(within(main).queryByRole('list')).toBeNull();
+      expect(within(main).queryByRole('form')).toBeNull();
+      expect(within(main).queryByRole('button')).toBeNull();
+      expect(screen.queryByText(leakedMessage, { exact: false })).toBeNull();
+      expect(summaryRequests(fake)).toBe(2);
     },
   );
 

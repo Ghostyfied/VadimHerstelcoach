@@ -12,6 +12,7 @@ import { useMe } from '../../session/session-provider.tsx';
 import { useSubmit } from '../../session/use-submit.ts';
 import { Button } from '../../ui/button.tsx';
 import { ErrorNotice } from '../../ui/error-notice.tsx';
+import formStyles from '../../ui/form.module.css';
 import { Panel } from '../../ui/panel.tsx';
 import { TextField } from '../../ui/text-field.tsx';
 import { type Created, summaryAddress } from './client-summary-page.tsx';
@@ -49,7 +50,7 @@ export function CreateClientForm({ onCancel }: { onCancel: () => void }) {
   return (
     <div className={styles.width}>
       <Panel>
-        <form className={styles.form} aria-labelledby={heading} noValidate onSubmit={create}>
+        <form className={formStyles.form} aria-labelledby={heading} noValidate onSubmit={create}>
           <h2 id={heading} className={styles.heading}>
             {t('createClient.heading')}
           </h2>
@@ -69,10 +70,10 @@ export function CreateClientForm({ onCancel }: { onCancel: () => void }) {
             value={email}
             onChange={setEmail}
           />
-          <fieldset className={styles.choices}>
-            <legend className={styles.legend}>{t('createClient.language')}</legend>
+          <fieldset className={formStyles.choices}>
+            <legend className={formStyles.legend}>{t('createClient.language')}</legend>
             {languages.map((choice) => (
-              <label key={choice} className={styles.choice}>
+              <label key={choice} className={formStyles.choice}>
                 <input
                   type="radio"
                   name="language"
@@ -85,7 +86,7 @@ export function CreateClientForm({ onCancel }: { onCancel: () => void }) {
             ))}
           </fieldset>
           {failure !== null && <ErrorNotice code={failure} />}
-          <div className={styles.actions}>
+          <div className={formStyles.actions}>
             <Button variant="primary" type="submit">
               {t('createClient.submit')}
             </Button>

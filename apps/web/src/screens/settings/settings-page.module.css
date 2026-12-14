@@ -2,12 +2,7 @@
 .page {
   display: grid;
   gap: 16px;
-  max-width: 37.5rem;
-}
-
-.form {
-  display: grid;
-  gap: 14px;
+  max-width: var(--width-form);
 }
 
 .heading {
@@ -18,23 +13,4 @@
 
 .text {
   margin: 0;
-}
-
-.choices {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 20px;
-}
-
-.choice {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 12px;
 }

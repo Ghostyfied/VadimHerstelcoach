@@ -7,16 +7,18 @@ import { type FormEvent, useEffect, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { apiRequest } from '../../api/api-client.ts';
+import { useChange } from '../../session/use-change.ts';
 import { useLoaded } from '../../session/use-loaded.ts';
 import { Button } from '../../ui/button.tsx';
 import { EmailNotSent } from '../../ui/email-not-sent.tsx';
 import { ErrorNotice, Notice } from '../../ui/error-notice.tsx';
+import formStyles from '../../ui/form.module.css';
+import { LoadFailed } from '../../ui/load-failed.tsx';
 import { PageHeading } from '../../ui/page-heading.tsx';
 import { Panel } from '../../ui/panel.tsx';
 import { TextField } from '../../ui/text-field.tsx';
 import styles from './client-summary-page.module.css';
 import { TeamPanel } from './team-panel.tsx';
-import { useChange } from './use-change.ts';
 
 /** What the form for a new client hands the summary it opens: whether the invitation's email was sent. */
 export interface Created {
@@ -76,14 +78,11 @@ function Summary({ clientId }: { clientId: string }) {
         </>
       )}
       {summary.status === 'failed' && summary.code !== 'not_found' && (
-        <div className={styles.failed}>
-          <ErrorNotice code={summary.code} />
-          <div>
-            <Button variant="secondary" onClick={() => void load()}>
-              {t('clientSummary.retry')}
-            </Button>
-          </div>
-        </div>
+        <LoadFailed
+          code={summary.code}
+          retryLabel={t('clientSummary.retry')}
+          onRetry={() => void load()}
+        />
       )}
       {summary.status === 'loaded' && (
         <>
@@ -112,7 +111,10 @@ type Outcome = 'created' | 'sent' | 'notSent' | null;
 
 /**
  * An invited client's open invitation: sent again as it is, or to a corrected address. Shown
- * while the client is invited, and after a refusal for as long as it has that to say.
+ * while the client is invited, and after a refusal for as long as it has that to say. What the
+ * last invitation sent said stands at the top, above the buttons, where it is seen. A practitioner
+ * who no longer reaches the client is answered `not_found`: the summary is then loaded again, and
+ * shows that and nothing of the client.
  */
 function InvitationPanel({
   clientId,
@@ -131,9 +133,7 @@ function InvitationPanel({
   const [outcome, setOutcome] = useState<Outcome>(
     created === null ? null : created.emailSent ? 'created' : 'notSent',
   );
-  const { failure, conflict, run } = useChange<InvitationAction>(reload, {
-    notFoundReloads: false,
-  });
+  const { failure, conflict, run } = useChange<InvitationAction>(reload);
 
   function send(action: InvitationAction, body: InvitationResendRequest) {
     void run(action, async () => {
@@ -164,6 +164,12 @@ function InvitationPanel({
         <h2 id={heading} className={styles.heading}>
           {t('clientSummary.invitation')}
         </h2>
+        {outcome === 'notSent' && <EmailNotSent onResend={() => send('resend', {})} />}
+        {(outcome === 'created' || outcome === 'sent') && (
+          <p className={styles.text} role="status">
+            {t(outcome === 'created' ? 'clientSummary.created' : 'clientSummary.invitationSent')}
+          </p>
+        )}
         {invited && (
           <>
             <p className={styles.text}>{t('clientSummary.invitationOpen')}</p>
@@ -172,7 +178,12 @@ function InvitationPanel({
                 {t('clientSummary.resend')}
               </Button>
             </div>
-            <form className={styles.form} aria-labelledby={heading} noValidate onSubmit={correct}>
+            <form
+              className={`${formStyles.form} ${styles.narrow}`}
+              aria-labelledby={heading}
+              noValidate
+              onSubmit={correct}
+            >
               <TextField
                 label={t('clientSummary.correctedEmail')}
                 type="email"
@@ -190,12 +201,6 @@ function InvitationPanel({
         )}
         {conflict !== null && <Notice>{t(`clientSummary.conflict.${conflict}`)}</Notice>}
         {failure !== null && <ErrorNotice code={failure} />}
-        {outcome === 'notSent' && <EmailNotSent onResend={() => send('resend', {})} />}
-        {(outcome === 'created' || outcome === 'sent') && (
-          <p className={styles.text} role="status">
-            {t(outcome === 'created' ? 'clientSummary.created' : 'clientSummary.invitationSent')}
-          </p>
-        )}
       </div>
     </Panel>
   );
