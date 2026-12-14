@@ -107,6 +107,69 @@
     "text": "The invitation has been saved, but the email could not be sent.",
     "resend": "Send the email again"
   },
+  "practitioners": {
+    "heading": "Practitioners",
+    "loading": "Loading the practitioners…",
+    "retry": "Try again",
+    "owner": "Owner",
+    "invite": "Invite a practitioner",
+    "resend": "Send the invitation again",
+    "correct": "Correct the address",
+    "withdraw": "Withdraw the invitation",
+    "deactivate": "Deactivate",
+    "reactivate": "Reactivate",
+    "resetSecondStep": "Reset the second step",
+    "cancel": "Cancel",
+    "correctedEmail": "Correct email address",
+    "correctSubmit": "Correct and send",
+    "question": {
+      "withdraw": "Withdraw the invitation to {{name}}? The link in the email stops working. You can invite this address again later.",
+      "deactivate": "Deactivate {{name}}? They are signed out everywhere at once and cannot sign in until you reactivate them. They stay on their clients' treatment teams, but no longer count as an active member.",
+      "resetSecondStep": "Reset the second step of {{name}}? They are signed out everywhere at once. The next time they sign in with their password, they receive an email with a link to set up the second step again — unless such a link was made in the five minutes before: then no new email comes, and they sign in again after five minutes."
+    },
+    "confirm": {
+      "withdraw": "Yes, withdraw",
+      "deactivate": "Yes, deactivate",
+      "resetSecondStep": "Yes, reset"
+    },
+    "done": {
+      "invite": "{{name}} has been invited and the invitation has been sent.",
+      "resend": "The invitation to {{name}} has been sent again.",
+      "correct": "The address of {{name}} has been corrected and the invitation has been sent.",
+      "withdraw": "The invitation to {{name}} has been withdrawn.",
+      "deactivate": "{{name}} has been deactivated and signed out everywhere.",
+      "reactivate": "{{name}} is active again.",
+      "resetSecondStep": "The second step of {{name}} has been reset."
+    },
+    "conflict": {
+      "resend": "The invitation was not sent: {{name}} is no longer invited. The list now shows everyone as they are.",
+      "correct": "The address was not corrected: {{name}} is no longer invited. The list now shows everyone as they are.",
+      "withdraw": "The invitation was not withdrawn: {{name}} is no longer invited. The list now shows everyone as they are.",
+      "deactivate": "{{name}} was not deactivated: the account is no longer active. The list now shows everyone as they are.",
+      "reactivate": "{{name}} was not reactivated: the account is no longer deactivated. The list now shows everyone as they are.",
+      "resetSecondStep": "The second step of {{name}} was not reset: the account is no longer active. The list now shows everyone as they are."
+    }
+  },
+  "invitePractitioner": {
+    "heading": "New practitioner",
+    "help": "The practitioner receives an email with a link to choose a password, and then sets up the second step. If you withdrew an invitation to this address before, that practitioner is invited again with these details.",
+    "name": "Name",
+    "email": "Email address",
+    "roleLabel": "Role",
+    "chooseRole": "Choose a role.",
+    "language": "Language of the practitioner's account",
+    "submit": "Invite and send the invitation",
+    "cancel": "Cancel"
+  },
+  "reconfirm": {
+    "heading": "Confirm with your code",
+    "help": "This change needs a fresh code from your authenticator app. Enter the six digits the app shows now. A code you have just used is not accepted: wait for the next one.",
+    "noRecoveryCode": "A recovery code does not work here. Lost your authenticator app? Then your second step has to be reset on the server with the owner-recovery command, as the guide describes under “Recover the owner's access”.",
+    "code": "Code from the app",
+    "notSixDigits": "Enter the six digits of the code.",
+    "submit": "Confirm",
+    "cancel": "Cancel"
+  },
   "accountStates": {
     "invited": "Invited",
     "active": "Active",

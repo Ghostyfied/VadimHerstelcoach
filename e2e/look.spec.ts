@@ -1,3 +1,4 @@
+import { makeAccount } from '@herstelcoach/api/test-support/factories.ts';
 import type { Language } from '@herstelcoach/shared';
 import type { Locator, Page } from '@playwright/test';
 import { expect, giveCode, makePerson, makePractice, signIn, test, textIn } from './fixtures.ts';
@@ -216,6 +217,37 @@ async function openClientHome(page: Page, browser: Language, language = browser)
   ).toBeVisible();
 }
 
+/**
+ * The owner, signed in through both steps, on the practitioners page reached from the rail: the
+ * owner, an active colleague and an invited practitioner, whose row holds three actions. The sign-in
+ * screens are in the browser's language, `browser`; what follows is in the account's, `language`,
+ * the browser's unless given.
+ */
+async function openPractitioners(page: Page, browser: Language, language = browser): Promise<void> {
+  const { practitioner: owner } = await makePractice(language, {
+    practitioner: 'Olga Eigenaar',
+    owner: true,
+    colleagues: ['Kees Kracht'],
+  });
+  await makeAccount(
+    { id: owner.organisationId },
+    { role: 'practitioner', name: 'Ina Uitgenodigd', language, state: 'invited' },
+  );
+  await page.goto('/sign-in');
+  await signIn(page, owner, browser);
+  await giveCode(page, browser);
+  await expect(page).toHaveURL('/clients');
+  await page
+    .getByRole('navigation', { name: textIn(language, 'rail.label') })
+    .getByRole('link', { name: textIn(language, 'rail.practitioners') })
+    .click();
+  await expect(page).toHaveURL('/practitioners');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(
+    textIn(language, 'practitioners.heading'),
+  );
+  await expect(page.getByRole('main').getByRole('listitem')).toHaveCount(3);
+}
+
 /** The sign-in screen, once the session check has answered and the form is shown. */
 async function openSignIn(page: Page, text: (key: string) => string): Promise<void> {
   await page.goto('/sign-in');
@@ -302,6 +334,12 @@ const signedInScreens: SignedInScreen[] = [
     name: 'the client home screen',
     open: openClientHome,
     // The list and its heading are in one block, the panel's one child.
+    panel: (page) => page.getByRole('main').getByRole('list').locator('xpath=../..'),
+  },
+  {
+    name: 'the practitioners page',
+    open: openPractitioners,
+    // The list and the outcome of the last change are in one block, the panel's one child.
     panel: (page) => page.getByRole('main').getByRole('list').locator('xpath=../..'),
   },
 ];
@@ -583,6 +621,60 @@ test.describe('the client home screen at 390 pixels wide', () => {
       expect(main.width).toBe(390);
       expect(main.y).toBe((await boxOf(page.getByRole('banner'))).height);
       await expect(page.getByRole('navigation')).toHaveCount(0);
+      await expectNoSidewaysScrolling(page, 390);
+    });
+  }
+});
+
+test.describe('the practitioners page at 1280 pixels wide', () => {
+  test.skip(({ viewport }) => viewport?.width !== 1280, 'This is the desktop width.');
+
+  test('the form to invite a practitioner keeps a form’s narrow width, at the start of the wide column', async ({
+    page,
+    language,
+    text,
+  }) => {
+    await openPractitioners(page, language);
+    await page
+      .getByRole('main')
+      .getByRole('button', { name: text('practitioners.invite') })
+      .click();
+    const form = page.getByRole('form', { name: text('invitePractitioner.heading') });
+    await expect(form).toBeVisible();
+    const panel = await boxOf(form.locator('..'));
+    const main = await boxOf(page.getByRole('main'));
+
+    expect(main.width).toBe(MAIN_WIDTH);
+    expect(panel.width).toBe(FORM_WIDTH);
+    expect(panel.x).toBe(main.x + 20);
+  });
+});
+
+test.describe('the practitioners page at 390 pixels wide', () => {
+  test.skip(({ viewport }) => viewport?.width !== 390, 'This is the phone width.');
+
+  for (const words of bothLanguages) {
+    test(`each row, the invited practitioner’s three actions included, fits without sideways scrolling, for an account in ${words}`, async ({
+      page,
+      language,
+    }) => {
+      await openPractitioners(page, language, words);
+      const main = page.getByRole('main');
+      const invited = main
+        .getByRole('listitem')
+        .filter({ has: page.getByText('Ina Uitgenodigd', { exact: true }) });
+      await expect(invited.getByRole('button')).toHaveCount(3);
+
+      const window = await boxOf(main);
+      for (const row of await main.getByRole('listitem').all()) {
+        const box = await boxOf(row);
+        expect(box.x).toBeGreaterThanOrEqual(window.x);
+        expect(box.x + box.width).toBeLessThanOrEqual(window.x + window.width);
+        for (const button of await row.getByRole('button').all()) {
+          const { x, width } = await boxOf(button);
+          expect(x + width).toBeLessThanOrEqual(box.x + box.width);
+        }
+      }
       await expectNoSidewaysScrolling(page, 390);
     });
   }

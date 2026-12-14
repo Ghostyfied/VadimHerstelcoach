@@ -218,10 +218,7 @@ describe('the guards by role', () => {
     },
   );
 
-  it.each([
-    ['owner', '/practitioners'],
-    ['owner', '/team-overview'],
-  ] as const)(
+  it.each([['owner', '/team-overview']] as const)(
     'leave a %s at %s, which shows the not-found page inside the signed-in layout for now',
     async (who, address) => {
       const fake = fakeApi(...fullSessionOf(who));

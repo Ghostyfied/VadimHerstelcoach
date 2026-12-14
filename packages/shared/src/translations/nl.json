@@ -107,6 +107,69 @@
     "text": "De uitnodiging is opgeslagen, maar de e-mail kon niet worden verstuurd.",
     "resend": "E-mail opnieuw sturen"
   },
+  "practitioners": {
+    "heading": "Behandelaars",
+    "loading": "De behandelaars worden geladen…",
+    "retry": "Opnieuw proberen",
+    "owner": "Eigenaar",
+    "invite": "Behandelaar uitnodigen",
+    "resend": "Uitnodiging opnieuw sturen",
+    "correct": "Adres verbeteren",
+    "withdraw": "Uitnodiging intrekken",
+    "deactivate": "Deactiveren",
+    "reactivate": "Weer activeren",
+    "resetSecondStep": "Tweede stap resetten",
+    "cancel": "Annuleren",
+    "correctedEmail": "Juiste e-mailadres",
+    "correctSubmit": "Verbeteren en versturen",
+    "question": {
+      "withdraw": "De uitnodiging aan {{name}} intrekken? De link in de e-mail werkt dan niet meer. Je kunt dit adres later opnieuw uitnodigen.",
+      "deactivate": "{{name}} deactiveren? Diegene wordt meteen overal uitgelogd en kan pas weer inloggen als je het account weer activeert. Diegene blijft in de behandelteams van cliënten, maar telt niet meer als actief teamlid.",
+      "resetSecondStep": "De tweede stap van {{name}} resetten? Diegene wordt meteen overal uitgelogd. Bij de volgende keer inloggen met het wachtwoord krijgt diegene een e-mail met een link om de tweede stap opnieuw in te stellen — behalve als zo'n link in de vijf minuten daarvoor al is gemaakt: dan komt er geen nieuwe e-mail, en logt diegene na vijf minuten opnieuw in."
+    },
+    "confirm": {
+      "withdraw": "Ja, intrekken",
+      "deactivate": "Ja, deactiveren",
+      "resetSecondStep": "Ja, resetten"
+    },
+    "done": {
+      "invite": "{{name}} is uitgenodigd en de uitnodiging is verstuurd.",
+      "resend": "De uitnodiging aan {{name}} is opnieuw verstuurd.",
+      "correct": "Het adres van {{name}} is verbeterd en de uitnodiging is verstuurd.",
+      "withdraw": "De uitnodiging aan {{name}} is ingetrokken.",
+      "deactivate": "{{name}} is gedeactiveerd en overal uitgelogd.",
+      "reactivate": "{{name}} is weer actief.",
+      "resetSecondStep": "De tweede stap van {{name}} is gereset."
+    },
+    "conflict": {
+      "resend": "De uitnodiging is niet verstuurd: {{name}} is niet meer uitgenodigd. De lijst toont nu iedereen zoals die is.",
+      "correct": "Het adres is niet verbeterd: {{name}} is niet meer uitgenodigd. De lijst toont nu iedereen zoals die is.",
+      "withdraw": "De uitnodiging is niet ingetrokken: {{name}} is niet meer uitgenodigd. De lijst toont nu iedereen zoals die is.",
+      "deactivate": "{{name}} is niet gedeactiveerd: het account is niet meer actief. De lijst toont nu iedereen zoals die is.",
+      "reactivate": "{{name}} is niet weer geactiveerd: het account is niet meer gedeactiveerd. De lijst toont nu iedereen zoals die is.",
+      "resetSecondStep": "De tweede stap van {{name}} is niet gereset: het account is niet meer actief. De lijst toont nu iedereen zoals die is."
+    }
+  },
+  "invitePractitioner": {
+    "heading": "Nieuwe behandelaar",
+    "help": "De behandelaar krijgt een e-mail met een link om een wachtwoord te kiezen, en stelt daarna de tweede stap in. Heb je eerder een uitnodiging aan dit adres ingetrokken, dan wordt die behandelaar opnieuw uitgenodigd met deze gegevens.",
+    "name": "Naam",
+    "email": "E-mailadres",
+    "roleLabel": "Rol",
+    "chooseRole": "Kies een rol.",
+    "language": "Taal van het account van de behandelaar",
+    "submit": "Uitnodigen en uitnodiging sturen",
+    "cancel": "Annuleren"
+  },
+  "reconfirm": {
+    "heading": "Bevestig met je code",
+    "help": "Voor deze wijziging is een verse code uit je authenticator-app nodig. Vul de zes cijfers in die de app nu laat zien. Een code die je net hebt gebruikt, wordt niet geaccepteerd: wacht dan op de volgende.",
+    "noRecoveryCode": "Een herstelcode werkt hier niet. Ben je je authenticator-app kwijt? Dan moet je tweede stap op de server opnieuw worden ingesteld met het commando owner-recovery, zoals de handleiding beschrijft onder “Recover the owner's access”.",
+    "code": "Code uit de app",
+    "notSixDigits": "Vul de zes cijfers van de code in.",
+    "submit": "Bevestigen",
+    "cancel": "Annuleren"
+  },
   "accountStates": {
     "invited": "Uitgenodigd",
     "active": "Actief",

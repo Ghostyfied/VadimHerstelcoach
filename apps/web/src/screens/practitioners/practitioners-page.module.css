@@ -1,0 +1,61 @@
+.page {
+  display: grid;
+  gap: 16px;
+}
+
+/* The heading, and beside it the button that invites a practitioner; below it where there is no room. */
+.top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+}
+
+/* What the last change did, above the list. */
+.panel {
+  display: grid;
+  gap: 12px;
+}
+
+.text {
+  margin: 0;
+}
+
+/* A practitioner on the left, the owner's actions on the right; below them where there is no room. */
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+
+.who {
+  display: grid;
+  flex: 1 1 16rem;
+  min-width: 0;
+}
+
+.name {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0 8px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.email {
+  overflow-wrap: anywhere;
+}
+
+/* A question before an action, or the form for a corrected address: below the practitioner, at a form's width. */
+.below {
+  display: grid;
+  flex-basis: 100%;
+  gap: 10px;
+}
+
+.below > * {
+  max-width: var(--width-form);
+}

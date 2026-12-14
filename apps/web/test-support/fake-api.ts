@@ -24,6 +24,12 @@ import {
   invitationInspectResponseSchema,
   type MeResponse,
   meResponseSchema,
+  type PractitionerInvitationResendResponse,
+  type PractitionerInviteResponse,
+  type PractitionerListResponse,
+  practitionerInvitationResendResponseSchema,
+  practitionerInviteResponseSchema,
+  practitionerListResponseSchema,
   type SecondStepResponse,
   type SessionResponse,
   type SetupConfirmResponse,
@@ -142,9 +148,27 @@ export function activePractitionersAnswer(body: ActivePractitionerListResponse):
   return jsonAnswer(200, activePractitionerListResponseSchema.parse(body));
 }
 
+/** `GET /api/practitioners`, parsed with `practitionerListResponseSchema`. */
+export function practitionerListAnswer(body: PractitionerListResponse): Answer {
+  return jsonAnswer(200, practitionerListResponseSchema.parse(body));
+}
+
+/** `POST /api/practitioners`: 201, parsed with `practitionerInviteResponseSchema`. */
+export function practitionerInviteAnswer(body: PractitionerInviteResponse): Answer {
+  return jsonAnswer(201, practitionerInviteResponseSchema.parse(body));
+}
+
 /**
- * A success without a body — `POST /api/auth/sign-out` and a team change answer 204, a reset
- * request 202.
+ * `POST /api/practitioners/:id/invitation`, parsed with
+ * `practitionerInvitationResendResponseSchema`.
+ */
+export function practitionerInvitationAnswer(body: PractitionerInvitationResendResponse): Answer {
+  return jsonAnswer(200, practitionerInvitationResendResponseSchema.parse(body));
+}
+
+/**
+ * A success without a body — `POST /api/auth/sign-out`, a team change, an owner's change of a
+ * practitioner's state and `POST /api/me/reconfirm` answer 204, a reset request 202.
  */
 export function noContentAnswer(status: 202 | 204): Answer {
   return async () => new Response(null, { status });

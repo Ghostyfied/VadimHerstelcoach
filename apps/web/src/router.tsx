@@ -7,6 +7,7 @@ import { InvitationPage } from './screens/invitation/invitation-page.tsx';
 import { NotFoundPage } from './screens/not-found/not-found-page.tsx';
 import { ForgotPasswordPage } from './screens/password-reset/forgot-password-page.tsx';
 import { ResetPasswordPage } from './screens/password-reset/reset-password-page.tsx';
+import { PractitionersPage } from './screens/practitioners/practitioners-page.tsx';
 import { SecondStepPage } from './screens/second-step/second-step-page.tsx';
 import { SettingsPage } from './screens/settings/settings-page.tsx';
 import { SetupPage } from './screens/setup/setup-page.tsx';
@@ -66,7 +67,7 @@ export const routes: RouteObject[] = [
                   {
                     element: <RequireRole audience="owner" />,
                     children: [
-                      { path: 'practitioners', element: <NotFoundPage /> },
+                      { path: 'practitioners', element: <PractitionersPage /> },
                       { path: 'team-overview', element: <NotFoundPage /> },
                     ],
                   },
