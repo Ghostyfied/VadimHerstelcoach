@@ -14,6 +14,7 @@ import { Button } from '../../ui/button.tsx';
 import { ErrorNotice } from '../../ui/error-notice.tsx';
 import formStyles from '../../ui/form.module.css';
 import { Panel } from '../../ui/panel.tsx';
+import headingStyles from '../../ui/section-heading.module.css';
 import { TextField } from '../../ui/text-field.tsx';
 import { type Created, summaryAddress } from './client-summary-page.tsx';
 import styles from './create-client-form.module.css';
@@ -51,7 +52,7 @@ export function CreateClientForm({ onCancel }: { onCancel: () => void }) {
     <div className={styles.width}>
       <Panel>
         <form className={formStyles.form} aria-labelledby={heading} noValidate onSubmit={create}>
-          <h2 id={heading} className={styles.heading}>
+          <h2 id={heading} className={headingStyles.heading}>
             {t('createClient.heading')}
           </h2>
           <p className={styles.text}>{t('createClient.help')}</p>

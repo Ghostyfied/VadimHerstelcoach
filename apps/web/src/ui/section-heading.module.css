@@ -1,0 +1,6 @@
+/* The heading of a section inside a panel, a form's or a list's: the text's size, set strong. */
+.heading {
+  margin: 0;
+  font-size: var(--font-size-body);
+  font-weight: var(--font-weight-strong);
+}

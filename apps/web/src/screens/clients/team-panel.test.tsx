@@ -476,6 +476,7 @@ describe('adding a member to the team', () => {
     const form = within(main).getByRole('form', { name: t('teamPanel.add') });
 
     expect(await within(form).findByRole('alert')).toHaveTextContent(t('errors.unexpected'));
+    expect(within(main).queryByText(leakedMessage, { exact: false })).toBeNull();
     await user.click(within(form).getByRole('button', { name: t('teamPanel.retry') }));
 
     expect(await within(form).findAllByRole('radio')).toHaveLength(2);

@@ -6,6 +6,7 @@ import { useLoaded } from '../../session/use-loaded.ts';
 import { LoadFailed } from '../../ui/load-failed.tsx';
 import { PageHeading } from '../../ui/page-heading.tsx';
 import { Panel } from '../../ui/panel.tsx';
+import headingStyles from '../../ui/section-heading.module.css';
 import listStyles from '../../ui/separated-list.module.css';
 import styles from './client-home-page.module.css';
 
@@ -26,7 +27,7 @@ export function ClientHomePage() {
       <PageHeading>{t('home.greeting', { name: me.name })}</PageHeading>
       <Panel>
         <div className={styles.team}>
-          <h2 className={styles.heading}>{t('home.team')}</h2>
+          <h2 className={headingStyles.heading}>{t('home.team')}</h2>
           {summary.status === 'loading' && <p className={styles.text}>{t('home.loading')}</p>}
           {summary.status === 'failed' && (
             <LoadFailed

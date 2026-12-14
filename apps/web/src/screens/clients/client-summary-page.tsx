@@ -16,6 +16,7 @@ import formStyles from '../../ui/form.module.css';
 import { LoadFailed } from '../../ui/load-failed.tsx';
 import { PageHeading } from '../../ui/page-heading.tsx';
 import { Panel } from '../../ui/panel.tsx';
+import headingStyles from '../../ui/section-heading.module.css';
 import { TextField } from '../../ui/text-field.tsx';
 import styles from './client-summary-page.module.css';
 import { TeamPanel } from './team-panel.tsx';
@@ -161,7 +162,7 @@ function InvitationPanel({
   return (
     <Panel>
       <div className={styles.section}>
-        <h2 id={heading} className={styles.heading}>
+        <h2 id={heading} className={headingStyles.heading}>
           {t('clientSummary.invitation')}
         </h2>
         {outcome === 'notSent' && <EmailNotSent onResend={() => send('resend', {})} />}

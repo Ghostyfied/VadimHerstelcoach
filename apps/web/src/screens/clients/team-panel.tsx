@@ -11,6 +11,7 @@ import { ErrorNotice, Notice } from '../../ui/error-notice.tsx';
 import formStyles from '../../ui/form.module.css';
 import { LoadFailed } from '../../ui/load-failed.tsx';
 import { Panel } from '../../ui/panel.tsx';
+import headingStyles from '../../ui/section-heading.module.css';
 import listStyles from '../../ui/separated-list.module.css';
 import styles from './team-panel.module.css';
 
@@ -59,7 +60,7 @@ export function TeamPanel({ clientId, team, reload }: TeamPanelProps) {
   return (
     <Panel>
       <div className={styles.panel}>
-        <h2 className={styles.heading}>{t('teamPanel.heading')}</h2>
+        <h2 className={headingStyles.heading}>{t('teamPanel.heading')}</h2>
         <ul className={listStyles.list}>
           {team.map((member) => {
             const own = member.id === me.id;
@@ -176,7 +177,7 @@ function AddMemberForm({
       noValidate
       onSubmit={add}
     >
-      <h3 id={heading} className={styles.heading}>
+      <h3 id={heading} className={headingStyles.heading}>
         {t('teamPanel.add')}
       </h3>
       {practitioners.status === 'loading' && (

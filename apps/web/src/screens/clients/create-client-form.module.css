@@ -1,12 +1,5 @@
-/* A form keeps the width of a client's column, also in a practitioner's wider one. */
 .width {
   max-width: var(--width-form);
-}
-
-.heading {
-  margin: 0;
-  font-size: var(--font-size-body);
-  font-weight: var(--font-weight-strong);
 }
 
 .text {

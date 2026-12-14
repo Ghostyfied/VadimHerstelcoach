@@ -17,6 +17,7 @@ import formStyles from '../../ui/form.module.css';
 import { NewPasswordField, useNewPassword } from '../../ui/new-password-field.tsx';
 import { PageHeading } from '../../ui/page-heading.tsx';
 import { Panel } from '../../ui/panel.tsx';
+import headingStyles from '../../ui/section-heading.module.css';
 import { TextField } from '../../ui/text-field.tsx';
 import styles from './settings-page.module.css';
 
@@ -66,7 +67,7 @@ function LanguageForm() {
   return (
     <Panel>
       <form className={formStyles.form} aria-labelledby={heading} noValidate onSubmit={save}>
-        <h2 id={heading} className={styles.heading}>
+        <h2 id={heading} className={headingStyles.heading}>
           {t('settings.language')}
         </h2>
         <div className={formStyles.choices}>
@@ -131,7 +132,7 @@ function PasswordForm() {
   return (
     <Panel>
       <form className={formStyles.form} aria-labelledby={heading} noValidate onSubmit={change}>
-        <h2 id={heading} className={styles.heading}>
+        <h2 id={heading} className={headingStyles.heading}>
           {t('settings.password')}
         </h2>
         <TextField

@@ -21,5 +21,6 @@
   --panel-padding-inline: 20px;
   --top-bar-height: 60px;
   --rail-width: 84px;
+  /* A form keeps the width of a client's column, also in a practitioner's wider one. */
   --width-form: 37.5rem;
 }
