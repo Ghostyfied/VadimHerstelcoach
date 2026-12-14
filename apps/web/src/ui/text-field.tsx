@@ -7,6 +7,8 @@ interface TextFieldProps {
   value: string;
   onChange: (value: string) => void;
   autoComplete?: string;
+  /** For a field that takes digits only: a phone then shows its keys for numbers. */
+  inputMode?: 'numeric';
 }
 
 /**
@@ -14,7 +16,14 @@ interface TextFieldProps {
  * is typed stays as typed — no correction, no capital, no spelling check: the fields so far take
  * an address, a password or a code.
  */
-export function TextField({ label, type, value, onChange, autoComplete }: TextFieldProps) {
+export function TextField({
+  label,
+  type,
+  value,
+  onChange,
+  autoComplete,
+  inputMode,
+}: TextFieldProps) {
   const id = useId();
 
   return (
@@ -28,6 +37,7 @@ export function TextField({ label, type, value, onChange, autoComplete }: TextFi
         type={type}
         value={value}
         autoComplete={autoComplete}
+        inputMode={inputMode}
         autoCapitalize="off"
         autoCorrect="off"
         spellCheck={false}

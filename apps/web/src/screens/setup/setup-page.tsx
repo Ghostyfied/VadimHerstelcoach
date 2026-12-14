@@ -132,6 +132,7 @@ export function SetupPage() {
               label={t('setup.code')}
               type="text"
               autoComplete="one-time-code"
+              inputMode="numeric"
               value={code}
               onChange={setCode}
             />

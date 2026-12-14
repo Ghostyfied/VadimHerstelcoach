@@ -344,9 +344,8 @@ describe('the actions on a practitioner', () => {
     expect(changeRequests(fake)).toEqual([]);
   });
 
+  // Asked first: what signs the practitioner out, or makes them set up again.
   it.each([
-    ['withdraw', 'withdraw', ina, 'withdrawn', 'nl'],
-    ['withdraw', 'withdraw', ina, 'withdrawn', 'en'],
     ['deactivate', 'deactivate', kees, 'deactivated', 'nl'],
     ['deactivate', 'deactivate', kees, 'deactivated', 'en'],
     ['resetSecondStep', 'second-step/reset', kees, 'active', 'nl'],
@@ -380,10 +379,50 @@ describe('the actions on a practitioner', () => {
         { method: 'POST', path: `/api/practitioners/${practitioner.id}/${path}`, body: undefined },
       ]);
       await waitFor(() => expect(listRequests(fake)).toBe(2));
-      expect(
-        within(rowOf(main, practitioner.name)).getByText(t(`accountStates.${to}`)),
-      ).toBeVisible();
+      // A reset leaves the state as it was: only a state that changes is read back.
+      if (to !== practitioner.state) {
+        expect(
+          within(rowOf(main, practitioner.name)).getByText(t(`accountStates.${to}`)),
+        ).toBeVisible();
+      }
       expect(within(main).queryByText(question)).toBeNull();
+    },
+  );
+
+  it.each(['nl', 'en'] as const)(
+    'withdraws an open invitation with one press, asking nothing, in %s: the address can be invited again',
+    async (language) => {
+      const { main, fake, t, user } = await practitionersPage(
+        language,
+        noContentAnswer(204),
+        practitionerListAnswer(everyone({ ...ina, state: 'withdrawn' })),
+      );
+
+      await user.click(
+        within(rowOf(main, ina.name)).getByRole('button', { name: t('practitioners.withdraw') }),
+      );
+
+      expect(await within(main).findByRole('status')).toHaveTextContent(
+        t('practitioners.done.withdraw', { name: ina.name }),
+      );
+      expect(changeRequests(fake)).toEqual([
+        { method: 'POST', path: `/api/practitioners/${ina.id}/withdraw`, body: undefined },
+      ]);
+      await waitFor(() => expect(listRequests(fake)).toBe(2));
+      expect(within(rowOf(main, ina.name)).getByText(t('accountStates.withdrawn'))).toBeVisible();
+      expect(buttonNamesIn(rowOf(main, ina.name))).toEqual([]);
+    },
+  );
+
+  it.each(['nl', 'en'] as const)(
+    'says, in %s, under a withdrawn practitioner that inviting the address again brings them back, and under nobody else',
+    async (language) => {
+      const { main, t } = await practitionersPage(language);
+
+      expect(
+        within(rowOf(main, wim.name)).getByText(t('practitioners.withdrawnHint')),
+      ).toBeVisible();
+      expect(within(main).getAllByText(t('practitioners.withdrawnHint'))).toHaveLength(1);
     },
   );
 
@@ -526,7 +565,11 @@ describe('the actions on a practitioner', () => {
   });
 
   it('keeps the question asked when the dialog is closed without a code, so the owner may try again or stay', async () => {
-    const { main, fake, t, user } = await practitionersPage('en', errorOf('second_step_required'));
+    const { main, fake, t, user } = await practitionersPage(
+      'en',
+      errorOf('second_step_required'),
+      errorOf('second_step_required'),
+    );
     const row = rowOf(main, kees.name);
     await user.click(within(row).getByRole('button', { name: t('practitioners.deactivate') }));
     const confirm = within(row).getByRole('button', {
@@ -544,6 +587,44 @@ describe('the actions on a practitioner', () => {
     expect(confirm).toHaveFocus();
     expect(changeRequests(fake)).toHaveLength(1);
     expect(within(main).queryByRole('alert')).toBeNull();
+
+    // Trying again sends the change again, and the server asks for a code again.
+    await user.click(confirm);
+
+    expect(await screen.findByRole('dialog', { name: t('reconfirm.heading') })).toBeVisible();
+    expect(changeRequests(fake)).toHaveLength(2);
+  });
+
+  it('leaves what the last change did on the page when the dialog is closed without a code, and takes it away when the next change fails', async () => {
+    const { main, t, user } = await practitionersPage(
+      'en',
+      practitionerInvitationAnswer({ emailSent: true }),
+      practitionerListAnswer(everyone()),
+      errorOf('second_step_required'),
+      noAnswer,
+    );
+    await user.click(
+      within(rowOf(main, ina.name)).getByRole('button', { name: t('practitioners.resend') }),
+    );
+    const done = t('practitioners.done.resend', { name: ina.name });
+    expect(await within(main).findByRole('status')).toHaveTextContent(done);
+
+    await user.click(
+      within(rowOf(main, dirk.name)).getByRole('button', { name: t('practitioners.reactivate') }),
+    );
+    const dialog = await screen.findByRole('dialog', { name: t('reconfirm.heading') });
+    // While the code is asked for, and after the dialog is closed without one, nothing has changed.
+    expect(within(main).getByRole('status')).toHaveTextContent(done);
+    await user.click(within(dialog).getByRole('button', { name: t('reconfirm.cancel') }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(within(main).getByRole('status')).toHaveTextContent(done);
+
+    await user.click(
+      within(rowOf(main, dirk.name)).getByRole('button', { name: t('practitioners.reactivate') }),
+    );
+
+    expect(await within(main).findByRole('alert')).toHaveTextContent(t('errors.unreachable'));
+    expect(within(main).queryByRole('status')).toBeNull();
   });
 
   it('changes nothing and shows no error when the owner closes the dialog without a code', async () => {

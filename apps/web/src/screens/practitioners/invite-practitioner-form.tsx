@@ -70,7 +70,7 @@ export function InvitePractitionerForm({
   }
 
   return (
-    <div className={styles.width}>
+    <div className={formStyles.narrow}>
       <Panel>
         <form className={formStyles.form} aria-labelledby={heading} noValidate onSubmit={invite}>
           <h2 id={heading} className={headingStyles.heading}>

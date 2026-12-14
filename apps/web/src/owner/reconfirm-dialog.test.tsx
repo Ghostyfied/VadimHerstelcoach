@@ -87,9 +87,15 @@ describe('ReconfirmDialog', () => {
       );
       expect(within(dialog).getByText(t('reconfirm.help'))).toBeVisible();
       expect(within(dialog).getByText(t('reconfirm.noRecoveryCode'))).toBeVisible();
+      expect(within(dialog).getByText(t('reconfirm.counted'))).toBeVisible();
       expect(within(dialog).getByLabelText(t('reconfirm.code'))).toHaveAttribute(
         'autocomplete',
         'one-time-code',
+      );
+      // Six digits: a phone shows its keys for numbers.
+      expect(within(dialog).getByLabelText(t('reconfirm.code'))).toHaveAttribute(
+        'inputmode',
+        'numeric',
       );
       expect(within(dialog).getByRole('button', { name: t('reconfirm.submit') })).toBeVisible();
       expect(within(dialog).getByRole('button', { name: t('reconfirm.cancel') })).toBeVisible();
@@ -230,6 +236,43 @@ describe('ReconfirmDialog', () => {
 
     expect(on.onCancel).toHaveBeenCalledTimes(1);
     expect(requestsTo(fake)).toEqual([]);
+  });
+
+  it('stays open while a code is being checked: neither its cancel button nor Escape closes it, and the answer that then comes is handled once', async () => {
+    let answer: ((response: Response) => void) | undefined;
+    const held: Answer = () =>
+      new Promise<Response>((resolve) => {
+        answer = resolve;
+      });
+    const { dialog, fake, on, t, user } = renderDialog('en', held);
+    await giveCode(dialog, t, user, '123456');
+    await waitFor(() => expect(requestsTo(fake)).toHaveLength(1));
+
+    await user.click(within(dialog).getByRole('button', { name: t('reconfirm.cancel') }));
+    await user.keyboard('{Escape}');
+    const cancel = new Event('cancel', { cancelable: true });
+    dialog.dispatchEvent(cancel);
+
+    // The browser is kept from closing it too: the dialog waits for the answer.
+    expect(cancel.defaultPrevented).toBe(true);
+    expect(on.onCancel).not.toHaveBeenCalled();
+
+    answer?.(await noContentAnswer(204)());
+
+    await waitFor(() => expect(on.onConfirmed).toHaveBeenCalledTimes(1));
+    expect(on.onCancel).not.toHaveBeenCalled();
+    expect(on.onSessionOver).not.toHaveBeenCalled();
+    expect(requestsTo(fake)).toHaveLength(1);
+  });
+
+  it('can be closed again once a code was not accepted', async () => {
+    const { dialog, on, t, user } = renderDialog('en', errorOf('code_not_accepted'));
+    await giveCode(dialog, t, user, '111111');
+    await within(dialog).findByRole('alert');
+
+    await user.keyboard('{Escape}');
+
+    expect(on.onCancel).toHaveBeenCalledTimes(1);
   });
 
   it('is closed once when the browser cancels it, as it does on Escape for a modal dialog', () => {

@@ -389,9 +389,10 @@ What it does depends on whether the owner has set a password yet.
   It then prints `Corrected the owner's email address and made a new invitation
   and sent it by email; the earlier link no longer works.`
 
-- **The owner has set a password** — and has lost both the authenticator app
-  and the recovery codes. The command resets the owner's second step, ends all
-  their sessions and clears their failed sign-in attempts. It prints:
+- **The owner has set a password** — and can no longer give a code from the
+  authenticator app, whether or not any recovery codes are left. The command
+  resets the owner's second step, ends all their sessions and clears their
+  failed sign-in attempts. It prints:
 
   ```text
   Reset the owner's second step and ended their sessions. Their next sign-in sends a setup link by email; if none arrives, one was made in the last 5 minutes: sign in again after that.

@@ -49,7 +49,7 @@ export function CreateClientForm({ onCancel }: { onCancel: () => void }) {
   }
 
   return (
-    <div className={styles.width}>
+    <div className={formStyles.narrow}>
       <Panel>
         <form className={formStyles.form} aria-labelledby={heading} noValidate onSubmit={create}>
           <h2 id={heading} className={headingStyles.heading}>

@@ -122,13 +122,12 @@
     "cancel": "Cancel",
     "correctedEmail": "Correct email address",
     "correctSubmit": "Correct and send",
+    "withdrawnHint": "Invite this address again to bring this practitioner back.",
     "question": {
-      "withdraw": "Withdraw the invitation to {{name}}? The link in the email stops working. You can invite this address again later.",
       "deactivate": "Deactivate {{name}}? They are signed out everywhere at once and cannot sign in until you reactivate them. They stay on their clients' treatment teams, but no longer count as an active member.",
       "resetSecondStep": "Reset the second step of {{name}}? They are signed out everywhere at once. The next time they sign in with their password, they receive an email with a link to set up the second step again — unless such a link was made in the five minutes before: then no new email comes, and they sign in again after five minutes."
     },
     "confirm": {
-      "withdraw": "Yes, withdraw",
       "deactivate": "Yes, deactivate",
       "resetSecondStep": "Yes, reset"
     },
@@ -164,6 +163,7 @@
   "reconfirm": {
     "heading": "Confirm with your code",
     "help": "This change needs a fresh code from your authenticator app. Enter the six digits the app shows now. A code you have just used is not accepted: wait for the next one.",
+    "counted": "Every code that is not accepted counts: at the fifth you are signed out, and you sign in again.",
     "noRecoveryCode": "A recovery code does not work here. Lost your authenticator app? Then your second step has to be reset on the server with the owner-recovery command, as the guide describes under “Recover the owner's access”.",
     "code": "Code from the app",
     "notSixDigits": "Enter the six digits of the code.",

@@ -1,3 +1,8 @@
+/* A form keeps its width also on a practitioner's wider page: on the form, or on what holds it. */
+.narrow {
+  max-width: var(--width-form);
+}
+
 /* A form: its fields, texts and buttons one below the other. */
 .form {
   display: grid;

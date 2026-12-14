@@ -6,11 +6,13 @@ import { apiRequest } from '../../api/api-client.ts';
 import { useMe } from '../../session/session-provider.tsx';
 import { useChange } from '../../session/use-change.ts';
 import { useLoaded } from '../../session/use-loaded.ts';
+import { AskFirst } from '../../ui/ask-first.tsx';
 import { Button } from '../../ui/button.tsx';
 import { ErrorNotice, Notice } from '../../ui/error-notice.tsx';
 import formStyles from '../../ui/form.module.css';
 import { LoadFailed } from '../../ui/load-failed.tsx';
 import { Panel } from '../../ui/panel.tsx';
+import rowStyles from '../../ui/person-row.module.css';
 import headingStyles from '../../ui/section-heading.module.css';
 import listStyles from '../../ui/separated-list.module.css';
 import styles from './team-panel.module.css';
@@ -65,9 +67,9 @@ export function TeamPanel({ clientId, team, reload }: TeamPanelProps) {
           {team.map((member) => {
             const own = member.id === me.id;
             return (
-              <li key={member.id} className={`${listStyles.item} ${styles.member}`}>
-                <div className={styles.who}>
-                  <span className={styles.name}>
+              <li key={member.id} className={`${listStyles.item} ${rowStyles.row}`}>
+                <div className={rowStyles.who}>
+                  <span className={rowStyles.name}>
                     <strong>{member.name}</strong>
                     {own && <span>{t('teamPanel.you')}</span>}
                   </span>
@@ -76,17 +78,13 @@ export function TeamPanel({ clientId, team, reload }: TeamPanelProps) {
                 </div>
                 {!(member.active && activeMembers === 1) &&
                   (own && leaving ? (
-                    <div className={styles.leaving}>
-                      <p className={styles.text}>{t('teamPanel.leaveQuestion')}</p>
-                      <div className={formStyles.actions}>
-                        <Button variant="secondary" onClick={() => remove(member)}>
-                          {t('teamPanel.leaveConfirm')}
-                        </Button>
-                        <Button variant="secondary" onClick={() => setLeaving(false)}>
-                          {t('teamPanel.leaveCancel')}
-                        </Button>
-                      </div>
-                    </div>
+                    <AskFirst
+                      question={t('teamPanel.leaveQuestion')}
+                      confirmLabel={t('teamPanel.leaveConfirm')}
+                      cancelLabel={t('teamPanel.leaveCancel')}
+                      onConfirm={() => remove(member)}
+                      onCancel={() => setLeaving(false)}
+                    />
                   ) : (
                     <div>
                       <Button
@@ -172,7 +170,7 @@ function AddMemberForm({
 
   return (
     <form
-      className={`${formStyles.form} ${styles.adding}`}
+      className={`${formStyles.form} ${formStyles.narrow} ${styles.adding}`}
       aria-labelledby={heading}
       noValidate
       onSubmit={add}

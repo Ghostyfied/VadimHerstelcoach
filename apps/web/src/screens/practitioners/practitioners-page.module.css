@@ -22,40 +22,16 @@
   margin: 0;
 }
 
-/* A practitioner on the left, the owner's actions on the right; below them where there is no room. */
-.row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px 16px;
-}
-
+/* What is shown of a practitioner takes the room there is, and the actions go below it when it needs more. */
 .who {
-  display: grid;
   flex: 1 1 16rem;
-  min-width: 0;
-}
-
-.name {
-  display: inline-flex;
-  flex-wrap: wrap;
-  gap: 0 8px;
-  min-width: 0;
-  overflow-wrap: anywhere;
 }
 
 .email {
   overflow-wrap: anywhere;
 }
 
-/* A question before an action, or the form for a corrected address: below the practitioner, at a form's width. */
+/* The form for a corrected address: below the practitioner, on a line of its own; what is in it keeps a form's width. */
 .below {
-  display: grid;
   flex-basis: 100%;
-  gap: 10px;
-}
-
-.below > * {
-  max-width: var(--width-form);
 }

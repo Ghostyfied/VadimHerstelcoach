@@ -1,7 +1,6 @@
 .page {
   display: grid;
   gap: 16px;
-  max-width: var(--width-form);
 }
 
 .text {

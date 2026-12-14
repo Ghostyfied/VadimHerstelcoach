@@ -1,13 +1,5 @@
 import type { CodeRequest } from '@herstelcoach/shared';
-import {
-  type FormEvent,
-  type KeyboardEvent,
-  type SyntheticEvent,
-  useEffect,
-  useId,
-  useRef,
-  useState,
-} from 'react';
+import { type FormEvent, type SyntheticEvent, useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { type ApiErrorCode, apiErrorCodeOf, apiRequest } from '../api/api-client.ts';
 import { Button } from '../ui/button.tsx';
@@ -20,7 +12,7 @@ import styles from './reconfirm-dialog.module.css';
 export interface ReconfirmDialogProps {
   /** The server accepted the code: the session's second step is fresh again. */
   onConfirmed: () => void;
-  /** Closed without a code, by its button or by Escape. */
+  /** Closed without a code, by its button or by Escape; never while a code is being checked. */
   onCancel: () => void;
   /** The session is over: the fifth wrong code ended it. */
   onSessionOver: () => void;
@@ -33,7 +25,8 @@ const sixDigits = /^\d{6}$/;
  * makes the session's second step fresh. A modal dialog: the focus moves to its field as it opens
  * and back to where it was when it is gone. Only six digits are sent, since anything else would
  * count as a wrong answer; a recovery code is not taken here. A wrong code is said in the dialog,
- * and the owner may type another.
+ * and the owner may type another. While a code is being checked the dialog stays: its answer is
+ * the one thing that ends it then.
  */
 export function ReconfirmDialog({ onConfirmed, onCancel, onSessionOver }: ReconfirmDialogProps) {
   const { t } = useTranslation();
@@ -43,9 +36,8 @@ export function ReconfirmDialog({ onConfirmed, onCancel, onSessionOver }: Reconf
   const [code, setCode] = useState('');
   const [notACode, setNotACode] = useState(false);
   const [failure, setFailure] = useState<ApiErrorCode | null>(null);
-  // Not shown anywhere, so not state: they only keep a second press or a second close from acting.
+  // Not shown anywhere, so not state: it keeps a second press, and a close, from acting meanwhile.
   const sending = useRef(false);
-  const closed = useRef(false);
 
   useEffect(() => {
     const element = dialog.current;
@@ -61,23 +53,15 @@ export function ReconfirmDialog({ onConfirmed, onCancel, onSessionOver }: Reconf
   }, []);
 
   function cancel() {
-    if (!closed.current) {
-      closed.current = true;
+    if (!sending.current) {
       onCancel();
     }
   }
 
-  // The browser closes a modal dialog on Escape by itself; the page removes it instead.
+  // On Escape the browser asks a modal dialog before it closes it; the page removes it instead.
   function onBrowserCancel(event: SyntheticEvent<HTMLDialogElement>) {
     event.preventDefault();
     cancel();
-  }
-
-  function onKeyDown(event: KeyboardEvent<HTMLDialogElement>) {
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      cancel();
-    }
   }
 
   async function confirm(event: FormEvent<HTMLFormElement>) {
@@ -92,12 +76,10 @@ export function ReconfirmDialog({ onConfirmed, onCancel, onSessionOver }: Reconf
     const body: CodeRequest = { code: digits };
     try {
       await apiRequest(null, '/me/reconfirm', { method: 'POST', body });
-      closed.current = true;
       onConfirmed();
     } catch (error) {
       const refused = apiErrorCodeOf(error);
       if (refused === 'not_signed_in') {
-        closed.current = true;
         onSessionOver();
       } else {
         setFailure(refused);
@@ -110,22 +92,23 @@ export function ReconfirmDialog({ onConfirmed, onCancel, onSessionOver }: Reconf
   return (
     <dialog
       ref={dialog}
-      className={styles.dialog}
+      className={`${styles.dialog} ${formStyles.narrow}`}
       aria-labelledby={heading}
       onCancel={onBrowserCancel}
-      onKeyDown={onKeyDown}
     >
       <form className={formStyles.form} noValidate onSubmit={(event) => void confirm(event)}>
         <h2 id={heading} className={headingStyles.heading}>
           {t('reconfirm.heading')}
         </h2>
         <p className={styles.text}>{t('reconfirm.help')}</p>
+        <p className={styles.text}>{t('reconfirm.counted')}</p>
         <p className={styles.text}>{t('reconfirm.noRecoveryCode')}</p>
         <div ref={field}>
           <TextField
             label={t('reconfirm.code')}
             type="text"
             autoComplete="one-time-code"
+            inputMode="numeric"
             value={code}
             onChange={setCode}
           />

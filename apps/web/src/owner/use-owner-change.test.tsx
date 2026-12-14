@@ -187,6 +187,33 @@ describe('useOwnerChange', () => {
     },
   );
 
+  it('can run again after the dialog was closed without a code: it asks again, and goes on once a code is given', async () => {
+    const { fake, user } = await renderScreen(
+      errorOf('second_step_required'),
+      errorOf('second_step_required'),
+      noContentAnswer(204),
+      noContentAnswer(204),
+    );
+    const first = await startChange();
+    await user.click(within(first).getByRole('button', { name: t('reconfirm.cancel') }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(pathsOf(fake)).toEqual(['/api/change']));
+
+    await giveCode(await startChange(), user);
+
+    await waitFor(() =>
+      expect(pathsOf(fake)).toEqual([
+        '/api/change',
+        '/api/change',
+        '/api/me/reconfirm',
+        '/api/change',
+      ]),
+    );
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.getByTestId('failure')).toHaveTextContent('none');
+    expect(screen.getByTestId('conflict')).toHaveTextContent('none');
+  });
+
   it('runs one change at a time: while the dialog is open, another change sends nothing', async () => {
     const { fake, user } = await renderScreen(
       errorOf('second_step_required'),

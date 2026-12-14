@@ -29,7 +29,7 @@ export function SettingsPage() {
   const { t } = useTranslation();
 
   return (
-    <div className={styles.page}>
+    <div className={`${styles.page} ${formStyles.narrow}`}>
       <PageHeading>{t('settings.heading')}</PageHeading>
       <LanguageForm />
       <PasswordForm />

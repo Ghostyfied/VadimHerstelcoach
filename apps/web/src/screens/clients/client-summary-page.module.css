@@ -12,7 +12,3 @@
   display: grid;
   gap: 12px;
 }
-
-.narrow {
-  max-width: var(--width-form);
-}

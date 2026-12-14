@@ -180,7 +180,7 @@ function InvitationPanel({
               </Button>
             </div>
             <form
-              className={`${formStyles.form} ${styles.narrow}`}
+              className={`${formStyles.form} ${formStyles.narrow}`}
               aria-labelledby={heading}
               noValidate
               onSubmit={correct}

@@ -1,0 +1,23 @@
+/* A person on the left, what can be done about them on the right; below them where there is no room. */
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+
+/* What is shown of the person, one line below the other. */
+.who {
+  display: grid;
+  min-width: 0;
+}
+
+/* The name, and beside it a mark such as "you" or "owner". */
+.name {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0 8px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

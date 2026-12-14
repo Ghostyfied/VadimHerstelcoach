@@ -116,6 +116,7 @@ describe('the setup screen', () => {
         within(page.main).getByRole('figure', { name: page.t('setup.key') }),
       ).toHaveTextContent(keyInFours);
       expect(page.codeField).toHaveAttribute('autocomplete', 'one-time-code');
+      expect(page.codeField).toHaveAttribute('inputmode', 'numeric');
       expect(requestsTo(page.fake)).toEqual([
         { method: 'GET', path: '/api/auth/session', body: undefined },
         { method: 'POST', path: '/api/auth/setup/start', body: undefined },
