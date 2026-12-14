@@ -135,22 +135,6 @@ export async function practitionerById(
 }
 
 /**
- * The id, role and state of the organisation's account with the address `email`, in whatever
- * state; null when the organisation has none. The caller passes the address in its one stored
- * form, which is what the read compares with.
- */
-export async function accountByEmail(
-  ctx: OrganisationContext,
-  email: string,
-): Promise<Pick<AccountRow, 'id' | 'role' | 'state'> | null> {
-  const [row] = await ctx.tx
-    .select({ id: accounts.id, role: accounts.role, state: accounts.state })
-    .from(accounts)
-    .where(eq(accounts.email, email));
-  return row ?? null;
-}
-
-/**
  * Whom an email to the account goes to: its address as stored, its name and its language; null
  * when the context cannot read it. Under a host context the account's id alone bounds the read.
  */
@@ -166,13 +150,17 @@ export async function recipientOf(
 }
 
 /**
- * Makes the withdrawn practitioner `accountId` invited again, with the name, role label and
- * language given, by one conditional update; true only then, and false, changing nothing, for any
- * other account — a client, a practitioner in another state, or one the context cannot read.
+ * Makes the organisation's withdrawn practitioner with the address `email` invited again, with the
+ * name, role label and language given, by one conditional update, and answers that account's id;
+ * null, changing nothing, for any other address — a client's, a practitioner's in another state,
+ * one the context cannot read, or one no account has. The statement itself refuses an account
+ * that carries the owner mark, a password or a second-step secret: a withdrawn account never held
+ * one, and one that somehow does is not handed to the next person. The caller passes the address
+ * in its one stored form, which is what the update compares with.
  */
 export async function reopenPractitioner(
   ctx: OrganisationContext,
-  accountId: string,
+  email: string,
   {
     name,
     roleLabel,
@@ -182,13 +170,22 @@ export async function reopenPractitioner(
     readonly roleLabel: RoleLabel;
     readonly language: AccountRow['language'];
   },
-): Promise<boolean> {
-  const rows = await ctx.tx
+): Promise<string | null> {
+  const [row] = await ctx.tx
     .update(accounts)
     .set({ name, roleLabel, language, state: 'invited' })
-    .where(and(eq(accounts.id, accountId), isPractitioner, eq(accounts.state, 'withdrawn')))
+    .where(
+      and(
+        eq(accounts.email, email),
+        isPractitioner,
+        eq(accounts.state, 'withdrawn'),
+        eq(accounts.isOwner, false),
+        isNull(accounts.passwordHash),
+        isNull(accounts.secondStepSecret),
+      ),
+    )
     .returning({ id: accounts.id });
-  return rows.length === 1;
+  return row?.id ?? null;
 }
 
 /** Every practitioner of the organisation, the owner included, in every state, by name. */

@@ -30,7 +30,6 @@ import type { OrganisationContext } from '../db/database.ts';
 import { NotFoundError } from '../errors.ts';
 import {
   acceptAuthenticatorStep,
-  accountByEmail,
   activateInvitedAccount,
   changeState,
   clearSecondStep,
@@ -1225,51 +1224,11 @@ describe('LockedClient', () => {
   });
 });
 
-describe('accountByEmail', () => {
-  it("gives the id, role and state of the organisation's account with the address as stored, of either role and in any state", async () => {
-    const [first] = await twoOrganisations();
-    const kim = await practitioner(first, { email: 'kim@example.test', state: 'withdrawn' });
-    const robin = await makeAccount(first, { email: 'robin@example.test', state: 'invited' });
-
-    const found = await inOrganisation(first, async (ctx) => [
-      await accountByEmail(ctx, 'kim@example.test'),
-      await accountByEmail(ctx, 'robin@example.test'),
-    ]);
-
-    expect(found).toEqual([
-      { id: kim.id, role: 'practitioner', state: 'withdrawn' },
-      { id: robin.id, role: 'client', state: 'invited' },
-    ]);
-  });
-
-  it("gives nothing for the second organisation's address, an address no account has, or one in another form than the stored one", async () => {
-    const [first, second] = await twoOrganisations();
-    await practitioner(first, { email: 'kim@example.test' });
-    await practitioner(second, { email: 'bo@example.test', state: 'withdrawn' });
-
-    const found = await inOrganisation(first, async (ctx) => [
-      await accountByEmail(ctx, 'bo@example.test'),
-      await accountByEmail(ctx, 'nobody@example.test'),
-      await accountByEmail(ctx, 'Kim@Example.test'),
-      await accountByEmail(ctx, ' kim@example.test'),
-    ]);
-
-    expect(found).toEqual([null, null, null, null]);
-  });
-
-  it('is refused by the compiler for a host context, under which it would read every organisation', async () => {
-    await inHostContext(async (ctx) => {
-      // @ts-expect-error -- it takes the organisation context alone
-      const misuse = () => accountByEmail(ctx, 'kim@example.test');
-      expect(misuse).toBeTypeOf('function');
-    });
-  });
-});
-
 describe('reopenPractitioner', () => {
   const again = { name: 'Kim Terug', roleLabel: 'technique_analyst', language: 'en' } as const;
+  const plantedSecret = 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ';
 
-  it('makes a withdrawn practitioner invited again with the name, role label and language given, changes nothing else of it, and answers true', async () => {
+  it("makes the withdrawn practitioner with the address invited again with the name, role label and language given, changes nothing else, and answers the account's id", async () => {
     const [first] = await twoOrganisations();
     const kim = await practitioner(first, {
       name: 'Kim Proef',
@@ -1281,9 +1240,11 @@ describe('reopenPractitioner', () => {
     const sibling = await practitioner(first, { state: 'withdrawn' });
     const before = await ownerRows('accounts', first);
 
-    const reopened = await inOrganisation(first, (ctx) => reopenPractitioner(ctx, kim.id, again));
+    const reopened = await inOrganisation(first, (ctx) =>
+      reopenPractitioner(ctx, 'kim@example.test', again),
+    );
 
-    expect(reopened).toBe(true);
+    expect(reopened).toBe(kim.id);
     expect(await ownerRows('accounts', first)).toEqual(
       before.map((row) =>
         row.id === kim.id
@@ -1307,31 +1268,66 @@ describe('reopenPractitioner', () => {
     ['a practitioner who is active', { role: 'practitioner', state: 'active' }],
     ['a practitioner who is deactivated', { role: 'practitioner', state: 'deactivated' }],
     ['a client who is withdrawn', { role: 'client', state: 'withdrawn' }],
-  ] as const)('changes nothing of %s, and answers false', async (_who, fields) => {
+  ] as const)('changes nothing of %s, and answers null', async (_who, fields) => {
     const [first] = await twoOrganisations();
-    const account = await makeAccount(first, fields);
+    await makeAccount(first, { ...fields, email: 'kim@example.test' });
     const before = await ownerRows('accounts', first);
 
     const reopened = await inOrganisation(first, (ctx) =>
-      reopenPractitioner(ctx, account.id, again),
+      reopenPractitioner(ctx, 'kim@example.test', again),
     );
 
-    expect(reopened).toBe(false);
+    expect(reopened).toBeNull();
+    expect(await ownerRows('accounts', first)).toEqual(before);
+  });
+
+  it.each([
+    ['the owner mark', { isOwner: true }],
+    ['a password', { password: 'een lang genoeg wachtwoord' }],
+    ['a second-step secret', { secondStep: { secret: plantedSecret, confirmedAt: now } }],
+  ] as const)(
+    'changes nothing of a withdrawn practitioner that carries %s, and answers null',
+    async (_what, planted) => {
+      const [first] = await twoOrganisations();
+      await practitioner(first, { ...planted, email: 'kim@example.test', state: 'withdrawn' });
+      const before = await ownerRows('accounts', first);
+
+      const reopened = await inOrganisation(first, (ctx) =>
+        reopenPractitioner(ctx, 'kim@example.test', again),
+      );
+
+      expect(reopened).toBeNull();
+      expect(await ownerRows('accounts', first)).toEqual(before);
+    },
+  );
+
+  it('answers null for an address no account has, and for another form of the address than the stored one', async () => {
+    const [first] = await twoOrganisations();
+    await practitioner(first, { email: 'kim@example.test', state: 'withdrawn' });
+    const before = await ownerRows('accounts', first);
+
+    const reopened = await inOrganisation(first, async (ctx) => [
+      await reopenPractitioner(ctx, 'nobody@example.test', again),
+      await reopenPractitioner(ctx, 'Kim@Example.test', again),
+      await reopenPractitioner(ctx, ' kim@example.test', again),
+    ]);
+
+    expect(reopened).toEqual([null, null, null]);
     expect(await ownerRows('accounts', first)).toEqual(before);
   });
 
   it("changes nothing of the second organisation's withdrawn practitioner from this context, and its own", async () => {
     const [first, second] = await twoOrganisations();
-    const own = await practitioner(first, { state: 'withdrawn' });
-    const other = await practitioner(second, { state: 'withdrawn' });
+    const own = await practitioner(first, { email: 'kim@example.test', state: 'withdrawn' });
+    await practitioner(second, { email: 'bo@example.test', state: 'withdrawn' });
     const before = await ownerRows('accounts', second);
 
     const reopened = await inOrganisation(first, async (ctx) => [
-      await reopenPractitioner(ctx, other.id, again),
-      await reopenPractitioner(ctx, own.id, again),
+      await reopenPractitioner(ctx, 'bo@example.test', again),
+      await reopenPractitioner(ctx, 'kim@example.test', again),
     ]);
 
-    expect(reopened).toEqual([false, true]);
+    expect(reopened).toEqual([null, own.id]);
     expect(await ownerRows('accounts', second)).toEqual(before);
   });
 });

@@ -91,6 +91,7 @@ export const mayNameLockClient = ['accounts/accounts.data.ts', 'people/teams.ser
 // The account functions that take a bare account id, the file under accounts that holds each, and
 // the files outside accounts that may import it: the services that put a check in front of it.
 const practitionersService = 'people/practitioners.service.ts';
+const clientsService = 'people/clients.service.ts';
 const noFile: readonly string[] = [];
 export const bareIdAccountFunctions: readonly {
   readonly name: string;
@@ -120,8 +121,14 @@ export const bareIdAccountFunctions: readonly {
   {
     name: 'issueNewInvitation',
     file: 'accounts/invitations.service.ts',
-    mayImport: [practitionersService, 'people/clients.service.ts'],
+    mayImport: [practitionersService, clientsService],
   },
+  {
+    name: 'inviteAccount',
+    file: 'accounts/invitations.service.ts',
+    mayImport: [practitionersService, clientsService],
+  },
+  { name: 'createInvitedAccount', file: 'accounts/invitations.service.ts', mayImport: noFile },
   { name: 'endOpenInvitations', file: 'accounts/invitations.data.ts', mayImport: noFile },
   { name: 'endOpenPasswordResets', file: 'accounts/password-resets.data.ts', mayImport: noFile },
   {

@@ -10,6 +10,7 @@ import {
   ownerRow,
   ownerRows,
   refusal,
+  refusedInAFailedHostTransaction,
   refusedInAFailedTransaction,
   untilALockIsAwaited,
   workerAppPool,
@@ -23,7 +24,7 @@ import {
   twoOrganisations,
 } from '../../test-support/factories.ts';
 import { actorOf, signInAs } from '../../test-support/sign-in.ts';
-import { authorise, type PractitionerScope } from '../access/authorise.ts';
+import { authorise, type OwnerChangeScope, type PractitionerScope } from '../access/authorise.ts';
 import { isTokenText, newToken, tokenHash } from '../access/tokens.ts';
 import type { OrganisationContext } from '../db/database.ts';
 import type { HostContext } from '../db/host-context.ts';
@@ -469,6 +470,29 @@ async function refusedThenTried(
   return outcome;
 }
 
+/** The accounts and invitations the organisation's own transaction reads, every column. */
+async function seenIn(ctx: OrganisationContext) {
+  const accountRows = await ctx.tx.execute(sql`select * from accounts order by id`);
+  const invitationRows = await ctx.tx.execute(sql`select * from invitations order by id`);
+  return { accounts: accountRows.rows, invitations: invitationRows.rows };
+}
+
+/**
+ * What `work` threw in a transaction of the organisation, with the rows that transaction itself
+ * read before the call and after the refusal — while it was still open, so that a write made
+ * before the refusal shows, which the rollback of a thrown error would have hidden.
+ */
+function refusedAndSeen(organisation: Row, work: (ctx: OrganisationContext) => Promise<unknown>) {
+  return inOrganisation(organisation, async (ctx) => {
+    const before = await seenIn(ctx);
+    const refused = await work(ctx).then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+    return { refused, before, after: await seenIn(ctx) };
+  });
+}
+
 /** All that a caller can tell of a refusal: its class, code, message, cause and the transaction. */
 function seenOf({ refused, after }: { refused: unknown; after: unknown }) {
   return {
@@ -666,6 +690,28 @@ describe('inviteAccount', () => {
       ],
       ['the owner of this organisation', asPractitioner, here, 'the owner'],
       [
+        'the owner of this organisation, were the owner ever withdrawn',
+        asPractitioner,
+        here,
+        'the owner, withdrawn',
+      ],
+      [
+        'a withdrawn practitioner of this organisation who holds a password',
+        asPractitioner,
+        here,
+        { role: 'practitioner', state: 'withdrawn', password: 'een lang genoeg wachtwoord' },
+      ],
+      [
+        'a withdrawn practitioner of this organisation who holds a second-step secret',
+        asPractitioner,
+        here,
+        {
+          role: 'practitioner',
+          state: 'withdrawn',
+          secondStep: { secret: 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ', confirmedAt: earlier },
+        },
+      ],
+      [
         'a withdrawn practitioner of this organisation',
         asClient,
         here,
@@ -689,8 +735,13 @@ describe('inviteAccount', () => {
       async (_holder, as, index, fields) => {
         const [first, second] = await twoOrganisations();
         const scopes = await invitingScopes(first);
+        if (fields === 'the owner, withdrawn') {
+          await workerOwnerPool().query("update accounts set state = 'withdrawn' where id = $1", [
+            scopes.owner.account.id,
+          ]);
+        }
         const address =
-          fields === 'the owner'
+          typeof fields === 'string'
             ? String((await ownerRow('accounts', scopes.owner.account.id))?.email)
             : (await makeAccount([first, second][index] as Row, { ...fields, email: taken })).email;
         const before = { first: await rowsOf(first), second: await rowsOf(second) };
@@ -741,48 +792,95 @@ describe('inviteAccount', () => {
     },
   );
 
-  it("refuses, before any query, an organisation source that is not the scope of a practitioner or of the owner's change: a plain source, a copy of either, and the owner's scope for reading", async () => {
+  it("refuses, before any query, a scope that is not the real one its role is invited under: for a practitioner anything but the owner's change scope — a practitioner's own scope, a plain source, a copy of either scope, the owner's scope for reading — and for a client anything but a practitioner's scope", async () => {
     const [first] = await twoOrganisations();
     const scopes = await invitingScopes(first);
-    const sources: unknown[] = [
+    const neither: unknown[] = [
       organisationSource(first),
       { ...scopes.practitioner },
       { ...scopes.ownerChange },
       authorise.owner(scopes.owner),
     ];
+    const clock = testClock(moment);
+    const refusals: unknown[] = [];
 
-    const refusals = await Promise.all(
-      sources.map(async (source) => {
-        const refused = await refusedInAFailedTransaction(first, (ctx) =>
-          inviteAccount(
-            ctx,
-            source as PractitionerScope,
-            practitioner('kim@example.test'),
-            testClock(moment),
-          ),
-        );
-        return refused instanceof Error ? refused.message : 'answered';
-      }),
-    );
+    for (const source of [scopes.practitioner, ...neither]) {
+      refusals.push(
+        await refusedInAFailedTransaction(first, (ctx) =>
+          inviteAccount(ctx, source as OwnerChangeScope, practitioner('kim@example.test'), clock),
+        ),
+      );
+    }
+    for (const source of [scopes.ownerChange, ...neither]) {
+      refusals.push(
+        await refusedInAFailedTransaction(first, (ctx) =>
+          inviteAccount(ctx, source as PractitionerScope, clientInput('robin@example.test'), clock),
+        ),
+      );
+    }
 
-    expect(refusals).toEqual(Array(4).fill('Not a scope an invitation is made under.'));
+    expect(
+      refusals.map((refused) => (refused instanceof Error ? refused.message : 'answered')),
+    ).toEqual(Array(10).fill('Not the scope this invitation is made under.'));
+    await inOrganisation(first, async (ctx) => {
+      const kim = practitioner('kim@example.test');
+      const robin = clientInput('robin@example.test');
+      // @ts-expect-error -- a practitioner is invited under the owner's change scope
+      const asAPractitioner = () => inviteAccount(ctx, scopes.practitioner, kim, clock);
+      // @ts-expect-error -- a client is invited under a practitioner's scope
+      const asTheOwner = () => inviteAccount(ctx, scopes.ownerChange, robin, clock);
+      expect([asAPractitioner, asTheOwner]).toHaveLength(2);
+    });
   });
 
-  it('is refused by the compiler for a host context, and at run time for one cast to an organisation context: nothing is stored', async () => {
+  it.each([
+    ['a new account', 'invited'],
+    ["a withdrawn practitioner's address", 'withdrawn'],
+  ] as const)(
+    "refuses, for %s, a scope of another organisation than the context's, and stores nothing in either",
+    async (_what, state) => {
+      const [first, second] = await twoOrganisations();
+      const scopesOfSecond = await invitingScopes(second);
+      if (state === 'withdrawn') {
+        await makeAccount(first, { role: 'practitioner', email: 'kim@example.test', state });
+      }
+      const before = { first: await rowsOf(first), second: await rowsOf(second) };
+
+      const outcome = await refusedThenTried(first, (ctx) =>
+        inviteAccount(
+          ctx,
+          scopesOfSecond.ownerChange,
+          practitioner('kim@example.test'),
+          testClock(moment),
+        ),
+      );
+
+      // The row-level policy's check refuses the row that names the other organisation.
+      const database = await refusal(Promise.reject(outcome.refused));
+      expect({ code: database.code, after: outcome.after }).toEqual({
+        code: '42501',
+        after: '25P02',
+      });
+      expect({ first: await rowsOf(first), second: await rowsOf(second) }).toEqual(before);
+    },
+  );
+
+  it('is refused by the compiler for a host context, and at run time, before any query, for one cast to an organisation context: nothing is stored', async () => {
     const [first, second] = await twoOrganisations();
     const { ownerChange } = await invitingScopes(first);
     const before = { first: await rowsOf(first), second: await rowsOf(second) };
     const input = practitioner('kim@example.test');
     const clock = testClock(moment);
 
-    const refused = inHostContext(async (ctx) => {
+    const refused = await refusedInAFailedHostTransaction((ctx) => {
       // @ts-expect-error -- a host context is not an organisation context
       const misuse = () => inviteAccount(ctx, ownerChange, input, clock);
       expect(misuse).toBeTypeOf('function');
       return inviteAccount(ctx as unknown as OrganisationContext, ownerChange, input, clock);
     });
 
-    await expect(refused).rejects.toThrow(
+    expect(refused).toBeInstanceOf(Error);
+    expect((refused as Error).message).toBe(
       'An invitation is made only under an organisation context.',
     );
     expect({ first: await rowsOf(first), second: await rowsOf(second) }).toEqual(before);
@@ -932,11 +1030,12 @@ describe('issueNewInvitation', () => {
       await makeInvitation(account, { expiresAt: inAWeek });
       const before = await rowsOf(first);
 
-      const refused = inOrganisation(first, (ctx) =>
+      const seen = await refusedAndSeen(first, (ctx) =>
         issueNewInvitation(ctx, account.id, options, testClock(moment)),
       );
 
-      await expect(refused).rejects.toBeInstanceOf(ConflictError);
+      expect(seen.refused).toBeInstanceOf(ConflictError);
+      expect(seen.after).toEqual(seen.before);
       expect(await rowsOf(first)).toEqual(before);
     },
   );
@@ -1003,7 +1102,7 @@ describe('issueNewInvitation', () => {
     await makeInvitation(account, { expiresAt: inAWeek });
     const before = await rowsOf(first);
 
-    const refused = inOrganisation(first, (ctx) =>
+    const seen = await refusedAndSeen(first, (ctx) =>
       issueNewInvitation(
         ctx,
         account.id,
@@ -1012,7 +1111,8 @@ describe('issueNewInvitation', () => {
       ),
     );
 
-    await expect(refused).rejects.toBeInstanceOf(InvalidInputError);
+    expect(seen.refused).toBeInstanceOf(InvalidInputError);
+    expect(seen.after).toEqual(seen.before);
     expect(await rowsOf(first)).toEqual(before);
   });
 
@@ -1022,11 +1122,12 @@ describe('issueNewInvitation', () => {
     await makeInvitation(other, { expiresAt: inAWeek });
     const before = await rowsOf(second);
 
-    const refused = inOrganisation(first, (ctx) =>
+    const seen = await refusedAndSeen(first, (ctx) =>
       issueNewInvitation(ctx, other.id, {}, testClock(moment)),
     );
 
-    await expect(refused).rejects.toBeInstanceOf(NotFoundError);
+    expect(seen.refused).toBeInstanceOf(NotFoundError);
+    expect(seen.after).toEqual(seen.before);
     expect(await rowsOf(second)).toEqual(before);
     expect(await rowsOf(first)).toEqual(nothingStored);
   });

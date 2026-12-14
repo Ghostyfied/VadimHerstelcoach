@@ -281,18 +281,18 @@ export async function refusedWithoutAStatement(
 const transactionFailed = '25P02';
 
 /**
- * What `work` threw in a transaction of the organisation that had already failed, in which the
- * database answers every further statement with an error of its own. So an error that is
+ * What `work` threw in a transaction — the one `within` opens — that had already failed, in which
+ * the database answers every further statement with an error of its own. So an error that is
  * `work`'s own shows that `work` refused before it sent the database anything. The transaction is
  * rolled back.
  */
-export async function refusedInAFailedTransaction(
-  organisation: { readonly id: string },
-  work: (ctx: OrganisationContext) => Promise<unknown>,
+async function refusedOnceFailed<Context extends { readonly tx: Transaction }>(
+  within: (run: (ctx: Context) => Promise<never>) => Promise<never>,
+  work: (ctx: Context) => Promise<unknown>,
 ): Promise<unknown> {
   const rolledBack = new Error('Rolled back: the transaction was failed on purpose.');
   let refused: unknown;
-  await inOrganisation(organisation, async (ctx) => {
+  await within(async (ctx) => {
     await refusal(ctx.tx.execute(sql`select 1 / 0`));
     refused = await work(ctx).then(
       () => undefined,
@@ -309,6 +309,24 @@ export async function refusedInAFailedTransaction(
     }
   });
   return refused;
+}
+
+/**
+ * What `work` threw in a transaction of the organisation that had already failed: an error of
+ * `work`'s own shows that it refused before any query.
+ */
+export function refusedInAFailedTransaction(
+  organisation: { readonly id: string },
+  work: (ctx: OrganisationContext) => Promise<unknown>,
+): Promise<unknown> {
+  return refusedOnceFailed((run) => inOrganisation(organisation, run), work);
+}
+
+/** The same under a host context, whose transaction the owner role holds. */
+export function refusedInAFailedHostTransaction(
+  work: (ctx: HostContext) => Promise<unknown>,
+): Promise<unknown> {
+  return refusedOnceFailed((run) => inHostContext(run), work);
 }
 
 export async function closeWorkerConnections(): Promise<void> {

@@ -25,7 +25,6 @@ import {
   NotFoundError,
 } from '../errors.ts';
 import {
-  accountByEmail,
   activateInvitedAccount,
   insertInvitedAccount,
   lockAccount,
@@ -68,7 +67,7 @@ export type InvitedAccount = {
   readonly recipient: Recipient;
 };
 
-/** The scopes a service invites under: a practitioner's own, and the owner's for a change. */
+/** The scopes a service invites under: a practitioner's own for a client, the owner's for a change for a practitioner. */
 export type InvitingScope = PractitionerScope | OwnerChangeScope;
 
 // Known to this file only, so nothing else can pass the constructor's check.
@@ -300,26 +299,6 @@ export function createInvitedOwner(
 }
 
 /**
- * The id of the organisation's withdrawn practitioner with the address `email`, made invited
- * again with the name, role label and language of `input`; null when the address is not one.
- */
-async function reopenedPractitioner(
-  ctx: OrganisationContext,
-  email: string,
-  { name, roleLabel, language }: InvitedOwnerInput,
-): Promise<string | null> {
-  const found = await accountByEmail(ctx, email);
-  if (
-    found?.role !== 'practitioner' ||
-    found.state !== 'withdrawn' ||
-    !(await reopenPractitioner(ctx, found.id, { name, roleLabel, language }))
-  ) {
-    return null;
-  }
-  return found.id;
-}
-
-/**
  * Invites someone to the organisation of the scope its caller invites under, in the caller's
  * organisation context, and answers the account's id, the link's token and the recipient; for a
  * client also the `NewClient` that the client's first team membership takes. A withdrawn
@@ -327,19 +306,20 @@ async function reopenedPractitioner(
  * reopened: invited, with the new name, role label and language, and a new link, its earlier
  * links ended. For any other address an account has — here or in another organisation — the
  * insert is refused by the address's unique index, so both are `email_unavailable` alike, the
- * transaction ended by the refused statement in either case. A client is never reopened. A host
- * context, under which the scope alone would name the organisation, and a value that is not a
- * real scope of a practitioner or of the owner's change are refused before any statement.
+ * transaction ended by the refused statement in either case. A client is never reopened. A
+ * practitioner is invited under the owner's change scope and a client under a practitioner's
+ * scope. A host context, under which the scope alone would name the organisation, and a value
+ * that is not the real scope its role is invited under are refused before any statement.
  */
 export function inviteAccount(
   ctx: OrganisationContext,
-  organisation: InvitingScope,
+  organisation: PractitionerScope,
   input: Extract<InvitedAccountInput, { role: 'client' }>,
   clock: Clock,
 ): Promise<InvitedAccount & { readonly newClient: NewClient }>;
 export function inviteAccount(
   ctx: OrganisationContext,
-  organisation: InvitingScope,
+  organisation: OwnerChangeScope,
   input: InvitedOwnerInput,
   clock: Clock,
 ): Promise<InvitedAccount>;
@@ -352,15 +332,19 @@ export async function inviteAccount(
   if (isHostContext(ctx)) {
     throw new Error('An invitation is made only under an organisation context.');
   }
-  if (!isPractitionerScope(organisation) && !isOwnerChangeScope(organisation)) {
-    throw new Error('Not a scope an invitation is made under.');
+  if (
+    input.role === 'practitioner'
+      ? !isOwnerChangeScope(organisation)
+      : !isPractitionerScope(organisation)
+  ) {
+    throw new Error('Not the scope this invitation is made under.');
   }
   const organisationId = organisationIdOf(organisation.organisation);
   const email = storedAddress(input.email);
   checkName(input.name);
   const recipient = { email, name: input.name, language: input.language };
   if (input.role === 'practitioner') {
-    const reopened = await reopenedPractitioner(ctx, email, input);
+    const reopened = await reopenPractitioner(ctx, email, input);
     if (reopened !== null) {
       await endOpenInvitations(ctx, reopened, clock.now());
       const token = await newInvitation(ctx, organisationId, reopened, clock);

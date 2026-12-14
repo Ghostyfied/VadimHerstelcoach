@@ -1695,6 +1695,12 @@ describe('findSourceViolations, on the account functions that take a bare accoun
         file: 'accounts/invitations.service.ts',
         mayImport: ['people/practitioners.service.ts', 'people/clients.service.ts'],
       },
+      {
+        name: 'inviteAccount',
+        file: 'accounts/invitations.service.ts',
+        mayImport: ['people/practitioners.service.ts', 'people/clients.service.ts'],
+      },
+      { name: 'createInvitedAccount', file: 'accounts/invitations.service.ts', mayImport: [] },
       { name: 'endOpenInvitations', file: 'accounts/invitations.data.ts', mayImport: [] },
       { name: 'endOpenPasswordResets', file: 'accounts/password-resets.data.ts', mayImport: [] },
       { name: 'endOpenSecondStepLinks', file: 'accounts/second-step-links.data.ts', mayImport: [] },
@@ -1787,11 +1793,25 @@ describe('findSourceViolations, on the account functions that take a bare accoun
       },
     );
 
-    it.each([...imported, ...passedOn])(
+    it.each([...namedImports(name, module), ...namedReExports(name, module)])(
       'reports nothing for it %s by a file that may import it',
       (_how, text) => {
         for (const path of mayImport) {
           expect(rulesBroken(file(path, text)), path).toEqual([]);
+        }
+      },
+    );
+
+    // The whole of a file is every guarded function it holds: a file that may import this one
+    // may take the file whole only when it may import the others too.
+    it.each([...wholeImports(name, module), ...wholeReExports(module)])(
+      'reports it %s by a file that may import it only when the file holds a function that file may not import',
+      (_how, text) => {
+        for (const path of mayImport) {
+          const mayTakeAllOfIt = bareIdAccountFunctions
+            .filter(({ file: other }) => other === holder)
+            .every((other) => other.mayImport.includes(path));
+          expect(rulesBroken(file(path, text)), path).toEqual(mayTakeAllOfIt ? [] : [22]);
         }
       },
     );
@@ -1826,7 +1846,6 @@ describe('findSourceViolations, on the account functions that take a bare accoun
     'setAccountEmail',
     'setAccountLanguage',
     'practitionerById',
-    'accountByEmail',
     'recipientOf',
     'lockAccount',
     'LockedAccount',
@@ -1911,7 +1930,7 @@ describe('findSourceViolations, on the account functions that take a bare accoun
       "import { requirePractitioner } from '../accounts/account-states.service.ts';",
       "import { endAllSessions } from '../accounts/sessions.service.ts';",
       "import { listActivePractitioners, listPractitioners } from '../accounts/accounts.data.ts';",
-      "import { inviteAccount, issueNewInvitations } from '../accounts/invitations.service.ts';",
+      "import { inspectInvitation, issueNewInvitations } from '../accounts/invitations.service.ts';",
       "import { withdraw, reactivate, resetSecondStep } from './practitioners.service.ts';",
       "import { deactivateAccount } from '../accounts/sessions.rules.ts';",
       "import { insertInvitation } from '../accounts/invitations.data.ts';",
