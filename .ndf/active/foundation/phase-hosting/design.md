@@ -13,18 +13,18 @@ mode "The owner role's credentials leak"; Host commands), and Key rule 1 in
 keeps the superuser to creating databases and roles. The reasons are in
 `decisions.md`, entry "[2026-12-10] — Hosting design: the planner's choices".
 
-The names below were read in the built code on the `skeleton` branch (`origin/feature/foundation/phase-skeleton` at `f83af32`, and again at `e2b6fd7`, after its Task 15, before the task list was written); the `sign-in` and `people-and-teams` phases are planned, not built, so their names come from their designs. It consumes these contracts of the earlier phases (`phase-skeleton/design.md`,
+The names below were read in the built code on the `skeleton` branch (`origin/feature/foundation/phase-skeleton` at `f83af32`, and again at `e2b6fd7`, after its Task 15, before the task list was written); the `sign-in` and `people-and-teams` phases were planned, not built, when this design was written, so their names came from their designs. On 2026-12-14, before the phase's first task, the names were read again in the built code of all three phases and corrected here (`decisions.md`, entries [2026-12-14][o] and [2026-12-14][p]). It consumes these contracts of the earlier phases (`phase-skeleton/design.md`,
 `phase-sign-in/design.md` and `phase-people-and-teams/design.md`, Components and
 interfaces) and changes the ones marked *changed*; the task that makes each
 change says so:
 - `loadConfig` and `loadHostConfig` in `apps/api/src/config.ts` — *changed*: the database and mail passwords can be given as files, and production refuses the example file's placeholders (Settings, below).
 - `runMigrationCommand` in `apps/api/src/cli/migrate.ts` — *changed*: reads the owner role's password from a file when one is named.
-- `startServer` in `apps/api/src/server.ts` — *changed*: a stop that is still waiting after 20 seconds closes the connections left open.
-- `roleOptions` in `apps/api/test-support/local-databases.ts` — reused: the init script creates the two roles with the same attributes, and a test holds the two to each other.
+- `startServer` in `apps/api/src/server.ts`, and `serveApp` there, through which the server and the test server (`apps/api/test-support/test-server.entry.ts`) start it — *changed*: a stop that is still waiting after 20 seconds closes the connections left open.
+- `roleOptions` in `apps/api/test-support/local-databases.ts` — reused: the init script creates the two roles with the same attributes, and a test holds the two to each other. The file does not export it; the text checks read the file as text, so it is not changed for them.
 - `runDatabaseSetup` in `apps/api/test-support/local-databases.ts` and the names in `local-settings.ts` — *changed*: `pnpm db:test:setup` also makes the backup test's two databases and three check roles, so the backup test needs no superuser (Tests that run without Docker, below).
-- The factories in `apps/api/test-support` — reused: the backup test fills a database with them.
+- The factories in `apps/api/test-support` — reused: the backup test fills a database with them. They write through the owner connection of the test worker's own database (`workerOwnerPool` in `databases.ts`) — *changed*: `databases.ts` gains one function that points that connection at the backup test's source database, and what the backup test needs from the server's `src` reaches it through the test support (Tests that run without Docker, below).
 - The health route (`GET /api/health`), the host commands `setup` and `owner-recovery`, the migration runner, and the browser-test setup in `e2e/` — used as they are.
-- `apps/web/vite.config.ts` and `apps/web/index.html` — *changed*: the manifest and the icons (Installable, below).
+- `apps/web/vite.config.ts` and `apps/web/index.html` — *changed*: the manifest and the icons (Installable, below). `e2e/built-files.spec.ts`, which lists the kinds of file the build holds — *changed*: the icons and the manifest are among them.
 
 ## Approach options considered (M+ only)
 
@@ -90,13 +90,13 @@ computer.
     - `db/init/10-roles-and-database.sh`; `db/database-rights.sql`, `db/restore-check.sql` and `db/end-sessions-and-links.sql`;
     - `scripts/run.sh`, `scripts/backup.sh`, `scripts/restore.sh` and `scripts/generate-secrets.sh`;
     - `HOSTING.md`, the guide;
-    - `compose.test.ts`, `backup-restore.test.ts` and `tsconfig.json`.
+    - `compose.test.ts`, `backup-restore.test.ts`, `tsconfig.json` and `package.json`: `deploy/` is a private workspace package, as `e2e/` is, so its tests resolve Node.js's types and the server's test support.
   - `.dockerignore` (new, at the root) — what never enters an image.
   - `apps/api/src/config.ts`, `cli/migrate.ts` and `server.ts` (modified) — the settings, the migration's password and the stop deadline.
-  - `apps/api/test-support/local-settings.ts` and `local-databases.ts` (modified) — the backup test's two databases and three check roles, made by `pnpm db:test:setup`.
+  - `apps/api/test-support/local-settings.ts` and `local-databases.ts` (modified) — the backup test's two databases and three check roles, made by `pnpm db:test:setup`. `apps/api/test-support/databases.ts` (modified) — the factories' way to the backup test's source database. `apps/api/test-support/test-server.entry.ts` (modified) — the stop deadline handed to the test server.
   - `apps/web/web-manifest.ts` (new), `vite.config.ts` and `index.html` (modified), `public/icons/` (new) — installability.
-  - `e2e/installable.spec.ts` (new) — the browser test of H15.
-  - Root `package.json`, `vitest.config.ts`, `tsconfig.json` and `.gitignore` (modified) — the two stack commands, the `deploy` test project, the `deploy` type check, the local secrets and backups folders.
+  - `e2e/installable.spec.ts` (new) — the browser test of H15. `e2e/built-files.spec.ts` (modified) — the kinds of file the build holds.
+  - Root `package.json`, `vitest.config.ts`, `tsconfig.json`, `pnpm-workspace.yaml`, `pnpm-lock.yaml` and `.gitignore` (modified) — the two stack commands, the `deploy` test project, the `deploy` type check, the `deploy` workspace package, the local secrets and backups folders.
 - **Abstraction layers:** `deploy/` is infrastructure. It calls into the app only through the image's entry files: `apps/api/src/server.ts`, the migration runner and the host commands' entry file. The scripts depend on nothing in the app but the database's table names in `end-sessions-and-links.sql`. The app depends on nothing in `deploy/`. The web manifest is a build step of the web app; it reads the shared translation files, as the app does.
 - **Module contracts:**
   - `run.sh <command> [arguments]` — the entry point of the `cli` and restore services. `migrate`, `setup`, `owner-recovery`, `backup` and `restore <file>`; anything else prints the list and exits 2.
@@ -112,7 +112,7 @@ computer.
 
 ## Proportionality (every design)
 
-- **Surface area shipped:** about 30 files: 20 in `deploy/` (two Compose files, two environment files, two Dockerfiles, the proxy configuration, one init script, three SQL files, four shell scripts, the guide, two test files and a `tsconfig.json`), the root `.dockerignore`, three changed server files with their tests, the manifest plugin with its test and three icons, one browser test, and the root configuration. Roughly 700 lines of code and configuration and 400 of guide.
+- **Surface area shipped:** about 30 files: 20 in `deploy/` (two Compose files, two environment files, two Dockerfiles, the proxy configuration, one init script, three SQL files, four shell scripts, the guide, two test files, a `tsconfig.json` and a `package.json`), the root `.dockerignore`, three changed server files with their tests, the changed test-support files (the local settings and setup, `databases.ts` and the test server's entry file), the manifest plugin with its test and three icons, one new and one changed browser test, and the root configuration. Roughly 700 lines of code and configuration and 400 of guide.
 - **Failure mode prevented:** the host's disk fails and every client's record is lost, because the only backup was never restored and does not load. Behind it are three more: a secret leaks into an image, an environment value or the server's container; the server runs with the development settings in production; and a slow client holds connections open.
 - **Cost-vs-value justification:** The phase is mostly configuration the owner asked for: everything needed to host. Two parts are heavier than strictly needed, and both are kept on purpose:
   - The restore checks the database and the roles before it loads, and ends the sessions in the same transaction. Without that, a restore into the wrong database or with a wrong role can leave a database that looks right and is not isolated. The probe showed exactly this happens without `--exit-on-error`.
@@ -133,7 +133,7 @@ The close writes them from the shipped files.
 **Images** (H1).
 - `deploy/server.Dockerfile`, built from the repository root. It has two stages.
   - The build stage starts from `node:<.nvmrc version>-slim`, today `node:24.23.0-slim`; a test reads the version from `.nvmrc` and the Dockerfile and requires them to agree. It installs pnpm at the version `packageManager` names, then runs `pnpm install --frozen-lockfile --prod --filter @herstelcoach/api...`, so `packages/shared` comes in as a workspace link.
-  - The final stage starts from the same image. It installs `postgresql-client-16` from the PostgreSQL project's apt repository for bookworm, with its signing key, following postgresql.org's Debian page. It copies the root `node_modules`, `apps/api/node_modules` (where pnpm links the server's own dependencies), `packages/shared/node_modules` if the install made one, `apps/api/package.json`, `apps/api/src`, `packages/shared`, the root `package.json` and `deploy/scripts`, `deploy/db/*.sql`, and runs as `node` from `/app`.
+  - The final stage starts from the same image. It installs `postgresql-client-16` from the PostgreSQL project's apt repository for bookworm, with its signing key, following postgresql.org's Debian page. It copies the root `node_modules`, `apps/api/node_modules` (where pnpm links the server's own dependencies), `packages/shared/node_modules` if the install made one, `apps/api/package.json`, `apps/api/src`, `packages/shared`, the root `package.json`, `THIRD-PARTY-NOTICES.md` (the notice that goes with every copy of the common-password list in `apps/api/src`) and `deploy/scripts`, `deploy/db/*.sql`, and runs as `node` from `/app`.
   - It keeps the workspace layout rather than using `pnpm deploy`, pnpm's documented pattern for a workspace image: `pnpm deploy` would place `packages/shared` under `node_modules`, and Node.js refuses to strip types from a file there (`cross-phase.md`, Research findings, Project structure).
   - Command: `node apps/api/src/server.ts`. No pnpm is needed at run time: `run.sh` starts the migration runner and the host commands' entry file with `node` directly.
 - The root `.dockerignore` keeps out:
@@ -154,7 +154,7 @@ The close writes them from the shipped files.
     - Environment:
       - `APP_ENV=production`;
       - `MIGRATION_DATABASE_URL=postgres://herstelcoach_owner@db:5432/herstelcoach` with `MIGRATION_DATABASE_PASSWORD_FILE`;
-      - `PUBLIC_BASE_URL`, `ADDRESS_HASH_KEY_FILE` and the mail settings with `SMTP_PASSWORD_FILE`;
+      - `PUBLIC_BASE_URL`, `ADDRESS_HASH_KEY_FILE` and the mail settings with `SMTP_PASSWORD_FILE` — here and for the server, the settings `readMail` in `config.ts` requires for sending through a mail server: `MAIL_TRANSPORT` (`smtp`), `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE` and `MAIL_FROM`, with `SMTP_USER`;
       - `PGHOST=db`, `PGUSER=herstelcoach_owner`, `PGDATABASE=herstelcoach` and `BACKUP_DIR=/backups`.
     - Volume: the host's backup folder (`BACKUP_DIR_HOST`) at `/backups`.
   - **`server`** — the server image, default command.
@@ -217,15 +217,16 @@ The close writes them from the shipped files.
 **Settings** (H8, H11), in `apps/api/src/config.ts`, *changed*.
 - `DATABASE_PASSWORD_FILE` (server): when set, `DATABASE_URL` must carry no password. The file is read the way the `sign-in` phase reads its `_FILE` keys, and an empty one is refused. The password is set into the connection address, so `createAppPool` is unchanged. The production refusal of the local development password applies to the password from the file too.
 - `MIGRATION_DATABASE_PASSWORD_FILE`: the same for `MIGRATION_DATABASE_URL`, in `loadHostConfig` and in `runMigrationCommand` (*changed*). The server refuses it as it refuses `MIGRATION_DATABASE_URL` (decision [2026-12-06][h]).
-- `SMTP_PASSWORD_FILE`: the alternative to `SMTP_PASSWORD`; giving both is refused.
+- `SMTP_PASSWORD_FILE`: the alternative to `SMTP_PASSWORD`; giving both is refused. It counts as the password in the rule that `SMTP_USER` and a password are accepted only together.
 - The new production refusal: an address under `.invalid` in `PUBLIC_BASE_URL`, `SMTP_HOST` or the domain of `MAIL_FROM`. The message names the setting, never its value.
-- One helper, `withPasswordFromFile(url, file)`, does the reading and setting for the two database addresses.
+- One helper, `withPasswordFromFile(url, file)`, does the reading and setting for the two database addresses. A refusal is reported the way its caller reports any refused setting: the loaders name it among the settings they refuse together, and `runMigrationCommand`, which uses neither loader, writes its one line to standard error and returns 1.
 - The root `.env.example` is unchanged: the new settings are optional and used only by the containers.
 
 **Stopping the server** (H10), `startServer`, *changed*.
 - After the first stop signal the server closes as now. If connections are still open 20 seconds later (`stopDeadlineMs`, a parameter defaulting to 20 000, which tests set short), it calls `server.closeAllConnections()`.
-- `startServer`'s `onClosed` callback then runs; from the `sign-in` phase on, `server.ts` passes one that drains the background work before it ends the pool (`phase-sign-in/design.md`, Clock and queue).
-- Compose's 30-second grace period leaves 10 seconds for that. Work still running then is ended by the kill; an email lost that way can be sent again with "resend".
+- `startServer`'s `onClosed` callback then runs; `serveApp` passes one that drains the background work before it ends the pool (`drainThenClose`; `phase-sign-in/design.md`, Clock and queue), and hands `stopDeadlineMs` on.
+- Compose's 30-second grace period leaves 10 seconds for that. Work still running then is ended by the kill. An email lost that way — a password reset or a second-step setup link; an invitation is never queued — has no "resend": the person asks again, for a reset after 5 minutes. The wait for the queued work (`drainThenClose`) has no limit of its own as built; whether it gets one, which would log how many jobs were left, is the owner's to decide (`open-questions.md`, "What the hosting phase must settle for the server process", the `[foundation/sign-in][task-9]` bullet), and this design does not add one. The guide says what a stop can lose.
+- The same stop signal sent a second time ends the process at once, by the owner's ruling (`decisions.md`, entry [2026-12-11][l]); this change leaves that as it is.
 
 **Proxy** (H9), `deploy/proxy/Caddyfile`:
 - A global `servers` block:
@@ -244,6 +245,7 @@ The close writes them from the shipped files.
   - `handle /api/*` sets `header >Cache-Control no-store` and runs `reverse_proxy server:3000`.
   - `handle` serves the rest: `root * /srv`, `try_files {path} /index.html`, `file_server`.
 - No `trusted_proxies`.
+- No `log` directive and no `log_credentials` option, as this file has had none since the design was written; a text check now holds it. The proxy is never told to record requests, so neither the session cookie nor a request's body reaches a log through this file. Caddy's documentation of `log` says that, where requests are logged, the `Cookie`, `Set-Cookie`, `Authorization` and `Proxy-Authorization` headers are written as `REDACTED` unless `log_credentials` is set.
 - An unset `SITE_ADDRESS` fails validation, so the proxy will not start without one.
 - `/api` without a slash and a missing asset are answered with the entry page. This is accepted: the server's routes are all under `/api/`, and the entry page shows its not-found screen.
 - When the server is down, Caddy answers `/api/*` with its own error, a 502 with an empty body (?), which the web app reads as `unexpected`, so it does not tell the user that the server cannot be reached. This is the limit the owner kept for Vite's proxy (`skeleton` branch, `decisions.md`, entry [2026-12-10][e]), and it holds on the host too. No `handle_errors` block gives that answer the app's error shape: the web app reads a code it does not know as `unexpected` all the same, so saying "cannot be reached" there needs the web app and the shared error codes, which this phase does not change (`decisions.md`, entry "[2026-12-10] — Hosting design: the planner's choices", item 11). What the first screen then shows depends on the `sign-in` phase's screens, which read the session on load (`phase-sign-in/design.md`); the container check records what Caddy answers and what that screen shows.
@@ -306,7 +308,7 @@ The close writes them from the shipped files.
 - Renting an Ubuntu 24.04 host inside the EU; installing Docker Engine and the Compose plugin from Docker's apt repository; a firewall that allows 22, 80 and 443.
 - Cloning the repository to `/opt/herstelcoach`; `sudo deploy/scripts/generate-secrets.sh /etc/herstelcoach/secrets`; copying the example to `deploy/.env` and filling it in.
 - The DNS record; `docker compose up -d --build --wait`; checking health.
-- `docker compose run --rm -T cli setup …` and the owner's invitation.
+- `docker compose run --rm -T cli setup …` and the owner's invitation; what the commands' exit statuses mean (status 1 after `setup` can mean "made, email not sent", after which `owner-recovery` sends a new invitation).
 - Choosing an EU email service and setting `SMTP_*`.
 - A daily backup from root's crontab.
 - Encrypting a copy before it leaves the host with `gpg --symmetric --batch --passphrase-file /root/herstelcoach-backup-passphrase`, a file owned by root with mode `0600`, so the passphrase never appears in a command line. The passphrase and the copy of `second_step_key` are kept in a password manager, never in the place the encrypted copies are kept. Copying only to storage inside the EU, and deleting off-host copies after 30 days, so data the app has removed does not live on in old copies.
@@ -314,8 +316,8 @@ The close writes them from the shipped files.
 - Checking the backups: the daily job's output is written to a log file, and the guide gives the command that shows the newest backup's date, to be looked at weekly.
 - Keeping a copy of `second_step_key` off the host.
 - Restoring.
-- `owner-recovery`.
-- Installing a new version: a backup first, then `git pull` and `docker compose up -d --build --wait`.
+- `owner-recovery`: for an active owner it resets the second step, ends their sessions, clears their failed attempts and refuses a corrected address.
+- Installing a new version: a backup first, then `git pull` and `docker compose up -d --build --wait`. What a stop does: 30 seconds, after which an email still queued is not sent and the person asks again; the way out of a stop that hangs, at the price of the emails still queued — the stop sent a second time, as the owner's ruling has it (`decisions.md`, entry [2026-12-11][l]), and `docker compose kill server`, which works whatever a second signal does to a server that is its container's first process (not measured).
 
 On a lost mailbox the guide says plainly what no command can do. Every way back into the owner's account passes through their mailbox: `owner-recovery` clears the second step, and a practitioner without a confirmed second step reaches its setup only through an emailed link (decision [2026-12-07][b]); for an owner who has not set a password yet, it sends a new invitation, to a corrected address if one is given. An active owner's address is not changed by the command. So an owner who has lost their mailbox must first regain it from their email provider. The owner chose this over extending the command (`decisions.md`, entry "[2026-12-10] — Hosting design: the planner's choices", item 6).
 
@@ -356,22 +358,24 @@ The guide also has a section "The container check", which names every step of th
     - two databases owned by the owner role, `herstelcoach_backup_source` and `herstelcoach_backup_target`, beside the worker databases, which the test never touches;
     - three roles that cannot log in, for the refusals: `herstelcoach_check_member`, a member of `herstelcoach_check_nologin`; `herstelcoach_check_setting`, with a role-level setting (`ALTER ROLE … SET`); and `herstelcoach_check_nologin` itself, which differs from the init script's roles only in that it cannot log in.
 
-    When any of them is missing, the test stops with the README step of the setup, as a worker without its database does.
+    The setup leaves the two databases empty; the test migrates the source itself. When any of them is missing, the test stops with a message that says to run `pnpm db:test:setup`, as a worker without its database does.
   - It empties a database before each use, as the owner role, which owns the database: it first refuses unless `current_database()` is one of its two names, then drops the `public` schema and every other schema the owner role owns, and creates `public` again as a new database has it — owner `pg_database_owner`, `USAGE` for `PUBLIC` and its standard comment. A probe on 2026-12-10 against PostgreSQL 16.15 showed that the owner role, without the right to create databases, can drop and recreate `public` so, and that the schema's owner and rights then equal those of a new database. The `PG*` variables of every script it runs are set by the test, never taken from the developer's shell.
-  - It migrates the source and fills every table with the factories, for two organisations, including open sessions and links.
+  - It migrates the source and fills it with the factories, for two organisations, including open sessions and links. The factories write through the worker's owner connection, so `databases.ts` gains one way to point that connection at the source database, by one function that takes no database name: the name is the constant in `local-settings.ts`. It refuses a process that is not a Vitest worker and one that is a browser-test worker, and it throws when an owner connection to another database already exists, where `useBrowserTestDatabase` keeps the one there is. The test closes its connections when it ends. `sign_in_attempts` has no factory; the test writes its rows.
+  - What the test needs from the server's `src` — `expectedSchema` for the catalogue rules, and the session check as the application role on the restored database — reaches it through `apps/api/test-support`, as everything the browser tests use does; the exports of `apps/api/package.json` are not widened. The application-role connection to the target is made by that database's name from `local-settings.ts`, never through `workerAppPool`.
   - It runs `backup.sh`, then `restore.sh` into the emptied target, both as the owner role through the standard variables.
-  - It compares every row of every table, except the `ended_at` of the four tables the restore ends. It runs the schema checks' catalogue rules on the restored database. It asserts that every session and link is ended.
+  - It compares every row of every table, except the `ended_at` of the four tables the restore ends. It runs the schema checks' catalogue rules on the restored database. It asserts that every session and link is ended, and that a session token from the source is refused by the server's session check (`sessionResolution`) on the restored database.
   - Refusals:
     - The restore into the restored database again, which holds tables, is refused and nothing changes.
     - `restore-check.sql` is run on its own on a database emptied for it, with `app_role`, and then `owner_role`, naming each of the three check roles in turn, and a name that does not exist. Each is refused, and the message names its own reason: membership, the setting, the attributes, and the missing role. The two fixed role names stay untouched for the other test workers.
-    - A failure inside the load: the emptied target is given beforehand a schema outside `public` that the dump also creates (the migration runner's own), so the check passes and the load stops on it; afterwards the target holds no relation in `public` and its database-level rights are unchanged (#fm-restore-partial).
+    - A failure inside the load: the emptied target is given beforehand a schema outside `public` that the dump also creates (the migration runner's own), so the check passes and the load stops on it, with the load's own "already exists" and none of `restore-check.sql`'s reasons; afterwards the target holds no relation in `public` and its database-level rights are unchanged (#fm-restore-partial).
+    - A failure after the load: a wrapper named `psql`, first on `PATH`, adds a failing statement after `end-sessions-and-links.sql`; the restore fails and the target holds no relation in `public`. The case above fails among the dump's first statements and would pass without the single transaction; this one would not.
     - The attribute check is held to `roleOptions` by a text check, as the init script is: `restore-check.sql` compares each of the six attributes `roleOptions` names, with the value it gives.
-  - Fifteen backups leave the newest 14, each with mode `0600`.
+  - A fifteenth backup leaves the newest 14, each with mode `0600`; the older files are placed beforehand under distinct stamps, because a backup's name has a resolution of one second.
   - It needs the PostgreSQL 16 client tools on `PATH`; the scripts' version check names the problem if they are not.
 - When the Docker client is missing, `compose.test.ts` fails with a message naming it; it does not skip.
-- Both run in a new Vitest project, `deploy`: Node environment, `deploy/**/*.test.ts`, part of `pnpm test` and not of `pnpm test:fast`. `deploy/tsconfig.json` is added to the root project references, so `pnpm typecheck` covers them.
+- Both run in a new Vitest project, `deploy`: Node environment, `deploy/**/*.test.ts`, part of `pnpm test` and not of `pnpm test:fast`. `deploy/tsconfig.json` is added to the root project references, so `pnpm typecheck` covers them. `deploy/` is a private workspace package (`@herstelcoach/deploy`, listed in `pnpm-workspace.yaml`), as `e2e/` is: the root `node_modules` holds only the tools, so nothing under `deploy/` would otherwise resolve Node.js's types or `@herstelcoach/api/test-support/…`.
 - `apps/web/web-manifest.test.ts` (web project): the plugin's output has each field, the name equals `app.title` in `nl.json`, and the theme colour equals the brand token.
-- `e2e/installable.spec.ts` (H15) runs against the browser tests' running app. It fetches the manifest and checks each field. It fetches both icons and reads each PNG's width and height from its header. It checks that `navigator.serviceWorker.getRegistrations()` is empty.
+- `e2e/installable.spec.ts` (H15) runs against the browser tests' running app. It fetches the manifest and checks each field. It finds the page's links to the manifest and the iOS icon, and no `apple-mobile-web-app-title`. It fetches both icons and reads each PNG's width and height from its header. It checks that `navigator.serviceWorker.getRegistrations()` is empty.
 
 ## Data model
 
@@ -406,7 +410,7 @@ No table changes. What the phase stores outside the database:
 6. The guide's command `docker compose run --rm -T cli setup …`, as written, run in `deploy/`.
    - One email to the owner's address is in the mail viewer (its API).
    - Its link opens the invitation screen. After a password is set, the second-step setup screen shows its code.
-   - A code computed from the secret the screen shows is confirmed, and the owner lands on the client list.
+   - A code computed from the secret the screen shows is confirmed, the ten recovery codes are shown once and marked as saved, and the owner lands on the client list.
 7. Chromium, in full headless mode with a persistent context, on the local address: `Page.getInstallabilityErrors` returns none, and no service worker is registered.
 8. Backup and restore:
    - `docker compose run --rm -T cli backup`.
@@ -453,6 +457,6 @@ See `.ndf/active/foundation/open-questions.md`: which email service the real hos
 - `index.html` and the translations: Installable.
 - The environment examples: a separate file in `deploy/`; the root `.env.example` is unchanged.
 - `.gitignore`: `deploy/secrets.local/` and `deploy/backups.local/`.
-- `README.md`: the two stack commands, the ports and the local reset.
+- `README.md`: the two stack commands, the ports and the local reset; how the host commands run in the stack and where its emails are; the warning on `SMTP_SECURE=false` outside production; and, with the records task, the two tools in "Install the tools".
 
-The new test project's needs are recorded by the phase's record task (H19): `.ndf/project/testing.md` (the tier table and Test infrastructure setup) and `CLAUDE.project.md` (Required tooling) gain the Docker client and the PostgreSQL 16 client tools, 16.10 or later, for `pnpm test`; the README says to run `pnpm db:test:setup` again once, for the backup test's databases and roles. `backup-restore.test.ts` needs a database without the `.int.test.ts` name; the project split is what keeps it out of `pnpm test:fast`.
+The new test project's needs are recorded by the phase's record task (H19): `.ndf/project/testing.md` (the tier table and Test infrastructure setup) and `CLAUDE.project.md` (Required tooling) gain the Docker client and the PostgreSQL 16 client tools, 16.10 or later, for `pnpm test`, and so does the README's "Install the tools"; the README says to run `pnpm db:test:setup` again once, for the backup test's databases and roles. `backup-restore.test.ts` needs a database without the `.int.test.ts` name; the project split is what keeps it out of `pnpm test:fast`.
