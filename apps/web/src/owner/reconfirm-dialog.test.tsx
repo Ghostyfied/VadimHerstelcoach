@@ -47,6 +47,9 @@ async function giveCode(
   await user.click(within(dialog).getByRole('button', { name: t('reconfirm.submit') }));
 }
 
+/** The help below the buttons, in the order it is read. */
+const helpKeys = ['reconfirm.justUsed', 'reconfirm.counted', 'reconfirm.noRecoveryCode'];
+
 const openerLabel = 'Open';
 
 /** A button that opens the dialog, as a page's action does, and a dialog that goes once it ends. */
@@ -85,9 +88,11 @@ describe('ReconfirmDialog', () => {
       expect(within(dialog).getByRole('heading', { level: 2 })).toHaveTextContent(
         t('reconfirm.heading'),
       );
-      expect(within(dialog).getByText(t('reconfirm.help'))).toBeVisible();
-      expect(within(dialog).getByText(t('reconfirm.noRecoveryCode'))).toBeVisible();
-      expect(within(dialog).getByText(t('reconfirm.counted'))).toBeVisible();
+      for (const key of helpKeys) {
+        expect(within(dialog).getByText(t(key))).toBeVisible();
+        expect(t(key)).not.toBe(key);
+      }
+      expect(within(dialog).getByText(t('reconfirm.ask'))).toBeVisible();
       expect(within(dialog).getByLabelText(t('reconfirm.code'))).toHaveAttribute(
         'autocomplete',
         'one-time-code',
@@ -99,6 +104,30 @@ describe('ReconfirmDialog', () => {
       );
       expect(within(dialog).getByRole('button', { name: t('reconfirm.submit') })).toBeVisible();
       expect(within(dialog).getByRole('button', { name: t('reconfirm.cancel') })).toBeVisible();
+    },
+  );
+
+  it.each(languages)(
+    'asks for the code first, in %s: one line, the field and the buttons, and the help below them in its order',
+    (language) => {
+      const { dialog, t } = renderDialog(language);
+      const before = (first: HTMLElement, second: HTMLElement) =>
+        (first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+      const ask = within(dialog).getByText(t('reconfirm.ask'));
+      const field = within(dialog).getByLabelText(t('reconfirm.code'));
+      const cancel = within(dialog).getByRole('button', { name: t('reconfirm.cancel') });
+      const help = helpKeys.map((key) => within(dialog).getByText(t(key)));
+
+      expect(before(within(dialog).getByRole('heading', { level: 2 }), ask)).toBe(true);
+      expect(before(ask, field)).toBe(true);
+      expect(
+        before(field, within(dialog).getByRole('button', { name: t('reconfirm.submit') })),
+      ).toBe(true);
+      // Nothing but the one line stands between the heading and the field.
+      expect(help.every((paragraph) => before(cancel, paragraph))).toBe(true);
+      expect(
+        help.every((paragraph, at) => at === 0 || before(help[at - 1] ?? paragraph, paragraph)),
+      ).toBe(true);
     },
   );
 

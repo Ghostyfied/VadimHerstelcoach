@@ -26,7 +26,8 @@ const sixDigits = /^\d{6}$/;
  * and back to where it was when it is gone. Only six digits are sent, since anything else would
  * count as a wrong answer; a recovery code is not taken here. A wrong code is said in the dialog,
  * and the owner may type another. While a code is being checked the dialog stays: its answer is
- * the one thing that ends it then.
+ * the one thing that ends it then. The owner meets it often, so it asks in one line and the field
+ * comes at once; what explains a refused code stands below the buttons.
  */
 export function ReconfirmDialog({ onConfirmed, onCancel, onSessionOver }: ReconfirmDialogProps) {
   const { t } = useTranslation();
@@ -100,9 +101,7 @@ export function ReconfirmDialog({ onConfirmed, onCancel, onSessionOver }: Reconf
         <h2 id={heading} className={headingStyles.heading}>
           {t('reconfirm.heading')}
         </h2>
-        <p className={styles.text}>{t('reconfirm.help')}</p>
-        <p className={styles.text}>{t('reconfirm.counted')}</p>
-        <p className={styles.text}>{t('reconfirm.noRecoveryCode')}</p>
+        <p className={styles.text}>{t('reconfirm.ask')}</p>
         <div ref={field}>
           <TextField
             label={t('reconfirm.code')}
@@ -123,6 +122,9 @@ export function ReconfirmDialog({ onConfirmed, onCancel, onSessionOver }: Reconf
             {t('reconfirm.cancel')}
           </Button>
         </div>
+        <p className={styles.text}>{t('reconfirm.justUsed')}</p>
+        <p className={styles.text}>{t('reconfirm.counted')}</p>
+        <p className={styles.text}>{t('reconfirm.noRecoveryCode')}</p>
       </form>
     </dialog>
   );

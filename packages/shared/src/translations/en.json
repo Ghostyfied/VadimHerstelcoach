@@ -162,7 +162,8 @@
   },
   "reconfirm": {
     "heading": "Confirm with your code",
-    "help": "This change needs a fresh code from your authenticator app. Enter the six digits the app shows now. A code you have just used is not accepted: wait for the next one.",
+    "ask": "This change needs a fresh code from your authenticator app: enter the six digits the app shows now.",
+    "justUsed": "A code you have just used is not accepted: wait for the next one.",
     "counted": "Every code that is not accepted counts: at the fifth you are signed out, and you sign in again.",
     "noRecoveryCode": "A recovery code does not work here. Lost your authenticator app? Then your second step has to be reset on the server with the owner-recovery command, as the guide describes under “Recover the owner's access”.",
     "code": "Code from the app",

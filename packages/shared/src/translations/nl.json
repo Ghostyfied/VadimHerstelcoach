@@ -162,7 +162,8 @@
   },
   "reconfirm": {
     "heading": "Bevestig met je code",
-    "help": "Voor deze wijziging is een verse code uit je authenticator-app nodig. Vul de zes cijfers in die de app nu laat zien. Een code die je net hebt gebruikt, wordt niet geaccepteerd: wacht dan op de volgende.",
+    "ask": "Voor deze wijziging is een verse code uit je authenticator-app nodig: vul de zes cijfers in die de app nu laat zien.",
+    "justUsed": "Een code die je net hebt gebruikt, wordt niet geaccepteerd: wacht dan op de volgende.",
     "counted": "Elke code die niet wordt geaccepteerd telt mee: bij de vijfde word je uitgelogd, en log je opnieuw in.",
     "noRecoveryCode": "Een herstelcode werkt hier niet. Ben je je authenticator-app kwijt? Dan moet je tweede stap op de server opnieuw worden ingesteld met het commando owner-recovery, zoals de handleiding beschrijft onder “Recover the owner's access”.",
     "code": "Code uit de app",
