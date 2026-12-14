@@ -364,12 +364,14 @@ is as that read left it (`decisions.md`, entries [2026-12-13][j] and
 
 ## Task 13: The client summary, creating a client, the team panel
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
 **Class:** C3
 **Reviewers (declared):** tqg, pg, sc
+**Cost:** class=C3 · reviewers=tqg,pg,sc · promotions=0 · waivers=0 · dispatches=11 · runtime=42m
 **Files affected:**
 - `apps/web/src/screens/clients/client-summary-page.tsx`, `create-client-form.tsx`, `team-panel.tsx` and their tests (new)
 - `apps/web/src/ui/email-not-sent.tsx` and its test (new)
+- As built, beyond this list (`decisions.md`, entry [2026-12-14][k]): `apps/web/src/session/use-change.ts` and its test (new: a change's `conflict` and `not_found`); `apps/web/src/ui/load-failed.tsx` and its test, `ui/separated-list.module.css`, `ui/form.module.css` (new: what the list pages and forms share), `styles/tokens.css` and `styles/style-sheets.test.ts` (the token `--width-form`); the sheets beside the three new components and `ui/email-not-sent.module.css`; `screens/settings/settings-page.tsx` and its sheet (the shared form classes); `session/guards.test.tsx`; `e2e/fixtures.ts` (`makePractice`, `createClient`) and `e2e/client-home.spec.ts` (creates its client through the screen)
 - `apps/web/src/session/use-loaded.ts` and its test (new: the one hook for a page that loads its data as it opens — it asks once, asks for the session again on `not_signed_in`, and gives `loading`, the loaded value or the failure's code, with a way to load again); `apps/web/src/screens/clients/client-list-page.tsx` and `screens/client-home/client-home-page.tsx` (modified: they load through it, their tests unchanged in what they show) — the task's first step, `decisions.md`, entry [2026-12-14][j], point (5)
 - `apps/web/src/screens/clients/client-list-page.tsx` (modified: "create a client"); `apps/web/src/router.tsx` (modified: the summary in place of task 11's placeholder); `apps/web/test-support/fake-api.ts` (modified)
 - `packages/shared/src/translations/nl.json`, `en.json` (modified)
@@ -383,7 +385,7 @@ is as that read left it (`decisions.md`, entries [2026-12-13][j] and
 - From the client list a practitioner creates a client (name, email address, language); on success they see the new client's summary; `email_unavailable` shows its text and keeps what was typed, also when correcting an invitation's address.
 - The summary shows the client's name and state and the team; the team panel adds an active practitioner chosen from `GET /active-practitioners` that is not already a member, and removes a member; removing the last active member is not offered.
 - For an `invited` client the summary offers "send the invitation again" and "correct the address"; an answer with `emailSent: false` shows `EmailNotSent`, which sends it again.
-- A `conflict` answer shows the sending action's own text and reloads the summary; a `not_found` answer to adding or removing a team member reloads the summary and is not shown as `ErrorNotice` — the reload shows the `not_found` text and no summary when the practitioner no longer reaches the client, and the team as it now is when the practitioner to add or remove was not found (`decisions.md`, entry [2026-12-14][f]); every other error shows `ErrorNotice`. Every form keeps what was typed when saving fails; every text comes from the translation files in both languages.
+- A `conflict` answer shows the action's own text and reloads the summary; a `not_found` answer to adding or removing a team member reloads the summary and is not shown as `ErrorNotice` — the reload shows the `not_found` text and no summary when the practitioner no longer reaches the client, and the team as it now is when the practitioner to add or remove was not found (`decisions.md`, entry [2026-12-14][f]); every other error shows `ErrorNotice`. As built, a `not_found` answer to sending or correcting the invitation reloads the summary too, so that a practitioner who no longer reaches the client is not left looking at the client's data beside an error; and a practitioner who leaves a team themself is asked first and taken to the client list afterwards (`decisions.md`, entry [2026-12-14][k], points (4) and (5)). Every form keeps what was typed when saving fails; every text comes from the translation files in both languages.
 
 **Test plan:**
 - Component: each form's success and failure paths, answered by `fakeApi`, each answer parsed with its shared schema; `EmailNotSent`'s resend; the panel's choices. The hook's own test (`use-loaded.test.tsx`): it asks once, also where React runs an effect twice; it asks for the session again on `not_signed_in`; it gives the failure's code; it loads again on request. The client list's and the client home page's tests pass with no change to what they assert.
@@ -398,18 +400,18 @@ is as that read left it (`decisions.md`, entries [2026-12-13][j] and
 **Reviewers (declared):** tqg, pg, sc, sr
 **Files affected:**
 - `apps/web/src/owner/use-owner-change.ts`, `owner/reconfirm-dialog.tsx` and their tests (new)
-- `apps/web/src/screens/practitioners/` and its tests (new; the page loads, and loads again after a change, through `useLoaded` of `session/use-loaded.ts` — `decisions.md`, entry [2026-12-14][j], point (5)); `apps/web/src/router.tsx` (modified: the page in place of task 11's placeholder); `apps/web/test-support/fake-api.ts` (modified)
+- `apps/web/src/screens/practitioners/` and its tests (new; the page loads, and loads again after a change, through `useLoaded` of `session/use-loaded.ts` — `decisions.md`, entry [2026-12-14][j], point (5); a change's `conflict` and `not_found` go through `useChange` of `session/use-change.ts`, which `useOwnerChange` composes and does not copy; a failed load is `ui/load-failed.tsx`, the list `ui/separated-list.module.css`, a form `ui/form.module.css` at `--width-form` — entry [2026-12-14][k]); `apps/web/src/router.tsx` (modified: the page in place of task 11's placeholder); `apps/web/test-support/fake-api.ts` (modified)
 - `packages/shared/src/translations/nl.json`, `en.json` (modified)
 - `e2e/practitioners.spec.ts` (new)
 
 **Acceptance criteria:**
 - `useOwnerChange` runs a change; on `second_step_required` it opens `ReconfirmDialog`, posts the code to `POST /me/reconfirm`, and on success runs the change once more; `code_not_accepted` shows its text in the dialog; `not_signed_in` (the fifth wrong answer) hands over to the session provider, which shows sign-in.
 - The practitioners page lists every practitioner with name, role label, email address, state and owner mark, and offers, through `useOwnerChange`, invite, resend, correct the address, withdraw, deactivate, reactivate and reset the second step — each only where the shown state allows it, and none on the owner's own row.
-- `emailSent: false` shows `EmailNotSent`; `email_unavailable`, on inviting or correcting an address, shows its text and keeps what was typed; a `conflict` answer shows the action's own text and reloads; every form keeps what was typed when saving fails; every text comes from the translation files in both languages.
+- `emailSent: false` shows `EmailNotSent`; `email_unavailable`, on inviting or correcting an address, shows its text and keeps what was typed; a `conflict` answer shows the action's own text and reloads, and a `not_found` answer reloads with no notice, both through `useChange` — also when they answer the change's second sending, after the code was given: `useOwnerChange` wraps the request it hands to `useChange`'s `run`, so the code step happens inside that one request (`design.md`, Web app, the `useOwnerChange` bullet); a dialog closed without a code changes nothing and shows no error; every form keeps what was typed when saving fails; every text comes from the translation files in both languages.
 - A practitioner who is not the owner opening `/practitioners` sees no page — the guard sends them to their start page, the client list, and the page asks the server nothing — and the server refuses the request as `not_allowed` when it is made directly (`decisions.md`, entry [2026-12-14][i], point (5)). The page's heading has a key of its own, not the rail's, which carries soft hyphens; its forms keep the narrow column (the same entry, point (7)).
 
 **Test plan:**
-- Component: the dialog's three outcomes; the hook's retry-once; the page's actions per state.
+- Component: the dialog's three outcomes; the hook's retry-once; a `conflict` and a `not_found` on the second sending handled as on the first; the dialog closed without a code; the page's actions per state.
 - Browser (`practitioners.spec.ts`, phone and desktop width): the owner, with a code older than 15 minutes, deactivates a practitioner, is asked for a code, gives one generated from the known secret, and the deactivation is made; the owner invites a practitioner and the invitation reaches the email fake; another practitioner who opens the page ends on the client list, and their direct request to the route is refused by the server.
 
 ---
@@ -420,7 +422,7 @@ is as that read left it (`decisions.md`, entries [2026-12-13][j] and
 **Class:** C2
 **Reviewers (declared):** tqg, pg
 **Files affected:**
-- `apps/web/src/screens/team-overview/` and its tests (new; the page loads, and loads again after a change, through `useLoaded` of `session/use-loaded.ts` — `decisions.md`, entry [2026-12-14][j], point (5)); `apps/web/src/router.tsx` (modified: the page in place of task 11's placeholder); `apps/web/test-support/fake-api.ts` (modified)
+- `apps/web/src/screens/team-overview/` and its tests (new; the page loads, and loads again after a change, through `useLoaded` of `session/use-loaded.ts` — `decisions.md`, entry [2026-12-14][j], point (5); a change's `conflict` and `not_found` go through `useChange` of `session/use-change.ts` with `useOwnerChange`; the shared pieces `ui/load-failed.tsx`, `ui/separated-list.module.css` and `ui/form.module.css` — entry [2026-12-14][k]); `apps/web/src/router.tsx` (modified: the page in place of task 11's placeholder); `apps/web/test-support/fake-api.ts` (modified)
 - `packages/shared/src/translations/nl.json`, `en.json` (modified)
 - `e2e/team-overview.spec.ts` (new)
 

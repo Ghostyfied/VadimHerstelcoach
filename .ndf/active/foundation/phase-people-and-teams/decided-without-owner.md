@@ -219,6 +219,41 @@ to the task's list of files, which the workflow hands to the owner.
 (keys `home.*` and `roleLabels.*`); changing one is a one-line edit. Formal record:
 `decisions.md`, entry [2026-12-14][j].
 
+### 9. Task 13 — how the client's summary page behaves (2026-12-14)
+
+**Where the workflow would have stopped.** The plan reviewer and the simplicity reviewer raised
+medium points on Task 13 that were choices, and disagreed on one (where a shared helper lives);
+and looking at the rendered pages I changed several things about how they look and behave. Choices
+about how the product behaves for a practitioner are the owner's.
+
+**Chosen.**
+1. *Leaving a team yourself asks first.* "Het team verlaten" on your own row shows: "Als je het
+   team verlaat, kun je deze cliënt niet meer openen. Een collega in het team of de eigenaar kan je
+   weer toevoegen." with "Ja, het team verlaten" and "In het team blijven". After leaving you land
+   on your client list. Removing a colleague stays one press — you can add them again at once.
+2. *"Not found" after any action on the page reloads the page* instead of showing an error beside
+   the client's details: if you were removed from the team while the page was open, you see "not
+   found" and nothing of the client. (The plan said this for team changes; it now also holds for
+   sending or correcting the invitation.)
+3. *The message after an action on the invitation* ("De cliënt is aangemaakt en de uitnodiging is
+   verstuurd." and the like) stands at the top of the invitation box, not below the form.
+4. *Buttons.* "Cliënt aanmaken", the create form's own "Cliënt aanmaken en uitnodiging sturen"
+   and "Aan het team toevoegen" are coloured main buttons; the other buttons on these pages are
+   plain.
+5. *Choosing a colleague to add* is a list of radio buttons (the app has no drop-down list yet);
+   nothing is chosen at first.
+6. *Creating a client* starts the language choice on your own language; you see it and can change
+   it before sending.
+7. *Words:* "Jij" beside your own row; "Account niet actief" for a colleague whose account is
+   deactivated (the client sees "Op dit moment niet beschikbaar" instead, entry 8).
+8. *Shared code:* the helper for "this changed meanwhile → show the action's own message and
+   reload" lives in the shared session folder now, because the owner's two pages need it next.
+
+**To change it later.** Each is small: the question before leaving is one block in
+`apps/web/src/screens/clients/team-panel.tsx`; the words are in the translation files (keys
+`teamPanel.*`, `clientSummary.*`, `createClient.*`). Formal record: `decisions.md`, entry
+[2026-12-14][k].
+
 ### Smaller choices in Tasks 13 and 15's plan (2026-12-14)
 
 Two criteria were added to tasks not yet built, following from entries 2 and 4 above and the
