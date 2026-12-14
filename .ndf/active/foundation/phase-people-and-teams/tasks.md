@@ -225,21 +225,23 @@ is as that read left it (`decisions.md`, entries [2026-12-13][j] and
 
 ## Task 8: Clients — the list, creation, the summary, the client's invitation
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
 **Class:** C3 +security
 **Reviewers (declared):** tqg, pg, sc, sr
+**Cost:** class=C3+security · reviewers=tqg,pg,sc,sr · promotions=0 · waivers=0 · dispatches=11 · runtime=27m
 **Files affected:**
 - `apps/api/src/people/clients.service.ts`, `clients.routes.ts` and their tests (new)
 - `apps/api/src/people/team-members.data.ts` and its test (new: `addFirstMember`)
 - `apps/api/src/accounts/accounts.data.ts` and its test (modified: `clientSummaryFields`)
 - `apps/api/src/app.ts` (modified); `apps/api/src/app.int.test.ts` (modified: its list of registered routes)
 - `apps/api/test-support/source-rules.ts`, `apps/api/src/source-rules.test.ts` (modified: `team-members.data` imported only by the two `people` services)
+- `apps/api/test-support/route-tests.ts` (new: the set-up the route tests of `people` share — the app with a recording mailer, the before-and-after comparison of both organisations, the refusal check); `apps/api/src/people/practitioners.routes.int.test.ts` (modified: uses it) — added by the task's fix round, decisions entry [2026-12-14][e]
 
 **Acceptance criteria:**
 - `GET /clients`, `POST /clients`, `GET /clients/:clientId`, `POST /clients/:clientId/invitation` and `GET /active-practitioners` answer as `design.md` (Routes) says, each called by every caller of its kind in the access matrix (C, C, A, B, C), with nothing changed on a refusal.
 - Creating a client makes an `invited` client with its invitation and the creator as the only member in one transaction; an address with an account in either organisation is `email_unavailable`, the two cases alike; the email is sent afterwards, by the one `sendInvitationEmail` of `accounts/invitation-email.ts`, and the answer says `emailSent`, `false` with the fake failing and the client still stored.
 - The client list holds exactly the clients on whose team the caller is an active member — for a practitioner and for the owner — each with only `id`, `name` and `state`. The summary holds only `name`, `state` and `team`, each team entry only `id` (the practitioner's account id), `name`, `roleLabel` and `active`, the same for a member and for the client; a practitioner whose membership has ended, the owner not on the team and a practitioner of another organisation are answered `not_found`.
-- A member resends and corrects an `invited` client's invitation, the earlier link ended, `emailSent` in the answer; on a client who is not `invited` it is `conflict`; a corrected address that has an account, in either organisation, is `email_unavailable` with nothing changed, the two answers alike; nobody else may.
+- A member resends and corrects an `invited` client's invitation, the earlier link ended, `emailSent` in the answer; on a client who is not `invited` it is `conflict`; a corrected address that has an account, in either organisation, is `email_unavailable` with nothing changed, the two answers alike; nobody else may. A member removed or deactivated between the access check and the moment the client's row is held is answered `not_found`, with nothing changed and nothing sent (added with the fix round, decisions entry [2026-12-14][e], point (5)). A refused body is `invalid_input` only for a caller the access check allows (the same entry, point (2)).
 - `GET /active-practitioners` holds id, name and role label of the organisation's `active` practitioners only.
 - `addFirstMember` and `clientSummaryFields` each refuse, with a plain error and before any query, a value that is not the real `NewClient`, `PractitionerScope` or `ClientScope` they take — a copy or a cast included, and a `NewClient` kept from another transaction (`isNewClient(value, ctx)`). The first member is the practitioner of the `PractitionerScope`, never read from the `NewClient`.
 - With two organisations, `team-members.data` and the reads used here neither read nor change the second organisation's rows.
@@ -257,7 +259,8 @@ is as that read left it (`decisions.md`, entries [2026-12-13][j] and
 **Files affected:**
 - `apps/api/src/people/teams.rules.ts`, `teams.service.ts` and their tests (new)
 - `apps/api/src/people/team-members.data.ts` and its test (modified: `addMember`, `endMember`)
-- `apps/api/src/people/clients.routes.ts` and its test (modified: the two team-member routes); `apps/api/src/app.int.test.ts` (modified: its list of registered routes)
+- `apps/api/src/people/clients.routes.ts` and its test (modified: the two team-member routes, the adding route's body read with the file's `bodyOf`, so that its refusal comes after the access check); `apps/api/src/app.int.test.ts` (modified: its list of registered routes)
+- `addMember` and `endMember` are reached only through `teams.service.ts` (source rule 24, built by Task 8, lets only the two `people` services import `team-members.data.ts`): `clients.routes.ts` calls the services, never the data file.
 
 **Acceptance criteria:**
 - `canRemove` answers `ok`, `not_member` and `last_active` for: removing one of two active members, removing a non-member, removing the only active member, and removing the active member when the other member is deactivated.

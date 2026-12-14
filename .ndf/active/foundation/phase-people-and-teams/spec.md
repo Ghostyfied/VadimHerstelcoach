@@ -150,7 +150,7 @@ This phase changes these files of the two plans:
 - `apps/api/src/http/routes.ts` — `defineRoutes` gains `ownerRead` and `ownerChange`; `apps/api/src/http/create-app.ts`, which makes the list of registered routes, records the owner mark.
 - `apps/api/src/accounts/account.routes.ts`, `account.service.ts` and `packages/shared/src/account.ts` — the `GET /me` answer gains the account's `id`.
 - `apps/web/src/api/api-client.ts` — used as it is; the owner-change step and the screens call it.
-- `apps/api/test-support/factories.ts`, `source-rules.ts` and the sign-in helpers — factories for memberships and audit entries; the scope rules; helpers for each caller of kinds A to D.
+- `apps/api/test-support/factories.ts`, `source-rules.ts`, the sign-in helpers and `route-tests.ts` (new) — factories for memberships and audit entries; the scope rules; helpers for each caller of kinds A to D; the set-up the route tests of `people` share.
 - `packages/shared/src/` — the people and team schemas, and the translation files `nl.json` and `en.json`.
 - `apps/web/src/router.tsx`, `session/guards.tsx`, `layouts/signed-in-layout.tsx`, `screens/home/` — the signed-in page is replaced by each role's start page; the layout gains the navigation rail.
 - `e2e/` — the `sign-in` phase's browser tests that end on the signed-in page end on the role's start page; `look.spec.ts` gains the practitioner screens and the client home screen.
