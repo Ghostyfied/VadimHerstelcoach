@@ -1,5 +1,11 @@
 <!-- Open questions that a decision resolved, moved here from open-questions.md. Newest first. -->
 
+## [OPEN] A temporary table made by the application role stops every new connection [affects: phase-skeleton, phase-sign-in, phase-people-and-teams, phase-hosting]
+
+**Author:** /implement (ghosty session)
+The server's connection check (`isApplicationRole` in `apps/api/src/db/pool.ts`) refuses a role that owns an object, and it reads that from `pg_shdepend`, which covers every database of the server. A probe run while fixing `[foundation/skeleton][task-7]` showed: while one session of the application role holds a temporary table, that reading is true for the role from any database, and false again once the session ends. On the server a refused check stops the process. PostgreSQL lets every role create temporary tables in a database unless that right is taken away, and nothing in this repository takes it away (security-reviewer's reading on its re-check of task 7; it suggested revoking `TEMPORARY` on each database from `PUBLIC` and the application role, or having the check ignore temporary objects). Nothing in the plan carries either change: the local setup makes the test and development databases (`apps/api/test-support/local-databases.ts`), and the `hosting` phase makes the production one. Until the owner decides, the rule is by convention only: no code creates a temporary table as the application role; task 7's tests were changed to a table the owner role makes and drops.
+**Resolved by:** [2026-12-14][v] — K2 correction: phase-hosting tasks.md, design.md and spec.md — four decisions the owner handed back (item (2): the right to make temporary tables is revoked from `PUBLIC` on the hosted database and on the local test and development databases)
+
 ## [OPEN] Description statements corrected on the last check, not re-checked [affects: phase-sign-in]
 
 **Author:** /implement (ghosty session)

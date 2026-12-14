@@ -1,0 +1,107 @@
+# Decisions made without the owner — phase `hosting`
+
+On 2026-12-14, after Task 3, the run stopped with four decisions for the owner (ghosty), each with a
+recommendation. The owner answered: "Make all judgment calls by yourself. You also have permission
+to run the installing commands". This is the file of what was then decided without them: those four
+(entries 1 to 4), and whatever follows in the phase (entry 5 is about the owner's machine). It is for
+the owner to read after the phase: each entry says where the workflow would have stopped, what was
+chosen, why, and what changing it afterwards would take. The formal record of each decision is its
+entry in `.ndf/active/foundation/decisions.md`, named here by its handle.
+
+Not covered by that instruction, and still the owner's alone: pushing to the remote, anything that
+cannot be undone outside this repository, and the database superuser's password, which nobody but
+the owner holds.
+
+## Entries
+
+Newest last.
+
+### 1. No limit on requests per visitor at the proxy (2026-12-14)
+
+**Where the workflow would have stopped.** The security reviews of the `sign-in` phase left it to
+this phase to decide whether the proxy limits how many requests one visitor sends to sign-in,
+password reset and the emailed links.
+
+**Chosen.** Not in this phase. The proxy is built as planned, and the hosting guide names the
+missing limit as a known gap.
+
+**Why.** The limit protects the app being reachable, not anyone's data; guessing a password stays
+limited per email address by the app itself. Standard Caddy has no such limit, so adding it means a
+proxy built with a third-party module and tasks the plan does not have.
+
+**Changing it later.** Run `/planning` on the `foundation` feature with the request to add a limit
+per visitor at the proxy; it becomes an amendment with its own tasks. Until then: someone who
+floods those addresses can slow the app or keep others out until the flood stops, and someone who
+holds a valid password can pile up session records by signing in over and over, which nothing
+removes.
+
+Record: `decisions.md`, entry [2026-12-14][v], item (1).
+
+### 2. The app's database account can make no temporary tables, anywhere (2026-12-14)
+
+**Where the workflow would have stopped.** An open question since the `skeleton` phase: one
+temporary table made by the app's own database account would make the server's safety check stop
+the server, and nothing but a convention prevented it.
+
+**Chosen.** The right is taken away on the hosted database (when it is made and after every
+restore) and on the local test and development databases.
+
+**Why.** A future mistake then fails in the tests, before it reaches a host. It costs one line in
+the hosting files and one in the local setup.
+
+**Changing it later.** Remove the line from `deploy/db/database-rights.sql` and from the local
+setup, and run the two setup commands again. On a host already running, the right comes back only
+by a statement of the database's owner (`GRANT TEMPORARY ON DATABASE herstelcoach TO PUBLIC`).
+
+Record: `decisions.md`, entry [2026-12-14][v], item (2).
+
+### 3. Six small notes for the hosting guide (2026-12-14)
+
+**Where the workflow would have stopped.** Six notes of the earlier phases said "hosting decides":
+what the guide says about the host commands' usage lines, about running one server and its shared
+limits, about emails dropped when the queue is full, about how fast the email service must answer,
+about never changing the second-step key, and whether a stop of the server gets a time limit of
+its own for unsent emails.
+
+**Chosen.** Five become short paragraphs in the guide. The sixth is not built: the guide only says
+that a stop can lose emails still queued.
+
+**Why.** Each is the smallest answer to its note, and all of it is text.
+
+**Changing it later.** Edit `deploy/HOSTING.md`. A time limit of its own for the stop would be new
+code, through `/planning`.
+
+Record: `decisions.md`, entry [2026-12-14][v], item (3).
+
+### 4. The restore test's helper is named in the plan and gets a test (2026-12-14)
+
+**Where the workflow would have stopped.** Two reviews disagreed twice on whether the plan must say
+where a small test helper lives; a review that objects twice goes to the owner.
+
+**Chosen.** The plan names the file (`apps/api/test-support/session-check.ts`) and a test for it.
+
+**Why.** Two lines of plan text, and a helper that answers "is this old session refused?" should
+not itself go untested.
+
+**Changing it later.** Nothing to undo; the helper is test support only.
+
+Record: `decisions.md`, entry [2026-12-14][v], item (4).
+
+### 5. The PostgreSQL client tools are unpacked under the home directory, not installed system-wide (2026-12-14)
+
+**Where the workflow would have stopped.** Task 4 needs `pg_dump`, `pg_restore` and `psql` of
+version 16. The owner allowed the installing command, but `sudo` asks for a password on this
+machine, which an agent never asks for.
+
+**Chosen.** The same Ubuntu packages (`postgresql-client-16` and `libpq5`, 16.16) were downloaded
+with `apt-get download` and unpacked with `dpkg -x` into `~/.local/share/herstelcoach-pg16/`.
+Nothing outside that folder changed. The test commands of this session name that folder in `PATH`
+and `LD_LIBRARY_PATH`; no tracked file does.
+
+**Why.** It gives Task 4 the tools without the owner's password.
+
+**Changing it later.** `sudo apt-get install -y postgresql-client-16` puts the tools on the
+system's own path; the folder can then be deleted. Until then, `pnpm test` in a shell without those
+two variables fails at the backup test with the message that names the missing tools.
+
+Record: none in `decisions.md`; this is the owner's machine, not the project.

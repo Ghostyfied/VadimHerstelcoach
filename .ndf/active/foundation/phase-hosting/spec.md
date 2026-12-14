@@ -94,7 +94,7 @@ None.
 
 See `.ndf/active/foundation/open-questions.md`: which email service the real host uses (deferred until the owner sets up the host).
 
-Two open questions recorded on the `skeleton` phase's branch, which reaches this branch when that phase merges, bear on this phase. "What the hosting phase must settle for the server process" is answered by H1, H7, H9 and H10, except its cap on the number of connections, which Caddy cannot set (H9). "A temporary table made by the application role stops every new connection" awaits the owner's decision; the init script (H6) follows it.
+Two open questions recorded on the `skeleton` phase's branch, which reaches this branch when that phase merges, bear on this phase. "What the hosting phase must settle for the server process" is answered by H1, H7, H9 and H10, except its cap on the number of connections, which Caddy cannot set (H9). "A temporary table made by the application role stops every new connection" is settled: the right to make temporary tables is revoked from `PUBLIC` on the hosted database, by the init script (H6) and again by the restore (H13), and on the local test and development databases by the local setup (`decisions.md`, entry [2026-12-14][v], item (2)).
 
 ## Assumptions (M+ only)
 
@@ -160,7 +160,7 @@ Existing files this phase changes (as built on the `skeleton` branch, or as the 
 
 - `apps/api/src/config.ts` and `loadHostConfig` — how the database passwords and the mail server's password are given as files, and the refusal of the example placeholders (H8, H11), to be settled in Design.
 - `apps/api/src/server.ts` — how the address and port are read in a container (H7) and how long a stop may take (H10), if Design changes either.
-- `apps/api/test-support/local-settings.ts` and `local-databases.ts` — the databases and roles the backup round-trip test (H17) uses, made by `pnpm db:test:setup`, to be settled in Design.
+- `apps/api/test-support/local-settings.ts` and `local-databases.ts` — the databases and roles the backup round-trip test (H17) uses, made by `pnpm db:test:setup`, to be settled in Design; and, since `decisions.md`, entry [2026-12-14][v], item (2), the revoke of the right to make temporary tables on every local database by both setup commands.
 - `apps/web/index.html` and the web app's static files — the manifest and icons (H15); `packages/shared/src/translations/*.json` — the app's name for the manifest.
 - `.env.example` — the settings of the containers (H11), or a separate example file in `deploy/`.
 - `.gitignore` — the secrets files and the backup directory.
