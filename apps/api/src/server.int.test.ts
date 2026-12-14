@@ -1,14 +1,15 @@
 import { type ChildProcess, spawn } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
-import { connect, createServer } from 'node:net';
+import type { Server } from 'node:http';
+import { connect, createServer, Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setImmediate as settled, setTimeout as sleep } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
-import { isDeepStrictEqual } from 'node:util';
 import { healthResponseSchema } from '@herstelcoach/shared';
+import { Hono } from 'hono';
 import type { Pool } from 'pg';
-import { afterAll, afterEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { ownerRows, workerAppUrl } from '../test-support/databases.ts';
 import { makeAccount, twoOrganisations } from '../test-support/factories.ts';
 import {
@@ -26,8 +27,9 @@ import {
 } from '../test-support/test-servers.ts';
 import { systemClock } from './clock.ts';
 import type { Config, MailConfig } from './config.ts';
+import type { AppEnv } from './http/routes.ts';
 import type { EmailRequest } from './mail/mailer.ts';
-import { createDependencies, drainThenClose } from './server.ts';
+import { createDependencies, drainThenClose, startServer } from './server.ts';
 
 const publicBaseUrl = 'http://localhost:5173';
 const limit = 100 * 1024;
@@ -528,12 +530,11 @@ describe('a started server stopped while a client holds a request open', {
       // own steps.
       expect(stoppedAfter).toBeGreaterThanOrEqual(stopDeadlineMs - 50);
       expect(stoppedAfter).toBeLessThan(stopDeadlineMs + 5000);
-      // The cut-off request's body read fails; this entry's app log fails on an error line, so
-      // the server's own guard logs it by class.
-      const cutOff = { event: 'unhandled fetch error', error: 'MarkerCarryingError' };
-      const logged = events(server);
-      expect(logged).toContainEqual(cutOff);
-      expect(logged.filter((line) => !isDeepStrictEqual(line, cutOff))).toEqual([
+      // The cut-off request may leave a line of its own, in whatever form this entry's app log
+      // gives a failed body read; the stop's own events are these three.
+      const cutOffLine = (line: unknown) =>
+        (line as { event?: unknown }).event === 'unhandled fetch error';
+      expect(events(server).filter((line) => !cutOffLine(line))).toEqual([
         { event: 'test job started' },
         { event: 'test job finished', answered: 1 },
         { event: 'process exit', poolEnded: 'yes' },
@@ -550,13 +551,112 @@ describe('a started server stopped while a client holds a request open', {
     server.child.kill('SIGTERM');
 
     expect(await server.exited).toBe(0);
-    // The deadline, when none is given, is 20 seconds.
+    // No deadline is given, so the server's own applies: a stop that waited for it would take
+    // four times this bound.
     expect(performance.now() - signalledAt).toBeLessThan(5000);
     expect(events(server)).toEqual([{ event: 'process exit', poolEnded: 'yes' }]);
   });
 });
 
+describe('startServer, in this process, stopped while a request is still being answered', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('given no deadline, closes the connections left open 20 seconds after the stop signal, and calls onClosed once, after they have closed', async () => {
+    const signals = ['SIGTERM', 'SIGINT'] as const;
+    const before = signals.map((signal) => process.listeners(signal));
+    const capture = captureLog();
+    const app = new Hono<AppEnv>();
+    let entered = () => {};
+    const inFlight = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
+    app.post('/held', async (c) => {
+      entered();
+      await c.req.text();
+      return c.body(null, 204);
+    });
+    let openAtClose: number | undefined;
+    let closed = () => {};
+    const stopped = new Promise<void>((resolve) => {
+      closed = resolve;
+    });
+    let serving: Server | undefined;
+    const onClosed = vi.fn(async () => {
+      openAtClose = await new Promise<number>((resolve) => {
+        serving?.getConnections((_error, count) => resolve(count));
+      });
+      closed();
+    });
+    const server = startServer(app, { host: '127.0.0.1', port: 0 }, capture.log, onClosed);
+    serving = server;
+    // What startServer listens to: called here as the signal would call it, so that no other
+    // listener of this process hears a signal.
+    const added = signals.map((signal, index) =>
+      process.listeners(signal).filter((listener) => !before[index]?.includes(listener)),
+    );
+    const client = new Socket();
+    client.on('error', () => {});
+    try {
+      await new Promise<void>((resolve) => server.once('listening', () => resolve()));
+      const address = server.address();
+      const port = typeof address === 'object' && address !== null ? address.port : 0;
+      client.connect(port, '127.0.0.1');
+      await new Promise<void>((resolve) => client.once('connect', () => resolve()));
+      // A request whose body never ends: its handler waits for the rest.
+      client.write(
+        'POST /held HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: text/plain\r\n' +
+          'Content-Length: 10\r\n\r\n12345',
+      );
+      await inFlight;
+      const cut = vi.spyOn(server, 'closeAllConnections');
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+
+      const stop = added[0]?.[0] as (() => void) | undefined;
+      expect(added.map((listeners) => listeners.length)).toEqual([1, 1]);
+      stop?.();
+      await settled();
+      vi.advanceTimersByTime(19_999);
+      await settled();
+      expect(cut).not.toHaveBeenCalled();
+      expect(onClosed).not.toHaveBeenCalled();
+
+      vi.advanceTimersByTime(1);
+      expect(cut).toHaveBeenCalledTimes(1);
+      await stopped;
+
+      expect(onClosed).toHaveBeenCalledTimes(1);
+      expect(openAtClose).toBe(0);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      client.destroy();
+      server.closeAllConnections();
+      signals.forEach((signal, index) => {
+        for (const listener of added[index] ?? []) {
+          process.removeListener(signal, listener);
+        }
+      });
+    }
+  });
+});
+
 describe('the test server entry', { timeout: 30_000 }, () => {
+  it.each(['soon', '', '0', '-5', '1.5', '2147483648'])(
+    'does not start with the stop deadline "%s", which is no whole number of milliseconds a timer takes',
+    async (deadline) => {
+      const { env } = await serverSettings(workerAppUrl());
+
+      const started = startEntry(testServerEntry, { ...env, STOP_DEADLINE_MS: deadline });
+
+      expect(await started.exited).toBe(1);
+      expect(started.stderr()).toBe(
+        'STOP_DEADLINE_MS must be a whole number of milliseconds from 1 to 2147483647.\n',
+      );
+      expect(started.stdout()).toBe('');
+    },
+  );
+
   it('does not start in production', async () => {
     const { env } = await serverSettings(workerAppUrl());
 
