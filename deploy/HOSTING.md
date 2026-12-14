@@ -81,17 +81,23 @@ rsync --archive --chown=<YOUR-USER-NAME>:<YOUR-USER-NAME> /root/.ssh /home/<YOUR
 Log out, and log in again as `<YOUR-USER-NAME>`. Every command below assumes you
 are logged in as your own user, not as `root`.
 
-Now switch off logging in with a password, so the only way in is your key:
+Now switch off logging in with a password, and logging in as `root` at all, so
+the only way in is your own user with your key:
 
 ```sh
-echo 'PasswordAuthentication no' | sudo tee /etc/ssh/sshd_config.d/00-herstelcoach.conf
+printf 'PasswordAuthentication no\nPermitRootLogin no\n' | sudo tee /etc/ssh/sshd_config.d/00-herstelcoach.conf
 ```
 
-Check that the setting is taken. The command prints `passwordauthentication no`:
+Check that both settings are taken. The command prints `passwordauthentication no`
+and `permitrootlogin no`:
 
 ```sh
-sudo sshd -T | grep -i '^passwordauthentication'
+sudo sshd -T | grep -i -E '^(passwordauthentication|permitrootlogin)'
 ```
+
+**If either line says `yes`, stop here** and do not go on to the next command:
+another file of your provider's is overruling yours. Ask the provider how their
+image sets these two, and change it there.
 
 Apply it:
 
@@ -100,7 +106,11 @@ sudo systemctl reload ssh
 ```
 
 Before you log out, open a second terminal on your own computer and log in
-again with `ssh`. If that works, your key works and you are safe to continue.
+again with `ssh` as `<YOUR-USER-NAME>`. If that works, your key works and you
+are safe to continue. If it does not, keep the first terminal open and put the
+setting back before you close it: remove the file with
+`sudo rm /etc/ssh/sshd_config.d/00-herstelcoach.conf` and run the `reload`
+command again.
 
 **Automatic security updates.** Install the package that installs Ubuntu's
 security updates by itself:
@@ -118,6 +128,10 @@ Switch it on. Answer "Yes" to the question it asks:
 ```sh
 sudo dpkg-reconfigure -plow unattended-upgrades
 ```
+
+This covers Ubuntu's own packages only. Docker, and the software inside the
+app's containers, are updated by hand: section 11 says how, and asks you to do
+it once a month even when the app itself has no new version.
 
 **The firewall.** Allow only SSH (port 22) and the web (ports 80 and 443), then
 switch the firewall on. Answer `y` when it warns that SSH connections may be
@@ -214,7 +228,10 @@ host uses its own file, made in section 2.
 
 **Get the code.** Make the app's folder, give it to your own user, and download
 the code into it. `<REPOSITORY-ADDRESS>` is the address you clone the
-repository from; for a private repository, git asks you to sign in:
+repository from. For a private repository, git asks you to sign in: use a
+deploy key or an access token that can only read, and never write a token into
+the address itself — it would stay in the host's command history and in the
+downloaded folder:
 
 ```sh
 sudo mkdir -p /opt/herstelcoach
@@ -232,7 +249,15 @@ git clone <REPOSITORY-ADDRESS> /opt/herstelcoach
 two keys, and your email service's password. One script makes them, each as a
 file in the folder `/etc/herstelcoach/secrets`, from random values nobody has
 seen. It asks for your email service's password and does not show what you
-type. Have that password ready (section 6), then run:
+type. Have that password ready (section 6). First make the folder, owned by
+`root` and closed to everyone else, so the secrets are never in a folder others
+can open:
+
+```sh
+sudo install -d -m 0700 -o root -g root /etc/herstelcoach/secrets
+```
+
+Then run the script:
 
 ```sh
 cd /opt/herstelcoach
@@ -446,6 +471,10 @@ your profession, and the language of your account and of the invitation:
 docker compose run --rm -T cli setup --org '<PRACTICE-NAME>' --name '<YOUR-NAME>' --email '<YOUR-EMAIL-ADDRESS>' --role physio --language nl
 ```
 
+Each value stands between single quotes. If a value itself holds an apostrophe,
+as in `Jan's Fysio`, write the apostrophe as `'\''` — `'Jan'\''s Fysio'` — or
+the command line is cut in the wrong place.
+
 All five options are needed:
 
 - `--org`: the practice's name.
@@ -615,7 +644,14 @@ docker compose run --rm -T cli backup
 
 It prints the new file's name and size.
 
-**Every day, by itself.** Open the administrator's (`root`'s) scheduled tasks.
+**Every day, by itself.** First make the log file the nightly backup writes
+to, readable by `root` only:
+
+```sh
+sudo install -m 0600 /dev/null /var/log/herstelcoach-backup.log
+```
+
+Then open the administrator's (`root`'s) scheduled tasks.
 The first time, it asks which editor to use: choose `nano`:
 
 ```sh
@@ -685,8 +721,12 @@ The first time only, make the passphrase that encrypts the copies. It is kept
 in a file only `root` can read, so it never appears on a command line:
 
 ```sh
-sudo sh -c 'umask 077 && openssl rand -base64 32 > /root/herstelcoach-backup-passphrase'
+sudo sh -c 'umask 077 && set -C && openssl rand -base64 32 > /root/herstelcoach-backup-passphrase'
 ```
+
+If the file is already there, this command refuses to write over it and says
+so. That is on purpose: a new passphrase would make every copy made so far
+unreadable. Never delete the file to make a new one.
 
 ```sh
 sudo chown root:root /root/herstelcoach-backup-passphrase
@@ -701,6 +741,12 @@ ever be read again:
 
 ```sh
 sudo cat /root/herstelcoach-backup-passphrase
+```
+
+When it is in your password manager, wipe it from the screen:
+
+```sh
+clear
 ```
 
 Keep the passphrase only in your password manager: never in the place where
@@ -731,7 +777,9 @@ Make the encrypted copy yours, so you can download it:
 sudo chown "$USER": ~/herstelcoach-copies/herstelcoach-<STAMP>.dump.gpg
 ```
 
-On your own computer, download it into the current folder:
+On your own computer, download it into the current folder. Choose a folder
+that no cloud service copies for you (not iCloud, OneDrive, Dropbox or the
+like): such a service may keep the file outside the EU:
 
 ```sh
 scp <YOUR-USER-NAME>@<YOUR-DOMAIN>:herstelcoach-copies/herstelcoach-<STAMP>.dump.gpg .
@@ -745,8 +793,9 @@ rm ~/herstelcoach-copies/herstelcoach-<STAMP>.dump.gpg
 ```
 
 **Delete copies after 30 days.** At your storage, delete every copy older than
-30 days, by hand, each time you add one. Data the app has removed should not
-live on in old copies.
+30 days, by hand, each time you add one: look through the list of copies there
+and remove what is older. Nothing does this for you, so make it part of the
+weekly check. Data the app has removed should not live on in old copies.
 
 ## 8. Keep a copy of the second-step key off the host
 
@@ -772,6 +821,13 @@ grep SECOND_STEP_KEY_ID /opt/herstelcoach/deploy/.env
 up their authenticator apps.** The app would refuse every code their apps
 show, because it could no longer read their stored secrets. Recovery codes
 would still work.
+
+If the key is lost all the same — a new host without the copy from your
+password manager — every authenticator app has to be set up again. As the
+owner, get in with one of your recovery codes, or with the owner-recovery
+command of section 10, and set up your own second step again. Then, on the
+practitioners' screen, choose "Reset the second step" for each practitioner:
+their next sign-in emails them a link to set it up again.
 
 ## 9. Restore a backup
 
@@ -831,11 +887,23 @@ sudo bash -c 'umask 077 && read -r -s -p "Backup passphrase: " p && echo && prin
 ```
 
 Decrypt the copy straight into the backup folder, which only its owner can
-open:
+open. The command ends by printing `DECRYPTED-OK`, and only when the copy
+decrypted whole and unchanged:
 
 ```sh
-sudo gpg --decrypt --batch --passphrase-file /root/herstelcoach-backup-passphrase --pinentry-mode loopback --output /var/backups/herstelcoach/herstelcoach-<STAMP>.dump ~/herstelcoach-<STAMP>.dump.gpg
+sudo gpg --decrypt --batch --passphrase-file /root/herstelcoach-backup-passphrase --pinentry-mode loopback --output /var/backups/herstelcoach/herstelcoach-<STAMP>.dump ~/herstelcoach-<STAMP>.dump.gpg && echo DECRYPTED-OK
 ```
+
+**If the last line is not `DECRYPTED-OK`, or gpg prints a line with `WARNING`,
+`failed` or `bad` in it, stop.** The copy is damaged, was changed, or the
+passphrase is not the one it was made with. Do not restore it. Remove what the
+command wrote, and take another copy:
+
+```sh
+sudo rm -f /var/backups/herstelcoach/herstelcoach-<STAMP>.dump
+```
+
+Only after `DECRYPTED-OK`, give the file to the backup's user:
 
 ```sh
 sudo chown 1000:1000 /var/backups/herstelcoach/herstelcoach-<STAMP>.dump
@@ -906,11 +974,20 @@ docker compose up -d --wait
 Check its health as in section 4, then sign in.
 
 The old volume still holds the database as it was before. Keep it until you are
-sure the restore is right. To remove it then, with the old name, which is
-final:
+sure the restore is right, and no longer than a week: it holds everything the
+app has stored, also what was removed since. To remove it then, with the old
+name, which is final:
 
 ```sh
 docker volume rm herstelcoach-db
+```
+
+If you decrypted a copy for this restore, remove the decrypted file from the
+backup folder as soon as the app works again; the nightly backup makes a new
+one of its own:
+
+```sh
+sudo rm /var/backups/herstelcoach/herstelcoach-<STAMP>.dump
 ```
 
 ## 10. Recover the owner's access
@@ -1006,6 +1083,17 @@ cd /opt/herstelcoach/deploy
 docker compose run --rm -T cli backup
 ```
 
+Update the host itself. Ubuntu's automatic updates do not cover Docker, so
+this is where Docker gets its fixes:
+
+```sh
+sudo apt-get update
+```
+
+```sh
+sudo apt-get upgrade -y
+```
+
 Download the new version:
 
 ```sh
@@ -1016,16 +1104,42 @@ cd /opt/herstelcoach
 git pull
 ```
 
-Build and start it. It brings the database up to date before the new server
-starts, and returns once every part is healthy:
+Fetch the newest database image, and build the app's own images on the newest
+base images, so the software inside the containers gets its fixes too:
 
 ```sh
 cd /opt/herstelcoach/deploy
 ```
 
 ```sh
-docker compose up -d --build --wait
+docker compose pull --ignore-buildable
 ```
+
+```sh
+docker compose build --pull
+```
+
+Start it. It brings the database up to date before the new server starts, and
+returns once every part is healthy:
+
+```sh
+docker compose up -d --wait
+```
+
+If the file `/var/run/reboot-required` exists, an update needs the host to
+start again. Check, and restart when it does; the app comes back by itself:
+
+```sh
+ls /var/run/reboot-required
+```
+
+```sh
+sudo reboot
+```
+
+**Do this once a month, also when the app has no new version.** `git pull`
+then says "Already up to date", and the other commands still bring in the
+fixes for Docker, for the database and for the web server in front of the app.
 
 Check its health as in section 4. If the command stops and names a variable,
 the new version needs a setting that `.env` does not have yet: find it in
@@ -1069,9 +1183,12 @@ Then run `docker compose up -d --build --wait` again.
 
 ## 12. The container check
 
-Before any host existed, the files this guide uses were run once on the owner's
+Before any host exists, the files this guide uses are run once on the owner's
 computer, with Docker Desktop, in what the project calls the container check.
-It ran these steps, in this order:
+**Whether it has run, and what each step showed, is in the project's testing
+guide** (the last paragraph of this section says where); until that record
+says the check passed, read the list below as what is to be shown, not as
+what has been. Its steps, in this order:
 
 1. **The stack starts.** `pnpm stack:init`, then `pnpm stack:up`, in a clean
    checkout: the database, the server, the proxy and the mail viewer report
@@ -1108,15 +1225,16 @@ It ran these steps, in this order:
    domain name, each run once as written: `owner-recovery` (section 10), the
    health check (`docker compose ps`, section 4) and the logs (section 4).
 
-What it cannot show, because it ran on a desktop computer and not on a host:
+What it cannot show, because it runs on a desktop computer and not on a host:
 
 - HTTPS on a real domain name: you see that in section 4, when the browser
   shows the padlock.
 - The owners and rights of files on a Linux host: Docker Desktop handles them
   its own way. You see that in section 4, too: a server that cannot read its
   password file does not start.
-- The app running with your real settings: the check only showed that it
+- The app running with your real settings: the check only shows that it
   refuses the example's placeholders.
 
 The result of the run is recorded in the project's testing guide,
-`.ndf/project/testing.md`, under "Verification recipes".
+`.ndf/project/testing.md`, under "Verification recipes": the recipe is marked
+`proven`, with its date, once all nine steps have passed.
