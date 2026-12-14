@@ -8,6 +8,7 @@ import {
   LOCAL_DEVELOPMENT_PASSWORD,
   loadConfig,
   loadHostConfig,
+  withPasswordFromFile,
 } from './config.ts';
 
 type Env = Record<string, string | undefined>;
@@ -695,5 +696,291 @@ describe('loadHostConfig', () => {
 
     expectNamesOnly(message, env, [variable]);
     expect(message).not.toContain(LOCAL_DEVELOPMENT_PASSWORD);
+  });
+});
+
+describe('withPasswordFromFile', () => {
+  const address = 'postgres://herstelcoach_app@db:5432/herstelcoach?sslmode=disable';
+
+  it("sets the file's text, without the white space around it, as the address's password", () => {
+    const file = fileHolding('password-plain', '  file-secret-0a1b\n');
+
+    expect(withPasswordFromFile(address, file)).toBe(
+      'postgres://herstelcoach_app:file-secret-0a1b@db:5432/herstelcoach?sslmode=disable',
+    );
+  });
+
+  it('keeps a password holding @, :, / and % whole, and the rest of the address as it was', () => {
+    const password = 'p@ss:w/rd%41?#';
+    const file = fileHolding('password-marked', password);
+
+    const result = new URL(withPasswordFromFile(address, file) ?? 'missing:');
+
+    // A PostgreSQL client reads the password back with decodeURIComponent (pg-connection-string).
+    expect(decodeURIComponent(result.password)).toBe(password);
+    expect(result.username).toBe('herstelcoach_app');
+    expect(result.host).toBe('db:5432');
+    expect(result.pathname).toBe('/herstelcoach');
+    expect(result.search).toBe('?sslmode=disable');
+  });
+
+  it.each([
+    ['an empty file', () => fileHolding('password-empty', '')],
+    ['a file of white space only', () => fileHolding('password-blank', ' \n\t\n')],
+    ['a file that cannot be read', () => join(folder, 'no-such-password-file')],
+  ])('refuses %s', (_what, file) => {
+    expect(withPasswordFromFile(address, file())).toBeUndefined();
+  });
+
+  it.each([
+    ['in the address', 'postgres://herstelcoach_app:other-secret@db:5432/herstelcoach'],
+    ['as a query parameter', 'postgres://herstelcoach_app@db:5432/herstelcoach?password=other'],
+  ])('refuses an address that already carries a password %s', (_where, url) => {
+    expect(
+      withPasswordFromFile(url, fileHolding('password-for-carried', 'file-secret')),
+    ).toBeUndefined();
+  });
+
+  it('refuses an address that cannot be read as one', () => {
+    expect(
+      withPasswordFromFile('herstelcoach', fileHolding('password-bad-url', 'x')),
+    ).toBeUndefined();
+  });
+});
+
+describe('loadConfig, on DATABASE_PASSWORD_FILE', () => {
+  const bareUrl = 'postgres://herstelcoach_app@db.internal:5432/herstelcoach';
+  const passwordMarker = 'MARKER-DB-PASSWORD-7c2d';
+
+  it('returns DATABASE_URL with the password from the file', () => {
+    const file = fileHolding('db-password', `${passwordMarker}\n`);
+
+    const config = loadConfig({ ...validEnv, DATABASE_URL: bareUrl, DATABASE_PASSWORD_FILE: file });
+
+    expect(config.databaseUrl).toBe(
+      `postgres://herstelcoach_app:${passwordMarker}@db.internal:5432/herstelcoach`,
+    );
+  });
+
+  it.each([
+    ['an empty file', bareUrl, () => fileHolding('db-password-empty', '\n')],
+    ['a file that cannot be read', bareUrl, () => join(folder, 'no-such-db-password')],
+    [
+      'an address that already carries a password',
+      validEnv.DATABASE_URL,
+      () => fileHolding('db-password-twice', passwordMarker),
+    ],
+  ])('refuses %s, naming the setting and not its value', (_what, url, file) => {
+    const env = { ...validEnv, DATABASE_URL: url, DATABASE_PASSWORD_FILE: file() };
+
+    const message = messageOf(() => loadConfig(env));
+
+    expectNamesOnly(message, env, ['DATABASE_PASSWORD_FILE']);
+    expect(message).not.toContain(passwordMarker);
+  });
+
+  it('refuses in production the local development password from the file', () => {
+    const file = fileHolding('db-password-local', `${LOCAL_DEVELOPMENT_PASSWORD}\n`);
+    const env = { ...productionEnv, DATABASE_URL: bareUrl, DATABASE_PASSWORD_FILE: file };
+
+    const message = messageOf(() => loadConfig(env));
+
+    expectNamesOnly(message, env, ['DATABASE_PASSWORD_FILE']);
+    expect(message).not.toContain(LOCAL_DEVELOPMENT_PASSWORD);
+  });
+
+  it('accepts the local development password from the file outside production', () => {
+    const file = fileHolding('db-password-local-dev', LOCAL_DEVELOPMENT_PASSWORD);
+
+    const config = loadConfig({ ...validEnv, DATABASE_URL: bareUrl, DATABASE_PASSWORD_FILE: file });
+
+    expect(config.databaseUrl).toContain(`:${LOCAL_DEVELOPMENT_PASSWORD}@`);
+  });
+
+  it('refuses MIGRATION_DATABASE_PASSWORD_FILE, as it refuses MIGRATION_DATABASE_URL', () => {
+    const file = fileHolding('server-owner-password', passwordMarker);
+    const env = { ...validEnv, MIGRATION_DATABASE_PASSWORD_FILE: file };
+
+    const message = messageOf(() => loadConfig(env));
+
+    expectNamesOnly(message, env, ['MIGRATION_DATABASE_PASSWORD_FILE']);
+    expect(message).not.toContain(passwordMarker);
+  });
+});
+
+describe('the SMTP password given as a file', () => {
+  const passwordMarker = 'MARKER-SMTP-PASSWORD-31f9';
+  const ownerUrl = 'postgres://herstelcoach_owner:owner-secret@db.internal:5432/herstelcoach';
+  const { DATABASE_URL: _url, SECOND_STEP_KEY: _key, SECOND_STEP_KEY_ID: _id, ...shared } = smtpEnv;
+  const loaders = [
+    ['loadConfig', loadConfig, smtpEnv],
+    ['loadHostConfig', loadHostConfig, { ...shared, MIGRATION_DATABASE_URL: ownerUrl }],
+  ] as const;
+
+  describe.each(loaders)('%s', (_name, load, baseEnv) => {
+    it('reads SMTP_PASSWORD_FILE as the password beside SMTP_USER', () => {
+      const file = fileHolding('smtp-password', `${passwordMarker}\n`);
+
+      const config = load({ ...baseEnv, SMTP_USER: 'coach', SMTP_PASSWORD_FILE: file });
+
+      expect(config.mail).toMatchObject({ auth: { user: 'coach', password: passwordMarker } });
+    });
+
+    it.each([
+      [
+        'SMTP_PASSWORD and SMTP_PASSWORD_FILE are both given',
+        () => ({
+          SMTP_USER: 'coach',
+          SMTP_PASSWORD: 'mail-secret',
+          SMTP_PASSWORD_FILE: fileHolding('smtp-password-both', passwordMarker),
+        }),
+        ['SMTP_PASSWORD', 'SMTP_PASSWORD_FILE'],
+      ],
+      [
+        'SMTP_PASSWORD_FILE has no SMTP_USER',
+        () => ({ SMTP_PASSWORD_FILE: fileHolding('smtp-password-alone', passwordMarker) }),
+        ['SMTP_USER', 'SMTP_PASSWORD_FILE'],
+      ],
+      [
+        'SMTP_PASSWORD_FILE is empty',
+        () => ({
+          SMTP_USER: 'coach',
+          SMTP_PASSWORD_FILE: fileHolding('smtp-password-empty', ' \n'),
+        }),
+        ['SMTP_PASSWORD_FILE'],
+      ],
+      [
+        'SMTP_PASSWORD_FILE cannot be read',
+        () => ({ SMTP_USER: 'coach', SMTP_PASSWORD_FILE: join(folder, 'no-such-smtp-password') }),
+        ['SMTP_PASSWORD_FILE'],
+      ],
+    ])('refuses when %s, naming the settings and no value', (_what, change, names) => {
+      const env = { ...baseEnv, ...change() };
+
+      const message = messageOf(() => load(env));
+
+      expectNamesOnly(message, env, names);
+      expect(message).not.toContain(passwordMarker);
+    });
+  });
+});
+
+describe('loadHostConfig, on MIGRATION_DATABASE_PASSWORD_FILE', () => {
+  const bareOwnerUrl = 'postgres://herstelcoach_owner@db.internal:5432/herstelcoach';
+  const passwordMarker = 'MARKER-OWNER-PASSWORD-e48a';
+  const {
+    DATABASE_URL: _url,
+    SECOND_STEP_KEY: _key,
+    SECOND_STEP_KEY_ID: _id,
+    ...shared
+  } = productionEnv;
+  const hostEnv: Env = { ...shared, MIGRATION_DATABASE_URL: bareOwnerUrl };
+
+  it('returns MIGRATION_DATABASE_URL with the password from the file', () => {
+    const file = fileHolding('owner-password', `${passwordMarker}\n`);
+
+    const config = loadHostConfig({ ...hostEnv, MIGRATION_DATABASE_PASSWORD_FILE: file });
+
+    expect(config.migrationDatabaseUrl).toBe(
+      `postgres://herstelcoach_owner:${passwordMarker}@db.internal:5432/herstelcoach`,
+    );
+  });
+
+  it.each([
+    ['an empty file', bareOwnerUrl, () => fileHolding('owner-password-empty', '')],
+    ['a file that cannot be read', bareOwnerUrl, () => join(folder, 'no-such-owner-password')],
+    [
+      'an address that already carries a password',
+      'postgres://herstelcoach_owner:owner-secret@db.internal:5432/herstelcoach',
+      () => fileHolding('owner-password-twice', passwordMarker),
+    ],
+  ])('refuses %s, naming the setting and not its value', (_what, url, file) => {
+    const env = {
+      ...hostEnv,
+      MIGRATION_DATABASE_URL: url,
+      MIGRATION_DATABASE_PASSWORD_FILE: file(),
+    };
+
+    const message = messageOf(() => loadHostConfig(env));
+
+    expectNamesOnly(message, env, ['MIGRATION_DATABASE_PASSWORD_FILE']);
+    expect(message).not.toContain(passwordMarker);
+  });
+
+  it('refuses in production the local development password from the file', () => {
+    const file = fileHolding('owner-password-local', LOCAL_DEVELOPMENT_PASSWORD);
+    const env = { ...hostEnv, MIGRATION_DATABASE_PASSWORD_FILE: file };
+
+    const message = messageOf(() => loadHostConfig(env));
+
+    expectNamesOnly(message, env, ['MIGRATION_DATABASE_PASSWORD_FILE']);
+    expect(message).not.toContain(LOCAL_DEVELOPMENT_PASSWORD);
+  });
+});
+
+describe("production refuses the example's .invalid addresses", () => {
+  const ownerUrl = 'postgres://herstelcoach_owner:owner-secret@db.internal:5432/herstelcoach';
+  const {
+    DATABASE_URL: _url,
+    SECOND_STEP_KEY: _key,
+    SECOND_STEP_KEY_ID: _id,
+    ...shared
+  } = productionEnv;
+  const loaders = [
+    ['loadConfig', loadConfig, productionEnv],
+    ['loadHostConfig', loadHostConfig, { ...shared, MIGRATION_DATABASE_URL: ownerUrl }],
+  ] as const;
+  const placeholders = {
+    PUBLIC_BASE_URL: 'https://app.example.invalid',
+    SMTP_HOST: 'smtp.example.invalid',
+    MAIL_FROM: 'herstelcoach@example.invalid',
+  };
+
+  describe.each(loaders)('%s', (_name, load, baseEnv) => {
+    it.each([
+      ['PUBLIC_BASE_URL', 'https://app.example.invalid'],
+      ['PUBLIC_BASE_URL', 'https://APP.EXAMPLE.INVALID'],
+      ['PUBLIC_BASE_URL', 'https://invalid'],
+      ['SMTP_HOST', 'smtp.example.invalid'],
+      ['SMTP_HOST', 'SMTP.Example.Invalid.'],
+      ['MAIL_FROM', 'herstelcoach@example.invalid'],
+      ['MAIL_FROM', 'herstelcoach@Example.INVALID'],
+    ])('refuses %s "%s", naming the setting and not its value', (name, value) => {
+      const env = { ...baseEnv, [name]: value };
+
+      const message = messageOf(() => load(env));
+
+      expectNamesOnly(message, env, [name]);
+      expect(message.toLowerCase()).not.toContain('example.invalid');
+    });
+
+    it('names all three settings when all three hold placeholders', () => {
+      const env = { ...baseEnv, ...placeholders };
+
+      const message = messageOf(() => load(env));
+
+      expectNamesOnly(message, env, ['PUBLIC_BASE_URL', 'SMTP_HOST', 'MAIL_FROM']);
+    });
+
+    it('accepts an address that only mentions invalid outside the reserved domain', () => {
+      const config = load({
+        ...baseEnv,
+        PUBLIC_BASE_URL: 'https://invalid.example.nl',
+        SMTP_HOST: 'invalid-mail.example.nl',
+        MAIL_FROM: 'invalid@example.nl',
+      });
+
+      expect(config.publicBaseUrl).toBe('https://invalid.example.nl');
+    });
+
+    it.each(['development', 'test'])('accepts the placeholders with APP_ENV "%s"', (appEnv) => {
+      const config = load({ ...baseEnv, ...placeholders, APP_ENV: appEnv });
+
+      expect(config.publicBaseUrl).toBe('https://app.example.invalid');
+      expect(config.mail).toMatchObject({
+        host: 'smtp.example.invalid',
+        from: 'herstelcoach@example.invalid',
+      });
+    });
   });
 });
