@@ -1,5 +1,14 @@
 <!-- Append new entries at top. Newest first. -->
 
+## [2026-12-14][t] — K1 correction: phase-hosting tasks.md — the checks of Tasks 3 and 9 that the plan runs in Task 10 are marked as owed there [affects: phase-hosting]
+
+**Author:** /implement (ghosty session)
+**Decision.** Two criteria carried a verification line naming a real-system exercise and, in the same line, Task 10 as the task that runs it: Task 3's "The app is installable in Chromium" (step 7 of the container check) and Task 9's "Each command that can run against the local stack is run once, as written, in the container check" (steps 6, 8 and 9). Both lines now read `Verification: moved — task 10`, with the steps they name. Nothing is copied into Task 10: its own criterion lists the nine steps, these four among them, under its one verification line.
+**Rationale.** /implement reads a verification line that names a real-system exercise as a check to run when that task's review is done. Neither check can run then: both need the local stack, which Tasks 6 to 8 build, and the plan never meant them to — each line says "in Task 10". Read before Task 3 was dispatched.
+**Alternatives considered.** Running Task 3's installability check at Task 3 against a preview of the built web app — possible on `http://localhost`, as the phase's research did, but not what the plan asks: step 7 looks at the app as the proxy serves it. Leaving the lines and letting the check report that it cannot run, which stops the task for a question whose answer the line already gives.
+**Impact.** `phase-hosting/tasks.md` (Tasks 3 and 9). Task 6's verification line, the two image builds, stays: it runs at Task 6.
+**Open questions created.** none
+
 ## [2026-12-14][s] — K1 correction: phase-hosting design.md and tasks.md — the stop's cut also ends a request the server is still answering [affects: phase-hosting]
 
 **Author:** /implement (ghosty session)

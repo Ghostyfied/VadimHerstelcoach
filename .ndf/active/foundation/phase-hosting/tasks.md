@@ -131,7 +131,7 @@ Built in the session on the owner's computer, which runs Docker Desktop (`decisi
 - In the browser tests, the manifest is served with each field above, both icons are served at their sizes, the page links the manifest and the iOS icon and has no `apple-mobile-web-app-title`, and no service worker is registered.
 - The browser test of the built files (`e2e/built-files.spec.ts`, "are the page, a script, a style sheet and the font files") names the icons and the manifest among the kinds of file the build holds; its other cases pass unchanged.
 - The app is installable in Chromium.
-  - Verification: real-system exercise — the container check, step 7 (`design.md`, Verification ground truth), run in Task 10: `Page.getInstallabilityErrors` in Chromium's full headless mode with a persistent context; the browser tests' default headless shell reports no error in every case (spec, Research findings, Installable).
+  - Verification: moved — task 10 (decisions.md [2026-12-14][t]). It is step 7 of the container check (`design.md`, Verification ground truth), which is Task 10's own criterion: `Page.getInstallabilityErrors` in Chromium's full headless mode with a persistent context; the browser tests' default headless shell reports no error in every case (spec, Research findings, Installable).
 
 **Test plan:**
 - Unit (web project), `web-manifest.test.ts`: the plugin's output has each field; the name equals `app.title` in `nl.json`; the theme colour equals the brand token read from `tokens.css` by the test, not by the plugin.
@@ -326,7 +326,7 @@ Built in the session on the owner's computer, which runs Docker Desktop (`decisi
 - The sections on the setup command and on `owner-recovery` say what the commands' exit statuses mean — status 1 after `setup` can mean "made, email not sent", after which `owner-recovery` sends a new invitation — and that a recovery of an active owner resets their second step, ends their sessions, clears their failed attempts and refuses a corrected address (`open-questions.md`, "What the hosting phase must settle for the server process", the `[foundation/sign-in][task-18]` bullet).
 - The section on installing a new version says what a stop does: the server is given 30 seconds; 20 seconds in, it closes every connection still open, and a request it is still answering then fails for the person who sent it, who tries again, and can leave one error line in the server's log; and an email still queued when it is killed — a password reset or a second-step setup link — is not sent, so the person asks again, for a reset after 5 minutes. It gives the way out of a stop that hangs, at the price of the emails still queued: the stop sent a second time, which the `[foundation/sign-in][task-9]` bullet there and `decisions.md`, entry [2026-12-11][l], name, and `docker compose kill server`, which this task adds as the way that works whatever a second signal does in a container.
 - Each command that can run against the local stack is run once, as written, in the container check.
-  - Verification: real-system exercise — the container check, steps 6, 8 and 9 (`design.md`, Verification ground truth), in Task 10.
+  - Verification: moved — task 10 (decisions.md [2026-12-14][t]). They are steps 6, 8 and 9 of the container check (`design.md`, Verification ground truth), which are Task 10's own criteria.
 
 **Test plan:**
 - No automated test: the guide is prose and commands. Its commands are run in Task 10.
