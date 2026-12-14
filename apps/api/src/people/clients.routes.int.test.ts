@@ -13,7 +13,7 @@ import {
   impatientDatabase,
   ownerRow,
   ownerRows,
-  untilALockIsAwaited,
+  whileAChangeIsUncommitted,
   whileAccountRowIsHeld,
   workerDatabase,
   workerOwnerPool,
@@ -1075,34 +1075,6 @@ async function openMembersOfRobin(w: World): Promise<string[]> {
     .filter((row) => row.ended_at === null)
     .map((row) => String(row.practitioner_account_id))
     .sort();
-}
-
-/**
- * Begins a transaction of the owner role, makes `change` in it, sends the request, waits until
- * the request waits for a lock, then commits the change and answers the response.
- */
-async function whileAChangeIsUncommitted(
-  change: readonly [string, readonly unknown[]],
-  send: () => Promise<Response>,
-): Promise<Response> {
-  const holder = await workerOwnerPool().connect();
-  let settled = false;
-  try {
-    await holder.query('begin');
-    await holder.query(change[0], [...change[1]]);
-    const sending = send().finally(() => {
-      settled = true;
-    });
-    // A send that fails is reported where it is awaited below, not as an unhandled rejection.
-    sending.catch(() => {});
-    await untilALockIsAwaited(() => settled);
-    await holder.query('commit');
-    return await sending;
-  } finally {
-    // Ends the transaction when something failed before the commit; after it, this does nothing.
-    await holder.query('rollback');
-    holder.release();
-  }
 }
 
 describe('the team-member routes, for the callers of kind B', () => {

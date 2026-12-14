@@ -15,6 +15,7 @@ import { fromOwnApp, testDependencies, testSettings } from './dependencies.ts';
 import type { Organisation } from './factories.ts';
 import { captureLog } from './log-capture.ts';
 import { errorCodeOf } from './responses.ts';
+import { signInAs } from './sign-in.ts';
 
 const invitationLink = new RegExp(
   `^${testSettings.publicBaseUrl.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/invitation#([A-Za-z0-9_-]{43})$`,
@@ -132,6 +133,29 @@ export async function expectRefused(
 ): Promise<void> {
   expect(response.status).toBe(status);
   expect(await errorCodeOf(response)).toBe(code);
+}
+
+/** Each caller of an owner-only route who is not the owner, with the refusal they are answered. */
+export const notOwners = [
+  ['a practitioner without the owner mark, their last code fresh', 403, 'not_allowed'],
+  ['a client', 403, 'not_allowed'],
+  ['nobody signed in', 401, 'not_signed_in'],
+] as const;
+
+/**
+ * The cookie of a caller of `notOwners`: someone new, signed in to `organisation` with their last
+ * code entered at the clock's time; none for nobody.
+ */
+export async function cookieOf(
+  who: (typeof notOwners)[number][0],
+  organisation: Organisation,
+  clock: TestClock,
+): Promise<string | undefined> {
+  if (who === 'nobody signed in') {
+    return undefined;
+  }
+  const person = who === 'a client' ? 'client' : 'practitioner';
+  return (await signInAs(organisation, person, { clock, secondStepAt: clock.now() })).cookie;
 }
 
 /**

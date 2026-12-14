@@ -204,6 +204,35 @@ export async function whileAccountRowIsHeld<const S extends readonly (() => Prom
 }
 
 /**
+ * Begins a transaction of the owner role, makes `change` in it, sends the request, waits until
+ * the request waits for a lock, then commits the change and answers the response. For showing
+ * what work does when it meets a change another transaction has made and not yet committed.
+ */
+export async function whileAChangeIsUncommitted(
+  change: readonly [string, readonly unknown[]],
+  send: () => Promise<Response>,
+): Promise<Response> {
+  const holder = await workerOwnerPool().connect();
+  let settled = false;
+  try {
+    await holder.query('begin');
+    await holder.query(change[0], [...change[1]]);
+    const sending = send().finally(() => {
+      settled = true;
+    });
+    // A send that fails is reported where it is awaited below, not as an unhandled rejection.
+    sending.catch(() => {});
+    await untilALockIsAwaited(() => settled);
+    await holder.query('commit');
+    return await sending;
+  } finally {
+    // Ends the transaction when something failed before the commit; after it, this does nothing.
+    await holder.query('rollback');
+    holder.release();
+  }
+}
+
+/**
  * Every row of one organisation in a table, every column, read through the owner role: what a
  * test compares before and after to show that an organisation's rows were left as they were.
  */

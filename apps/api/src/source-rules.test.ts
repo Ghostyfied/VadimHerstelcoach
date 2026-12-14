@@ -2204,11 +2204,13 @@ describe("findSourceViolations, on naming the audit log's table (rule 26)", () =
     },
   );
 
-  it("reports nothing for a longer name — one of the table's constraints or policy — or the words audit log", () => {
+  it("reports nothing for a longer name — one of the table's constraints or policy, or a name the table's only ends — or the words audit log", () => {
     const text = [
       "const constraint = 'audit_log_actor_fk';",
       "const policy = 'audit_log_isolation';",
       'const auditLogEntry = entry;',
+      'const myauditLog = readAudit_log();',
+      'const $auditLog = entries;',
       '// One entry in the audit log, and an audit-log entry.',
       "import { appendAuditEntry } from '../audit/audit.data.ts';",
     ].join('\n');

@@ -19,7 +19,6 @@ import {
   makeRecoveryCode,
   makeSecondStepLink,
   makeSession,
-  type Organisation,
   twoOrganisations,
 } from '../../test-support/factories.ts';
 import {
@@ -30,8 +29,10 @@ import { readOutbox } from '../../test-support/outbox.ts';
 import {
   appWithRecordingMailer,
   bothOf,
+  cookieOf,
   expectNoAuditEntryAfterEachTest,
   expectRefused,
+  notOwners,
   stateOf,
   tokenOf,
 } from '../../test-support/route-tests.ts';
@@ -124,25 +125,6 @@ const actions = [
 ] as const;
 
 const pathOf = (action: string, id: string): string => `/api/practitioners/${id}/${action}`;
-
-const notOwners = [
-  ['a practitioner without the owner mark, their last code fresh', 403, 'not_allowed'],
-  ['a client', 403, 'not_allowed'],
-  ['nobody signed in', 401, 'not_signed_in'],
-] as const;
-
-/** The cookie of each caller of `notOwners`, signed in to `organisation`. */
-async function cookieOf(
-  who: (typeof notOwners)[number][0],
-  organisation: Organisation,
-  clock: TestClock,
-): Promise<string | undefined> {
-  if (who === 'nobody signed in') {
-    return undefined;
-  }
-  const person = who === 'a client' ? 'client' : 'practitioner';
-  return (await signInAs(organisation, person, { clock, secondStepAt: moment })).cookie;
-}
 
 describe('the practitioners routes, for every caller of kind D who is not the owner', () => {
   it.each(

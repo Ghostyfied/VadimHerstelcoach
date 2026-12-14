@@ -1,15 +1,22 @@
 import { randomUUID } from 'node:crypto';
 import { clientListResponseSchema, teamOverviewResponseSchema } from '@herstelcoach/shared';
 import { escapeIdentifier } from 'pg';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { type TestClock, testClock } from '../../test-support/clock.ts';
-import { ownerRows, whileAccountRowIsHeld, workerOwnerPool } from '../../test-support/databases.ts';
+import {
+  ownerRows,
+  whileAChangeIsUncommitted,
+  whileAccountRowIsHeld,
+  workerOwnerPool,
+} from '../../test-support/databases.ts';
 import { makeAccount, makeMembership, twoOrganisations } from '../../test-support/factories.ts';
 import { APPLICATION_ROLE } from '../../test-support/local-settings.ts';
 import {
   appWithRecordingMailer,
   bothOf,
+  cookieOf,
   expectRefused,
+  notOwners,
   stateOf,
 } from '../../test-support/route-tests.ts';
 import { signInAs } from '../../test-support/sign-in.ts';
@@ -126,26 +133,6 @@ function requestOf(change: Change, w: World, clientId: string) {
   return [method, path, body] as const;
 }
 
-const notOwners = [
-  ['a practitioner without the owner mark, their last code fresh', 403, 'not_allowed'],
-  ['a client', 403, 'not_allowed'],
-  ['nobody signed in', 401, 'not_signed_in'],
-] as const;
-
-/** The cookie of each caller of `notOwners`, signed in to the first organisation. */
-async function cookieOf(
-  who: (typeof notOwners)[number][0],
-  w: World,
-  clock: TestClock,
-): Promise<string | undefined> {
-  if (who === 'nobody signed in') {
-    return undefined;
-  }
-  return who === 'a client'
-    ? w.ab.cookie
-    : (await signInAs(w.first, 'practitioner', { clock, secondStepAt: moment })).cookie;
-}
-
 describe('GET /api/team-overview', () => {
   it("answers the owner every client of the organisation by name, each with only id, name, its open team — each member with only the practitioner's id, name, role label and whether active — and noActiveMember, set exactly for a client with no active member; no membership's id, nothing of the second organisation; and changes no row", async () => {
     const clock = testClock(moment);
@@ -232,7 +219,7 @@ describe('GET /api/team-overview', () => {
     async (who, status, code) => {
       const clock = testClock(moment);
       const w = await practice(clock);
-      const cookie = await cookieOf(who, w, clock);
+      const cookie = await cookieOf(who, w.first, clock);
       const routes = await setUp(clock);
       const before = await bothOf(w.first, w.second);
 
@@ -270,7 +257,7 @@ describe('the team-overview changes, for every caller of kind D who is not the o
     async ({ change, idOf, who, status, code }) => {
       const clock = testClock(moment);
       const w = await practice(clock);
-      const cookie = await cookieOf(who, w, clock);
+      const cookie = await cookieOf(who, w.first, clock);
       const routes = await setUp(clock);
       const before = await bothOf(w.first, w.second);
       const [method, path, body] = requestOf(change, w, idOf(w));
@@ -283,11 +270,29 @@ describe('the team-overview changes, for every caller of kind D who is not the o
   );
 
   it.each(notOwners)(
+    'answers DELETE for %s with %s %s for a practitioner id that is not an id, changing nothing',
+    async (who, status, code) => {
+      const clock = testClock(moment);
+      const w = await practice(clock);
+      const cookie = await cookieOf(who, w.first, clock);
+      const routes = await setUp(clock);
+      const before = await bothOf(w.first, w.second);
+
+      await expectRefused(
+        await routes.call('DELETE', memberOf(w.robin.id, 'abc'), cookie),
+        status,
+        code,
+      );
+      expect(await bothOf(w.first, w.second)).toEqual(before);
+    },
+  );
+
+  it.each(notOwners)(
     'answers POST for %s with %s %s whatever the body, one that is not JSON included',
     async (who, status, code) => {
       const clock = testClock(moment);
       const w = await practice(clock);
-      const cookie = await cookieOf(who, w, clock);
+      const cookie = await cookieOf(who, w.first, clock);
       const routes = await setUp(clock);
       const before = await bothOf(w.first, w.second);
 
@@ -429,6 +434,53 @@ describe('POST /api/team-overview/:clientId/members', () => {
     expect(await stateOf(w.second)).toEqual(beforeSecond);
   });
 
+  it.each([
+    ['who has no membership at all, Ab', (w: World) => w.ab.account.id],
+    ['whose only member is deactivated, Ina', (w: World) => w.ina.id],
+    ['whose only membership has ended, Zoë — the same practitioner again', (w: World) => w.zoe.id],
+  ])(
+    'adds an active practitioner to the team of a client %s, with one audit-log entry, and the overview no longer marks the client',
+    async (_which, idOf) => {
+      const clock = testClock(moment);
+      const w = await practice(clock);
+      const routes = await setUp(clock);
+      const clientId = idOf(w);
+      const team = await teamRows(w, clientId);
+
+      await expectChanged(
+        await routes.call('POST', membersOf(clientId), w.owner.cookie, {
+          practitionerId: w.olle.account.id,
+        }),
+      );
+
+      const after = await teamRows(w, clientId);
+      expect(after.filter((row) => !team.some(({ id }) => id === row.id))).toEqual([
+        expect.objectContaining({
+          practitioner_account_id: w.olle.account.id,
+          started_at: moment,
+          added_by: w.owner.account.id,
+          ended_at: null,
+        }),
+      ]);
+      expect(after.filter((row) => team.some(({ id }) => id === row.id))).toEqual(team);
+      expect(await ownerRows('audit_log', w.first)).toEqual([
+        expect.objectContaining({
+          action: 'team_member_added',
+          actor_account_id: w.owner.account.id,
+          client_account_id: clientId,
+          subject_account_id: w.olle.account.id,
+          created_at: moment,
+        }),
+      ]);
+      const { clients } = teamOverviewResponseSchema.parse(
+        await (await routes.call('GET', overviewPath, w.owner.cookie)).json(),
+      );
+      expect(clients.find(({ id }) => id === clientId)).toEqual(
+        expect.objectContaining({ noActiveMember: false }),
+      );
+    },
+  );
+
   it("adds the owner themself; before, the client's summary is not_found to them and the client absent from their list, and after, the summary answers and the client is in the list", async () => {
     const clock = testClock(moment);
     const w = await practice(clock);
@@ -545,6 +597,48 @@ describe('POST /api/team-overview/:clientId/members', () => {
 
     await expectRefused(response, 400, 'invalid_input');
     expect(await bothOf(w.first, w.second)).toEqual(before);
+  });
+
+  it('answers the owner invalid_input for a body that fails its schema on a client id the organisation does not have: the body is read before the client is looked up', async () => {
+    const clock = testClock(moment);
+    const w = await practice(clock);
+    const routes = await setUp(clock);
+    const before = await bothOf(w.first, w.second);
+
+    const response = await routes.call('POST', membersOf(randomUUID()), w.owner.cookie, {});
+
+    await expectRefused(response, 400, 'invalid_input');
+    expect(await bothOf(w.first, w.second)).toEqual(before);
+  });
+
+  it('answers conflict, from the unique index on open memberships, when the same open membership commits while the addition waits for it, writing no membership of its own and no audit-log entry', async () => {
+    const clock = testClock(moment);
+    const w = await practice(clock);
+    const routes = await setUp(clock);
+    // Moving the owner's open membership of Robin's team to Olle makes the same open membership
+    // as the addition's without locking Robin's account row, as an insert's reference check would:
+    // the addition gets past the client's lock and the team read, and meets it in the index.
+    const moved = await makeMembership(w.robin, w.owner.account);
+    const team = await teamRows(w, w.robin.id);
+
+    const response = await whileAChangeIsUncommitted(
+      [
+        'update team_memberships set practitioner_account_id = $1 where id = $2',
+        [w.olle.account.id, moved.id],
+      ],
+      async () =>
+        routes.call('POST', membersOf(w.robin.id), w.owner.cookie, {
+          practitionerId: w.olle.account.id,
+        }),
+    );
+
+    await expectRefused(response, 409, 'conflict');
+    expect(await teamRows(w, w.robin.id)).toEqual(
+      team.map((row) =>
+        row.id === moved.id ? { ...row, practitioner_account_id: w.olle.account.id } : row,
+      ),
+    );
+    expect(await ownerRows('audit_log', w.first)).toEqual([]);
   });
 });
 
@@ -691,6 +785,14 @@ async function applicationConnections(): Promise<number[]> {
 }
 
 describe("the owner's team change, when its audit-log entry cannot be written", () => {
+  // A run stopped between the revoke and the grant below would leave this worker's database
+  // without the right; giving it again does nothing when it is there.
+  beforeAll(async () => {
+    await workerOwnerPool().query(
+      `grant insert on audit_log to ${escapeIdentifier(APPLICATION_ROLE)}`,
+    );
+  });
+
   it.each(changes.map((change) => ({ method: change[0], change })))(
     'undoes $method too: the application role may not insert into the audit log for this one test, and the change runs on a connection already open',
     async ({ change }) => {

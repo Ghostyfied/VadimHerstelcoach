@@ -118,14 +118,19 @@ describe.each([
   ['removeMember', removeMember, (s: Awaited<ReturnType<typeof scene>>) => s.cor.id],
 ] as const)('%s, handed a scope that is not a real ClientTeamScope', (_name, change, idOf) => {
   it.each([
-    ['a copy', (s: Awaited<ReturnType<typeof scene>>) => ({ ...s.scope })],
+    [
+      'a copy',
+      (s: Awaited<ReturnType<typeof scene>>) => ({ ...s.scope }),
+      'Not a scope of a team.',
+    ],
     [
       'the client scope of the same client',
       (s: Awaited<ReturnType<typeof scene>>) => s.clientScope,
+      'A client scope may not change a team.',
     ],
   ])(
     'refuses %s with a plain error, reading no clock and writing nothing',
-    async (_what, scopeOf) => {
+    async (_what, scopeOf, message) => {
       const s = await scene();
       const { clock, read } = countingClock();
       const before = await ownerRows('team_memberships', s.first);
@@ -134,9 +139,7 @@ describe.each([
         change(ctx, scopeOf(s) as ClientTeamScope, idOf(s), clock).catch((error: unknown) => error),
       );
 
-      expect(refused).toBeInstanceOf(Error);
-      expect(refused).not.toBeInstanceOf(NotFoundError);
-      expect(refused).not.toBeInstanceOf(ConflictError);
+      expect(refused).toEqual(new Error(message));
       expect(read).toEqual([]);
       expect(await ownerRows('team_memberships', s.first)).toEqual(before);
     },
@@ -276,9 +279,7 @@ describe.each([
         ),
       );
 
-      expect(refused).toBeInstanceOf(Error);
-      expect(refused).not.toBeInstanceOf(NotFoundError);
-      expect(refused).not.toBeInstanceOf(ConflictError);
+      expect(refused).toEqual(new Error('Not a scope of a team.'));
       expect(read).toEqual([]);
       expect({
         team: await ownerRows('team_memberships', s.first),
