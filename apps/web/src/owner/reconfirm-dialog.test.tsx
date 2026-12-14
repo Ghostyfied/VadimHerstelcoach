@@ -13,6 +13,7 @@ import {
   pendingAnswer,
   requestsTo,
 } from '../../test-support/fake-api.ts';
+import { giveCode } from '../../test-support/give-code.ts';
 import { requestTimeLimitMs } from '../api/api-client.ts';
 import { ReconfirmDialog } from './reconfirm-dialog.tsx';
 
@@ -34,18 +35,6 @@ function renderDialog(language: Language, ...answers: Answer[]) {
   );
   const dialog = screen.getByRole('dialog', { name: translator.t('reconfirm.heading') });
   return { fake, on, dialog, t: translator.t, user: userEvent.setup() };
-}
-
-async function giveCode(
-  dialog: HTMLElement,
-  t: (key: string) => string,
-  user: ReturnType<typeof userEvent.setup>,
-  code: string,
-) {
-  const field = within(dialog).getByLabelText(t('reconfirm.code'));
-  await user.clear(field);
-  await user.type(field, code);
-  await user.click(within(dialog).getByRole('button', { name: t('reconfirm.submit') }));
 }
 
 /** The help below the buttons, in the order it is read. */
@@ -180,7 +169,7 @@ describe('ReconfirmDialog', () => {
     async (_what, typed) => {
       const { dialog, fake, on, t, user } = renderDialog('nl');
 
-      await giveCode(dialog, t, user, typed);
+      await giveCode(t, user, { dialog, code: typed });
 
       expect(within(dialog).getByRole('alert')).toHaveTextContent(t('reconfirm.notSixDigits'));
       expect(requestsTo(fake)).toEqual([]);
@@ -192,7 +181,7 @@ describe('ReconfirmDialog', () => {
   it('posts the six digits, spaces left out, to the re-confirmation route, and says the code was accepted', async () => {
     const { dialog, fake, on, t, user } = renderDialog('en', noContentAnswer(204));
 
-    await giveCode(dialog, t, user, '123 456');
+    await giveCode(t, user, { dialog, code: '123 456' });
 
     await waitFor(() => expect(on.onConfirmed).toHaveBeenCalledTimes(1));
     expect(requestsTo(fake)).toEqual([
@@ -211,7 +200,7 @@ describe('ReconfirmDialog', () => {
         noContentAnswer(204),
       );
 
-      await giveCode(dialog, t, user, '111111');
+      await giveCode(t, user, { dialog, code: '111111' });
 
       expect(await within(dialog).findByRole('alert')).toHaveTextContent(
         t('errors.code_not_accepted'),
@@ -220,7 +209,7 @@ describe('ReconfirmDialog', () => {
       expect(within(dialog).getByLabelText(t('reconfirm.code'))).toHaveValue('111111');
       expect(on.onConfirmed).not.toHaveBeenCalled();
 
-      await giveCode(dialog, t, user, '222222');
+      await giveCode(t, user, { dialog, code: '222222' });
 
       await waitFor(() => expect(on.onConfirmed).toHaveBeenCalledTimes(1));
       expect(requestsTo(fake).map(({ body }) => body)).toEqual([
@@ -233,7 +222,7 @@ describe('ReconfirmDialog', () => {
   it('hands over, saying nothing, when the session is over: the fifth wrong code ends it', async () => {
     const { dialog, on, t, user } = renderDialog('en', errorOf('not_signed_in'));
 
-    await giveCode(dialog, t, user, '333333');
+    await giveCode(t, user, { dialog, code: '333333' });
 
     await waitFor(() => expect(on.onSessionOver).toHaveBeenCalledTimes(1));
     expect(within(dialog).queryByRole('alert')).toBeNull();
@@ -244,10 +233,10 @@ describe('ReconfirmDialog', () => {
   it('shows the text of any other failure in the dialog, and the owner may try again', async () => {
     const { dialog, on, t, user } = renderDialog('en', noAnswer, noContentAnswer(204));
 
-    await giveCode(dialog, t, user, '444444');
+    await giveCode(t, user, { dialog, code: '444444' });
     expect(await within(dialog).findByRole('alert')).toHaveTextContent(t('errors.unreachable'));
 
-    await giveCode(dialog, t, user, '444444');
+    await giveCode(t, user, { dialog, code: '444444' });
     await waitFor(() => expect(on.onConfirmed).toHaveBeenCalledTimes(1));
   });
 
@@ -288,7 +277,7 @@ describe('ReconfirmDialog', () => {
         answer = resolve;
       });
     const { dialog, fake, on, t, user } = renderDialog('en', held);
-    await giveCode(dialog, t, user, '123456');
+    await giveCode(t, user, { dialog, code: '123456' });
     await waitFor(() => expect(requestsTo(fake)).toHaveLength(1));
 
     await user.click(within(dialog).getByRole('button', { name: t('reconfirm.cancel') }));
@@ -310,7 +299,7 @@ describe('ReconfirmDialog', () => {
 
   it('can be closed again once a code was not accepted', async () => {
     const { dialog, on, t, user } = renderDialog('en', errorOf('code_not_accepted'));
-    await giveCode(dialog, t, user, '111111');
+    await giveCode(t, user, { dialog, code: '111111' });
     await within(dialog).findByRole('alert');
 
     await user.keyboard('{Escape}');
@@ -361,7 +350,7 @@ describe('ReconfirmDialog', () => {
       });
     const showModal = vi.spyOn(HTMLDialogElement.prototype, 'showModal');
     const { dialog, fake, on, t, user } = renderDialog('en', held);
-    await giveCode(dialog, t, user, '123456');
+    await giveCode(t, user, { dialog, code: '123456' });
     await waitFor(() => expect(requestsTo(fake)).toHaveLength(1));
     expect(showModal).toHaveBeenCalledTimes(1);
 
@@ -417,7 +406,7 @@ describe('ReconfirmDialog', () => {
     );
     const dialog = screen.getByRole('dialog', { name: translator.t('reconfirm.heading') });
 
-    await giveCode(dialog, translator.t, user, '123456');
+    await giveCode(translator.t, user, { dialog, code: '123456' });
 
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(onCancel).not.toHaveBeenCalled();

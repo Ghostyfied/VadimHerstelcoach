@@ -11,6 +11,7 @@ import {
   sessionAnswer,
   signedOutAnswer,
 } from '../../test-support/fake-api.ts';
+import { giveCode } from '../../test-support/give-code.ts';
 import { apiRequest } from '../api/api-client.ts';
 import { SessionProvider, useSession } from '../session/session-provider.tsx';
 import { useOwnerChange } from './use-owner-change.ts';
@@ -58,17 +59,6 @@ async function startChange(action: Action = 'deactivate'): Promise<HTMLElement> 
   return screen.findByRole('dialog', { name: t('reconfirm.heading') });
 }
 
-async function giveCode(
-  dialog: HTMLElement,
-  user: ReturnType<typeof userEvent.setup>,
-  code = '123456',
-) {
-  const field = within(dialog).getByLabelText(t('reconfirm.code'));
-  await user.clear(field);
-  await user.type(field, code);
-  await user.click(within(dialog).getByRole('button', { name: t('reconfirm.submit') }));
-}
-
 function pathsOf(fake: ReturnType<typeof fakeApi>): string[] {
   return requestsTo(fake)
     .slice(1)
@@ -105,7 +95,7 @@ describe('useOwnerChange', () => {
 
     const dialog = await startChange();
     expect(pathsOf(fake)).toEqual(['/api/change']);
-    await giveCode(dialog, user, '654321');
+    await giveCode(t, user, { dialog, code: '654321' });
 
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     await waitFor(() =>
@@ -127,7 +117,7 @@ describe('useOwnerChange', () => {
       errorOf('conflict'),
     );
 
-    await giveCode(await startChange('reactivate'), user);
+    await giveCode(t, user, { dialog: await startChange('reactivate') });
 
     await waitFor(() => expect(screen.getByTestId('conflict')).toHaveTextContent('reactivate'));
     expect(screen.getByTestId('failure')).toHaveTextContent('none');
@@ -141,7 +131,7 @@ describe('useOwnerChange', () => {
       errorOf('not_found'),
     );
 
-    await giveCode(await startChange(), user);
+    await giveCode(t, user, { dialog: await startChange() });
 
     await waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
     expect(screen.getByTestId('conflict')).toHaveTextContent('none');
@@ -155,7 +145,7 @@ describe('useOwnerChange', () => {
       errorOf('second_step_required'),
     );
 
-    await giveCode(await startChange(), user);
+    await giveCode(t, user, { dialog: await startChange() });
 
     await waitFor(() =>
       expect(screen.getByTestId('failure')).toHaveTextContent('second_step_required'),
@@ -199,7 +189,7 @@ describe('useOwnerChange', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     await waitFor(() => expect(pathsOf(fake)).toEqual(['/api/change']));
 
-    await giveCode(await startChange(), user);
+    await giveCode(t, user, { dialog: await startChange() });
 
     await waitFor(() =>
       expect(pathsOf(fake)).toEqual([
@@ -230,7 +220,7 @@ describe('useOwnerChange', () => {
       ended = run?.('deactivate', change);
     });
     const dialog = await screen.findByRole('dialog', { name: t('reconfirm.heading') });
-    await giveCode(dialog, user);
+    await giveCode(t, user, { dialog });
     await waitFor(() => expect(pathsOf(fake)).toEqual(['/api/change', '/api/me/reconfirm']));
 
     unmount();
@@ -252,7 +242,7 @@ describe('useOwnerChange', () => {
     await act(async () => run?.('reactivate', change));
     expect(pathsOf(fake)).toEqual(['/api/change']);
 
-    await giveCode(dialog, user);
+    await giveCode(t, user, { dialog });
     await waitFor(() =>
       expect(pathsOf(fake)).toEqual(['/api/change', '/api/me/reconfirm', '/api/change']),
     );
@@ -267,11 +257,11 @@ describe('useOwnerChange', () => {
     );
     const dialog = await startChange();
 
-    await giveCode(dialog, user, '111111');
+    await giveCode(t, user, { dialog, code: '111111' });
     expect(await within(dialog).findByRole('alert')).toHaveTextContent(
       t('errors.code_not_accepted'),
     );
-    await giveCode(dialog, user, '222222');
+    await giveCode(t, user, { dialog, code: '222222' });
 
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     await waitFor(() =>
@@ -292,7 +282,7 @@ describe('useOwnerChange', () => {
       signedOutAnswer,
     );
 
-    await giveCode(await startChange(), user);
+    await giveCode(t, user, { dialog: await startChange() });
 
     await waitFor(() => expect(screen.getByTestId('session')).toHaveTextContent('signed-out'));
     expect(screen.queryByRole('dialog')).toBeNull();

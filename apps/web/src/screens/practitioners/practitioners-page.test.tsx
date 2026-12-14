@@ -21,6 +21,7 @@ import {
   requestsTo,
   sessionAnswer,
 } from '../../../test-support/fake-api.ts';
+import { giveCode } from '../../../test-support/give-code.ts';
 import { renderApp } from '../../../test-support/render-app.tsx';
 import buttonStyles from '../../ui/button.module.css';
 
@@ -120,16 +121,6 @@ function listRequests(fake: ReturnType<typeof fakeApi>): number {
 
 function changeRequests(fake: ReturnType<typeof fakeApi>) {
   return requestsTo(fake).filter(({ method }) => method === 'POST');
-}
-
-async function giveCode(
-  t: (key: string) => string,
-  user: ReturnType<typeof userEvent.setup>,
-  code = '123456',
-) {
-  const dialog = await screen.findByRole('dialog', { name: t('reconfirm.heading') });
-  await user.type(within(dialog).getByLabelText(t('reconfirm.code')), code);
-  await user.click(within(dialog).getByRole('button', { name: t('reconfirm.submit') }));
 }
 
 beforeEach(() => {
@@ -522,7 +513,7 @@ describe('the actions on a practitioner', () => {
       within(row).getByRole('button', { name: t('practitioners.confirm.deactivate') }),
     );
 
-    await giveCode(t, user, '987654');
+    await giveCode(t, user, { code: '987654' });
 
     expect(await within(main).findByRole('status')).toHaveTextContent(
       t('practitioners.done.deactivate', { name: kees.name }),

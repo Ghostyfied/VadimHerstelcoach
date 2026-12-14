@@ -22,6 +22,7 @@ import {
   sessionAnswer,
   teamOverviewAnswer,
 } from '../../../test-support/fake-api.ts';
+import { giveCode } from '../../../test-support/give-code.ts';
 import { renderApp } from '../../../test-support/render-app.tsx';
 import buttonStyles from '../../ui/button.module.css';
 
@@ -141,16 +142,6 @@ function changeRequests(fake: ReturnType<typeof fakeApi>) {
 }
 
 const membersOf = (client: Client) => `/api/team-overview/${client.id}/members`;
-
-async function giveCode(
-  t: (key: string) => string,
-  user: ReturnType<typeof userEvent.setup>,
-  code = '123456',
-) {
-  const dialog = await screen.findByRole('dialog', { name: t('reconfirm.heading') });
-  await user.type(within(dialog).getByLabelText(t('reconfirm.code')), code);
-  await user.click(within(dialog).getByRole('button', { name: t('reconfirm.submit') }));
-}
 
 beforeEach(() => {
   localStorage.clear();
@@ -461,6 +452,61 @@ describe('adding a member from the overview', () => {
     },
   );
 
+  it.each([
+    ['a conflict', errorOf('conflict', leakedMessage), 'addMember.conflict', 2],
+    ['a failure', noAnswer, 'errors.unreachable', 1],
+  ] as const)(
+    'says %s on an addition in the form of the client it was for, and not in another client’s open form',
+    async (_what, refusal, text, loads) => {
+      const { main, fake, t, user } = await overviewPage('en', [
+        activePractitionersAnswer(activePractitioners),
+        activePractitionersAnswer(activePractitioners),
+        refusal,
+        teamOverviewAnswer(overviewOf(chris, bea, nora)),
+      ]);
+      const forChris = await openAdding(blockOf(main, chris.name), t, user);
+      const forNora = await openAdding(blockOf(main, nora.name), t, user);
+      await user.click(within(forChris).getByRole('radio', { name: new RegExp(`^${kees.name} `) }));
+
+      await user.click(within(forChris).getByRole('button', { name: t('addMember.submit') }));
+
+      expect(await within(forChris).findByRole('alert')).toHaveTextContent(t(text));
+      await waitFor(() => expect(overviewRequests(fake)).toBe(loads));
+      expect(within(forNora).queryByRole('alert')).toBeNull();
+      expect(within(main).getAllByRole('alert')).toHaveLength(1);
+    },
+  );
+
+  it.each([
+    ['a conflict', errorOf('conflict', leakedMessage), 'addMember.conflict', true],
+    ['a failure', noAnswer, 'errors.unreachable', false],
+  ] as const)(
+    'says nothing of %s on an earlier addition in a form that is opened again',
+    async (_what, refusal, text, reloads) => {
+      const { main, fake, t, user } = await overviewPage('en', [
+        activePractitionersAnswer(activePractitioners),
+        refusal,
+        ...(reloads ? [teamOverviewAnswer(overviewOf(chris, bea, nora))] : []),
+        activePractitionersAnswer(activePractitioners),
+      ]);
+      const block = blockOf(main, chris.name);
+      const form = await openAdding(block, t, user);
+      await user.click(within(form).getByRole('radio', { name: new RegExp(`^${kees.name} `) }));
+      await user.click(within(form).getByRole('button', { name: t('addMember.submit') }));
+      expect(await within(form).findByRole('alert')).toHaveTextContent(t(text));
+      await waitFor(() => expect(overviewRequests(fake)).toBe(reloads ? 2 : 1));
+
+      await user.click(within(form).getByRole('button', { name: t('addMember.cancel') }));
+      const fresh = await openAdding(block, t, user);
+
+      expect(within(fresh).queryByRole('alert')).toBeNull();
+      expect(within(main).queryByRole('alert')).toBeNull();
+      for (const radio of within(fresh).getAllByRole('radio')) {
+        expect(radio).not.toBeChecked();
+      }
+    },
+  );
+
   it('asks for a code when the server wants a fresh one, and adds once it is given', async () => {
     const { main, fake, t, user } = await overviewPage('en', [
       activePractitionersAnswer(activePractitioners),
@@ -473,7 +519,7 @@ describe('adding a member from the overview', () => {
     await user.click(within(form).getByRole('radio', { name: new RegExp(`^${olga.name} `) }));
     await user.click(within(form).getByRole('button', { name: t('addMember.submit') }));
 
-    await giveCode(t, user, '987654');
+    await giveCode(t, user, { code: '987654' });
 
     expect(await within(blockOf(main, chris.name)).findByRole('status')).toHaveTextContent(
       t('teamOverview.done.add', { name: olga.name }),
@@ -484,6 +530,7 @@ describe('adding a member from the overview', () => {
       { method: 'POST', path: membersOf(chris), body: { practitionerId: olga.id } },
     ]);
     expect(screen.queryByRole('dialog')).toBeNull();
+    await waitFor(() => expect(overviewRequests(fake)).toBe(2));
   });
 
   it('changes nothing and shows no error when the owner closes the dialog without a code, and keeps what was chosen', async () => {
@@ -559,7 +606,7 @@ describe('removing a member from the overview', () => {
 
   it('removes the last active member, and the client is then marked', async () => {
     const lone = clientWith(bea.id, bea.name, kees);
-    const { main, t, user } = await overviewPage(
+    const { main, fake, t, user } = await overviewPage(
       'en',
       [noContentAnswer(204), teamOverviewAnswer(overviewOf(clientWith(bea.id, bea.name)))],
       [lone],
@@ -574,6 +621,9 @@ describe('removing a member from the overview', () => {
     const block = blockOf(main, bea.name);
     expect(await within(block).findByText(t('teamOverview.noActiveMember'))).toBeVisible();
     expect(within(block).getByText(t('teamOverview.emptyTeam'))).toBeVisible();
+    expect(changeRequests(fake)).toEqual([
+      { method: 'DELETE', path: `${membersOf(bea)}/${kees.id}`, body: undefined },
+    ]);
   });
 
   it('loads the overview again, with no notice, when the member was removed a moment before', async () => {
@@ -633,6 +683,7 @@ describe('removing a member from the overview', () => {
       { method: 'POST', path: '/api/me/reconfirm' },
       { method: 'DELETE', path: `${membersOf(bea)}/${kees.id}` },
     ]);
+    await waitFor(() => expect(overviewRequests(fake)).toBe(2));
   });
 
   it('says only what the last change did: an earlier outcome goes when the next change is made', async () => {
@@ -661,5 +712,67 @@ describe('removing a member from the overview', () => {
       t('teamOverview.done.remove', { name: dirk.name }),
     );
     expect(within(main).getAllByRole('status')).toHaveLength(1);
+  });
+
+  it.each([
+    ['fails', noAnswer, 'errors.unreachable', 2],
+    ['is refused as a conflict', errorOf('conflict', leakedMessage), 'addMember.conflict', 3],
+  ] as const)(
+    'takes what the last change did away when the next change %s',
+    async (_how, refusal, text, loads) => {
+      const afterRemoval = overviewOf(chris, clientWith(bea.id, bea.name, tara), nora);
+      const { main, fake, t, user } = await overviewPage('en', [
+        noContentAnswer(204),
+        teamOverviewAnswer(afterRemoval),
+        activePractitionersAnswer(activePractitioners),
+        refusal,
+        teamOverviewAnswer(afterRemoval),
+      ]);
+      await user.click(
+        within(memberRow(blockOf(main, bea.name), kees.name)).getByRole('button', {
+          name: t('teamOverview.remove'),
+        }),
+      );
+      expect(await within(blockOf(main, bea.name)).findByRole('status')).toBeVisible();
+      await waitFor(() => expect(memberNamesIn(blockOf(main, bea.name))).toEqual([tara.name]));
+
+      const form = await openAdding(blockOf(main, nora.name), t, user);
+      await user.click(within(form).getByRole('radio', { name: new RegExp(`^${kees.name} `) }));
+      await user.click(within(form).getByRole('button', { name: t('addMember.submit') }));
+
+      expect(await within(form).findByRole('alert')).toHaveTextContent(t(text));
+      await waitFor(() => expect(overviewRequests(fake)).toBe(loads));
+      expect(within(main).queryByRole('status')).toBeNull();
+    },
+  );
+
+  it('leaves what the last change did standing while a code is asked for the next one, and after the dialog is closed without one', async () => {
+    const { main, fake, t, user } = await overviewPage('en', [
+      noContentAnswer(204),
+      teamOverviewAnswer(overviewOf(chris, clientWith(bea.id, bea.name, tara), nora)),
+      errorOf('second_step_required'),
+    ]);
+    await user.click(
+      within(memberRow(blockOf(main, bea.name), kees.name)).getByRole('button', {
+        name: t('teamOverview.remove'),
+      }),
+    );
+    const removed = t('teamOverview.done.remove', { name: kees.name });
+    expect(await within(blockOf(main, bea.name)).findByRole('status')).toHaveTextContent(removed);
+    await waitFor(() => expect(memberNamesIn(blockOf(main, bea.name))).toEqual([tara.name]));
+
+    await user.click(
+      within(memberRow(blockOf(main, chris.name), dirk.name)).getByRole('button', {
+        name: t('teamOverview.remove'),
+      }),
+    );
+    const dialog = await screen.findByRole('dialog', { name: t('reconfirm.heading') });
+
+    expect(within(blockOf(main, bea.name)).getByRole('status')).toHaveTextContent(removed);
+    await user.click(within(dialog).getByRole('button', { name: t('reconfirm.cancel') }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(within(blockOf(main, bea.name)).getByRole('status')).toHaveTextContent(removed);
+    expect(within(main).queryByRole('alert')).toBeNull();
+    expect(changeRequests(fake)).toHaveLength(2);
   });
 });
