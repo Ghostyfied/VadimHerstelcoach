@@ -442,6 +442,18 @@ describe('the components under apps/web/src', () => {
     );
   });
 
+  it('turn the rail into a bar and the layout into a column at the same width', () => {
+    const widthOf = (file: string) =>
+      [
+        ...readFileSync(join(sourceRoot, file), 'utf8').matchAll(/@media \(max-width: (\d+px)\)/g),
+      ].map(([, width]) => width);
+    const rail = widthOf('ui/navigation-rail.module.css');
+    const layout = widthOf('layouts/signed-in-layout.module.css');
+
+    expect(rail).toHaveLength(1);
+    expect(layout).toEqual(rail);
+  });
+
   it('give the navigation rail its width from the token, on a white surface', () => {
     const rail = readFileSync(join(sourceRoot, 'ui', 'navigation-rail.module.css'), 'utf8');
     const declarations = ruleOf(rail, 'rail');

@@ -1,6 +1,8 @@
+/* A form keeps the width of a client's column, also in a practitioner's wider one. */
 .page {
   display: grid;
   gap: 16px;
+  max-width: 37.5rem;
 }
 
 .form {

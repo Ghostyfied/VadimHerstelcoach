@@ -8,6 +8,7 @@ import type { Locator, Page } from '@playwright/test';
 import {
   expect,
   giveCode,
+  makePerson,
   PASSWORD,
   SECOND_STEP_SECRET,
   signIn,
@@ -25,6 +26,8 @@ const LINE = 'rgb(231, 233, 236)';
 // of the 1196 pixels beside the 84-pixel rail.
 const MAIN_WIDTH = 960;
 const MAIN_X = 202;
+// The settings' password field in a client's 40rem column, as read from the running page.
+const SETTINGS_FIELD_WIDTH = 558;
 
 type Style = Record<string, string>;
 
@@ -139,6 +142,16 @@ async function boxOf(
     throw new Error('The element takes up no box on the page.');
   }
   return box;
+}
+
+/** The settings, reached from the top bar: the measured box of the field for the current password. */
+async function passwordFieldOnSettings(page: Page, language: Language) {
+  await page
+    .getByRole('banner')
+    .getByRole('link', { name: textIn(language, 'signedIn.settings') })
+    .click();
+  await expect(page).toHaveURL('/settings');
+  return boxOf(page.getByLabel(textIn(language, 'settings.currentPassword'), { exact: true }));
 }
 
 /** The two languages of the interface: the rail's words differ in length between them. */
@@ -323,14 +336,22 @@ test.describe('the client list at 1280 pixels wide', () => {
       expect(box.y).toBe(bar.y + bar.height);
       expect(box.y + box.height).toBe(800);
       expect(main.y).toBe(box.y);
-      // Each entry keeps inside the rail: a long word breaks where its text allows.
+      // The text of each entry keeps inside the rail. It is the text that is measured, not the
+      // link: the link's box is as wide as the rail whatever its text does, and a word that
+      // could not break would run out of it.
       const entries = await rail.getByRole('link').all();
       expect(entries).toHaveLength(3);
       for (const entry of entries) {
-        const each = await boxOf(entry);
-        expect(each.x).toBeGreaterThanOrEqual(box.x);
-        expect(each.x + each.width).toBeLessThanOrEqual(box.x + box.width);
+        const written = await entry.evaluate((link) => {
+          const range = document.createRange();
+          range.selectNodeContents(link);
+          const { left, right } = range.getBoundingClientRect();
+          return { left, right };
+        });
+        expect(written.left).toBeGreaterThanOrEqual(box.x);
+        expect(written.right).toBeLessThanOrEqual(box.x + box.width);
       }
+      await expectNoSidewaysScrolling(page, 1280);
     });
   }
 
@@ -345,6 +366,31 @@ test.describe('the client list at 1280 pixels wide', () => {
     expect(main.width).toBe(MAIN_WIDTH);
     expect(main.x).toBe(MAIN_X);
     await expectStyle(page.getByRole('main'), { 'padding-left': '20px', 'padding-right': '20px' });
+  });
+
+  test('a form keeps the narrow column whoever fills it in: a practitioner’s password field on the settings is as wide as a client’s', async ({
+    page,
+    language,
+  }) => {
+    const client = await makePerson('client', language);
+    await page.goto('/sign-in');
+    await signIn(page, client, language);
+    await expect(page).toHaveURL('/');
+    const forAClient = await passwordFieldOnSettings(page, language);
+
+    await page.context().clearCookies();
+    const practitioner = await makePerson('practitioner', language);
+    await page.goto('/sign-in');
+    await signIn(page, practitioner, language);
+    await giveCode(page, language);
+    await expect(page).toHaveURL('/clients');
+    const forAPractitioner = await passwordFieldOnSettings(page, language);
+
+    expect(forAClient.width).toBe(SETTINGS_FIELD_WIDTH);
+    expect(forAPractitioner.width).toBe(forAClient.width);
+    // Left in the wide column, where the page's own content starts.
+    const main = await boxOf(page.getByRole('main'));
+    expect(forAPractitioner.x).toBe(main.x + 20 + 20 + 1);
   });
 });
 
