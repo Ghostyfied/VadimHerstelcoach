@@ -420,13 +420,15 @@ is as that read left it (`decisions.md`, entries [2026-12-13][j] and
 
 ## Task 15: The team overview screen
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
 **Class:** C2
 **Reviewers (declared):** tqg, pg
+**Cost:** class=C2 · reviewers=tqg,pg,sc · promotions=1 · waivers=0 · dispatches=8 · runtime=31m
 **Files affected:**
 - `apps/web/src/screens/team-overview/` and its tests (new; the page loads, and loads again after a change, through `useLoaded` of `session/use-loaded.ts` — `decisions.md`, entry [2026-12-14][j], point (5); a change's `conflict` and `not_found` go through `useOwnerChange`, which holds `useChange` of `session/use-change.ts` — the page calls `useOwnerChange` alone; the shared pieces `ui/load-failed.tsx`, `ui/separated-list.module.css`, `ui/person-row.module.css` and `ui/form.module.css` — entry [2026-12-14][k]; one `useOwnerChange` for the page, with its `dialog` placed once; the owner's removal of a member asks nothing, as a member's removal of a colleague does not — `design.md`, Web app, "When a screen asks first"); `apps/web/src/router.tsx` (modified: the page in place of task 11's placeholder); `apps/web/test-support/fake-api.ts` (modified)
 - `packages/shared/src/translations/nl.json`, `en.json` (modified)
 - `e2e/team-overview.spec.ts` (new)
+- As built, beyond this list (`decisions.md`, entry [2026-12-14][m]): `apps/web/src/screens/team/add-member-form.tsx` and its sheet, `screens/team/team-member-row.tsx` (new: shared with the client summary's team panel); `screens/clients/team-panel.tsx`, its sheet and test, `client-summary-page.test.tsx` (the panel uses the shared pieces; key names); `session/guards.test.tsx`; `apps/web/test-support/` (`give-code.ts`: one helper that gives the code to the dialog, used by four test files); `e2e/look.spec.ts`, `e2e/clients.spec.ts`. Of this task's third criterion: only an addition's `conflict` has a text of its own (the add form's); the server never answers `conflict` to the owner's removal, so the page holds no text for one
 
 **Acceptance criteria:**
 - The team overview lists every client with their name and team (name, role label, whether active) and marks a client with no active member; through `useOwnerChange` the owner adds any active practitioner, themself included, and removes any member.

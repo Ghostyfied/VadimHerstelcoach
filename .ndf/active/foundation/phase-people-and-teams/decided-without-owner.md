@@ -251,7 +251,8 @@ about how the product behaves for a practitioner are the owner's.
 
 **To change it later.** Each is small: the question before leaving is one block in
 `apps/web/src/screens/clients/team-panel.tsx`; the words are in the translation files (keys
-`teamPanel.*`, `clientSummary.*`, `createClient.*`). Formal record: `decisions.md`, entry
+`teamPanel.*` for the question before leaving, `teamMember.*` and `addMember.*` for the member
+rows and the add form since Task 15, `clientSummary.*`, `createClient.*`). Formal record: `decisions.md`, entry
 [2026-12-14][k].
 
 ### 10. Task 14 — the owner's practitioners page and the code dialog (2026-12-14)
@@ -291,6 +292,38 @@ the page were built; how the owner's own screens behave is the owner's to decide
 `apps/web/src/screens/practitioners/practitioners-page.tsx` (the owner's page) and one block in
 `apps/web/src/screens/clients/team-panel.tsx` (leaving a team); the words are in the translation
 files. Formal record: `decisions.md`, entry [2026-12-14][l].
+
+### 11. Task 15 — the owner's team overview (2026-12-14)
+
+**Where the workflow would have stopped.** The simplicity reviewer graded part of the page's
+"needs attention" mark medium and asked for it to be removed; and the plan left several things
+about how the page looks open. How the owner's own page looks is the owner's.
+
+**Chosen.**
+1. *The mark on a client nobody can open.* A client with no active team member shows the words
+   "Geen actief teamlid" in an outlined label beside their name, AND a coloured bar down the side
+   of their block. The reviewer found the bar a duplicate of the words. Kept: in a long list the
+   bar is what you spot while scrolling. On its second look the reviewer accepted the bar and
+   suggested one refinement, not done: draw it on the outer edge of the block, so the text of
+   marked and unmarked clients lines up (now a marked client's text is indented by the bar and a gap beside it).
+2. *Its colour.* Both are in the app's own teal — the same colour as the selected menu entry —
+   because the design has no warning colour yet. If you want marked clients in an orange or red,
+   that is one new colour in the design tokens; say which.
+3. *Two lines at the top.* First one line saying what the page is: every client with their team,
+   and that only an active member of a client's team can open that client. Below it a count,
+   "Cliënten zonder actief teamlid: 2", or "Elke cliënt heeft een actief teamlid." Neither was
+   asked for by the plan; kept so the owner sees at once whether anything needs doing.
+4. *Where messages appear:* "… is aan het team toegevoegd." / "… is uit het team gehaald." stand
+   at the top of that client's own block, not at the top of the page.
+5. *Removing a member here asks nothing,* also the last one (you can add someone again; the
+   client is then marked).
+6. *Order:* clients are listed by name, as the server gives them; marked clients are not moved to
+   the top.
+
+**To change it later.** The mark's look is a few lines in
+`apps/web/src/screens/team-overview/team-overview-page.module.css`; a warning colour is one token
+in `apps/web/src/styles/tokens.css` plus its line in the tokens test; the words are under
+`teamOverview.*` in the translation files. Formal record: `decisions.md`, entry [2026-12-14][m].
 
 ### Smaller choices in Tasks 13 and 15's plan (2026-12-14)
 
