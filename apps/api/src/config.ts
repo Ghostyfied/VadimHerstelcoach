@@ -135,7 +135,7 @@ function readKeyFile(path: string): string | undefined {
 
 /**
  * `url` with the text of `file` set as its password; undefined when the file cannot be read or is
- * empty, or when `url` is not an address or already carries a password.
+ * empty, or when `url` is not an address, has no host, or already carries a password.
  */
 export function withPasswordFromFile(url: string, file: string): string | undefined {
   const address = URL.parse(url);
@@ -149,7 +149,8 @@ export function withPasswordFromFile(url: string, file: string): string | undefi
   }
   // The setter leaves `%` as it is, and a client decodes the password, so it is escaped whole.
   address.password = encodeURIComponent(password);
-  return address.href;
+  // An address without a host takes no password: the setter leaves it as it was.
+  return address.password === '' ? undefined : address.href;
 }
 
 /** A database address, given as `name`, with its password from `<passwordName>_FILE` when set. */
@@ -197,7 +198,7 @@ function readSmtpPassword(
 
 /** The host is the reserved `invalid` domain or one under it, which can never be a working address. */
 function isUnderInvalid(host: string): boolean {
-  const name = host.toLowerCase().replace(/\.$/, '');
+  const name = host.trim().toLowerCase().replace(/\.+$/, '');
   return name === 'invalid' || name.endsWith('.invalid');
 }
 

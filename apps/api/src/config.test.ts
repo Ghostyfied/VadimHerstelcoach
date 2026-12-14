@@ -746,6 +746,15 @@ describe('withPasswordFromFile', () => {
       withPasswordFromFile('herstelcoach', fileHolding('password-bad-url', 'x')),
     ).toBeUndefined();
   });
+
+  it.each(['postgres:///herstelcoach', 'postgres:///herstelcoach?host=/run/postgresql'])(
+    'refuses the address without a host "%s", which can carry no password',
+    (url) => {
+      expect(
+        withPasswordFromFile(url, fileHolding('password-no-host', 'file-secret')),
+      ).toBeUndefined();
+    },
+  );
 });
 
 describe('loadConfig, on DATABASE_PASSWORD_FILE', () => {
@@ -943,6 +952,8 @@ describe("production refuses the example's .invalid addresses", () => {
       ['PUBLIC_BASE_URL', 'https://invalid'],
       ['SMTP_HOST', 'smtp.example.invalid'],
       ['SMTP_HOST', 'SMTP.Example.Invalid.'],
+      ['SMTP_HOST', 'smtp.example.invalid..'],
+      ['SMTP_HOST', ' smtp.example.invalid '],
       ['MAIL_FROM', 'herstelcoach@example.invalid'],
       ['MAIL_FROM', 'herstelcoach@Example.INVALID'],
     ])('refuses %s "%s", naming the setting and not its value', (name, value) => {
