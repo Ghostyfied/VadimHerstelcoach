@@ -1,7 +1,4 @@
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import {
   meResponseSchema,
   practitionerInvitationResendResponseSchema,
@@ -9,17 +6,10 @@ import {
   practitionerListResponseSchema,
   signInResponseSchema,
 } from '@herstelcoach/shared';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { type TestClock, testClock } from '../../test-support/clock.ts';
-import {
-  ownerRow,
-  ownerRows,
-  whileAccountRowIsHeld,
-  workerAppPool,
-  workerDatabase,
-  workerOwnerPool,
-} from '../../test-support/databases.ts';
-import { fromOwnApp, testDependencies } from '../../test-support/dependencies.ts';
+import { ownerRow, ownerRows, whileAccountRowIsHeld } from '../../test-support/databases.ts';
+import { testSettings } from '../../test-support/dependencies.ts';
 import {
   type Account,
   type AccountOptions,
@@ -36,26 +26,25 @@ import {
   LOCAL_SECOND_STEP_KEY,
   LOCAL_SECOND_STEP_KEY_ID,
 } from '../../test-support/local-settings.ts';
-import { captureLog } from '../../test-support/log-capture.ts';
 import { readOutbox } from '../../test-support/outbox.ts';
-import { errorCodeOf } from '../../test-support/responses.ts';
+import {
+  appWithRecordingMailer,
+  bothOf,
+  expectRefused,
+  stateOf,
+  tokenOf,
+} from '../../test-support/route-tests.ts';
 import { signInAs } from '../../test-support/sign-in.ts';
 import { tokenHash } from '../access/tokens.ts';
-import { buildApp } from '../app.ts';
-import { createAttemptStore } from '../db/attempts.ts';
-import { createIdentity } from '../db/identity.ts';
 import type { HandlerSettings } from '../http/routes.ts';
-import { type EmailRequest, fileMailer, type Mailer } from '../mail/mailer.ts';
 
 const config: HandlerSettings = {
-  appEnv: 'test',
-  publicBaseUrl: 'http://localhost:5173',
+  ...testSettings,
   // The key the factories encrypt a second-step secret with.
   secondStepKey: {
     id: LOCAL_SECOND_STEP_KEY_ID,
     key: Buffer.from(LOCAL_SECOND_STEP_KEY, 'base64'),
   },
-  addressHashKey: Buffer.alloc(32, 2),
 };
 
 const moment = new Date('2026-12-14T09:00:00.000Z');
@@ -76,77 +65,10 @@ const newPractitioner = {
   roleLabel: 'strength_trainer',
   language: 'en',
 } as const;
-const invitationLink = /^http:\/\/localhost:5173\/invitation#([A-Za-z0-9_-]{43})$/;
 
-const directories: string[] = [];
-
-afterEach(async () => {
-  await Promise.all(directories.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
-});
-
-/** The token an invitation link carries; empty for anything that is not one. */
-const tokenOf = (link: string | undefined): string => invitationLink.exec(link ?? '')?.[1] ?? '';
-
-/** Whether the invitation whose token `link` carries is stored and committed: the owner role sees it. */
-async function isCommitted(link: string): Promise<boolean> {
-  const { rows } = await workerOwnerPool().query(
-    'select id from invitations where token_hash = $1',
-    [tokenHash(tokenOf(link))],
-  );
-  return rows.length === 1;
-}
-
-/** An email the app asked to send, and whether its invitation had been committed at that moment. */
-type Sent = EmailRequest & { readonly committed: boolean };
-
-/**
- * The app on this worker's database, with the real identity lookups and attempt store, a real
- * queue, and a mailer that records each request and whether its invitation was committed when the
- * request was made. The `Mailer` contract (`apps/api/src/mail/mailer.ts`): `send` answers whether
- * the email was handed on and never throws. `working` hands it to the file mailer, whose outbox
- * holds the email as built; `failing` answers false and hands it to nothing — no source,
- * implementation-derived from that contract.
- */
-async function setUp(clock: TestClock, mail: 'working' | 'failing' = 'working') {
-  const capture = captureLog();
-  const outbox = await mkdtemp(join(tmpdir(), 'practitioners-routes-test-'));
-  directories.push(outbox);
-  const file = fileMailer(outbox, capture.log);
-  const sent: Sent[] = [];
-  const mailer: Mailer = {
-    async send(request) {
-      sent.push({ ...request, committed: await isCommitted(request.link) });
-      return mail === 'working' ? file.send(request) : false;
-    },
-  };
-  const deps = testDependencies({
-    config,
-    db: workerDatabase(),
-    log: capture.log,
-    clock,
-    identity: createIdentity(workerAppPool()),
-    attempts: createAttemptStore(workerAppPool()),
-    mailer,
-  });
-  const { app } = buildApp(deps);
-  return {
-    capture,
-    deps,
-    outbox,
-    sent,
-    call: (method: 'GET' | 'POST', path: string, cookie?: string, body: unknown = {}) =>
-      app.request(path, {
-        method,
-        headers: {
-          ...(method === 'GET' ? {} : fromOwnApp),
-          ...(cookie === undefined ? {} : { Cookie: cookie }),
-        },
-        ...(method === 'GET'
-          ? {}
-          : { body: typeof body === 'string' ? body : JSON.stringify(body) }),
-      }),
-  };
-}
+/** The app with the recording mailer of the route tests, its settings holding the factories' key. */
+const setUp = (clock: TestClock, mail: 'working' | 'failing' = 'working') =>
+  appWithRecordingMailer(clock, { config, mail });
 
 /**
  * Two organisations, each with its owner signed in, the last code entered just now: the first is
@@ -186,30 +108,6 @@ async function accountIn(
     await makeSession(account, { expiresAt: inAWeek });
   }
   return account;
-}
-
-/** Every row of an organisation that a route of this file could change, as the owner role sees them. */
-async function stateOf(organisation: { readonly id: string }) {
-  return {
-    accounts: await ownerRows('accounts', organisation),
-    invitations: await ownerRows('invitations', organisation),
-    password_resets: await ownerRows('password_resets', organisation),
-    recovery_codes: await ownerRows('recovery_codes', organisation),
-    second_step_links: await ownerRows('second_step_links', organisation),
-    sessions: await ownerRows('sessions', organisation),
-    team_memberships: await ownerRows('team_memberships', organisation),
-    audit_log: await ownerRows('audit_log', organisation),
-  };
-}
-
-/** Both organisations' rows, for a comparison before and after. */
-async function bothOf(first: Organisation, second: Organisation) {
-  return { first: await stateOf(first), second: await stateOf(second) };
-}
-
-async function expectRefused(response: Response, status: number, code: string): Promise<void> {
-  expect(response.status).toBe(status);
-  expect(await errorCodeOf(response)).toBe(code);
 }
 
 /** Each `/practitioners/:id/…` route: the action on one practitioner, and the state it acts from. */

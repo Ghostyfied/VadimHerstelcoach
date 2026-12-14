@@ -2084,6 +2084,12 @@ describe("findSourceViolations, on who writes a client's team (rule 24)", () => 
 
     expect(rulesBroken(file('people/clients.routes.ts', text))).toEqual([]);
   });
+
+  it('leaves no way around it by loading the file while the server runs: that is rule 6, in every file that is not a test', () => {
+    const text = "const members = await import('./team-members.data.ts');";
+
+    expect(rulesBroken(file('people/clients.routes.ts', text))).toEqual([6]);
+  });
 });
 
 describe('findSourceViolations, on a database library imported as a value (rule 18)', () => {

@@ -84,7 +84,10 @@ export async function summary(
 /**
  * A new link to the scope's client while they are invited, the earlier ones ended, at the corrected
  * address when one is given; answers its token and the recipient. A client who is not invited is a
- * conflict. The scope is checked first: the account function takes the client's id alone.
+ * conflict. The scope is checked first: the account function takes the client's id alone. The
+ * scope was given before the client's row was held, so once the account function holds it the
+ * member is looked up again: a practitioner who is no longer an active member of the team by then
+ * is answered as someone the client does not exist for, and the transaction keeps nothing.
  */
 export async function resendInvitation(
   ctx: OrganisationContext,
@@ -95,12 +98,17 @@ export async function resendInvitation(
   if (!isClientTeamScope(scope)) {
     throw new Error('Not a client team scope.');
   }
-  return issueNewInvitation(
+  const invitation = await issueNewInvitation(
     ctx,
     scope.clientId,
     correctedEmail === undefined ? {} : { correctedEmail },
     clock,
   );
+  const team = await teamOf(ctx, scope);
+  if (!team.some((member) => member.practitionerId === scope.practitionerId && member.active)) {
+    throw new NotFoundError('No such client.');
+  }
+  return invitation;
 }
 
 /** The organisation's active practitioners, the owner included, by name. */

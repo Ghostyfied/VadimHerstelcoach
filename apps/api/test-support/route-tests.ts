@@ -1,0 +1,132 @@
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { expect, onTestFinished } from 'vitest';
+import { tokenHash } from '../src/access/tokens.ts';
+import { buildApp } from '../src/app.ts';
+import { createAttemptStore } from '../src/db/attempts.ts';
+import type { Database } from '../src/db/database.ts';
+import { createIdentity } from '../src/db/identity.ts';
+import type { HandlerSettings } from '../src/http/routes.ts';
+import { type EmailRequest, fileMailer, type Mailer } from '../src/mail/mailer.ts';
+import type { TestClock } from './clock.ts';
+import { ownerRows, workerAppPool, workerDatabase, workerOwnerPool } from './databases.ts';
+import { fromOwnApp, testDependencies, testSettings } from './dependencies.ts';
+import type { Organisation } from './factories.ts';
+import { captureLog } from './log-capture.ts';
+import { errorCodeOf } from './responses.ts';
+
+const invitationLink = new RegExp(
+  `^${testSettings.publicBaseUrl.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/invitation#([A-Za-z0-9_-]{43})$`,
+);
+
+/** The token an invitation link carries; empty for anything that is not one. */
+export const tokenOf = (link: string | undefined): string =>
+  invitationLink.exec(link ?? '')?.[1] ?? '';
+
+/** Whether the invitation whose token `link` carries is stored and committed: the owner role sees it. */
+async function isCommitted(link: string): Promise<boolean> {
+  const { rows } = await workerOwnerPool().query(
+    'select id from invitations where token_hash = $1',
+    [tokenHash(tokenOf(link))],
+  );
+  return rows.length === 1;
+}
+
+/** An email the app asked to send, and whether its invitation had been committed at that moment. */
+export type Sent = EmailRequest & { readonly committed: boolean };
+
+/**
+ * The server's app for a test of routes that send an invitation: on this worker's database — or on
+ * `db` — with the real identity lookups and attempt store, a real queue, and a mailer that records
+ * each request and whether its invitation was committed when the request was made. The `Mailer`
+ * contract (`apps/api/src/mail/mailer.ts`): `send` answers whether the email was handed on and
+ * never throws. `working` hands it to the file mailer, whose outbox holds the email as built;
+ * `failing` answers false and hands it to nothing — no source, implementation-derived from that
+ * contract. The public base address of `config` is the one of `testSettings`: `tokenOf` reads
+ * links made from it. The outbox is removed when the test that asked for the app has finished.
+ */
+export async function appWithRecordingMailer(
+  clock: TestClock,
+  {
+    config = testSettings,
+    mail = 'working',
+    db = workerDatabase(),
+  }: {
+    readonly config?: HandlerSettings;
+    readonly mail?: 'working' | 'failing';
+    readonly db?: Database;
+  } = {},
+) {
+  const capture = captureLog();
+  const outbox = await mkdtemp(join(tmpdir(), 'route-tests-'));
+  onTestFinished(() => rm(outbox, { recursive: true, force: true }));
+  const file = fileMailer(outbox, capture.log);
+  const sent: Sent[] = [];
+  const mailer: Mailer = {
+    async send(request) {
+      sent.push({ ...request, committed: await isCommitted(request.link) });
+      return mail === 'working' ? file.send(request) : false;
+    },
+  };
+  const deps = testDependencies({
+    config,
+    db,
+    log: capture.log,
+    clock,
+    identity: createIdentity(workerAppPool()),
+    attempts: createAttemptStore(workerAppPool()),
+    mailer,
+  });
+  const { app } = buildApp(deps);
+  return {
+    capture,
+    deps,
+    outbox,
+    sent,
+    /** A request to the app; a body that is a text is sent as it is, any other as JSON. */
+    call: (method: 'GET' | 'POST', path: string, cookie?: string, body: unknown = {}) =>
+      app.request(path, {
+        method,
+        headers: {
+          ...(method === 'GET' ? {} : fromOwnApp),
+          ...(cookie === undefined ? {} : { Cookie: cookie }),
+        },
+        ...(method === 'GET'
+          ? {}
+          : { body: typeof body === 'string' ? body : JSON.stringify(body) }),
+      }),
+  };
+}
+
+/**
+ * Every row of an organisation that a route about accounts and teams could change, as the owner
+ * role sees them.
+ */
+export async function stateOf(organisation: { readonly id: string }) {
+  return {
+    accounts: await ownerRows('accounts', organisation),
+    invitations: await ownerRows('invitations', organisation),
+    password_resets: await ownerRows('password_resets', organisation),
+    recovery_codes: await ownerRows('recovery_codes', organisation),
+    second_step_links: await ownerRows('second_step_links', organisation),
+    sessions: await ownerRows('sessions', organisation),
+    team_memberships: await ownerRows('team_memberships', organisation),
+    audit_log: await ownerRows('audit_log', organisation),
+  };
+}
+
+/** Both organisations' rows, for a comparison before and after. */
+export async function bothOf(first: Organisation, second: Organisation) {
+  return { first: await stateOf(first), second: await stateOf(second) };
+}
+
+/** That the response is a refusal with this status and this error code. */
+export async function expectRefused(
+  response: Response,
+  status: number,
+  code: string,
+): Promise<void> {
+  expect(response.status).toBe(status);
+  expect(await errorCodeOf(response)).toBe(code);
+}

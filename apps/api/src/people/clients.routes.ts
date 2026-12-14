@@ -18,7 +18,8 @@ import { activePractitioners, create, list, resendInvitation, summary } from './
 /**
  * The request's body parsed with `schema`, read before the transaction opens and handed over once
  * the access check has answered: a caller the route refuses is answered so whatever they sent, and
- * a refused body is `invalid_input` only for a caller the route allows.
+ * a refused body is `invalid_input` only for a caller the route allows. Reading it first also means
+ * that a body which arrives slowly holds no database connection.
  */
 async function bodyOf<Schema extends z.ZodType>(
   c: Context,

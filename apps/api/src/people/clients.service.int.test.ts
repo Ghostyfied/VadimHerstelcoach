@@ -3,6 +3,7 @@ import { testClock } from '../../test-support/clock.ts';
 import {
   inOrganisation,
   ownerRows,
+  refusal,
   refusedInAFailedTransaction,
 } from '../../test-support/databases.ts';
 import { makeAccount, makeInvitation, twoOrganisations } from '../../test-support/factories.ts';
@@ -121,4 +122,38 @@ describe('the clients service, on the scope it is handed', () => {
       }).toEqual(before);
     },
   );
+
+  it("create is refused by the database, storing no account, link or membership in either organisation, for a scope of the second organisation's practitioner in the first's transaction", async () => {
+    const m = await member();
+    const elsewhere = authorise.practitioner(
+      actorOf(await signInAs(m.second, 'practitioner', { clock: m.clock })),
+    );
+    const stored = async () => ({
+      first: {
+        accounts: await ownerRows('accounts', m.first),
+        invitations: await ownerRows('invitations', m.first),
+        team_memberships: await ownerRows('team_memberships', m.first),
+      },
+      second: {
+        accounts: await ownerRows('accounts', m.second),
+        invitations: await ownerRows('invitations', m.second),
+        team_memberships: await ownerRows('team_memberships', m.second),
+      },
+    });
+    const before = await stored();
+
+    const refused = await refusal(
+      inOrganisation(m.first, (ctx) =>
+        create(
+          ctx,
+          elsewhere,
+          { name: 'Robin Nieuw', email: 'robin@example.test', language: 'nl' },
+          m.clock,
+        ),
+      ),
+    );
+
+    expect(refused.code).toBe('42501');
+    expect(await stored()).toEqual(before);
+  });
 });
