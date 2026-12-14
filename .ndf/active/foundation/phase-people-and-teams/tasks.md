@@ -395,14 +395,16 @@ is as that read left it (`decisions.md`, entries [2026-12-13][j] and
 
 ## Task 14: The owner-change step and the practitioners page
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
 **Class:** C3 +security
 **Reviewers (declared):** tqg, pg, sc, sr
+**Cost:** class=C3+security · reviewers=tqg,pg,sc,sr · promotions=0 · waivers=0 · dispatches=12 · runtime=55m
 **Files affected:**
 - `apps/web/src/owner/use-owner-change.ts`, `owner/reconfirm-dialog.tsx` and their tests (new)
 - `apps/web/src/screens/practitioners/` and its tests (new; the page loads, and loads again after a change, through `useLoaded` of `session/use-loaded.ts` — `decisions.md`, entry [2026-12-14][j], point (5); a change's `conflict` and `not_found` go through `useChange` of `session/use-change.ts`, which `useOwnerChange` composes and does not copy; a failed load is `ui/load-failed.tsx`, the list `ui/separated-list.module.css`, a form `ui/form.module.css` at `--width-form` — entry [2026-12-14][k]); `apps/web/src/router.tsx` (modified: the page in place of task 11's placeholder); `apps/web/test-support/fake-api.ts` (modified)
 - `packages/shared/src/translations/nl.json`, `en.json` (modified)
 - `e2e/practitioners.spec.ts` (new)
+- As built, beyond this list (`decisions.md`, entry [2026-12-14][l]): `screens/practitioners/invite-practitioner-form.tsx` and the sheets beside the new components; `apps/web/src/ui/ask-first.tsx` and its test, `ui/person-row.module.css`, `ui/form.module.css` (the class `narrow`), `ui/text-field.tsx` and its test (an optional numeric keyboard); `screens/clients/team-panel.tsx`, `client-summary-page.tsx`, `create-client-form.tsx`, `screens/settings/settings-page.tsx`, `screens/setup/setup-page.tsx` and their sheets (the shared pieces, the numeric keyboard); `apps/web/src/test-setup.ts`; `session/guards.test.tsx`; `apps/web/src/api/api-client.ts` and its test (a time limit on every request), `apps/web/test-support/fake-api.ts`; `e2e/look.spec.ts`; `README.md` ("Recover the owner's access", its second bullet)
 
 **Acceptance criteria:**
 - `useOwnerChange` runs a change; on `second_step_required` it opens `ReconfirmDialog`, posts the code to `POST /me/reconfirm`, and on success runs the change once more; `code_not_accepted` shows its text in the dialog; `not_signed_in` (the fifth wrong answer) hands over to the session provider, which shows sign-in.
@@ -422,7 +424,7 @@ is as that read left it (`decisions.md`, entries [2026-12-13][j] and
 **Class:** C2
 **Reviewers (declared):** tqg, pg
 **Files affected:**
-- `apps/web/src/screens/team-overview/` and its tests (new; the page loads, and loads again after a change, through `useLoaded` of `session/use-loaded.ts` — `decisions.md`, entry [2026-12-14][j], point (5); a change's `conflict` and `not_found` go through `useChange` of `session/use-change.ts` with `useOwnerChange`; the shared pieces `ui/load-failed.tsx`, `ui/separated-list.module.css` and `ui/form.module.css` — entry [2026-12-14][k]); `apps/web/src/router.tsx` (modified: the page in place of task 11's placeholder); `apps/web/test-support/fake-api.ts` (modified)
+- `apps/web/src/screens/team-overview/` and its tests (new; the page loads, and loads again after a change, through `useLoaded` of `session/use-loaded.ts` — `decisions.md`, entry [2026-12-14][j], point (5); a change's `conflict` and `not_found` go through `useOwnerChange`, which holds `useChange` of `session/use-change.ts` — the page calls `useOwnerChange` alone; the shared pieces `ui/load-failed.tsx`, `ui/separated-list.module.css`, `ui/person-row.module.css` and `ui/form.module.css` — entry [2026-12-14][k]; one `useOwnerChange` for the page, with its `dialog` placed once; the owner's removal of a member asks nothing, as a member's removal of a colleague does not — `design.md`, Web app, "When a screen asks first"); `apps/web/src/router.tsx` (modified: the page in place of task 11's placeholder); `apps/web/test-support/fake-api.ts` (modified)
 - `packages/shared/src/translations/nl.json`, `en.json` (modified)
 - `e2e/team-overview.spec.ts` (new)
 

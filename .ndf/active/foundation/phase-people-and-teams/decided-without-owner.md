@@ -254,6 +254,44 @@ about how the product behaves for a practitioner are the owner's.
 `teamPanel.*`, `clientSummary.*`, `createClient.*`). Formal record: `decisions.md`, entry
 [2026-12-14][k].
 
+### 10. Task 14 — the owner's practitioners page and the code dialog (2026-12-14)
+
+**Where the workflow would have stopped.** The plan reviewer graded the "ask first" rule medium
+because no record covered it, and two reviewers each had a medium point on how the code dialog and
+the page were built; how the owner's own screens behave is the owner's to decide.
+
+**Chosen.**
+1. *When the app asks "are you sure?".* Only before something that hits another person at once or
+   that you cannot undo yourself: deactivating a practitioner (they are signed out everywhere),
+   resetting their second step (they must set it up again), and leaving a team yourself. Not
+   before withdrawing an invitation (you can invite the address again), reactivating, sending an
+   invitation again, or removing a colleague from a team.
+2. *The code dialog* ("Bevestig met je code") asks for the six digits first and explains below the
+   buttons: a code you just used is not accepted; every wrong code counts and at the fifth you are
+   signed out; a recovery code does not work here. It cannot be closed during the second or so in
+   which a code is being checked. On a phone the numeric keypad opens.
+3. *A withdrawn practitioner's row* has no button; a line says "Nodig dit adres opnieuw uit om
+   deze behandelaar terug te halen."
+4. *Inviting a practitioner:* no role is chosen at first (you must pick one); the language starts
+   on your own.
+5. *README:* the owner-recovery command is now described as being for an owner who can no longer
+   give a code from the authenticator app, whether or not recovery codes are left — which is what
+   the command already did.
+6. *A time limit on every request.* If the server does not answer within 60 seconds, the app now
+   says it could not reach the server instead of waiting for ever (this came up because a code
+   dialog that cannot be closed mid-check would otherwise hang with the server). Sixty seconds,
+   because sending an invitation email may itself take up to thirty.
+7. *Words, yours to change:* the questions call the practitioner "Diegene" ("Diegene wordt meteen
+   overal uitgelogd…"); you may prefer the person's name or "deze behandelaar". Also
+   "Behandelaar uitnodigen", "Uitnodiging intrekken", "Deactiveren", "Weer activeren", "Tweede
+   stap resetten". All are in `packages/shared/src/translations/nl.json` under `practitioners.*`,
+   `invitePractitioner.*` and `reconfirm.*`.
+
+**To change it later.** Which actions ask first is one list in
+`apps/web/src/screens/practitioners/practitioners-page.tsx` (the owner's page) and one block in
+`apps/web/src/screens/clients/team-panel.tsx` (leaving a team); the words are in the translation
+files. Formal record: `decisions.md`, entry [2026-12-14][l].
+
 ### Smaller choices in Tasks 13 and 15's plan (2026-12-14)
 
 Two criteria were added to tasks not yet built, following from entries 2 and 4 above and the
