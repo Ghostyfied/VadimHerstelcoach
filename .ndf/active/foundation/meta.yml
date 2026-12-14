@@ -25,7 +25,7 @@ phases:
     depends_on: [skeleton, sign-in]
   - slug: hosting
     title: "Hosting: containers, proxy, backup and restore, hosting guide, the container check"
-    owner: null
-    branch: null
-    status: planned
+    owner: ghosty
+    branch: feature/foundation/phase-hosting
+    status: in-progress
     depends_on: [skeleton, sign-in, people-and-teams]
