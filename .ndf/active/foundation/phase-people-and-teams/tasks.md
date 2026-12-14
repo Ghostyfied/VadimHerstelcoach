@@ -309,9 +309,10 @@ is as that read left it (`decisions.md`, entries [2026-12-13][j] and
 
 ## Task 11: The practitioner layout, the rail, and the client list
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
 **Class:** C3
 **Reviewers (declared):** tqg, pg, sc
+**Cost:** class=C3 · reviewers=tqg,pg,sc · promotions=0 · waivers=0 · dispatches=10 · runtime=34m
 **Files affected:**
 - `apps/web/src/layouts/signed-in-layout.tsx`, `session/guards.tsx`, `router.tsx` and their tests (modified)
 - `apps/web/src/ui/navigation-rail.tsx` and its test (new)
@@ -356,7 +357,7 @@ is as that read left it (`decisions.md`, entries [2026-12-13][j] and
 
 **Test plan:**
 - Component: the greeting, the team list with an inactive member, the error notice when the summary fails.
-- Browser: `client-home.spec.ts` (invitation, landing, sign-out); the `sign-in` phase's client paths; `look.spec.ts` on the token elements.
+- Browser: `client-home.spec.ts` (invitation, landing, sign-out); the `sign-in` phase's client paths; `look.spec.ts` on the token elements, and on the client's column: a client's `main` keeps the narrow column — 640 pixels wide and centred at 1280, the full width at 390, with no rail — where a practitioner's is wide (`decisions.md`, entry [2026-12-14][i], point (7); test-quality-gate asked for this read at Task 11's close).
 
 ---
 
@@ -402,11 +403,11 @@ is as that read left it (`decisions.md`, entries [2026-12-13][j] and
 - `useOwnerChange` runs a change; on `second_step_required` it opens `ReconfirmDialog`, posts the code to `POST /me/reconfirm`, and on success runs the change once more; `code_not_accepted` shows its text in the dialog; `not_signed_in` (the fifth wrong answer) hands over to the session provider, which shows sign-in.
 - The practitioners page lists every practitioner with name, role label, email address, state and owner mark, and offers, through `useOwnerChange`, invite, resend, correct the address, withdraw, deactivate, reactivate and reset the second step — each only where the shown state allows it, and none on the owner's own row.
 - `emailSent: false` shows `EmailNotSent`; `email_unavailable`, on inviting or correcting an address, shows its text and keeps what was typed; a `conflict` answer shows the action's own text and reloads; every form keeps what was typed when saving fails; every text comes from the translation files in both languages.
-- A practitioner who is not the owner opening `/practitioners` sees no page, and the server refuses the request as `not_allowed`.
+- A practitioner who is not the owner opening `/practitioners` sees no page — the guard sends them to their start page, the client list, and the page asks the server nothing — and the server refuses the request as `not_allowed` when it is made directly (`decisions.md`, entry [2026-12-14][i], point (5)). The page's heading has a key of its own, not the rail's, which carries soft hyphens; its forms keep the narrow column (the same entry, point (7)).
 
 **Test plan:**
 - Component: the dialog's three outcomes; the hook's retry-once; the page's actions per state.
-- Browser (`practitioners.spec.ts`, phone and desktop width): the owner, with a code older than 15 minutes, deactivates a practitioner, is asked for a code, gives one generated from the known secret, and the deactivation is made; the owner invites a practitioner and the invitation reaches the email fake; another practitioner's request for the page is refused by the server.
+- Browser (`practitioners.spec.ts`, phone and desktop width): the owner, with a code older than 15 minutes, deactivates a practitioner, is asked for a code, gives one generated from the known secret, and the deactivation is made; the owner invites a practitioner and the invitation reaches the email fake; another practitioner who opens the page ends on the client list, and their direct request to the route is refused by the server.
 
 ---
 
@@ -423,8 +424,8 @@ is as that read left it (`decisions.md`, entries [2026-12-13][j] and
 **Acceptance criteria:**
 - The team overview lists every client with their name and team (name, role label, whether active) and marks a client with no active member; through `useOwnerChange` the owner adds any active practitioner, themself included, and removes any member.
 - After the owner adds themself, the client appears in the owner's client list and its summary opens.
-- A `conflict` answer shows the action's own text and reloads; a `not_found` answer to adding or removing a member — a colleague removed that member a moment before, or the practitioner was not found — reloads the overview and is not shown as `ErrorNotice` (`decisions.md`, entry [2026-12-14][h]); every text comes from the translation files in both languages; a practitioner who is not the owner opening `/team-overview` sees no page, and the server refuses the request. The practitioners the owner may add come from `GET /active-practitioners`; both changes answer 204.
+- A `conflict` answer shows the action's own text and reloads; a `not_found` answer to adding or removing a member — a colleague removed that member a moment before, or the practitioner was not found — reloads the overview and is not shown as `ErrorNotice` (`decisions.md`, entry [2026-12-14][h]); every text comes from the translation files in both languages; a practitioner who is not the owner opening `/team-overview` sees no page — the guard sends them to the client list — and the server refuses the request when it is made directly; the page's heading has a key of its own, not the rail's. The practitioners the owner may add come from `GET /active-practitioners`; both changes answer 204.
 
 **Test plan:**
 - Component: rows, the mark, the add and remove choices, answered by `fakeApi`, each answer parsed with its shared schema.
-- Browser (`team-overview.spec.ts`, phone and desktop width): the owner opens the overview, adds themself to a client's team and opens that client from the client list; another practitioner is refused; both languages with no text equal to a key.
+- Browser (`team-overview.spec.ts`, phone and desktop width): the owner opens the overview, adds themself to a client's team and opens that client from the client list; another practitioner who opens the page ends on the client list, and their direct request to the route is refused; both languages with no text equal to a key.

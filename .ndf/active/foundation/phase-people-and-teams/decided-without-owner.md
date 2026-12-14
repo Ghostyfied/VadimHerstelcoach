@@ -143,6 +143,58 @@ view of every client — and the test is small.
 
 **To change it later.** Nothing to undo. Formal record: `decisions.md`, entry [2026-12-14][h].
 
+### 6. Task 11 — three choices about how the practitioner screens look (2026-12-14)
+
+**Where the workflow would have stopped.** The plan reviewer raised points on Task 11 that were
+choices the plan had left open rather than faults (two graded medium, one low); choices about the
+product's look are the owner's. The independent check of the rendered page against the design
+concept had passed.
+
+**The choices, and what I chose.**
+1. *Long menu labels.* In the 84-pixel menu rail, "Behandelaars", "Teamoverzicht" and
+   "Practitioners" do not fit on one line. They break with a hyphen at a syllable ("Behan-delaars",
+   "Team-overzicht"), using invisible soft hyphens placed in the translation texts. Kept; they are
+   now written in the files as a visible code (`\u00AD`) so that whoever edits the texts sees them.
+   The alternative — letting the browser break the word wherever it runs out of room — gives
+   uglier breaks that can differ between machines.
+2. *Width of the practitioner pages.* The content column was 640 pixels wide for everyone, a width
+   made for the client's phone. Practitioner pages now get a 960-pixel column (60rem); client pages
+   keep the narrow one. Reason: the practitioners table and the team overview (Tasks 14 and 15)
+   show several columns and buttons per row, and the practitioner side is meant for a PC. Pages
+   that are a form (settings; later "create a client" and "invite a practitioner") keep the narrow
+   width for everyone, so that input fields do not stretch across the screen.
+3. *Opening a page that is not yours.* A client who types `/practitioners`, or a practitioner who
+   is not the owner, is sent to their own start page rather than shown "page not found". The server
+   refuses the data either way.
+
+**Also the implementer's, yours to change at any time:** the menu has text only, no icons (the
+concept shows icons; the plan called them incidental), at 13 pixels where the concept has 11.5; and
+the Dutch words — Cliënten, Behandelaars, Teamoverzicht, and the states Uitgenodigd, Actief,
+Ingetrokken, Gedeactiveerd. All are in `packages/shared/src/translations/nl.json`.
+
+**To change it later.** Each is a line or two: the labels in the translation files, the width in
+`apps/web/src/layouts/signed-in-layout.module.css`, the redirect in
+`apps/web/src/session/guards.tsx`. Formal record: `decisions.md`, entry [2026-12-14][i].
+
+### 7. Task 11 — a second fix round, and one test handed to Task 12 (2026-12-14)
+
+**Where the workflow would have stopped.** After Task 11's fix round the test reviewer and the
+plan reviewer each had a medium point left.
+
+**The points and what I chose.**
+- The browser test that checks the long menu labels stay inside the menu rail measured the wrong
+  thing (the link's box, which never changes, instead of the text). Fixed in a second small round;
+  the corrected test was shown to fail when the hyphenation is taken away.
+- The wider practitioner column had stretched the settings page's input fields. Fixed in the same
+  round (see entry 6, choice 2).
+- No browser test yet reads the width of a client's page. Not fixed here: the client's own page is
+  built in Task 12, whose test plan now asks for that reading.
+
+**Why.** Both fixes were small and the reviewers were right; the third point belongs to the task
+that builds the page it measures.
+
+**To change it later.** Nothing to undo. Formal record: `decisions.md`, entry [2026-12-14][i].
+
 ### Smaller choices in Tasks 13 and 15's plan (2026-12-14)
 
 Two criteria were added to tasks not yet built, following from entries 2 and 4 above and the
