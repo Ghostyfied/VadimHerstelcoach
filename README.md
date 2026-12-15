@@ -29,11 +29,43 @@ without `sudo`, leave `sudo` out, and run `sudo -u postgres <command>` as
   Run the project's tools through pnpm (`pnpm test`, `pnpm exec …`), never as
   bare `node`, `vitest` or `tsc`: only pnpm uses the project's Node.js.
 
-- **PostgreSQL 16**, the version the project is tested on:
+- **PostgreSQL 16**, the version the project is tested on, with its client
+  tools, `postgresql-client-16`. `pnpm test` runs the backup and the restore with
+  those tools, and they must be 16.10 or later: Ubuntu 24.04's own first release
+  of them is older, and its updates bring a newer one, so update the package
+  lists first:
 
   ```sh
-  sudo apt install postgresql-16
+  sudo apt update
+  sudo apt install postgresql-16 postgresql-client-16
   ```
+
+  Then check the version; it must say 16.10 or later within 16:
+
+  ```sh
+  pg_dump --version
+  ```
+
+  Where it names another major version, such as 17, put version 16's tools
+  first on your `PATH` (`export PATH=/usr/lib/postgresql/16/bin:$PATH`, in every
+  shell where you run the tests). Otherwise the backup test stops and names the
+  version it found.
+
+- **The Docker client, with its Compose plugin.** `pnpm test` runs
+  `docker compose config` on the stack's files, which needs the client only, not
+  a running Docker; [Run the app in containers](#run-the-app-in-containers)
+  needs a running one. Install Docker Engine and the Compose plugin from
+  Docker's own package repository, as Docker's page "Install Docker Engine on
+  Ubuntu" describes (section 1 of `deploy/HOSTING.md` gives the same steps), or
+  install Docker Desktop. Check it; the command prints a version number:
+
+  ```sh
+  docker compose version
+  ```
+
+- **`script`**, which `pnpm test` uses to give the secrets script a terminal. It
+  comes with every Ubuntu, in the package `bsdutils` of util-linux; there is
+  nothing to install.
 
 - **Chromium for Playwright**, for the browser tests. See
   [Run the checks](#run-the-checks); a machine without it can install it there.

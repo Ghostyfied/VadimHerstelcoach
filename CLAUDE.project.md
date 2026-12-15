@@ -38,6 +38,9 @@ pnpm e2e         # Playwright browser tests; when they run is set in .ndf/projec
 
 ## Required tooling
 - PostgreSQL 16 on the machine that runs the tests.
+- The PostgreSQL 16 client tools, 16.10 or later, first on `PATH`, for `pnpm test`: the backup and restore test runs `pg_dump`, `pg_restore` and `psql`, and the scripts refuse any other version.
+- The Docker client with its Compose plugin, for `pnpm test`: the Compose configuration test runs `docker compose config`, which needs no daemon.
+- `script`, of util-linux, for `pnpm test`: the secrets script's terminal test runs under it.
 - Docker with Docker Compose, to run or deploy the containers. A session without a running Docker daemon can still run every verification command, but cannot build or start the containers.
 - Chromium for Playwright.
 - No documentation MCP server is configured. Look up stack documentation in the installed package source under `node_modules/` first, then in the official documentation on the web. Context7 is recommended if it becomes available.
