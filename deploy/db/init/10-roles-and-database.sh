@@ -9,21 +9,14 @@ set -eu
 # the same volume.
 for secret in owner_db_password app_db_password; do
   file="/run/secrets/$secret"
-  if [ ! -e "$file" ]; then
-    echo "10-roles-and-database.sh: $file is missing" >&2
-    exit 1
-  fi
-  if [ ! -r "$file" ]; then
-    echo "10-roles-and-database.sh: $file cannot be read" >&2
-    exit 1
-  fi
   if ! tr -d ' \t\r\n' < "$file" | grep -q .; then
-    echo "10-roles-and-database.sh: $file holds only white space" >&2
+    echo "10-roles-and-database.sh: $file is missing, cannot be read or holds only white space" >&2
     exit 1
   fi
 done
 
 # The first statement keeps a failing statement, and the password in it, out of the server's log.
+# It lasts until \connect, after which no statement holds a password.
 psql -v ON_ERROR_STOP=1 --no-psqlrc --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" <<'SQL'
 set log_min_error_statement = panic;
 \set owner_password `cat /run/secrets/owner_db_password`

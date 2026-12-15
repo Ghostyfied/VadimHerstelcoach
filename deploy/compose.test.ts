@@ -1335,7 +1335,7 @@ const rules: Rule[] = [
           start_period: '1m0s',
         },
         cli: undefined,
-        server: expect.objectContaining({
+        server: {
           test: [
             'CMD',
             'node',
@@ -1344,7 +1344,11 @@ const rules: Rule[] = [
               /^fetch\('http:\/\/127\.0\.0\.1:3000\/api\/health'\)\..*process\.exit\(response\.status === 200 \? 0 : 1\)/,
             ),
           ],
-        }),
+          interval: '10s',
+          timeout: '5s',
+          retries: 3,
+          start_period: '30s',
+        },
         proxy: {
           test: ['CMD', 'wget', '-q', '-O', '/dev/null', 'http://127.0.0.1:2019/config/'],
           interval: '10s',
@@ -1366,6 +1370,10 @@ const rules: Rule[] = [
       {
         change: 'checks the server on another path',
         apply: inService('server', '/api/health', '/health'),
+      },
+      {
+        change: 'leaves the server’s start_period out',
+        apply: inService('server', '      start_period: 30s\n', ''),
       },
     ],
   },
@@ -1616,36 +1624,94 @@ describe('10-roles-and-database.sh', () => {
     expect(shell.filter((line) => /`|\$\(|\bcat\b/.test(line))).toEqual([]);
   });
 
-  // Held by its text: the guard's paths are fixed under /run/secrets, which a test cannot provide
-  // without root, and the script takes no setting for a test. It runs for real in the container check.
-  it('is a sh script that, with set -eu, refuses before psql a password file that is missing, unreadable or only white space', async () => {
-    const lines = (await text(initScript)).split('\n');
-    const guard = [
-      'for secret in owner_db_password app_db_password; do',
-      '  file="/run/secrets/$secret"',
-      '  if [ ! -e "$file" ]; then',
-      '    echo "10-roles-and-database.sh: $file is missing" >&2',
-      '    exit 1',
-      '  fi',
-      '  if [ ! -r "$file" ]; then',
-      '    echo "10-roles-and-database.sh: $file cannot be read" >&2',
-      '    exit 1',
-      '  fi',
-      `  if ! tr -d ' \\t\\r\\n' < "$file" | grep -q .; then`,
-      '    echo "10-roles-and-database.sh: $file holds only white space" >&2',
-      '    exit 1',
-      '  fi',
-      'done',
-    ];
-    const guardAt = lines.indexOf(guard[0] ?? '');
+  it('is a sh script that sets -eu before anything else it does', async () => {
+    const lines = (await text(initScript)).split('\n').filter((line) => !line.startsWith('#'));
 
-    expect(lines[0]).toBe('#!/bin/sh');
-    expect(lines.slice(guardAt, guardAt + guard.length)).toEqual(guard);
-    expect(lines.indexOf('set -eu')).toBeGreaterThan(0);
-    expect(lines.indexOf('set -eu')).toBeLessThan(guardAt);
-    expect(lines.findIndex((line) => line.startsWith('psql '))).toBeGreaterThan(
-      guardAt + guard.length,
-    );
+    expect((await text(initScript)).split('\n')[0]).toBe('#!/bin/sh');
+    expect(lines.find((line) => line !== '')).toBe('set -eu');
+  });
+
+  describe('run as a copy that reads its secrets from a temporary folder, with a stand-in psql', () => {
+    let folder: string;
+    let secrets: string;
+
+    beforeEach(async () => {
+      folder = await mkdtemp(join(tmpdir(), 'herstelcoach-init-'));
+      secrets = join(folder, 'secrets');
+      await mkdir(secrets);
+      await mkdir(join(folder, 'bin'));
+      // No source — implementation-derived: it records only that psql was started, and what it was fed.
+      await writeFile(join(folder, 'bin', 'psql'), `#!/bin/sh\ncat > "${folder}/psql.input"\n`);
+      await chmod(join(folder, 'bin', 'psql'), 0o755);
+      await writeFile(
+        join(folder, 'init.sh'),
+        (await text(initScript)).replaceAll('/run/secrets', secrets),
+      );
+      await writeFile(join(secrets, 'owner_db_password'), 'the-owner-password');
+      await writeFile(join(secrets, 'app_db_password'), 'the-app-password');
+    });
+
+    afterEach(async () => {
+      await rm(folder, { recursive: true, force: true });
+    });
+
+    function runInit(): Promise<Run> {
+      return run('sh', [join(folder, 'init.sh')], {
+        cwd: folder,
+        env: {
+          PATH: `${join(folder, 'bin')}:${process.env.PATH ?? ''}`,
+          POSTGRES_USER: 'postgres',
+          POSTGRES_DB: 'postgres',
+        },
+      });
+    }
+
+    async function psqlStarted(): Promise<boolean> {
+      return (await readdir(folder)).includes('psql.input');
+    }
+
+    it('starts psql when both password files hold a password', async () => {
+      const ran = await runInit();
+
+      expect(ran.code).toBe(0);
+      expect(await psqlStarted()).toBe(true);
+    });
+
+    it.each([
+      {
+        what: 'the owner role’s file is missing',
+        name: 'owner_db_password',
+        make: (file: string) => rm(file),
+      },
+      {
+        what: 'the owner role’s file holds only white space',
+        name: 'owner_db_password',
+        make: (file: string) => writeFile(file, ' \t\r\n\n'),
+      },
+      {
+        what: 'the owner role’s file cannot be read as a file, being a folder',
+        name: 'owner_db_password',
+        make: async (file: string) => {
+          await rm(file);
+          await mkdir(file);
+        },
+      },
+      {
+        what: 'the application role’s file is empty',
+        name: 'app_db_password',
+        make: (file: string) => writeFile(file, ''),
+      },
+    ])('exits 1 naming the file, and starts no psql, when $what', async ({ name, make }) => {
+      await make(join(secrets, name));
+
+      const ran = await runInit();
+
+      expect(ran.code).toBe(1);
+      expect(ran.stderr).toContain(
+        `${join(secrets, name)} is missing, cannot be read or holds only white space`,
+      );
+      expect(await psqlStarted()).toBe(false);
+    });
   });
 });
 
