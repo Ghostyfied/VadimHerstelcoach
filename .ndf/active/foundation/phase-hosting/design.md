@@ -150,7 +150,7 @@ The close writes them from the shipped files.
 
 **Compose** (H2, H5, H7, H10).
 - `deploy/compose.yaml`, project name `herstelcoach` (a top-level `name:`), so containers and the two Caddy volumes are not named after the folder, `deploy`, which any other project in a folder of that name would share. `cli`, `server` and `restore` share one definition — the image name `herstelcoach-server` and its build from `deploy/server.Dockerfile` — so the three run one image, and an update that rebuilds the server also gives the restore its new scripts; the proxy's image is named `herstelcoach-proxy`. A service that names an image and its build is built when the image is missing, so the guide's restore on a new host needs no build step of its own (`decisions.md`, entry [2026-12-15][f]).
-  - **`db`** — `postgres:16`. Data volume `db-data`, named by the required variable `DB_VOLUME`, so the restore can start on a new one by changing a name. `POSTGRES_PASSWORD_FILE=/run/secrets/postgres_password`. `./db/init` is mounted read-only at `/docker-entrypoint-initdb.d`, and `./db/database-rights.sql` read-only at `/herstelcoach/database-rights.sql`. Health check: `pg_isready -h 127.0.0.1 -U postgres`, so the first-start socket phase does not count, with a `start_period` of 60 seconds, so that a slow first start — `initdb`, the init script, the restart — is waited for and not reported unhealthy. Command `postgres -c log_error_verbosity=terse`: the database's log then holds an error's message without its `DETAIL`, `HINT` and `CONTEXT` lines, which can quote a row's values — an email address already in use, later a note's text (security-reviewer, at Task 7; Key rule 5 names the application's logs, and this is the same exposure). The client still gets the full error. Restart `unless-stopped`. No port.
+  - **`db`** — `postgres:16`. Data volume `db-data`, named by the required variable `DB_VOLUME`, so the restore can start on a new one by changing a name. `POSTGRES_PASSWORD_FILE=/run/secrets/postgres_password`. `./db/init` is mounted read-only at `/docker-entrypoint-initdb.d`, and `./db/database-rights.sql` read-only at `/herstelcoach/database-rights.sql`. Health check: `pg_isready -h 127.0.0.1 -U postgres`, so the first-start socket phase does not count, with a `start_period` of 60 seconds, every 5 seconds with a 5-second limit and 5 tries, so that a slow first start — `initdb`, the init script, the restart — is waited for and not reported unhealthy. Command `postgres -c log_error_verbosity=terse`: the database's log then holds an error's message without its `DETAIL`, `HINT` and `CONTEXT` lines, which can quote a row's values — an email address already in use, later a note's text (security-reviewer, at Task 7; Key rule 5 names the application's logs, and this is the same exposure). The client still gets the full error. Restart `unless-stopped`. No port.
   - **`cli`** — the server image.
     - Entrypoint `["deploy/scripts/run.sh"]`, command `["migrate"]`. Restart `no`.
     - Depends on `db` being healthy. No profile, so the server can wait for its run (`cross-phase.md`).
@@ -168,12 +168,12 @@ The close writes them from the shipped files.
       - `PUBLIC_BASE_URL`;
       - `SECOND_STEP_KEY_FILE` and `SECOND_STEP_KEY_ID`, `ADDRESS_HASH_KEY_FILE`;
       - the mail settings with `SMTP_PASSWORD_FILE`.
-    - Health check: `node -e` with a `fetch` of `http://127.0.0.1:3000/api/health` that exits 0 only on status 200. Decision [2026-12-06][h]: the status alone.
+    - Health check: `node -e` with a `fetch` of `http://127.0.0.1:3000/api/health` that exits 0 only on status 200, every 10 seconds with a 5-second limit, 3 tries, after a start period of 30 seconds. Decision [2026-12-06][h]: the status alone.
     - Restart `unless-stopped`. `stop_grace_period: 30s`. No port.
   - **`proxy`** — the proxy image.
     - Ports `80:80` and `443:443`. Volumes `caddy-data:/data` and `caddy-config:/config`. Environment `SITE_ADDRESS`.
     - Depends on `server` being healthy.
-    - Health check: `wget -q -O /dev/null http://127.0.0.1:2019/config/`, Caddy's admin endpoint inside the container; the image holds `wget` and the endpoint answers there (probed on the built image, 2026-12-15).
+    - Health check: `wget -q -O /dev/null http://127.0.0.1:2019/config/`, Caddy's admin endpoint inside the container; the image holds `wget` and the endpoint answers there (probed on the built image, 2026-12-15); every 10 seconds with a 5-second limit, 3 tries.
     - `cap_drop: [ALL]`, `cap_add: [NET_BIND_SERVICE]` and `security_opt: [no-new-privileges:true]`: the image runs as root, as the official one does, and needs nothing of root's but binding ports 80 and 443 (probed on the built image: it starts and serves so; `decisions.md`, entries [2026-12-15][c] and [2026-12-15][d]).
     - Restart `unless-stopped`.
   - **`restore`** — the server image, profile `restore`.
@@ -399,7 +399,7 @@ No table changes. What the phase stores outside the database:
 
 ## External-system contracts (only when integrating new external systems)
 
-- **Docker Compose** (5.7.1 probed): file-based secrets, profiles, `depends_on` conditions, `!override`, `config --format json`; the spec's Research findings, Compose. Setting `COMPOSE_FILE` in `.env` is from Compose's documentation of its predefined environment variables (?). It is shown in the container check, where the guide's commands run in `deploy/`.
+- **Docker Compose** (5.7.1 probed at the design; the owner's computer had v5.4.0 on 2026-12-15, and what Tasks 6 to 8 read from Compose's own output was read from that version): file-based secrets, profiles, `depends_on` conditions, `!override`, `config --format json`; the spec's Research findings, Compose. Setting `COMPOSE_FILE` in `.env` is from Compose's documentation of its predefined environment variables (?). It is shown in the container check, where the guide's commands run in `deploy/`.
 - **`postgres:16` image**: `POSTGRES_PASSWORD_FILE`, init scripts as `postgres` on an empty volume, the socket-only first start; the spec's Research findings, Compose.
 - **PostgreSQL 16 tools**: `pg_dump -Fc`, `pg_restore --file`, `psql --single-transaction -v ON_ERROR_STOP=1`; PostgreSQL 16 documentation and the spec's Research findings, Backup and restore.
 - **Caddy 2** (2.11.9 probed): the `servers` options, `header` with `defer` and `>`, `handle`, `try_files`, `reverse_proxy`; the spec's Research findings, Proxy. The admin endpoint used by the health check is Caddy's default `localhost:2019` (Caddy documentation, "Admin API") (?). It is shown in the container check.
@@ -409,7 +409,7 @@ No table changes. What the phase stores outside the database:
 ## Verification ground truth
 
 **The container check (H18 and the spec's Verification line)** — a real-system exercise on the owner's computer with Docker Desktop. One linear run, its steps in this order. Each records what it observed.
-1. `pnpm stack:init`, then `pnpm stack:up` in a clean checkout. The command returns with `db`, `server`, `proxy` and the mail viewer healthy, and `cli` exited with 0.
+1. `pnpm stack:init`, then `pnpm stack:up` in a clean checkout, a fresh clone in a folder of its own. The command returns with `db`, `server`, `proxy` and the mail viewer healthy, and `cli` exited with 0. A query as `postgres` in the `db` container shows the database-level rights the init script set.
 2. The images:
    - A listing inside each shows no `*.test.ts` file outside `node_modules` (zod and pg-protocol publish test files inside their packages, which the install brings along; `decisions.md`, entry [2026-12-15][c]), no `test-support` folder, no `.env`, no secrets file and no `.git` folder.
    - The server image's user is not root, and `pg_dump --version` and `pg_restore --version` report 16.
@@ -418,19 +418,22 @@ No table changes. What the phase stores outside the database:
    - `GET /api/health` answers 200 with the database reachable.
    - The responses to `/` and to `/api/health` carry exactly one of each header of H9, and `/api/health` carries `Cache-Control: no-store`.
    - A request with a 20 KiB header is answered 431.
-   - With the server stopped (`docker compose stop server`), `/api/health` is answered by the proxy with a status, headers and body that are recorded (whether `X-Content-Type-Options` is there and `Server` is still removed among them), and what the app's first screen shows on a reload is recorded; `docker compose start server` brings the server back healthy.
+   - The content type of `/manifest.webmanifest` is recorded; one of the web app's script files asked for with `Accept-Encoding: gzip` comes compressed, and `/api/health` asked the same way does not.
+   - With the server stopped (`docker compose stop server`), `/api/health` is answered by the proxy with a status, headers and body that are recorded (whether `X-Content-Type-Options` is there and `Server` is still removed among them), and what the app's first screen shows on a reload is recorded, with what the proxy's own log then holds; `docker compose start server` brings the server back healthy.
 5. The production refusal: the server image is started on its own with `APP_ENV=production`, the example file's addresses, and generated keys and passwords. It exits with a message naming `PUBLIC_BASE_URL`.
 6. The guide's command `docker compose run --rm -T cli setup …`, as written, run in `deploy/`.
    - One email to the owner's address is in the mail viewer (its API).
    - Its link opens the invitation screen. After a password is set, the second-step setup screen shows its code.
    - A code computed from the secret the screen shows is confirmed, the ten recovery codes are shown once and marked as saved, and the owner lands on the client list.
+   - The owner invites one address twice; the database's log, read afterwards, holds the error and not the address.
 7. Chromium, in full headless mode with a persistent context, on the local address: `Page.getInstallabilityErrors` returns none, and no service worker is registered.
 8. Backup and restore:
    - `docker compose run --rm -T cli backup`.
    - `docker compose down`, then `DB_VOLUME` changed in `deploy/.env` to a new name.
    - `docker compose up -d db`, then `docker compose run --rm -T restore /backups/<file>`, then `docker compose up -d --wait`.
    - The owner signs in again with the password and a code and lands on the client list. The cookie kept from step 6 is answered "not signed in".
-9. Every other guide command that can run against the local stack is run once as written: `owner-recovery`, the health check, and the logs. Each is recorded.
+   - Once, before the restore: the database started on a throwaway volume with an empty password file for the application role. The init refuses; what the container and a second start then do is recorded.
+9. Every other guide command that can run against the local stack is run once as written: `owner-recovery`, the health check, the logs, the update commands, the stop commands and the restart after a changed secret. Each is recorded.
 
 Precondition: a Docker daemon, which the owner's computer has (`decisions.md`, entry [2026-12-10]).
 
@@ -452,7 +455,7 @@ What it cannot show, which `.ndf/project/testing.md` records under Known testing
 - **The server starts with development settings in production** {#fm-dev-settings}. `APP_ENV=production` is set in the production file and tested. The server refuses the example file's placeholders and the development password.
 - **A missing setting** {#fm-missing-setting}. Every value the production file interpolates is required (`:?`), so Compose stops and names it.
 - **The init script's roles differ from the local ones** {#fm-role-drift}. A text check holds the init script to `roleOptions`. The server's role check refuses a wrong application role on its first connection.
-- **Linux file rights on the host** {#fm-linux-file-rights}. Docker Desktop shares files with its own mapping of owners and modes, so the container check cannot show that `postgres` (999) and `node` (1000) can read the secrets, or that `node` can write the backup folder, on Linux. The guide gives the exact `chown` and `chmod` commands: the secrets as described, and the backup folder owned by 1000 with mode `0700`. Its health check step catches a server that cannot read its password, because the server would not start.
+- **Linux file rights on the host** {#fm-linux-file-rights}. Docker Desktop shares files with its own mapping of owners and modes, so the container check cannot show that `postgres` (999) and `node` (1000) can read the secrets, or that `node` can write the backup folder, on Linux. The guide gives the exact `chown` and `chmod` commands: the secrets as described, and the backup folder owned by 1000 with mode `0700`. Its health check step catches a server that cannot read its password, because the server would not start. The init script refuses a role's password file that `postgres` cannot read, where psql would have made the role without a password; after a first start that failed so, the new volume is removed before trying again, because the image does not run the script a second time (`decisions.md`, entry [2026-12-15][f]).
 - **A slow client** {#fm-slow-client}. The proxy limits header size and the time to send headers (10 seconds) and body (30 seconds). The server also cuts off connections still open 20 seconds into a stop. The cut does not tell a stalled client from a slow answer: a request the server is still answering then is ended with its connection (the test "given no deadline, closes the connections left open 20 seconds after the stop signal, and calls onClosed once, after they have closed" in `server.int.test.ts` cuts one whose handler is waiting). Its client sees a failure, and the handler runs on without its connection: a database statement it makes after the pool has closed fails and is logged by its class, and an email it queues after the queue has emptied is still taken — `run` in `background.ts` has no closed state — and is sent or lost with the process, whichever comes first. Accepted for a stop that has already waited 20 seconds; security-reviewer's reading of the transaction code on `[foundation/hosting][task-2]`, not exercised by a test, is that a change is committed before its answer is sent, so a cut request is either committed whole or not at all. Caddy cannot cap the number of connections. The server's cap on simultaneous password checks remains its protection against being kept busy (`cross-phase.md`, Sign-in).
 - **A busy pool marks the server unhealthy** {#fm-busy-health}. Docker does not restart a container for a failing health check. The restart policy acts only when the process exits.
 - **Logs fill the disk** {#fm-log-growth}. Each container's log is capped at three files of 10 MB.

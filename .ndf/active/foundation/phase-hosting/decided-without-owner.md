@@ -238,3 +238,34 @@ test in `deploy/compose.test.ts` to stop compressing. To tie Caddy to a release,
 in `deploy/proxy.Dockerfile` to that release and the test with it.
 
 Record: `decisions.md`, entries [2026-12-15][c], [2026-12-15][d] and [2026-12-15][e].
+
+### 12. What the reviews changed in the hosted setup (2026-12-15)
+
+**Where the workflow would have stopped.** The reviews of the production Compose file proposed
+things the plan did not have, and two reviewers still had a point after the fix.
+
+**Chosen.**
+- The database writes its errors to its log without their details. Otherwise an email address
+  would land there every time someone is invited whose address is already in use, and later a
+  note's text could. You still see the full error where you run a command yourself.
+- The app's own containers run with every special right removed.
+- The stack has a fixed name, `herstelcoach`, so its containers are called
+  `herstelcoach-server-1` and so on, not after the folder. It does not touch your development
+  database container `herstelcoach-postgres`: I checked that one belongs to no stack.
+- The server, the host commands and the restore share one image, so a restore after an update
+  never runs with old scripts.
+- The database's first start refuses a password file it cannot read, where it would otherwise
+  have created the app's database accounts without a password.
+- Not taken: separate internal networks for the proxy and the database. The security reviewer
+  called it an extra layer only and accepted leaving it.
+- The two last review points I changed myself and did not send for a third review.
+
+**Why.** The first is the same protection the app's own logs already have. The others are small
+and cheap before a host exists; renaming the stack later would leave the certificate storage
+behind.
+
+**Changing it later.** For full error details in the database's log, remove the `command:` line
+of `db` in `deploy/compose.yaml` and its test. Everything here is in `deploy/compose.yaml` and
+`deploy/db/init/10-roles-and-database.sh`, held by `deploy/compose.test.ts`.
+
+Record: `decisions.md`, entries [2026-12-15][f] and [2026-12-15][g].
