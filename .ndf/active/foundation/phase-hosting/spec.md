@@ -26,7 +26,7 @@ installable app, and proves them together once on a machine with Docker.
 
 **The images** — serves requirements 2 and 3.
 
-- **H1.** The repository builds two images. The *server image* runs the server from its TypeScript source on the Node.js version `.nvmrc` names, keeps the workspace layout (`cross-phase.md`, Research findings, "Project structure"), holds the production dependencies only, holds no test file — no `*.test.ts` file and nothing from `apps/api/test-support` — runs as a user that is not root, and also holds the PostgreSQL 16 client tools the backup and restore scripts need. The *proxy image* holds the web app's built files and the proxy configuration on the `caddy:2` image. Neither image holds a secret, the environment file or a `.git` folder.
+- **H1.** The repository builds two images. The *server image* runs the server from its TypeScript source on the Node.js version `.nvmrc` names, keeps the workspace layout (`cross-phase.md`, Research findings, "Project structure"), holds the production dependencies only, holds no test file of the project — no `*.test.ts` file outside `node_modules`, where two libraries ship test files of their own, and nothing from `apps/api/test-support` — runs as a user that is not root, and also holds the PostgreSQL 16 client tools the backup and restore scripts need. The *proxy image* holds the web app's built files and the proxy configuration on the `caddy:2` image. Neither image holds a secret, the environment file or a `.git` folder.
 
 **Local containers** — serves requirement 2.
 
@@ -80,7 +80,7 @@ None.
 
 ## Success criteria
 
-- **Images (H1).** Inside each built image, a listing shows no `*.test.ts` file, no `test-support` folder, no `.env` file, no secrets file and no `.git` folder; the server image runs as a user other than root and holds `pg_dump` and `pg_restore` of major version 16.
+- **Images (H1).** Inside each built image, a listing shows no `*.test.ts` file outside `node_modules`, no `test-support` folder, no `.env` file, no secrets file and no `.git` folder; the server image runs as a user other than root and holds `pg_dump` and `pg_restore` of major version 16.
 - **Local stack (H2, H3, H4).** The README's one command brings every service to healthy; the app answers on the local address; an email sent by the setup command appears in the mail viewer; no published port is bound beyond `127.0.0.1`, and none is 3000, 3100, 5432 or 5433.
 - **Production files (H5–H11).** The Compose configuration test (H16) passes. The init script's roles pass the server's role check on its first connection in the container check. The server started with an example placeholder in place of a secret refuses to start and names the setting. `caddy validate` accepts the proxy configuration, and a request through the proxy shows each header of H9; a request whose headers exceed the limit is refused by the proxy.
 - **Backup and restore (H12, H13, H17).** The round-trip test passes, with its separate checks of the ending of sessions and links and of the restore's refusals; a fifteenth backup removes the oldest; a backup file is readable by its owner only.

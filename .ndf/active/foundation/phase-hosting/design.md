@@ -137,8 +137,9 @@ The close writes them from the shipped files.
   - It keeps the workspace layout rather than using `pnpm deploy`, pnpm's documented pattern for a workspace image: `pnpm deploy` would place `packages/shared` under `node_modules`, and Node.js refuses to strip types from a file there (`cross-phase.md`, Research findings, Project structure).
   - Command: `node apps/api/src/server.ts`. No pnpm is needed at run time: `run.sh` starts the migration runner and the host commands' entry file with `node` directly.
 - The root `.dockerignore` keeps out:
-  - `.git`, `node_modules` and `**/dist`;
-  - `.env`, `**/.env` and `deploy/secrets*`, `deploy/backups*`;
+  - `.git`, `node_modules`, `**/node_modules` (Docker matches a bare name at the root only), `**/dist` and `**/*.tsbuildinfo`;
+  - `.env`, `**/.env`, `**/.env.*` and `deploy/secrets*`, `deploy/backups*`;
+  - `**/*.pem`, `**/*.key` and `**/*.dump`, so a key or a backup left in a folder the images copy whole does not travel with it;
   - `**/*.test.ts`, `**/*.test.tsx`, `apps/api/test-support` and `e2e`;
   - `.ndf`, `.claude` and `docs`.
 - `deploy/proxy.Dockerfile`, built from the root.
@@ -243,7 +244,7 @@ The close writes them from the shipped files.
 
     The deferred form leaves exactly one value of each, the proxy's, also on `/api` (Research findings).
   - `handle /api/*` sets `header >Cache-Control no-store` and runs `reverse_proxy server:3000`.
-  - `handle` serves the rest: `root * /srv`, `try_files {path} /index.html`, `file_server`.
+  - `handle` serves the rest: `root * /srv`, `encode zstd gzip`, `try_files {path} /index.html`, `file_server`. The web app's files are compressed on the way out, for a phone on a slow connection; answers under `/api` are not, so that no answer holding a person's data is compressed together with anything a request could choose (`decisions.md`, entry [2026-12-15][c]).
 - No `trusted_proxies`.
 - No `log` directive and no `log_credentials` option, as this file has had none since the design was written; a text check now holds it. The proxy is never told to record requests, so neither the session cookie nor a request's body reaches a log through this file. Caddy's documentation of `log` says that, where requests are logged, the `Cookie`, `Set-Cookie`, `Authorization` and `Proxy-Authorization` headers are written as `REDACTED` unless `log_credentials` is set.
 - An unset `SITE_ADDRESS` fails validation, so the proxy will not start without one.
@@ -291,7 +292,7 @@ The close writes them from the shipped files.
 - The whole restore is one transaction, so the database is either fully restored with the sessions and links ended, or unchanged. Replaying a dump's SQL through `psql --single-transaction -v ON_ERROR_STOP=1` is what `pg_restore --single-transaction --exit-on-error` does in one step (PostgreSQL's `pg_restore` documentation). The research probe ran the latter; H17's test runs the former.
 - On the host: `docker compose run --rm -T restore /backups/<file>`, after `docker compose up -d db` on a new `DB_VOLUME`; the guide gives the steps.
 
-**Host commands in containers.** `run.sh` starts `migrate` as `node apps/api/src/cli/migrate.ts`. It starts `setup` and `owner-recovery` with `node` on the entry file the root `cli` script names. It starts `backup` and `restore` as above: each script by a path with a slash from `run.sh`'s own folder, with `PGPASSWORD` from the owner role's password file and no other variable beginning with `PG` than `PGHOST`, `PGPORT`, `PGUSER` and `PGDATABASE`, so that nothing left in the container's environment changes how the PostgreSQL client connects (`decisions.md`, entries [2026-12-15] and [2026-12-15][a]). The guide gives each as `docker compose run --rm -T cli <command> …`.
+**Host commands in containers.** `run.sh` starts `migrate` as `node apps/api/src/cli/migrate.ts`. It starts `setup` and `owner-recovery` with `node` on the entry file the root `cli` script names. It refuses, with exit status 1 and nothing started, a `backup` or `restore` when the owner role's password file is not named, cannot be read or is empty; `backup` takes no argument, and one given prints the list like an unknown command. It starts `backup` and `restore` as above: each script by a path with a slash from `run.sh`'s own folder, with `PGPASSWORD` from the owner role's password file and no other variable beginning with `PG` than `PGHOST`, `PGPORT`, `PGUSER` and `PGDATABASE`, so that nothing left in the container's environment changes how the PostgreSQL client connects (`decisions.md`, entries [2026-12-15] and [2026-12-15][a]). The guide gives each as `docker compose run --rm -T cli <command> …`.
 
 **Installable** (H15).
 - `apps/web/web-manifest.ts` exports `webManifest()`, a Vite plugin, added to `webConfig`'s plugins. It serves `/manifest.webmanifest` from the development server and emits it into the build.
@@ -402,7 +403,7 @@ No table changes. What the phase stores outside the database:
 **The container check (H18 and the spec's Verification line)** — a real-system exercise on the owner's computer with Docker Desktop. One linear run, its steps in this order. Each records what it observed.
 1. `pnpm stack:init`, then `pnpm stack:up` in a clean checkout. The command returns with `db`, `server`, `proxy` and the mail viewer healthy, and `cli` exited with 0.
 2. The images:
-   - A listing inside each shows no `*.test.ts` file, no `test-support` folder, no `.env`, no secrets file and no `.git` folder.
+   - A listing inside each shows no `*.test.ts` file outside `node_modules` (zod and pg-protocol publish test files inside their packages, which the install brings along; `decisions.md`, entry [2026-12-15][c]), no `test-support` folder, no `.env`, no secrets file and no `.git` folder.
    - The server image's user is not root, and `pg_dump --version` and `pg_restore --version` report 16.
 3. Ports: `docker compose ps` shows only `127.0.0.1` bindings, on 8480 and 8425.
 4. Through the proxy:

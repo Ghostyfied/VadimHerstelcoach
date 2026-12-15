@@ -1,5 +1,21 @@
 <!-- Append new entries at top. Newest first. -->
 
+## [2026-12-15][c] — K2 correction: phase-hosting spec.md, design.md and tasks.md — what Task 6's review changed in the images, the proxy and `run.sh` [affects: phase-hosting]
+
+**Author:** /implement (ghosty session)
+**Decision.** Decided on the four reviews of `[foundation/hosting][task-6]`, before its fix, under the owner's instruction of entry [2026-12-14][v].
+(1) **The proxy compresses the web app's files** (`encode zstd gzip` in the fallback `handle`), and nothing under `/api`.
+(2) **`.dockerignore` gains** `**/node_modules` and `**/*.tsbuildinfo` (the implementer's, kept), and `**/.env.*`, `**/*.pem`, `**/*.key` and `**/*.dump`; it takes nothing back in.
+(3) **`run.sh`** refuses a `backup` or `restore` with exit 1 when the owner role's password file is not named, unreadable or empty (as built), and prints its list for `backup` given an argument.
+(4) **The signing key** of the PostgreSQL repository is fetched over HTTPS only (`--proto '=https' --tlsv1.2`). It is not held to a checksum.
+(5) **The image listing** of H1, the design's step 2 and Task 10 asks for no `*.test.ts` file outside `node_modules`.
+(6) **Kept as planned:** `caddy:2`, not a pinned release; the proxy image's user, root, as the official image has it — what the container may do is narrowed in the Compose file (Task 7).
+(7) **More text checks** of the two Dockerfiles and the `Caddyfile`, listed in Task 6's test plan.
+**Rationale.** (1) simplicity-challenger: Caddy compresses nothing unless told to, and the app is opened on phones; the owner ranks ease of use high. Only static files, so no answer that holds a person's data is compressed beside input a request controls. (2) security-reviewer and simplicity-challenger: the images copy `apps/web`, `apps/api/src` and `packages/shared` whole; a `.env.production` left in `apps/web` would be built into the public bundle by Vite, and a key or a backup left there would travel with the image. (3) A typing mistake such as `backup /backups/x` made a backup and said nothing. (4) security-reviewer: `curl --location` would follow a redirect to plain HTTP. No checksum, because the project republishes that key file when it extends the key's expiry, and a build that fails on the host for that reason protects nobody; the key is trusted as postgresql.org's own instructions trust it, through its HTTPS address. (5) plan-guardian: zod and pg-protocol publish `*.test.ts` files inside their packages, so the step as written could not pass; the requirement is about the project's tests. (6) A rebuild of `caddy:2` brings the 2.x line's security fixes, and `caddy validate` in the build stops a release that no longer takes the file; a pinned release would wait for someone to raise it. (7) test-quality-gate: the criteria named lines no test held — `--prod` dropped from the install would have shipped the development dependencies unseen.
+**Alternatives considered.** (1) Compressing `/api` too. Leaving it to a later version. (4) Checking the key's fingerprint with `gpg` in the build: more packages in a build step for a channel already under TLS. (5) Deleting the libraries' test files in the build. (6) `caddy:2.11.9`.
+**Impact.** `spec.md` (H1 and its success criterion), `design.md` (Images, Proxy, Host commands in containers, Verification ground truth step 2), `tasks.md` (Task 6's criteria and test plan; Task 10's step 2). Built by Task 6's fix commit: `deploy/proxy/Caddyfile`, `.dockerignore`, `deploy/scripts/run.sh`, both Dockerfiles, `deploy/compose.test.ts`. For Task 7: the proxy service drops every capability but binding low ports and may gain no privilege. For Task 10: step 4 also reads `Content-Encoding` on one of the web app's files and its absence on `/api/health`; step 2's listing leaves `node_modules` out; the guide's section 12 follows.
+**Open questions created.** none
+
 ## [2026-12-15][b] — K1 correction: phase-hosting tasks.md and design.md — Task 6 carries what Tasks 4 and 5 handed it, and a text check of the proxy's limits [affects: phase-hosting]
 
 **Author:** /implement (ghosty session)
