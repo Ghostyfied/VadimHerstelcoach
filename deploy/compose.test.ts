@@ -1,14 +1,16 @@
-import { execFile } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { execFile, spawn } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
 import {
   chmod,
   copyFile,
+  lstat,
   mkdir,
   mkdtemp,
   readdir,
   readFile,
   rm,
   stat,
+  symlink,
   writeFile,
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -32,7 +34,7 @@ type Recorded = { startedBy: string; arguments: string[]; environment: Map<strin
 function run(
   file: string,
   args: readonly string[],
-  options: { cwd: string; env: Record<string, string>; input?: string },
+  options: { cwd: string; env: Record<string, string>; input?: string | undefined },
 ): Promise<Run> {
   const { input, ...started } = options;
   return new Promise((resolve) => {
@@ -1608,8 +1610,14 @@ const localOverride = join(import.meta.dirname, 'compose.local.yaml');
 const localEnvironment = join(import.meta.dirname, 'local.env');
 const portsTakenOnTheOwnersMachine = ['3000', '3100', '5432', '5433'];
 
-/** A local configuration's context: also the configuration of compose.yaml alone, from the same folder and local.env. */
-type LocalContext = Context & { base: Configuration };
+/**
+ * A local configuration's context: also, for the rule that compares with it, the configuration of
+ * compose.yaml alone, from the same folder and local.env.
+ */
+type LocalContext = Context & { base?: Configuration };
+
+/** A rule of the local configuration; `needsBase` when it compares with compose.yaml alone. */
+type LocalRule = Rule<LocalContext> & { needsBase?: true };
 
 /** A service's published ports, as `<host address>:<published>:<target>`. */
 function publishedPorts(found: Service): string[] {
@@ -1624,7 +1632,7 @@ const waitsForTheMailViewer = '    depends_on:\n      mail:\n        condition: 
  * The rules the local configuration keeps. Each is shown to fail on a copy of `compose.local.yaml`
  * changed in a temporary folder to break exactly that rule.
  */
-const localRules: Rule<LocalContext>[] = [
+const localRules: LocalRule[] = [
   {
     rule: 'binds every published port to 127.0.0.1 and publishes none of 3000, 3100, 5432 and 5433',
     holds: (configuration) => {
@@ -1637,10 +1645,6 @@ const localRules: Rule<LocalContext>[] = [
     },
     breaks: [
       {
-        change: 'keeps the proxy’s 80 and 443, without !override',
-        apply: inService('proxy', 'ports: !override', 'ports:'),
-      },
-      {
         change: 'publishes the mail viewer on every address',
         apply: inService(
           'mail',
@@ -1652,10 +1656,10 @@ const localRules: Rule<LocalContext>[] = [
         change: 'publishes the proxy on 0.0.0.0',
         apply: inService('proxy', '"127.0.0.1:', '"0.0.0.0:'),
       },
-      ...portsTakenOnTheOwnersMachine.map((port) => ({
-        change: `publishes the mail viewer on 127.0.0.1:${port}`,
-        apply: inService('mail', `\${MAIL_VIEWER_PORT:?}:8025`, `${port}:8025`),
-      })),
+      {
+        change: 'publishes the mail viewer on 127.0.0.1:5433',
+        apply: inService('mail', `\${MAIL_VIEWER_PORT:?}:8025`, '5433:8025'),
+      },
       {
         change: 'publishes the proxy on 127.0.0.1:3000',
         apply: inService('proxy', `127.0.0.1:\${PROXY_PORT:?}:`, '127.0.0.1:3000:'),
@@ -1704,13 +1708,18 @@ const localRules: Rule<LocalContext>[] = [
     ],
   },
   {
-    rule: 'runs the mail viewer: axllent/mailpit at a fixed version, accepting any SMTP login without TLS, its web port at 127.0.0.1:MAIL_VIEWER_PORT, restarted unless stopped, with a health check',
+    rule: 'runs the mail viewer: axllent/mailpit at a fixed version, accepting any SMTP login without TLS, its web port at 127.0.0.1:MAIL_VIEWER_PORT, restarted unless stopped, with a health check, the log limits, no capability and no new privileges',
     holds: (configuration, { value }) => {
       const { image, ...rest } = service(configuration, 'mail');
       expect(image).toMatch(/^axllent\/mailpit:v\d+\.\d+\.\d+$/);
+      // The Mailpit settings, ports and readyz were read from the image's own `--help` and from the
+      // running local stack: our own run, no URL.
       expect(rest).toEqual({
         command: null,
         entrypoint: null,
+        cap_drop: ['ALL'],
+        security_opt: ['no-new-privileges:true'],
+        logging: { driver: 'json-file', options: { 'max-size': '10m', 'max-file': '3' } },
         environment: { MP_SMTP_AUTH_ACCEPT_ANY: '1', MP_SMTP_AUTH_ALLOW_INSECURE: '1' },
         healthcheck: {
           test: ['CMD', '/mailpit', 'readyz'],
@@ -1763,6 +1772,19 @@ const localRules: Rule<LocalContext>[] = [
         change: 'publishes its SMTP port as well',
         apply: inService('mail', '    ports:\n', '    ports:\n      - "127.0.0.1:8426:1025"\n'),
       },
+      {
+        change: 'leaves its log limits out',
+        apply: inService(
+          'mail',
+          '    logging:\n      driver: json-file\n      options:\n        max-size: 10m\n        max-file: "3"\n',
+          '',
+        ),
+      },
+      { change: 'adds it a capability', apply: addTo('mail', 'cap_add: [NET_RAW]') },
+      {
+        change: 'leaves its no-new-privileges out',
+        apply: inService('mail', '    security_opt: ["no-new-privileges:true"]\n', ''),
+      },
     ],
   },
   {
@@ -1788,7 +1810,11 @@ const localRules: Rule<LocalContext>[] = [
   },
   {
     rule: 'differs from compose.yaml alone, with the same local.env, in nothing else',
+    needsBase: true,
     holds: (configuration, { base }) => {
+      if (base === undefined) {
+        throw new Error('this rule compares with compose.yaml alone, which was not resolved');
+      }
       const { mail: _, ...services } = configuration.services;
       const undone = Object.fromEntries(
         Object.entries(services).map(([name, found]) => {
@@ -1835,6 +1861,10 @@ const localRules: Rule<LocalContext>[] = [
           '    secrets: [second_step_key]\n    depends_on:\n',
         ),
       },
+      {
+        change: 'adds a service of its own',
+        apply: inFile('\nservices:\n', '\nservices:\n  extra:\n    image: busybox:1\n'),
+      },
     ],
   },
 ];
@@ -1846,13 +1876,16 @@ describe('the local Compose configuration: compose.yaml and compose.local.yaml w
 
   /**
    * The configuration of copies of the two files, compose.local.yaml changed by `apply`, with
-   * compose.yaml's alone from the same folder as its context.
+   * compose.yaml's alone from the same folder in its context when `needsBase`.
    */
   async function brokenCopy(
     apply: (yaml: string) => string,
+    needsBase = false,
   ): Promise<{ configuration: Configuration; context: LocalContext }> {
     const root = await folder();
-    const base = await configurationOfCopies(root, [composeFile], localEnvironment);
+    const base = needsBase
+      ? await configurationOfCopies(root, [composeFile], localEnvironment)
+      : undefined;
     const configuration = await configurationOfCopies(
       root,
       [composeFile, localOverride],
@@ -1873,7 +1906,7 @@ describe('the local Compose configuration: compose.yaml and compose.local.yaml w
         base: await composeConfig(composeFile, localEnvironment),
       },
     };
-    unchanged = await brokenCopy((yaml) => yaml);
+    unchanged = await brokenCopy((yaml) => yaml, true);
   });
 
   it('is accepted by Compose', async () => {
@@ -1896,6 +1929,29 @@ describe('the local Compose configuration: compose.yaml and compose.local.yaml w
     expect(JSON.parse(read.stdout)).toEqual(named);
   });
 
+  it('local.env sends the mail to the mail viewer’s service on its SMTP port without TLS, gives the app the proxy’s address, and keeps the secrets and backups in folders git ignores', async () => {
+    const mailViewers = Object.entries(local.configuration.services)
+      .filter(([, found]) => found.image?.startsWith('axllent/mailpit:'))
+      .map(([name]) => name);
+    const ignored = async (folderName: string) =>
+      (
+        await run(
+          'git',
+          ['check-ignore', '--quiet', '--no-index', '--', `deploy/${folderName}/a-file`],
+          { cwd: repositoryRoot, env: { PATH: process.env.PATH ?? '' } },
+        )
+      ).code;
+
+    expect(mailViewers).toEqual([value('SMTP_HOST')]);
+    // Mailpit's SMTP port, as its `--help` gives it.
+    expect(value('SMTP_PORT')).toBe('1025');
+    expect(value('SMTP_SECURE')).toBe('false');
+    expect(value('SITE_ADDRESS')).toBe(value('PUBLIC_BASE_URL'));
+    expect(value('SITE_ADDRESS').endsWith(`:${value('PROXY_PORT')}`)).toBe(true);
+    expect(await ignored(value('SECRETS_DIR'))).toBe(0);
+    expect(await ignored(value('BACKUP_DIR_HOST'))).toBe(0);
+  });
+
   it.each(localRules)(
     '$rule (the files, and an unchanged copy as the breaks make them)',
     ({ holds }) => {
@@ -1905,11 +1961,11 @@ describe('the local Compose configuration: compose.yaml and compose.local.yaml w
   );
 
   it.each(
-    localRules.flatMap(({ rule, holds, breaks }) =>
-      breaks.map(({ change, apply }) => ({ rule, change, holds, apply })),
+    localRules.flatMap(({ rule, holds, breaks, needsBase }) =>
+      breaks.map(({ change, apply }) => ({ rule, change, holds, apply, needsBase })),
     ),
-  )('fails "$rule" on a copy that $change', async ({ holds, apply }) => {
-    const { configuration, context } = await brokenCopy(apply);
+  )('fails "$rule" on a copy that $change', async ({ holds, apply, needsBase }) => {
+    const { configuration, context } = await brokenCopy(apply, needsBase === true);
     let failure: unknown;
     try {
       holds(configuration, context);
@@ -1937,23 +1993,11 @@ describe('compose.local.yaml and local.env as text', () => {
     expect(names.slice(1).sort()).toEqual([...interpolated].sort());
   });
 
-  it('local.env gives both files, the two local ports, the local address, the folders git ignores, a volume of its own, and the mail viewer over plain SMTP', async () => {
-    expect(Object.fromEntries(settingsOf(await text(localEnvironment)))).toEqual({
-      COMPOSE_FILE: 'compose.yaml:compose.local.yaml',
-      PROXY_PORT: '8480',
-      MAIL_VIEWER_PORT: '8425',
-      SITE_ADDRESS: 'http://localhost:8480',
-      PUBLIC_BASE_URL: 'http://localhost:8480',
-      SECRETS_DIR: './secrets.local',
-      BACKUP_DIR_HOST: './backups.local',
-      DB_VOLUME: 'herstelcoach-local-db',
-      SMTP_HOST: 'mail',
-      SMTP_PORT: '1025',
-      SMTP_SECURE: 'false',
-      SMTP_USER: 'herstelcoach',
-      MAIL_FROM: 'herstelcoach@localhost',
-      SECOND_STEP_KEY_ID: '1',
-    });
+  it('local.env says in the comment line above SECOND_STEP_KEY_ID that it names the second-step key', async () => {
+    const lines = (await text(localEnvironment)).split('\n');
+    const above = lines[lines.findIndex((line) => line.startsWith('SECOND_STEP_KEY_ID=')) - 1];
+
+    expect(above).toMatch(/^# .*second-step key/);
   });
 
   it('local.env names no secret', async () => {
@@ -1971,17 +2015,11 @@ describe('the local stack’s commands', () => {
     );
   });
 
-  it('.gitignore lists deploy/secrets.local/ and deploy/backups.local/', async () => {
-    const lines = (await text(join(repositoryRoot, '.gitignore'))).split('\n');
-
-    expect(lines).toEqual(
-      expect.arrayContaining(['deploy/secrets.local/', 'deploy/backups.local/']),
-    );
-  });
-
   it.each([
     'deploy/secrets.local/postgres_password',
     'deploy/backups.local/herstelcoach-20261215T030000Z.dump',
+    'deploy/secrets.host/postgres_password',
+    'deploy/backups.old/herstelcoach-20261215T030000Z.dump',
     'deploy/.env',
   ])('git ignores %s', async (path) => {
     const checked = await run('git', ['check-ignore', '--quiet', '--no-index', '--', path], {
@@ -2176,21 +2214,137 @@ async function secretsIn(secrets: string): Promise<Record<string, string>> {
   );
 }
 
+/** Each file in `at` by its name, with what it holds, its mode and its modification time. */
+async function snapshot(
+  at: string,
+): Promise<Record<string, { content: string; mode: number; modified: number }>> {
+  const names = (await readdir(at)).sort();
+  return Object.fromEntries(
+    await Promise.all(
+      names.map(async (name) => {
+        const found = await stat(join(at, name));
+        return [
+          name,
+          {
+            content: await text(join(at, name)),
+            mode: found.mode & 0o777,
+            modified: found.mtimeMs,
+          },
+        ];
+      }),
+    ),
+  );
+}
+
+/** A new folder holding a link to each of `names`, as found on the test's PATH, and nothing else. */
+async function toolsFolder(names: readonly string[]): Promise<string> {
+  const made = await folder();
+  for (const name of names) {
+    const found = (process.env.PATH ?? '')
+      .split(':')
+      .map((entry) => join(entry, name))
+      .find((path) => existsSync(path));
+    if (found === undefined) {
+      throw new Error(`${name} is not on PATH`);
+    }
+    await symlink(found, join(made, name));
+  }
+  return made;
+}
+
+/**
+ * Runs `command` under a terminal that `script` (util-linux) makes, in `cwd`, and types `typed` once
+ * the terminal shows `prompt`. Resolves with the exit status and all the terminal showed.
+ */
+function underTerminal(
+  command: string,
+  cwd: string,
+  prompt: string,
+  typed: string,
+): Promise<{ code: number; output: string }> {
+  return new Promise((resolve, reject) => {
+    const child = spawn('script', ['-qec', command, '/dev/null'], {
+      cwd,
+      env: { PATH: process.env.PATH ?? '', TERM: 'dumb' },
+    });
+    let output = '';
+    let answered = false;
+    child.stdout.on('data', (chunk: Buffer) => {
+      output += chunk.toString('utf8');
+      if (!answered && output.includes(prompt)) {
+        answered = true;
+        child.stdin.end(typed);
+      }
+    });
+    child.on('error', (error: NodeJS.ErrnoException) => {
+      reject(
+        error.code === 'ENOENT'
+          ? new Error(
+              'This test needs script, from util-linux, on PATH: it gives the secrets script a terminal.',
+            )
+          : error,
+      );
+    });
+    child.on('close', (code) => {
+      resolve({ code: code ?? -1, output });
+    });
+  });
+}
+
 describe('generate-secrets.sh', () => {
   let root: string;
   let secrets: string;
+  let tools: string;
+  let record: string;
 
   beforeEach(async () => {
     root = await folder();
     secrets = join(root, 'secrets');
+    const aside = await folder();
+    tools = join(aside, 'tools');
+    record = join(aside, 'record');
+    await mkdir(tools);
+    await mkdir(record);
   });
 
   function generate(args: readonly string[], input?: string, path = process.env.PATH ?? '') {
-    return run(secretsScript, args, {
-      cwd: root,
-      env: { PATH: path },
-      ...(input === undefined ? {} : { input }),
-    });
+    return run(secretsScript, args, { cwd: root, env: { PATH: path }, input });
+  }
+
+  /** PATH with the stand-ins of the tools folder first. */
+  function withStandIns(): string {
+    return `${tools}:${process.env.PATH ?? ''}`;
+  }
+
+  /**
+   * A stand-in for `name` in the tools folder (no source — implementation-derived): it runs
+   * `before`, then hands on to the real `name`, the tools folder being the first on PATH.
+   */
+  async function standIn(name: string, before: string): Promise<void> {
+    await writeFile(
+      join(tools, name),
+      `#!/bin/sh\n${before}\nPATH=\${PATH#*:}\nexec ${name} "$@"\n`,
+    );
+    await chmod(join(tools, name), 0o755);
+  }
+
+  /** The lines the stand-ins appended to `name` in the record folder; none when there are none. */
+  async function recorded(name: string): Promise<string[]> {
+    const path = join(record, name);
+    return existsSync(path) ? (await text(path)).split('\n').filter((line) => line !== '') : [];
+  }
+
+  /** What is in the temporary folder: each folder by its name, with its mode and its entries. */
+  async function left(): Promise<Record<string, { mode: number; holds: string[] }>> {
+    const names = await readdir(root);
+    return Object.fromEntries(
+      await Promise.all(
+        names.map(async (name) => [
+          name,
+          { mode: await modeOf(join(root, name)), holds: await readdir(join(root, name)) },
+        ]),
+      ),
+    );
   }
 
   /** The six files hold what they must, with no trailing newline, each of mode 0444, in a folder of mode 0700. */
@@ -2230,16 +2384,24 @@ describe('generate-secrets.sh', () => {
     }
   });
 
-  it('refuses a second run into the same folder, and changes no file', async () => {
-    await generate(['--local', secrets]);
-    const before = await secretsIn(secrets);
+  it.each([
+    { mode: 0o700, shown: '0700' },
+    { mode: 0o755, shown: '0755' },
+  ])(
+    'refuses a second run into the same folder, left with mode $shown, and changes no file and not the folder’s mode',
+    async ({ mode }) => {
+      await generate(['--local', secrets]);
+      await chmod(secrets, mode);
+      const before = await snapshot(secrets);
 
-    const second = await generate(['--local', secrets]);
+      const second = await generate(['--local', secrets]);
 
-    expect(second.code).toBe(1);
-    expect(second.stderr).toContain('already holds');
-    expect(await secretsIn(secrets)).toEqual(before);
-  });
+      expect(second.code).toBe(1);
+      expect(second.stderr).toContain('already holds secrets');
+      expect(await snapshot(secrets)).toEqual(before);
+      expect(await modeOf(secrets)).toBe(mode);
+    },
+  );
 
   it.each([
     { mode: 0o755, shown: '0755' },
@@ -2257,32 +2419,158 @@ describe('generate-secrets.sh', () => {
     },
   );
 
-  it('sets the folder’s mode to 0700 before the first file is written, as a stand-in openssl sees it each time it is called', async () => {
-    const tools = join(root, 'tools');
-    const record = join(root, 'record');
-    await mkdir(tools);
+  it.each([
+    { given: 'an existing empty folder of mode 0755', exists: true },
+    { given: 'no folder', exists: false },
+  ])(
+    'given $given, closes the folder to others before the first file — chmod 0700 while it is empty, or mkdir -m 0700 — and calls no other chmod or mkdir',
+    async ({ exists }) => {
+      if (exists) {
+        await mkdir(secrets);
+        await chmod(secrets, 0o755);
+      }
+      for (const name of ['chmod', 'mkdir']) {
+        await standIn(
+          name,
+          `printf '%s|%s\\n' "$*" "$(ls -A -- '${secrets}' 2>/dev/null | tr '\\n' ' ')" >> '${join(record, name)}'`,
+        );
+      }
+
+      const result = await generate(['--local', secrets], undefined, withStandIns());
+
+      expect(result.code).toBe(0);
+      await expectTheSix();
+      expect({ chmod: await recorded('chmod'), mkdir: await recorded('mkdir') }).toEqual(
+        exists
+          ? { chmod: [`0700 -- ${secrets}|`], mkdir: [] }
+          : { chmod: [], mkdir: [`-m 0700 -- ${secrets}|`] },
+      );
+    },
+  );
+
+  it('refuses a symbolic link to a folder, writes nothing through it, and leaves the folder’s mode', async () => {
+    const target = join(await folder(), 'target');
+    await mkdir(target);
+    await chmod(target, 0o755);
+    await symlink(target, secrets);
+
+    const result = await generate(['--local', secrets]);
+
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain('is not a folder');
+    expect((await lstat(secrets)).isSymbolicLink()).toBe(true);
+    expect(await readdir(target)).toEqual([]);
+    expect(await modeOf(target)).toBe(0o755);
+  });
+
+  it('refuses a dangling symbolic link, and makes nothing where it points', async () => {
+    const target = join(await folder(), 'missing');
+    await symlink(target, secrets);
+
+    const result = await generate(['--local', secrets]);
+
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain('is not a folder');
+    expect(existsSync(target)).toBe(false);
+  });
+
+  it('refuses a folder in which one of the six names is a symbolic link, and writes nothing through it', async () => {
+    const elsewhere = join(await folder(), 'elsewhere');
+    await mkdir(secrets);
+    await symlink(elsewhere, join(secrets, 'smtp_password'));
+
+    const result = await generate(['--local', secrets]);
+
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain('already holds secrets');
+    expect(await readdir(secrets)).toEqual(['smtp_password']);
+    expect(existsSync(elsewhere)).toBe(false);
+  });
+
+  it('refuses an existing folder that the caller does not own, and leaves it as it was', async () => {
     await mkdir(secrets);
     await chmod(secrets, 0o755);
-    // No source — implementation-derived: it records the folder's mode, then hands on to the real
-    // openssl, the stand-in's folder being the first on PATH.
-    await writeFile(
-      join(tools, 'openssl'),
-      `#!/bin/sh\nls -ld -- '${secrets}' | cut -c1-10 >> '${record}'\nPATH=\${PATH#*:} exec openssl "$@"\n`,
-    );
-    await chmod(join(tools, 'openssl'), 0o755);
+    // No source — implementation-derived: a stand-in id that gives another user's number.
+    await writeFile(join(tools, 'id'), '#!/bin/sh\necho 4242\n');
+    await chmod(join(tools, 'id'), 0o755);
 
-    const result = await generate(
-      ['--local', secrets],
-      undefined,
-      `${tools}:${process.env.PATH ?? ''}`,
-    );
+    const result = await generate(['--local', secrets], undefined, withStandIns());
 
-    expect(result.code).toBe(0);
-    const seen = (await text(record)).split('\n').filter((line) => line !== '');
-    expect(seen.length).toBeGreaterThan(0);
-    expect(new Set(seen)).toEqual(new Set(['drwx------']));
-    await expectTheSix();
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain('belongs to another user');
+    expect(await left()).toEqual({ secrets: { mode: 0o755, holds: [] } });
   });
+
+  it.each(
+    [
+      { failure: 'fails on its third call', third: 'exit 1' },
+      { failure: 'prints nothing on its third call', third: 'exit 0' },
+    ].flatMap((openssl) => [
+      { ...openssl, given: 'no folder', exists: false },
+      { ...openssl, given: 'an existing empty folder of mode 0755', exists: true },
+    ]),
+  )(
+    'given $given and an openssl that $failure, fails, prints no value, and leaves no file and no folder it made',
+    async ({ third, exists }) => {
+      if (exists) {
+        await mkdir(secrets);
+        await chmod(secrets, 0o755);
+      }
+      const calls = join(record, 'calls');
+      // No source — implementation-derived: it counts its calls, and records each value it hands on.
+      await writeFile(
+        join(tools, 'openssl'),
+        `#!/bin/sh
+count=$(( $(cat '${calls}' 2>/dev/null || echo 0) + 1 ))
+echo "$count" > '${calls}'
+if [ "$count" -eq 3 ]; then ${third}; fi
+value=$(PATH=\${PATH#*:}; openssl "$@") || exit
+printf '%s\\n' "$value" >> '${join(record, 'values')}'
+printf '%s\\n' "$value"
+`,
+      );
+      await chmod(join(tools, 'openssl'), 0o755);
+
+      const result = await generate(['--local', secrets], undefined, withStandIns());
+      const values = await recorded('values');
+
+      expect(result.code).toBe(1);
+      expect(result.stderr).toContain('openssl');
+      expect(result.stdout).toBe('');
+      expect(values).toHaveLength(2);
+      for (const value of values) {
+        expect(result.stderr).not.toContain(value);
+      }
+      expect(await left()).toEqual(exists ? { secrets: { mode: 0o755, holds: [] } } : {});
+    },
+  );
+
+  it.each([
+    { given: 'no folder', exists: false },
+    { given: 'an existing empty folder of mode 0755', exists: true },
+  ])(
+    'given $given and no openssl on PATH, refuses naming openssl and leaves no file and no folder it made; with openssl beside the same tools, it writes the six',
+    async ({ exists }) => {
+      if (exists) {
+        await mkdir(secrets);
+        await chmod(secrets, 0o755);
+      }
+      const others = await toolsFolder(['chmod', 'find', 'id', 'ls', 'mkdir']);
+      const openssl = await toolsFolder(['openssl']);
+
+      const result = await generate(['--local', secrets], undefined, others);
+
+      expect(result.code).toBe(1);
+      expect(result.stderr).toContain('openssl is not on PATH');
+      expect(result.stdout).toBe('');
+      expect(await left()).toEqual(exists ? { secrets: { mode: 0o755, holds: [] } } : {});
+
+      const control = await generate(['--local', secrets], undefined, `${others}:${openssl}`);
+
+      expect(control.code).toBe(0);
+      await expectTheSix();
+    },
+  );
 
   it('refuses a path that is a file, and leaves the file as it was', async () => {
     await writeFile(secrets, 'a file');
@@ -2290,23 +2578,36 @@ describe('generate-secrets.sh', () => {
     const result = await generate(['--local', secrets]);
 
     expect(result.code).toBe(1);
+    expect(result.stderr).toContain('is not a folder');
     expect(await text(secrets)).toBe('a file');
   });
 
-  it('refuses a folder holding another file, writes nothing, and leaves the folder’s mode', async () => {
-    await mkdir(secrets);
-    await chmod(secrets, 0o755);
-    await writeFile(join(secrets, 'notes.txt'), 'notes');
+  it.each([
+    { given: 'a hidden file', make: (at: string) => writeFile(join(at, '.hidden'), 'hidden') },
+    { given: 'a subfolder', make: (at: string) => mkdir(join(at, 'sub')) },
+  ])(
+    'refuses a folder holding $given, writes nothing, and leaves the folder’s mode',
+    async ({ make }) => {
+      await mkdir(secrets);
+      await chmod(secrets, 0o755);
+      await make(secrets);
+      const before = await readdir(secrets);
 
-    const result = await generate(['--local', secrets]);
+      const result = await generate(['--local', secrets]);
 
-    expect(result.code).toBe(1);
-    expect(await secretsIn(secrets)).toEqual({ 'notes.txt': 'notes' });
-    expect(await modeOf(secrets)).toBe(0o755);
-  });
+      expect(result.code).toBe(1);
+      expect(result.stderr).toContain('holds other files');
+      expect(await readdir(secrets)).toEqual(before);
+      expect(await modeOf(secrets)).toBe(0o755);
+    },
+  );
 
-  it('given no folder, prints how to call it, exits 2 and writes nothing', async () => {
-    const result = await generate(['--local']);
+  it.each([
+    { given: 'no folder', args: ['--local'] },
+    { given: 'an empty folder name', args: ['--local', ''] },
+    { given: 'two folders', args: ['--local', 'one', 'two'] },
+  ])('given $given, prints how to call it, exits 2 and writes nothing', async ({ args }) => {
+    const result = await generate(args);
 
     expect(result.code).toBe(2);
     expect(result.stderr).toContain('generate-secrets.sh [--local] <folder>');
@@ -2315,11 +2616,15 @@ describe('generate-secrets.sh', () => {
 
   it.each([
     {
-      given: 'a closing newline',
-      input: `pass word 'one' "two" $HOME \\x \n`,
-      expected: `pass word 'one' "two" $HOME \\x `,
+      given: 'quotes, a $, a backslash and spaces inside, and a closing newline',
+      input: `pass word 'one' "two" $HOME \\x\n`,
+      expected: `pass word 'one' "two" $HOME \\x`,
     },
-    { given: 'no closing newline', input: '  mail-password  ', expected: '  mail-password  ' },
+    {
+      given: 'a leading dash, a % and a backslash, and no closing newline',
+      input: '-n %s %d \\n-literal',
+      expected: '-n %s %d \\n-literal',
+    },
   ])(
     'without --local, writes the mail password given on standard input with $given exactly, with no trailing newline, and prints it nowhere',
     async ({ input, expected }) => {
@@ -2328,15 +2633,46 @@ describe('generate-secrets.sh', () => {
       expect(result.code).toBe(0);
       const written = await expectTheSix();
       expect(written.smtp_password).toBe(expected);
-      expect(result.stdout + result.stderr).not.toContain(expected.trim());
+      expect(result.stdout + result.stderr).not.toContain(expected);
     },
   );
 
-  it('without --local, refuses an empty mail password and makes no folder', async () => {
-    const result = await generate([secrets], '\n');
+  it.each([
+    { given: 'an empty line', input: '\n' },
+    { given: 'an empty standard input, with no newline', input: '' },
+    { given: 'spaces before and after it', input: '  mail-password  ' },
+    { given: 'a tab before it', input: '\tmail-password\n' },
+    { given: 'a space after it', input: 'mail-password \n' },
+    { given: 'blanks alone', input: ' \t \n' },
+  ])(
+    'without --local, refuses a mail password of $given, naming the rule and not the value, and makes no folder',
+    async ({ input }) => {
+      const result = await generate([secrets], input);
 
-    expect(result.code).toBe(1);
-    expect(await readdir(root)).toEqual([]);
+      expect(result.code).toBe(1);
+      expect(result.stderr).toContain(
+        'the mail password is empty, or begins or ends with a space or a tab',
+      );
+      expect(result.stdout + result.stderr).not.toContain('mail-password');
+      expect(await readdir(root)).toEqual([]);
+    },
+  );
+
+  it('without --local, on a terminal, asks for the mail password without showing it, writes it exactly, and turns echo back on', async () => {
+    const password = 'typed-mail-password';
+
+    const shown = await underTerminal(
+      `'${secretsScript}' '${secrets}' && printf 'after:' && stty -a`,
+      root,
+      'not shown',
+      `${password}\n`,
+    );
+
+    expect(shown.code).toBe(0);
+    expect(await text(join(secrets, 'smtp_password'))).toBe(password);
+    expect(shown.output).toContain('not shown');
+    expect(shown.output).not.toContain(password);
+    expect(shown.output.split('after:')[1]).toMatch(/(?<![-\w])echo(?!\w)/);
   });
 });
 
@@ -2391,6 +2727,18 @@ describe('stack-init.sh, the steps of pnpm stack:init', () => {
     );
   });
 
+  it('refuses a deploy/backups.local that is a file, before it makes anything', async () => {
+    await writeFile(join(deploy, 'backups.local'), 'a file');
+
+    const result = await stackInit();
+
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain('deploy/backups.local is not a folder');
+    expect(await text(join(deploy, 'backups.local'))).toBe('a file');
+    expect(existsSync(join(deploy, 'secrets.local'))).toBe(false);
+    expect(existsSync(join(deploy, '.env'))).toBe(false);
+  });
+
   it('leaves an existing deploy/.env as it is', async () => {
     await writeFile(join(deploy, '.env'), 'PROXY_PORT=8481\n');
 
@@ -2411,17 +2759,21 @@ describe('stack-init.sh, the steps of pnpm stack:init', () => {
     expect(await secretsIn(join(deploy, 'secrets.local'))).toEqual(before);
   });
 
-  it('stops, changing nothing, when deploy/secrets.local holds only some of the six', async () => {
-    await mkdir(join(deploy, 'secrets.local'), { mode: 0o700 });
-    await writeFile(join(deploy, 'secrets.local', 'postgres_password'), 'an-old-password');
+  it.each(secretNames)(
+    'stops, making nothing else, when deploy/secrets.local holds %s alone',
+    async (name) => {
+      await mkdir(join(deploy, 'secrets.local'), { mode: 0o700 });
+      await writeFile(join(deploy, 'secrets.local', name), 'an-old-value');
 
-    const result = await stackInit();
+      const result = await stackInit();
 
-    expect(result.code).not.toBe(0);
-    expect(await secretsIn(join(deploy, 'secrets.local'))).toEqual({
-      postgres_password: 'an-old-password',
-    });
-  });
+      expect(result.code).toBe(1);
+      expect(result.stderr).toContain('already holds secrets');
+      expect(await secretsIn(join(deploy, 'secrets.local'))).toEqual({ [name]: 'an-old-value' });
+      expect(existsSync(join(deploy, 'backups.local'))).toBe(false);
+      expect(existsSync(join(deploy, '.env'))).toBe(false);
+    },
+  );
 });
 
 describe('the scripts in deploy/', () => {

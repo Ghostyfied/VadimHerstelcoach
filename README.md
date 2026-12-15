@@ -479,11 +479,8 @@ Status 1 after an `owner-recovery` that reset the second step, with a line that
 begins `Failed sign-in attempts not cleared`, means the reset stands; the
 attempts lapse within 15 minutes.
 
-**In the local stack.** The same commands run in the stack's `cli` container,
-in the folder `deploy`, as `docker compose run --rm -T cli <command> …`: see
-[Run the app in containers](#run-the-app-in-containers). There they take their
-settings from the stack, need no `MIGRATION_DATABASE_URL`, and send their
-emails to the mail viewer, not to the email file.
+**In the local stack.** The same commands run in the stack's `cli` container, as
+[Run the app in containers](#run-the-app-in-containers) shows.
 
 ## The server's settings
 
@@ -619,9 +616,12 @@ there, and drop the role again.
 
 The local stack runs the app in the same containers as the real host: the
 database, the migration, the server and the proxy, with a mail viewer beside
-them. You reach it over plain HTTP; on the host the proxy adds HTTPS. It needs
-Docker with Docker Compose, and nothing else from the steps above: it has its
-own database, in a Docker volume, apart from the development database.
+them. You reach it over plain HTTP; on the host the proxy adds HTTPS.
+
+It needs Docker with Docker Compose 2.24.4 or later, pnpm (see
+[Install the tools](#install-the-tools)) and `openssl`. It needs neither
+[Install the project](#install-the-project) nor a database of your own: it has
+its own, in a Docker volume, apart from the development database.
 
 **Prepare it once.** From the repository's root folder:
 
@@ -656,14 +656,17 @@ the host's backup folder:
 sudo chown 1000 deploy/backups.local
 ```
 
+The folder is then that user's, so you read the backups in it with `sudo`.
+
 **Start it.**
 
 ```sh
 pnpm stack:up
 ```
 
-It builds the images, starts every container, and returns once all of them
-report healthy. Then open:
+It builds the images and starts the containers. The migration runs first and
+ends by itself; the command returns once the database, the server, the proxy
+and the mail viewer report healthy. Then open:
 
 - the app on <http://localhost:8480>;
 - the mail viewer on <http://localhost:8425>, where every email the stack sends
@@ -674,13 +677,16 @@ program holds one of the two ports, change `PROXY_PORT` or `MAIL_VIEWER_PORT` in
 `deploy/.env` — for `PROXY_PORT`, also the port in `SITE_ADDRESS` and
 `PUBLIC_BASE_URL` — and start it again.
 
-**Run the host commands in the stack.** The commands of
-[About the host commands](#about-the-host-commands) run in the stack's `cli`
-container. Run them in the folder `deploy`:
+Every `docker compose` command below is run in the folder `deploy`, where
+`deploy/.env` names both of the stack's Compose files, so no command has to:
 
 ```sh
 cd deploy
 ```
+
+**Run the host commands in the stack.** The commands of
+[About the host commands](#about-the-host-commands) run in the stack's `cli`
+container:
 
 ```sh
 docker compose run --rm -T cli setup --org 'My Practice' --name 'Your Name' --email you@example.org --role physio --language en
@@ -692,38 +698,28 @@ docker compose run --rm -T cli owner-recovery
 
 They take the same options, print the same lines and exit with the same
 statuses as through `pnpm cli`, without pnpm's `ELIFECYCLE` line; a usage line
-they print still says `pnpm cli`, and stands for this form. The invitation and
+they print still says `pnpm cli`, and stands for this form. They take their
+settings from the stack and need no `MIGRATION_DATABASE_URL`. The invitation and
 every other email is in the mail viewer, not in the email file; its link opens
 the app on <http://localhost:8480>.
 
-Every `docker compose` command for the stack is run in `deploy`: `deploy/.env`
-names both of the stack's Compose files, so no command has to.
-
-**Stop it.** In `deploy`:
+**Stop it.**
 
 ```sh
 docker compose down
 ```
 
-The database's volume stays, and `pnpm stack:up` starts the stack again with
-its data.
+The database's volume stays, and `pnpm stack:up`, from the repository's root
+folder, starts the stack again with its data.
 
-**Reset it.** To start over with an empty database, remove the database's volume
-and the secrets together. The database keeps the passwords it was first given,
-so new secrets beside an old volume would not match, and the server could not
-sign in to its database. In `deploy`:
-
-```sh
-docker compose down
-```
+**Reset it.** To start over with an empty database, remove the stack's volumes
+and the secrets in one command, so that the secrets go only once the volumes
+are gone: the database keeps the passwords it was first given, and new secrets
+beside an old volume would lock the server out of its database.
 
 ```sh
-docker volume rm herstelcoach-local-db
+docker compose down -v && rm -rf -- secrets.local
 ```
 
-```sh
-rm -rf secrets.local
-```
-
-Then, from the repository's root folder, run `pnpm stack:init` and
+Then go back to the repository's root folder, and run `pnpm stack:init` and
 `pnpm stack:up` again.

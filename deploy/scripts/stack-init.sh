@@ -7,6 +7,11 @@ set -eu
 
 deploy=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 
+if [ -e "$deploy/backups.local" ] && [ ! -d "$deploy/backups.local" ]; then
+  echo 'stack-init.sh: deploy/backups.local is not a folder; move it away and run this again' >&2
+  exit 1
+fi
+
 all_six=true
 for name in postgres_password owner_db_password app_db_password second_step_key address_hash_key smtp_password; do
   [ -f "$deploy/secrets.local/$name" ] || all_six=false
