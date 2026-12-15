@@ -58,6 +58,7 @@ const restoreScript = join(scripts, 'restore.sh');
 const sqlFolder = join(import.meta.dirname, 'db');
 const restoreCheck = join(sqlFolder, 'restore-check.sql');
 const databaseRights = join(sqlFolder, 'database-rights.sql');
+const endSessionsAndLinks = join(sqlFolder, 'end-sessions-and-links.sql');
 const backupName = /^herstelcoach-[0-9]{8}T[0-9]{6}Z\.dump$/;
 const slowSetup = 60_000;
 
@@ -694,8 +695,8 @@ const restoredRefusals = {
   open: (table: string) =>
     `restore refused: the table ${table} still has a row with no ended_at after the restore ended them`,
   isolation: (tables: string) =>
-    `restore refused: these tables hold an organisation_id but have row-level security off or ` +
-    `no policy: ${tables}`,
+    `restore refused: these tables hold an organisation's data but have row-level security off ` +
+    `or no policy: ${tables}`,
 };
 
 /** The message of the check `database-rights.sql` makes after it has set the rights. */
@@ -820,11 +821,13 @@ async function restoreTemporaries(): Promise<string[]> {
 /**
  * Empties the target and gives it back the database-level rights the setup left there: CONNECT
  * for everyone, TEMPORARY for the owner role alone, and nothing granted to the application role.
+ * Clears the setting `withTargetSetting` stores, which a run stopped inside it leaves behind.
  */
 async function freshTarget(): Promise<void> {
   await emptyDatabase(BACKUP_TARGET_DATABASE);
   await asOwner(BACKUP_TARGET_DATABASE, async (client) => {
     const database = escapeIdentifier(BACKUP_TARGET_DATABASE);
+    await client.query(`alter database ${database} reset lock_timeout`);
     await client.query(`grant connect on database ${database} to public`);
     await client.query(`revoke temporary on database ${database} from public`);
     await client.query(
@@ -1065,20 +1068,26 @@ describe('restore.sh', () => {
   });
 
   it.each([
-    {
-      what: 'a trigger keeps an invitation open',
+    ...endingTables.map((table) => ({
+      what: `a trigger keeps a row of ${table} open`,
       change: `create function public.keep_open() returns trigger language plpgsql
                  as $$ begin new.ended_at := null; return new; end $$;
-               create trigger keep_open before update on public.invitations
+               create trigger keep_open before update on public.${table}
                  for each row execute function public.keep_open();`,
-      undo: `drop trigger keep_open on public.invitations; drop function public.keep_open();`,
-      reason: restoredRefusals.open('invitations'),
-    },
+      undo: `drop trigger keep_open on public.${table}; drop function public.keep_open();`,
+      reason: restoredRefusals.open(table),
+    })),
     {
       what: 'a table with an organisation_id has row-level security off',
       change: 'alter table public.recovery_codes disable row level security',
       undo: 'alter table public.recovery_codes enable row level security',
       reason: restoredRefusals.isolation('recovery_codes'),
+    },
+    {
+      what: 'the organisations table, which isolates on its id, has row-level security off',
+      change: 'alter table public.organisations disable row level security',
+      undo: 'alter table public.organisations enable row level security',
+      reason: restoredRefusals.isolation('organisations'),
     },
     {
       what: 'a table with an organisation_id has no policy',
@@ -1102,6 +1111,69 @@ describe('restore.sh', () => {
     },
     slowSetup,
   );
+
+  // A backup cannot carry this case: pg_dump refuses to dump a table under FORCE ROW LEVEL
+  // SECURITY that hides rows from its owner ("query would be affected by row-level security policy
+  // for table "sessions""), and the SQL pg_restore emits sets row_security off in its own header.
+  // So the file runs alone on a restored target, after a statement that turns row_security on, in
+  // one session and transaction, as the backup's SQL runs before it in the restore.
+  it(
+    'end-sessions-and-links.sql fails, rather than ending nothing, when the sessions are hidden from the owner role and row_security was turned on before it, and changes nothing',
+    async () => {
+      expect((await runRestore(backup)).code).toBe(0);
+      await asOwner(BACKUP_TARGET_DATABASE, (client) =>
+        client.query(
+          `update public.sessions set ended_at = null;
+           create policy hide_every_row on public.sessions as restrictive for all to public
+             using (false);
+           alter table public.sessions force row level security;`,
+        ),
+      );
+
+      const result = await run(
+        'psql',
+        [
+          '-X',
+          '-v',
+          'ON_ERROR_STOP=1',
+          '--single-transaction',
+          '-c',
+          'set row_security = on',
+          '-f',
+          endSessionsAndLinks,
+        ],
+        scriptEnvironment(BACKUP_TARGET_DATABASE),
+      );
+
+      expect(result.code).not.toBe(0);
+      expect(result.stderr).toContain(
+        'ERROR:  query would be affected by row-level security policy for table "sessions"',
+      );
+      const stillOpen = await asOwner(BACKUP_TARGET_DATABASE, async (client) => {
+        await client.query('alter table public.sessions no force row level security');
+        const { rows } = await client.query<{ open: number }>(
+          'select count(*)::int as open from public.sessions where ended_at is null',
+        );
+        return rows[0]?.open;
+      });
+      expect(stillOpen).toBe(filled.openTokens.length + filled.endedTokens.length);
+    },
+    slowSetup,
+  );
+
+  // A text check: a backup's SQL that changes search_path after the header pg_restore emits cannot
+  // be produced by pg_dump from a source, so the search_path pin is held by this check alone.
+  it('end-sessions-and-links.sql pins search_path and row_security before its first update', async () => {
+    const statements = (await readFile(endSessionsAndLinks, 'utf8'))
+      .split('\n')
+      .filter((line) => line.trim() !== '' && !line.trimStart().startsWith('--'));
+
+    expect(statements.slice(0, 2)).toEqual([
+      'set search_path = pg_catalog, pg_temp;',
+      'set row_security = off;',
+    ]);
+    expect(statements[2]).toMatch(/^update /);
+  });
 
   it(
     'replays the SQL pg_restore emits, marked with \\restrict, through one psql transaction on the four inputs in order',
@@ -1130,7 +1202,7 @@ describe('restore.sh', () => {
         restoreCheck,
         expect.stringMatching(/^\/tmp\/herstelcoach-restore\.[A-Za-z0-9]+$/),
         databaseRights,
-        join(sqlFolder, 'end-sessions-and-links.sql'),
+        endSessionsAndLinks,
       ]);
       expect(existsSync(files[1] ?? '')).toBe(false);
       // The meta-commands of the emitted SQL: a COPY's data line can start with a backslash too,
@@ -1319,6 +1391,27 @@ describe('restore.sh', () => {
       expect(options).toHaveLength(6);
       expect(expected.join('\n')).not.toContain('undefined');
       expect(compared).toEqual(expected);
+    });
+
+    // The runs above prove the first check refuses a connection as another role than owner_role.
+    // That it also compares the session's own role, which differs from the current one only after
+    // a superuser switches role, and refuses an owner role that is a superuser, a run here cannot
+    // show: only a superuser can do either or make such a role, and this test connects as neither.
+    // The session_user and rolsuper clauses, and the check's place first, are held by this text
+    // check alone.
+    it('checks first of all the session and current role, and that the owner role is no superuser', async () => {
+      const check = (await readFile(restoreCheck, 'utf8'))
+        .split('\n')
+        .filter((line) => !line.trimStart().startsWith('--'))
+        .join('\n');
+      const first = /\bif\b([\s\S]*?)\bthen\b/.exec(check);
+      const condition = first?.[1] ?? '';
+
+      expect(condition).toMatch(/\bsession_user <> owner_role\b/);
+      expect(condition).toMatch(/\bcurrent_user <> owner_role\b/);
+      expect(condition).toMatch(/\brolname = owner_role and rolsuper\b/);
+      expect(first?.index).toBeLessThan(check.indexOf('pg_class'));
+      expect(first?.index).toBeLessThan(check.indexOf('already holds relations'));
     });
   });
 

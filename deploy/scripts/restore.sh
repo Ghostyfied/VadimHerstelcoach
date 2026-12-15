@@ -1,7 +1,9 @@
 #!/bin/sh
 # Restores a backup that backup.sh made into the empty database PGDATABASE names, as the owner
 # role, in one transaction: the restore's checks, the backup's SQL, the database-level rights, and
-# the ending of every session and open link. A refused or failed restore changes nothing.
+# the ending of every session and open link. A refused or failed restore of a backup that backup.sh
+# made changes nothing; the checks after the load are a tripwire for a damaged or altered backup,
+# not a proof against one written to pass them.
 # Reads only PGHOST, PGPORT, PGUSER, PGPASSWORD, PGDATABASE and the backup file's path.
 set -eu
 umask 077
