@@ -207,3 +207,34 @@ others cost a few lines and catch damaged or carelessly altered files.
 5,813 tests, passes on its final code.
 
 Record: `decisions.md`, entry [2026-12-15][a], items (4) to (7).
+
+### 11. The proxy compresses the web app, and four smaller choices on the container images (2026-12-15)
+
+**Where the workflow would have stopped.** The reviews of the two container images proposed things
+the plan did not have, and a change to the plan's design is the owner's to approve. One reviewer
+also still had a point after the fix.
+
+**Chosen.**
+- The proxy sends the web app's files compressed, so the app loads faster on a phone. Answers that
+  hold a person's data are not compressed.
+- Stray settings files, keys and backup files left in a source folder are kept out of the images.
+- `run.sh backup` with something typed after it now prints the list of commands instead of quietly
+  making a backup.
+- Not taken: tying the proxy to one exact Caddy release (a rebuild now brings Caddy's security
+  fixes), and a checksum on PostgreSQL's signing key (that file is republished when its expiry is
+  extended, and the build on the host would then fail for no security reason).
+- On the host, the proxy runs with every special right removed except opening ports 80 and 443
+  (built in Task 7; tried on the built image, it starts and serves).
+- The restore keeps its temporary file on disk, not in memory: the same data already lies on that
+  disk in the database, and memory would limit how large a backup can be restored.
+- The test reviewer's last point, one missing check, I added myself and did not send for a third
+  review.
+
+**Why.** You rank ease of use high, and compression is invisible to users except in speed. The
+others are small protections against mistakes.
+
+**Changing it later.** Remove the line `encode zstd gzip` from `deploy/proxy/Caddyfile` and its
+test in `deploy/compose.test.ts` to stop compressing. To tie Caddy to a release, change `caddy:2`
+in `deploy/proxy.Dockerfile` to that release and the test with it.
+
+Record: `decisions.md`, entries [2026-12-15][c], [2026-12-15][d] and [2026-12-15][e].

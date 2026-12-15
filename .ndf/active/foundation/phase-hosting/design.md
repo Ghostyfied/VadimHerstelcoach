@@ -133,7 +133,7 @@ The close writes them from the shipped files.
 **Images** (H1).
 - `deploy/server.Dockerfile`, built from the repository root. It has two stages.
   - The build stage starts from `node:<.nvmrc version>-slim`, today `node:24.23.0-slim`; a test reads the version from `.nvmrc` and the Dockerfile and requires them to agree. It installs pnpm at the version `packageManager` names, then runs `pnpm install --frozen-lockfile --prod --filter @herstelcoach/api...`, so `packages/shared` comes in as a workspace link.
-  - The final stage starts from the same image. It installs `postgresql-client-16` from the PostgreSQL project's apt repository for bookworm, with its signing key, following postgresql.org's Debian page; the key is fetched over HTTPS only, and the tool that fetched it is removed again. It copies the root `node_modules`, `apps/api/node_modules` (where pnpm links the server's own dependencies), `packages/shared/node_modules` if the install made one, `apps/api/package.json`, `apps/api/src`, `packages/shared`, the root `package.json`, `THIRD-PARTY-NOTICES.md` (the notice that goes with every copy of the common-password list in `apps/api/src`) and `deploy/scripts`, `deploy/db/*.sql`, and runs as `node` from `/app`.
+  - The final stage starts from the same image. It installs `postgresql-client-16` from the PostgreSQL project's apt repository for bookworm, with its signing key, following postgresql.org's Debian page; the key is fetched over HTTPS only, and the tool that fetched it is removed again. It copies the root `node_modules`, `apps/api/node_modules` (where pnpm links the server's own dependencies), `packages/shared/node_modules` (the install makes it: the shared package has a dependency of its own), `apps/api/package.json`, `apps/api/src`, `packages/shared`, the root `package.json`, `THIRD-PARTY-NOTICES.md` (the notice that goes with every copy of the common-password list in `apps/api/src`) and `deploy/scripts`, `deploy/db/*.sql`, and runs as `node` from `/app`.
   - It keeps the workspace layout rather than using `pnpm deploy`, pnpm's documented pattern for a workspace image: `pnpm deploy` would place `packages/shared` under `node_modules`, and Node.js refuses to strip types from a file there (`cross-phase.md`, Research findings, Project structure).
   - Command: `node apps/api/src/server.ts`. No pnpm is needed at run time: `run.sh` starts the migration runner and the host commands' entry file with `node` directly.
 - The root `.dockerignore` keeps out:
@@ -145,7 +145,7 @@ The close writes them from the shipped files.
 
   It takes nothing back in with a `!` line.
 - `deploy/proxy.Dockerfile`, built from the root.
-  - A Node stage installs the workspace with the lockfile frozen and builds the web app by running Vite's build in `apps/web` with the image's own Node.js. The build does not go through `pnpm run`, which would act on `useNodeVersion` in `pnpm-workspace.yaml` (?).
+  - A Node stage installs the workspace with the lockfile frozen and builds the web app by running Vite's build in `apps/web` with the image's own Node.js. The build does not go through `pnpm run`, which would act on `useNodeVersion` in `pnpm-workspace.yaml` (?). The stage copies the manifests and the lockfile, installs, and only then copies `tsconfig.base.json` — Vite reads `apps/web/tsconfig.json`, which extends it — and the source of `apps/web` and `packages/shared`.
   - The `caddy:2` stage copies `apps/web/dist` to `/srv` and `deploy/proxy/Caddyfile` to `/etc/caddy/Caddyfile`. It runs `caddy validate` with `SITE_ADDRESS=example.com` set for that step only, so an invalid configuration fails the build.
 
 **Compose** (H2, H5, H7, H10).
@@ -181,7 +181,7 @@ The close writes them from the shipped files.
     - Depends on `db` being healthy, and on nothing else, so the migration does not run before it.
     - Environment `PGHOST`, `PGUSER`, `PGDATABASE` and `MIGRATION_DATABASE_PASSWORD_FILE`. Volume: the backup folder at `/backups`, read-only.
     - Its command is the backup's path alone. Its `/tmp` is the container's own writable layer, removed with the container (`--rm`): the dump's SQL lies there in plain text while the restore runs, on the same disk that holds the database's own files, so a `tmpfs` would hide nothing and would bind the size of a restore to the host's memory (`decisions.md`, entry [2026-12-15][d]).
-  - `cli` and `restore` set no `working_dir` and no `user`: the entrypoint `deploy/scripts/run.sh` and the paths it starts `node` on resolve from the image's `/app`, and both run as the image's `node`. No service is `read_only`. Neither is given `PGPORT` or `PGPASSWORD`: the port is the client's default, and the password comes from `run.sh`.
+  - `cli` and `restore` set no `working_dir` and no `user`: the entrypoint `deploy/scripts/run.sh` and the paths it starts `node` on resolve from the image's `/app`, and both run as the image's `node`. No service sets the service-level `read_only`; the read-only mounts stay. Neither is given `PGPORT` or `PGPASSWORD`: the port is the client's default, and the password comes from `run.sh`.
   - Every service logs through the `json-file` driver with `max-size: 10m` and `max-file: 3`, so logs cannot fill the host's disk.
 - Every interpolated value is written `${NAME:?}`, so a value missing from the environment file stops Compose. No service has `build.args`. A Compose secret is defined for each file under `${SECRETS_DIR:?}`.
 - `deploy/compose.local.yaml` changes only what differs from the host:
@@ -198,7 +198,7 @@ The close writes them from the shipped files.
   - `deploy/production.env.example`: every variable the production file requires, with placeholders under the reserved `.invalid` domain for addresses (`app.example.invalid`, `smtp.example.invalid`, `herstelcoach@example.invalid`), `SECRETS_DIR=/etc/herstelcoach/secrets`, `BACKUP_DIR_HOST=/var/backups/herstelcoach` and `DB_VOLUME=herstelcoach-db`.
   - Compose reads `deploy/.env`: the developer's copy of `local.env`, or the owner's filled-in copy of the example on the host. Both are git-ignored by the existing `.env` rule. Every Compose command, in the README and in the guide, is therefore run in `deploy/` and is the same on both machines.
 - Root scripts:
-  - `pnpm stack:init` runs `generate-secrets.sh --local deploy/secrets.local` and copies `local.env` to `deploy/.env` when that file is absent. It is the one command of H3.
+  - `pnpm stack:init` runs `generate-secrets.sh --local deploy/secrets.local`, makes `deploy/backups.local/` (mode `0700`) when it is absent, so that the folder is the developer's and not one the Docker daemon made as root, and copies `local.env` to `deploy/.env` when that file is absent. It is the one command of H3.
   - `pnpm stack:up` runs `docker compose up -d --build --wait` in `deploy/`. It is the one command of H2.
 
 **Secrets** (H3, H8). Six files:
@@ -214,7 +214,7 @@ The close writes them from the shipped files.
 
 - On the host the folder is `/etc/herstelcoach/secrets`, owned by root, mode `0700`, so no other user of the host can open it. The files are owned by root with mode `0444`: readable by the container users that need them, writable by none of them. Compose mounts each file read-only into the services that list it. Docker resolves the host path as root, so the folder's mode does not stop the mount (Research findings, inferred; see #fm-linux-file-rights).
 - `generate-secrets.sh [--local] <folder>`:
-  - Refuses a folder that already holds any of the files, so a database's passwords are never replaced under an existing volume.
+  - Refuses a folder that already holds any of the files, so a database's passwords are never replaced under an existing volume; refuses also a folder that holds anything else, and a path that is not a folder.
   - Creates the folder with mode `0700` — a folder that exists and is empty is taken, and set to `0700` — and writes each file with no trailing newline and mode `0444`: passwords as 64 hexadecimal characters and keys as 32 random bytes in base64, from `openssl rand`.
   - Asks for the mail password without echoing it. With `--local`, a random value is used instead, which the mail viewer accepts.
   - Locally the folder is `deploy/secrets.local/`, which `.gitignore` lists.
