@@ -5,14 +5,27 @@
 # so none is in a process's arguments; the heredoc is quoted, so the shell expands nothing in it.
 set -eu
 
+# psql would take a file it cannot read as an empty password, and this script never runs again on
+# the same volume.
 for secret in owner_db_password app_db_password; do
-  if [ ! -s "/run/secrets/$secret" ]; then
-    echo "10-roles-and-database.sh: /run/secrets/$secret is missing or empty" >&2
+  file="/run/secrets/$secret"
+  if [ ! -e "$file" ]; then
+    echo "10-roles-and-database.sh: $file is missing" >&2
+    exit 1
+  fi
+  if [ ! -r "$file" ]; then
+    echo "10-roles-and-database.sh: $file cannot be read" >&2
+    exit 1
+  fi
+  if [ -z "$(tr -d ' \t\r\n' < "$file")" ]; then
+    echo "10-roles-and-database.sh: $file holds only white space" >&2
     exit 1
   fi
 done
 
+# The first statement keeps a failing statement, and the password in it, out of the server's log.
 psql -v ON_ERROR_STOP=1 --no-psqlrc --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" <<'SQL'
+set log_min_error_statement = panic;
 \set owner_password `cat /run/secrets/owner_db_password`
 \set app_password `cat /run/secrets/app_db_password`
 create role herstelcoach_owner login nosuperuser nocreaterole nocreatedb noreplication nobypassrls password :'owner_password';

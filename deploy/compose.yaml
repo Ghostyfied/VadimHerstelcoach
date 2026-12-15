@@ -2,9 +2,13 @@
 # copy of production.env.example). Every secret is a file in SECRETS_DIR, given only to the
 # services that use it. HOSTING.md has the steps.
 
-x-server-image: &server-build
-  context: ..
-  dockerfile: deploy/server.Dockerfile
+name: herstelcoach
+
+x-server-image: &server-image
+  image: herstelcoach-server
+  build:
+    context: ..
+    dockerfile: deploy/server.Dockerfile
 
 x-logging: &logging
   driver: json-file
@@ -15,6 +19,8 @@ x-logging: &logging
 services:
   db:
     image: postgres:16
+    # Errors logged without their detail lines, which can quote a row's values.
+    command: ["postgres", "-c", "log_error_verbosity=terse"]
     environment:
       POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
     secrets:
@@ -30,16 +36,19 @@ services:
       test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
       interval: 5s
       timeout: 5s
-      retries: 10
+      retries: 5
+      start_period: 60s
     restart: unless-stopped
     logging: *logging
 
   # The migration on every start, and the host commands and the backup by docker compose run.
   cli:
-    build: *server-build
+    <<: *server-image
     entrypoint: ["deploy/scripts/run.sh"]
     command: ["migrate"]
     restart: "no"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       db:
         condition: service_healthy
@@ -69,7 +78,7 @@ services:
     logging: *logging
 
   server:
-    build: *server-build
+    <<: *server-image
     depends_on:
       cli:
         condition: service_completed_successfully
@@ -108,9 +117,12 @@ services:
       start_period: 30s
     stop_grace_period: 30s
     restart: unless-stopped
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     logging: *logging
 
   proxy:
+    image: herstelcoach-proxy
     build:
       context: ..
       dockerfile: deploy/proxy.Dockerfile
@@ -138,10 +150,12 @@ services:
 
   # Started only by docker compose run, with the backup's path: restore /backups/<file>.
   restore:
-    build: *server-build
+    <<: *server-image
     profiles: [restore]
     entrypoint: ["deploy/scripts/run.sh", "restore"]
     restart: "no"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       db:
         condition: service_healthy
