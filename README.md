@@ -723,3 +723,11 @@ docker compose down -v && rm -rf -- secrets.local
 
 Then go back to the repository's root folder, and run `pnpm stack:init` and
 `pnpm stack:up` again.
+
+**One stack on a computer.** The stack's name, its database volume and its two
+ports are the same in every copy of this repository, a git worktree included,
+so a second copy does not get a stack of its own: its `docker compose` commands
+act on the stack the first one started. Use the stack from one copy at a time.
+Before you start it from another copy, reset it in the copy that started it;
+otherwise the other copy's `pnpm stack:init` makes secrets that the database
+already there does not know.

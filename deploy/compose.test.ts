@@ -2503,15 +2503,21 @@ describe('generate-secrets.sh', () => {
 
   it.each(
     [
-      { failure: 'fails on its third call', third: 'exit 1' },
-      { failure: 'prints nothing on its third call', third: 'exit 0' },
-    ].flatMap((openssl) => [
-      { ...openssl, given: 'no folder', exists: false },
-      { ...openssl, given: 'an existing empty folder of mode 0755', exists: true },
-    ]),
+      { failure: 'fails', does: 'exit 1' },
+      { failure: 'prints nothing', does: 'exit 0' },
+    ]
+      // The third of the six values, and the last: no value is made after the folder.
+      .flatMap((openssl) => [
+        { ...openssl, at: 3 },
+        { ...openssl, at: 6 },
+      ])
+      .flatMap((openssl) => [
+        { ...openssl, given: 'no folder', exists: false },
+        { ...openssl, given: 'an existing empty folder of mode 0755', exists: true },
+      ]),
   )(
-    'given $given and an openssl that $failure, fails, prints no value, and leaves no file and no folder it made',
-    async ({ third, exists }) => {
+    'given $given and an openssl that $failure on call $at of six, fails, prints no value, and leaves no file and no folder it made',
+    async ({ does, at, exists }) => {
       if (exists) {
         await mkdir(secrets);
         await chmod(secrets, 0o755);
@@ -2523,7 +2529,7 @@ describe('generate-secrets.sh', () => {
         `#!/bin/sh
 count=$(( $(cat '${calls}' 2>/dev/null || echo 0) + 1 ))
 echo "$count" > '${calls}'
-if [ "$count" -eq 3 ]; then ${third}; fi
+if [ "$count" -eq ${at} ]; then ${does}; fi
 value=$(PATH=\${PATH#*:}; openssl "$@") || exit
 printf '%s\\n' "$value" >> '${join(record, 'values')}'
 printf '%s\\n' "$value"
@@ -2537,7 +2543,7 @@ printf '%s\\n' "$value"
       expect(result.code).toBe(1);
       expect(result.stderr).toContain('openssl');
       expect(result.stdout).toBe('');
-      expect(values).toHaveLength(2);
+      expect(values).toHaveLength(at - 1);
       for (const value of values) {
         expect(result.stderr).not.toContain(value);
       }
