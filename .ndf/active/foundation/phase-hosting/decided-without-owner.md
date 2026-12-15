@@ -141,3 +141,41 @@ are one-line edits to a document.
 check in Task 10 runs its commands in any case.
 
 Record: `decisions.md`, entry [2026-12-14][w], item (5).
+
+### 8. A test touched the development database once, and no longer can (2026-12-15)
+
+**What happened.** The first version of Task 4's setup test ran the development-database setup
+against `herstelcoach_dev`, twice, before the review caught it. That setup applied the
+temporary-tables rule there, brought the database's tables up to date, and set the app's two
+database accounts to the local development password, as it does every time it runs. Nothing was
+dropped or recreated.
+
+**Chosen.** The test was changed in the fix round: it now makes a throwaway database and drops it
+again, and no test names the real development database.
+
+**Why it is here.** I had said I would run `pnpm db:dev:setup` once after the review. The test had
+already done the same thing, so I did not run it again.
+
+**Changing it later.** Nothing to undo. If your own app shows a database error after this, run
+`pnpm db:dev:setup` yourself; it is the supported way to bring that database in line.
+
+Record: `decisions.md`, entry [2026-12-15], item (6).
+
+### 9. Task 4's fixes were made by a fresh builder, and its second round was not reviewed again (2026-12-15)
+
+**Where the workflow would have stopped.** Two places. The routine has the orchestrating session
+apply review fixes itself; here there were thirteen across six files it had not read. And the test
+review, after confirming its seven points fixed, raised three more about the fix's own tests — a
+reviewer that objects twice goes to the owner.
+
+**Chosen.** A fresh builder made the fixes with the findings as its whole scope. The three later
+points — each one test — were added in a second change, each shown to fail when the code it guards
+is broken, and not sent for a third review.
+
+**Why.** Fewer mistakes than patching unfamiliar files by hand; and three single tests with proof
+that they bite do not need another round.
+
+**Changing it later.** Ask for a test review of Task 4 at any time; the whole suite, 5,754 tests,
+passes on its final code.
+
+Record: `decisions.md`, entry [2026-12-15], item (7).

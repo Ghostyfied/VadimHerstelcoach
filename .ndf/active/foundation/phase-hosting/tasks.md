@@ -145,9 +145,10 @@ Built in the session on the owner's computer, which runs Docker Desktop (`decisi
 
 ## Task 4: The backup command, and the `deploy` test project
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
 **Class:** C3 +security
 **Reviewers (declared):** tqg, pg, sc, sr
+**Cost:** class=C3+security · reviewers=tqg,pg,sc,sr · promotions=0 · waivers=0 · dispatches=10 · runtime=46m
 **Files affected:**
 - `deploy/scripts/backup.sh`, `deploy/backup-restore.test.ts`, `deploy/tsconfig.json`, `deploy/package.json` (new)
 - `vitest.config.ts`, `tsconfig.json`, `pnpm-workspace.yaml`, `pnpm-lock.yaml`, `README.md` (modified)
