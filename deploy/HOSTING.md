@@ -958,6 +958,11 @@ file from anywhere else is not to be trusted.
   invitations again with "Send the invitation again" in the app, or, for the
   owner's own invitation, with `owner-recovery` (section 10). Someone who had
   asked for a password reset or a setup link asks again.
+- A recovery code that was used after the backup was made counts as unused
+  again. If a code was used because a phone was lost or stolen, reset that
+  person's second step after the restore: for a practitioner on the
+  practitioners page in the app, for the owner with `owner-recovery`
+  (section 10). They then set up again and get new codes.
 
 **On a new host**, first follow sections 1 to 3 and section 6, with all of
 section 2: the code, the secrets, the backup folder and `.env`. Then, before

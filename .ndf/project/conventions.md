@@ -97,6 +97,8 @@ Patterns that follow from the product decisions and recur across features:
 
 - **Propose, then confirm.** Where the app can infer something (a reached sub-goal, the next phase), it creates a proposal that a practitioner confirms or dismisses. It never applies the change itself.
 - **Open items and "handled".** New things about a client (a training, a message, a video, a note, a "more pain" report) are open items for the whole treatment team until one member marks the client as handled. Features that add a new kind of item join this mechanism and do not invent their own unread state.
+- **A secret is a file.** In the containers a secret reaches the app as a file in the secrets folder, named to it by a setting that ends in `_FILE`; no secret is a value in the Compose file or the environment file. A feature that needs a new secret adds it to `deploy/scripts/generate-secrets.sh`, to the secrets of `deploy/compose.yaml` — for the services that use it and no other — and to the hosting guide; the Compose test in `deploy/compose.test.ts` holds which service gets which.
+  Decided: feature-foundation [2026-12-15][g] Task 7 of hosting: the Compose file, the example environment and the init script as built, and how its review rounds went
 - **Archive, do not delete.** Clients, practitioners and library exercises are archived or deactivated; archived things stay readable where they were used.
 - **Snapshot what was prescribed.** A logged training keeps the prescription it was done against, so later schema edits do not rewrite history.
 - **Author and time on everything written.** Anything a person writes about a client carries who wrote it and when; notes, reports and video feedback also carry when they were last edited (Key rule 3).

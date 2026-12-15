@@ -554,15 +554,22 @@ value.
 Each key is 32 bytes written in base64; the two keys must differ, and neither
 may be all zeros. Instead of a key itself, `SECOND_STEP_KEY_FILE` or
 `ADDRESS_HASH_KEY_FILE` can name a file that holds it; give the key or its file,
-not both.
+not both. A password can come from a file in the same way, which is how the
+containers get theirs: `DATABASE_PASSWORD_FILE` for the password of
+`DATABASE_URL`, which then carries none; `SMTP_PASSWORD_FILE` in place of
+`SMTP_PASSWORD`; and, for `pnpm db:migrate` and the host commands,
+`MIGRATION_DATABASE_PASSWORD_FILE` for the password of
+`MIGRATION_DATABASE_URL`.
 
 `MIGRATION_DATABASE_URL` is not a setting of the server: it is the owner role's
 address, for `pnpm db:migrate` and the host commands only, and the server
 refuses to start when it is set.
 
 With `APP_ENV=production`, the server and the host commands refuse the keys of
-`.env.example`, the local database password, the `file` mail transport and a
-`PUBLIC_BASE_URL` that does not begin with `https://`; an SMTP connection that
+`.env.example`, the local database password, the `file` mail transport, a
+`PUBLIC_BASE_URL` that does not begin with `https://`, and an example address
+under `.invalid` left in `PUBLIC_BASE_URL`, `SMTP_HOST` or `MAIL_FROM`; an SMTP
+connection that
 does not start encrypted must then switch to encryption. Make each key of your
 own with:
 
@@ -698,7 +705,9 @@ pnpm stack:up
 
 It builds the images and starts the containers. The migration runs first and
 ends by itself; the command returns once the database, the server, the proxy
-and the mail viewer report healthy. Then open:
+and the mail viewer report healthy. Then open, in a Chromium-based browser
+(Chrome, Edge), the only kind in which signing in over plain
+`http://localhost` has been tried:
 
 - the app on <http://localhost:8480>;
 - the mail viewer on <http://localhost:8425>, where every email the stack sends

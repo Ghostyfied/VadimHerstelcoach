@@ -356,3 +356,32 @@ firewall. The guide says at which step you see each.
 in `deploy/proxy/Caddyfile`, through `/planning`.
 
 Record: `decisions.md`, entry [2026-12-15][l].
+
+### 16. At the phase's close: recovery codes after a restore, and how the phase is merged (2026-12-15)
+
+**Where the workflow would have stopped.** Two places. An open question from the start of this
+phase was yours to answer: a recovery code that someone used after a backup was made works again
+once that backup is restored. And at every phase's close you are asked how to merge it.
+
+**Chosen.**
+- **Recovery codes are left as the backup has them.** The restore does not cancel them. The
+  guide's restore section now says: if a code was used because a phone was lost or stolen, reset
+  that person's second step after the restore, and they get new codes.
+- **The phase is merged as one commit** on the integration branch, with its tag, as the three
+  phases before it. Nothing is pushed: that stays yours.
+
+**Why.** The app has no button for "give me new recovery codes"; the only way to new codes is
+setting the second step up again. Cancelling every code at a restore would leave each
+practitioner without any until you reset them one by one, on a day that has already cost the
+practice its recent work. A code that comes back is one its owner already used, and it still
+needs the password.
+
+**Changing it later.** To cancel all codes at a restore instead: one statement in
+`deploy/db/end-sessions-and-links.sql` and a test, through `/planning`.
+
+**Still open, and yours.** Old sign-in sessions and emailed links are never cleaned out of the
+database. Cleaning them on a schedule needs your decision and a change to the project's own
+rules about what a scheduled job may delete; it is noted in `.ndf/project/project.md` for the
+first feature that adds a scheduled job.
+
+Record: `decisions.md`, entry [2026-12-15][m].
