@@ -1608,14 +1608,12 @@ describe('10-roles-and-database.sh', () => {
     expect(() => expectPsql(changed, options)).toThrow();
   });
 
-  it('reads no password in the shell: outside the heredoc no cat, and no command substitution but the guard’s white-space test', async () => {
+  it('reads no password in the shell: outside the heredoc no cat and no command substitution', async () => {
     const script = await text(initScript);
     const inside = new Set(heredocs(script).flatMap(({ lines }) => lines));
     const shell = script.split('\n').filter((line) => !inside.has(line) && !line.startsWith('#'));
 
-    expect(shell.filter((line) => /`|\$\(|\bcat\b/.test(line))).toEqual([
-      `  if [ -z "$(tr -d ' \\t\\r\\n' < "$file")" ]; then`,
-    ]);
+    expect(shell.filter((line) => /`|\$\(|\bcat\b/.test(line))).toEqual([]);
   });
 
   // Held by its text: the guard's paths are fixed under /run/secrets, which a test cannot provide
@@ -1633,7 +1631,7 @@ describe('10-roles-and-database.sh', () => {
       '    echo "10-roles-and-database.sh: $file cannot be read" >&2',
       '    exit 1',
       '  fi',
-      `  if [ -z "$(tr -d ' \\t\\r\\n' < "$file")" ]; then`,
+      `  if ! tr -d ' \\t\\r\\n' < "$file" | grep -q .; then`,
       '    echo "10-roles-and-database.sh: $file holds only white space" >&2',
       '    exit 1',
       '  fi',

@@ -17,7 +17,7 @@ for secret in owner_db_password app_db_password; do
     echo "10-roles-and-database.sh: $file cannot be read" >&2
     exit 1
   fi
-  if [ -z "$(tr -d ' \t\r\n' < "$file")" ]; then
+  if ! tr -d ' \t\r\n' < "$file" | grep -q .; then
     echo "10-roles-and-database.sh: $file holds only white space" >&2
     exit 1
   fi
