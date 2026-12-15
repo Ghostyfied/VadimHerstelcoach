@@ -5,10 +5,11 @@
 FROM node:24.23.0-slim AS build
 RUN npm install --global pnpm@10.33.0
 WORKDIR /app
-COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json ./
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY apps/web/package.json apps/web/
 COPY packages/shared/package.json packages/shared/
 RUN pnpm install --frozen-lockfile --filter @herstelcoach/web...
+COPY tsconfig.base.json ./
 COPY apps/web apps/web
 COPY packages/shared packages/shared
 # Vite's build with this image's Node.js: pnpm run would act on useNodeVersion.

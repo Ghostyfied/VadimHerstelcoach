@@ -14,3 +14,7 @@ e2e
 .claude
 docs
 **/*.tsbuildinfo
+**/.env.*
+**/*.pem
+**/*.key
+**/*.dump

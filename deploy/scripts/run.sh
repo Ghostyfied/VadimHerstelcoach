@@ -31,13 +31,15 @@ owner_role_environment() {
   export PGPASSWORD
 }
 
-requested=${1:-}
-[ "$#" -eq 0 ] || shift
+[ "$#" -gt 0 ] || usage
+requested=$1
+shift
 
 case $requested in
   migrate) exec node apps/api/src/cli/migrate.ts "$@" ;;
   setup | owner-recovery) exec node apps/api/src/cli/host-commands.ts "$requested" "$@" ;;
   backup)
+    [ "$#" -eq 0 ] || usage
     owner_role_environment
     exec "$(dirname -- "$0")/backup.sh"
     ;;

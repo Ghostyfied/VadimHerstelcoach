@@ -15,7 +15,7 @@ FROM node:24.23.0-slim
 RUN apt-get update \
   && apt-get install --yes --no-install-recommends ca-certificates curl \
   && install -d /usr/share/postgresql-common/pgdg \
-  && curl --fail --silent --show-error --location \
+  && curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 \
     --output /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc \
     https://www.postgresql.org/media/keys/ACCC4CF8.asc \
   && echo 'deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt bookworm-pgdg main' \
