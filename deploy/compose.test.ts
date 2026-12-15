@@ -12,13 +12,17 @@ import {
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { fileURLToPath } from 'node:url';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 const repositoryRoot = join(import.meta.dirname, '..');
 const serverDockerfile = join(import.meta.dirname, 'server.Dockerfile');
 const proxyDockerfile = join(import.meta.dirname, 'proxy.Dockerfile');
 const caddyfile = join(import.meta.dirname, 'proxy', 'Caddyfile');
 const runScript = join(import.meta.dirname, 'scripts', 'run.sh');
+const composeFile = join(import.meta.dirname, 'compose.yaml');
+const productionExample = join(import.meta.dirname, 'production.env.example');
+const initScript = join(import.meta.dirname, 'db', 'init', '10-roles-and-database.sh');
 
 type Run = { code: number; stdout: string; stderr: string };
 type Recorded = { startedBy: string; arguments: string[]; environment: Map<string, string> };
@@ -679,5 +683,1092 @@ env -0 > '${join(record, 'environment')}'
         })
         .sort(),
     ).toEqual(names.map((name) => `${name} 100755`).sort());
+  });
+});
+
+// The production Compose file, as Compose itself resolves it. The shapes below were read from the
+// installed Compose's own output (`docker compose config --format json`, v5.4.0) — no source; our
+// own run: environment is always a map of strings, secrets `{ source, target }`, a volume
+// `{ type, source, target, read_only }`, a port `{ target, published }` with `published` a string,
+// `depends_on` `{ condition }`, and a key the file does not set is absent or null.
+
+type Mount = { type: string; source?: string; target: string; read_only?: boolean };
+type Service = {
+  image?: string;
+  build?: { context: string; dockerfile: string; args?: Record<string, string> };
+  entrypoint?: string[] | null;
+  command?: string[] | null;
+  profiles?: string[];
+  depends_on?: Record<string, { condition: string }>;
+  environment?: Record<string, string | null>;
+  secrets?: { source: string; target: string }[];
+  volumes?: Mount[];
+  ports?: { target: number; published?: string; host_ip?: string }[];
+  healthcheck?: { test: string[] };
+  restart?: string;
+  stop_grace_period?: string;
+  working_dir?: string;
+  user?: string;
+  read_only?: boolean;
+  cap_drop?: string[];
+  cap_add?: string[];
+  security_opt?: string[];
+  logging?: { driver: string; options?: Record<string, string> };
+};
+type Configuration = {
+  services: Record<string, Service>;
+  secrets?: Record<string, { file: string }>;
+  volumes?: Record<string, { name?: string } | null>;
+};
+
+/**
+ * The configuration Compose resolves from `file` and the environment file `envFile`, every profile
+ * included. Only PATH is handed on: a variable of the caller's shell would take the place of the
+ * environment file's value.
+ */
+function composeConfig(
+  file: string,
+  envFile: string,
+  path = process.env.PATH ?? '',
+): Promise<Configuration> {
+  const args = ['compose', '--env-file', envFile, '-f', file, '--profile', '*', 'config'];
+  return new Promise((resolve, reject) => {
+    execFile(
+      'docker',
+      [...args, '--format', 'json'],
+      { env: { PATH: path }, maxBuffer: 16 * 1024 * 1024 },
+      (error, stdout, stderr) => {
+        if (error?.code === 'ENOENT') {
+          reject(
+            new Error(
+              'The Docker client (docker) is not on PATH. The Compose configuration test needs it; it needs no Docker daemon.',
+            ),
+          );
+        } else if (error !== null) {
+          reject(new Error(`Compose refused the configuration: ${stderr.trim()}`));
+        } else {
+          resolve(JSON.parse(stdout) as Configuration);
+        }
+      },
+    );
+  });
+}
+
+/** The `NAME=value` lines of an environment file, comments and blank lines left out. */
+function settingsOf(source: string): Map<string, string> {
+  return new Map(
+    source
+      .split('\n')
+      .filter((line) => line !== '' && !line.startsWith('#'))
+      .map((line) => {
+        const at = line.indexOf('=');
+        return [line.slice(0, at), line.slice(at + 1)] as const;
+      }),
+  );
+}
+
+/** Each `$` of a Compose file that is not `$$` and not the form `${NAME:?}`. */
+function interpolationsNotRequired(source: string): string[] {
+  return [...source.replaceAll('$$', '').matchAll(/\$(\{[^}]*\}|[A-Za-z_][A-Za-z0-9_]*)?/g)]
+    .map((match) => match[0])
+    .filter((found) => !/^\$\{[A-Z][A-Z0-9_]*:\?\}$/.test(found));
+}
+
+/** The names a Compose file interpolates. */
+function interpolatedNames(source: string): string[] {
+  return [
+    ...new Set([...source.matchAll(/\$\{([A-Z][A-Z0-9_]*):\?\}/g)].map((match) => match[1] ?? '')),
+  ].sort();
+}
+
+/** `source` with its one `from` replaced by `to`. */
+function replaceOnce(source: string, from: string, to: string): string {
+  const parts = source.split(from);
+  if (parts.length !== 2) {
+    throw new Error(`expected ${JSON.stringify(from)} once, found it ${parts.length - 1} times`);
+  }
+  return parts.join(to);
+}
+
+/** A change of `compose.yaml`: its one `from` in the block of the service `name` replaced by `to`. */
+function inService(name: string, from: string, to: string): (yaml: string) => string {
+  return (yaml) => {
+    const lines = yaml.split('\n');
+    const start = lines.indexOf(`  ${name}:`);
+    if (start === -1) {
+      throw new Error(`no service ${name}`);
+    }
+    const after = lines.findIndex(
+      (line, at) => at > start && line !== '' && !line.startsWith('    '),
+    );
+    const end = after === -1 ? lines.length : after;
+    const block = lines.slice(start, end).join('\n');
+    return [...lines.slice(0, start), replaceOnce(block, from, to), ...lines.slice(end)].join('\n');
+  };
+}
+
+/** A change of `compose.yaml` anywhere in the file. */
+function inFile(from: string, to: string): (yaml: string) => string {
+  return (yaml) => replaceOnce(yaml, from, to);
+}
+
+const serviceNames = ['cli', 'db', 'proxy', 'restore', 'server'];
+const ownerRole = 'herstelcoach_owner';
+const appRole = 'herstelcoach_app';
+const database = 'herstelcoach';
+const serverHealthCheck =
+  "fetch('http://127.0.0.1:3000/api/health').then((response) => process.exit(response.status === 200 ? 0 : 1), () => process.exit(1))";
+
+/** The secrets of each service, as `design.md` (Secrets) gives them. */
+const secretsOf: Record<string, string[]> = {
+  cli: ['address_hash_key', 'owner_db_password', 'smtp_password'],
+  db: ['app_db_password', 'owner_db_password', 'postgres_password'],
+  proxy: [],
+  restore: ['owner_db_password'],
+  server: ['address_hash_key', 'app_db_password', 'second_step_key', 'smtp_password'],
+};
+
+type Context = { root: string; example: Map<string, string> };
+
+function service(configuration: Configuration, name: string): Service {
+  expect(configuration.services[name], `the service ${name}`).toBeDefined();
+  return configuration.services[name] ?? {};
+}
+
+function environment(configuration: Configuration, name: string): Record<string, string | null> {
+  return service(configuration, name).environment ?? {};
+}
+
+function each<T>(configuration: Configuration, read: (service: Service) => T): Record<string, T> {
+  return Object.fromEntries(
+    Object.entries(configuration.services).map(([name, found]) => [name, read(found)]),
+  );
+}
+
+/** The mounts of a service at `target`, as `{ type, source, read_only }`. */
+function mountsAt(configuration: Configuration, name: string, target: string) {
+  return (service(configuration, name).volumes ?? [])
+    .filter((mount) => mount.target === target)
+    .map(({ type, source, read_only }) => ({ type, source, read_only: read_only === true }));
+}
+
+/** The settings each service is given, with `value` standing for the environment file's. */
+function expectEnvironments(configuration: Configuration, value: (name: string) => string): void {
+  const mail = {
+    MAIL_TRANSPORT: 'smtp',
+    SMTP_HOST: value('SMTP_HOST'),
+    SMTP_PORT: value('SMTP_PORT'),
+    SMTP_SECURE: value('SMTP_SECURE'),
+    SMTP_USER: value('SMTP_USER'),
+    MAIL_FROM: value('MAIL_FROM'),
+    SMTP_PASSWORD_FILE: '/run/secrets/smtp_password',
+  };
+  expect(each(configuration, (found) => found.environment)).toEqual({
+    db: { POSTGRES_PASSWORD_FILE: '/run/secrets/postgres_password' },
+    cli: {
+      APP_ENV: 'production',
+      MIGRATION_DATABASE_URL: `postgres://${ownerRole}@db:5432/${database}`,
+      MIGRATION_DATABASE_PASSWORD_FILE: '/run/secrets/owner_db_password',
+      PUBLIC_BASE_URL: value('PUBLIC_BASE_URL'),
+      ADDRESS_HASH_KEY_FILE: '/run/secrets/address_hash_key',
+      ...mail,
+      PGHOST: 'db',
+      PGUSER: ownerRole,
+      PGDATABASE: database,
+      BACKUP_DIR: '/backups',
+    },
+    server: {
+      APP_ENV: 'production',
+      HOST: '0.0.0.0',
+      PORT: '3000',
+      DATABASE_URL: `postgres://${appRole}@db:5432/${database}`,
+      DATABASE_PASSWORD_FILE: '/run/secrets/app_db_password',
+      PUBLIC_BASE_URL: value('PUBLIC_BASE_URL'),
+      SECOND_STEP_KEY_FILE: '/run/secrets/second_step_key',
+      SECOND_STEP_KEY_ID: value('SECOND_STEP_KEY_ID'),
+      ADDRESS_HASH_KEY_FILE: '/run/secrets/address_hash_key',
+      ...mail,
+    },
+    proxy: { SITE_ADDRESS: value('SITE_ADDRESS') },
+    restore: {
+      PGHOST: 'db',
+      PGUSER: ownerRole,
+      PGDATABASE: database,
+      MIGRATION_DATABASE_PASSWORD_FILE: '/run/secrets/owner_db_password',
+    },
+  });
+  expect(configuration.volumes?.['db-data']?.name).toBe(value('DB_VOLUME'));
+  for (const name of ['cli', 'restore']) {
+    expect(mountsAt(configuration, name, '/backups').map(({ source }) => source)).toEqual([
+      value('BACKUP_DIR_HOST'),
+    ]);
+  }
+  expect(
+    Object.fromEntries(
+      Object.entries(configuration.secrets ?? {}).map(([name, { file }]) => [name, file]),
+    ),
+  ).toEqual(
+    Object.fromEntries(
+      [...new Set(Object.values(secretsOf).flat())].map((name) => [
+        name,
+        `${value('SECRETS_DIR')}/${name}`,
+      ]),
+    ),
+  );
+}
+
+type Rule = {
+  rule: string;
+  holds: (configuration: Configuration, context: Context) => void;
+  breaks: { change: string; apply: (yaml: string) => string }[];
+};
+
+/**
+ * The rules the production configuration keeps. Each is shown to fail on a copy of `compose.yaml`
+ * changed in a temporary folder to break exactly that rule.
+ */
+const rules: Rule[] = [
+  {
+    rule: 'runs the five services: db on postgres:16, cli, server and restore on the server image, proxy on its own',
+    holds: (configuration, { root }) => {
+      const serverImage = { context: root, dockerfile: 'deploy/server.Dockerfile' };
+      expect(Object.keys(configuration.services).sort()).toEqual(serviceNames);
+      expect(service(configuration, 'db').image).toBe('postgres:16');
+      expect(each(configuration, (found) => found.build)).toEqual({
+        db: undefined,
+        cli: serverImage,
+        server: serverImage,
+        restore: serverImage,
+        proxy: { context: root, dockerfile: 'deploy/proxy.Dockerfile' },
+      });
+    },
+    breaks: [
+      {
+        change: 'builds cli from the proxy Dockerfile',
+        apply: inService(
+          'cli',
+          '    build: *server-build\n',
+          '    build:\n      context: ..\n      dockerfile: deploy/proxy.Dockerfile\n',
+        ),
+      },
+    ],
+  },
+  {
+    rule: 'starts cli with run.sh migrate, the restore with run.sh restore and no command, and the server with the image’s own',
+    holds: (configuration) => {
+      expect(
+        each(configuration, ({ entrypoint, command }) => ({
+          entrypoint: entrypoint ?? null,
+          command: command ?? null,
+        })),
+      ).toEqual({
+        db: { entrypoint: null, command: null },
+        cli: { entrypoint: ['deploy/scripts/run.sh'], command: ['migrate'] },
+        server: { entrypoint: null, command: null },
+        proxy: { entrypoint: null, command: null },
+        restore: { entrypoint: ['deploy/scripts/run.sh', 'restore'], command: null },
+      });
+    },
+    breaks: [
+      {
+        change: 'gives the restore a command',
+        apply: inService(
+          'restore',
+          '    restart: "no"\n',
+          '    restart: "no"\n    command: ["/backups/herstelcoach-20261215T030000Z.dump"]\n',
+        ),
+      },
+    ],
+  },
+  {
+    rule: 'has the restore service, with the profile restore',
+    holds: (configuration) => {
+      expect(service(configuration, 'restore').profiles).toEqual(['restore']);
+    },
+    breaks: [
+      {
+        change: 'leaves out its profile',
+        apply: inService('restore', '    profiles: [restore]\n', ''),
+      },
+    ],
+  },
+  {
+    rule: 'gives the server neither owner_db_password nor postgres_password, nor a MIGRATION_ setting',
+    holds: (configuration) => {
+      const server = service(configuration, 'server');
+      expect(
+        (server.secrets ?? [])
+          .map(({ source }) => source)
+          .filter((source) => ['owner_db_password', 'postgres_password'].includes(source)),
+      ).toEqual([]);
+      expect(
+        Object.keys(server.environment ?? {}).filter((name) => name.startsWith('MIGRATION_')),
+      ).toEqual([]);
+    },
+    breaks: [
+      {
+        change: 'gives the server owner_db_password',
+        apply: inService('server', '    secrets:\n', '    secrets:\n      - owner_db_password\n'),
+      },
+      {
+        change: 'gives the server postgres_password',
+        apply: inService('server', '    secrets:\n', '    secrets:\n      - postgres_password\n'),
+      },
+      {
+        change: 'gives the server MIGRATION_DATABASE_URL',
+        apply: inService(
+          'server',
+          '    environment:\n',
+          `    environment:\n      MIGRATION_DATABASE_URL: postgres://${ownerRole}@db:5432/${database}\n`,
+        ),
+      },
+    ],
+  },
+  {
+    rule: 'gives each secret to exactly the services that use it, from a file in SECRETS_DIR',
+    holds: (configuration, { example }) => {
+      expect(
+        each(configuration, (found) =>
+          (found.secrets ?? []).map(({ source, target }) => `${source} ${target}`).sort(),
+        ),
+      ).toEqual(
+        Object.fromEntries(
+          Object.entries(secretsOf).map(([name, secrets]) => [
+            name,
+            secrets.map((secret) => `${secret} /run/secrets/${secret}`),
+          ]),
+        ),
+      );
+      expect(
+        Object.entries(configuration.secrets ?? {})
+          .map(([name, { file }]) => `${name} ${file}`)
+          .sort(),
+      ).toEqual(
+        [...new Set(Object.values(secretsOf).flat())]
+          .map((name) => `${name} ${example.get('SECRETS_DIR')}/${name}`)
+          .sort(),
+      );
+    },
+    breaks: [
+      {
+        change: 'gives the proxy smtp_password',
+        apply: inService(
+          'proxy',
+          '    restart: unless-stopped\n',
+          '    restart: unless-stopped\n    secrets:\n      - smtp_password\n',
+        ),
+      },
+      {
+        change: 'reads smtp_password from a file outside SECRETS_DIR',
+        apply: inFile(`\${SECRETS_DIR:?}/smtp_password`, '/etc/elsewhere/smtp_password'),
+      },
+    ],
+  },
+  {
+    rule: 'gives no service build arguments',
+    holds: (configuration) => {
+      expect(each(configuration, (found) => found.build?.args)).toEqual(
+        Object.fromEntries(serviceNames.map((name) => [name, undefined])),
+      );
+    },
+    breaks: [
+      {
+        change: 'gives the server image a build argument',
+        apply: inFile(
+          '  dockerfile: deploy/server.Dockerfile\n',
+          '  dockerfile: deploy/server.Dockerfile\n  args:\n    NODE_ENV: production\n',
+        ),
+      },
+      {
+        change: 'gives the proxy a build argument',
+        apply: inService(
+          'proxy',
+          '      dockerfile: deploy/proxy.Dockerfile\n',
+          '      dockerfile: deploy/proxy.Dockerfile\n      args:\n        NODE_ENV: production\n',
+        ),
+      },
+    ],
+  },
+  {
+    rule: 'names no setting ending in PASSWORD or _KEY, and gives no address carrying a password',
+    holds: (configuration) => {
+      const settings = Object.values(configuration.services).flatMap((found) =>
+        Object.entries(found.environment ?? {}),
+      );
+      expect(
+        settings.map(([name]) => name).filter((name) => /(PASSWORD|_KEY)$/.test(name)),
+      ).toEqual([]);
+      expect(
+        settings
+          .map(([, value]) => value ?? '')
+          .filter((value) => (URL.parse(value)?.password ?? '') !== ''),
+      ).toEqual([]);
+    },
+    breaks: [
+      {
+        change: 'gives the server SMTP_PASSWORD',
+        apply: inService(
+          'server',
+          '    environment:\n',
+          '    environment:\n      SMTP_PASSWORD: not-a-real-one\n',
+        ),
+      },
+      {
+        change: 'gives cli ADDRESS_HASH_KEY',
+        apply: inService(
+          'cli',
+          '    environment:\n',
+          '    environment:\n      ADDRESS_HASH_KEY: not-a-real-one\n',
+        ),
+      },
+      {
+        change: 'writes a password into the server’s DATABASE_URL',
+        apply: inService('server', `${appRole}@db`, `${appRole}:not-a-real-one@db`),
+      },
+    ],
+  },
+  {
+    rule: 'gives no service NAPI_RS_NATIVE_LIBRARY_PATH',
+    holds: (configuration) => {
+      expect(
+        Object.entries(configuration.services)
+          .filter(([, found]) => 'NAPI_RS_NATIVE_LIBRARY_PATH' in (found.environment ?? {}))
+          .map(([name]) => name),
+      ).toEqual([]);
+    },
+    breaks: [
+      {
+        change: 'gives the server NAPI_RS_NATIVE_LIBRARY_PATH',
+        apply: inService(
+          'server',
+          '    environment:\n',
+          '    environment:\n      NAPI_RS_NATIVE_LIBRARY_PATH: /tmp/argon2.node\n',
+        ),
+      },
+    ],
+  },
+  {
+    rule: 'logs every service through json-file, 10m a file, 3 files',
+    holds: (configuration) => {
+      expect(each(configuration, (found) => found.logging)).toEqual(
+        Object.fromEntries(
+          serviceNames.map((name) => [
+            name,
+            { driver: 'json-file', options: { 'max-size': '10m', 'max-file': '3' } },
+          ]),
+        ),
+      );
+    },
+    breaks: [
+      {
+        change: 'leaves the proxy’s logging out',
+        apply: inService('proxy', '    logging: *logging\n', ''),
+      },
+      { change: 'logs 100m a file', apply: inFile('    max-size: 10m\n', '    max-size: 100m\n') },
+      { change: 'keeps 5 files', apply: inFile('    max-file: "3"\n', '    max-file: "5"\n') },
+      {
+        change: 'logs through the local driver',
+        apply: inFile('  driver: json-file\n', '  driver: local\n'),
+      },
+    ],
+  },
+  {
+    rule: 'runs the server and cli with APP_ENV=production, the server on HOST=0.0.0.0 and PORT=3000',
+    holds: (configuration) => {
+      const server = environment(configuration, 'server');
+      expect(environment(configuration, 'cli').APP_ENV).toBe('production');
+      expect([server.APP_ENV, server.HOST, server.PORT]).toEqual(['production', '0.0.0.0', '3000']);
+    },
+    breaks: [
+      {
+        change: 'runs cli in development',
+        apply: inService('cli', 'APP_ENV: production', 'APP_ENV: development'),
+      },
+      {
+        change: 'runs the server in development',
+        apply: inService('server', 'APP_ENV: production', 'APP_ENV: development'),
+      },
+      {
+        change: 'has the server listen on 127.0.0.1',
+        apply: inService('server', 'HOST: 0.0.0.0', 'HOST: 127.0.0.1'),
+      },
+      {
+        change: 'has the server listen on 3300',
+        apply: inService('server', 'PORT: 3000', 'PORT: 3300'),
+      },
+    ],
+  },
+  {
+    rule: 'publishes ports 80 and 443 of the proxy and no port of any other service',
+    holds: (configuration) => {
+      expect(
+        each(configuration, (found) =>
+          (found.ports ?? []).map(
+            ({ host_ip, published, target }) => `${host_ip ?? ''}:${published}:${target}`,
+          ),
+        ),
+      ).toEqual({ db: [], cli: [], server: [], restore: [], proxy: [':80:80', ':443:443'] });
+    },
+    breaks: [
+      {
+        change: 'publishes the database’s port',
+        apply: inService(
+          'db',
+          '    image: postgres:16\n',
+          '    image: postgres:16\n    ports:\n      - "5432:5432"\n',
+        ),
+      },
+      {
+        change: 'publishes the server’s port',
+        apply: inService(
+          'server',
+          '    restart: unless-stopped\n',
+          '    restart: unless-stopped\n    ports:\n      - "3000:3000"\n',
+        ),
+      },
+    ],
+  },
+  {
+    rule: 'never restarts cli or the restore, and restarts db, the server and the proxy unless stopped',
+    holds: (configuration) => {
+      expect(each(configuration, (found) => found.restart ?? 'no')).toEqual({
+        db: 'unless-stopped',
+        cli: 'no',
+        server: 'unless-stopped',
+        proxy: 'unless-stopped',
+        restore: 'no',
+      });
+    },
+    breaks: [
+      {
+        change: 'restarts cli on failure',
+        apply: inService('cli', 'restart: "no"', 'restart: on-failure'),
+      },
+      {
+        change: 'restarts the restore on failure',
+        apply: inService('restore', 'restart: "no"', 'restart: on-failure'),
+      },
+      {
+        change: 'restarts db always',
+        apply: inService('db', 'restart: unless-stopped', 'restart: always'),
+      },
+      {
+        change: 'leaves the proxy’s restart out',
+        apply: inService('proxy', '    restart: unless-stopped\n', ''),
+      },
+    ],
+  },
+  {
+    rule: 'starts cli once db is healthy, the server once cli has completed, the proxy once the server is healthy, and the restore once db alone is healthy',
+    holds: (configuration) => {
+      expect(
+        each(configuration, (found) =>
+          Object.entries(found.depends_on ?? {}).map(
+            ([name, { condition }]) => `${name} ${condition}`,
+          ),
+        ),
+      ).toEqual({
+        db: [],
+        cli: ['db service_healthy'],
+        server: ['cli service_completed_successfully'],
+        proxy: ['server service_healthy'],
+        restore: ['db service_healthy'],
+      });
+    },
+    breaks: [
+      {
+        change: 'starts the server once cli has started',
+        apply: inService(
+          'server',
+          'condition: service_completed_successfully',
+          'condition: service_started',
+        ),
+      },
+      {
+        change: 'starts cli once db has started',
+        apply: inService('cli', 'condition: service_healthy', 'condition: service_started'),
+      },
+      {
+        change: 'has the restore wait for cli as well',
+        apply: inService(
+          'restore',
+          '    depends_on:\n',
+          '    depends_on:\n      cli:\n        condition: service_completed_successfully\n',
+        ),
+      },
+    ],
+  },
+  {
+    rule: 'gives the server 30 seconds to stop',
+    holds: (configuration) => {
+      expect(service(configuration, 'server').stop_grace_period).toBe('30s');
+    },
+    breaks: [
+      {
+        change: 'gives it 10 seconds',
+        apply: inService('server', 'stop_grace_period: 30s', 'stop_grace_period: 10s'),
+      },
+    ],
+  },
+  {
+    rule: 'sets no working_dir or user for cli and the restore, and read_only for no service',
+    holds: (configuration) => {
+      expect(
+        ['cli', 'restore'].map((name) => {
+          const { working_dir, user } = service(configuration, name);
+          return { working_dir, user };
+        }),
+      ).toEqual([{}, {}]);
+      expect(
+        Object.entries(configuration.services)
+          .filter(([, found]) => found.read_only !== undefined)
+          .map(([name]) => name),
+      ).toEqual([]);
+    },
+    breaks: [
+      {
+        change: 'sets cli’s working_dir',
+        apply: inService(
+          'cli',
+          '    restart: "no"\n',
+          '    restart: "no"\n    working_dir: /app\n',
+        ),
+      },
+      {
+        change: 'sets the restore’s user',
+        apply: inService('restore', '    restart: "no"\n', '    restart: "no"\n    user: node\n'),
+      },
+      {
+        change: 'sets the proxy read_only',
+        apply: inService(
+          'proxy',
+          '    restart: unless-stopped\n',
+          '    restart: unless-stopped\n    read_only: true\n',
+        ),
+      },
+    ],
+  },
+  {
+    rule: 'gives cli PGHOST, PGUSER, PGDATABASE and BACKUP_DIR, the restore the first three, and neither PGPORT nor PGPASSWORD',
+    holds: (configuration) => {
+      const clientSettings = (name: string) =>
+        Object.fromEntries(
+          Object.entries(environment(configuration, name)).filter(
+            ([setting]) => setting.startsWith('PG') || setting === 'BACKUP_DIR',
+          ),
+        );
+      const connection = { PGHOST: 'db', PGUSER: ownerRole, PGDATABASE: database };
+      expect(clientSettings('cli')).toEqual({ ...connection, BACKUP_DIR: '/backups' });
+      expect(clientSettings('restore')).toEqual(connection);
+    },
+    breaks: [
+      {
+        change: 'leaves cli’s BACKUP_DIR out',
+        apply: inService('cli', '      BACKUP_DIR: /backups\n', ''),
+      },
+      {
+        change: 'leaves the restore’s PGDATABASE out',
+        apply: inService('restore', `      PGDATABASE: ${database}\n`, ''),
+      },
+      {
+        change: 'gives cli PGPORT',
+        apply: inService('cli', '    environment:\n', '    environment:\n      PGPORT: "5432"\n'),
+      },
+      {
+        change: 'gives the restore PGPASSWORD',
+        apply: inService(
+          'restore',
+          '    environment:\n',
+          '    environment:\n      PGPASSWORD: not-a-real-one\n',
+        ),
+      },
+    ],
+  },
+  {
+    rule: 'mounts the backup folder at /backups, read-write for cli and read-only for the restore',
+    holds: (configuration, { example }) => {
+      const backups = example.get('BACKUP_DIR_HOST');
+      expect(mountsAt(configuration, 'cli', '/backups')).toEqual([
+        { type: 'bind', source: backups, read_only: false },
+      ]);
+      expect(mountsAt(configuration, 'restore', '/backups')).toEqual([
+        { type: 'bind', source: backups, read_only: true },
+      ]);
+    },
+    breaks: [
+      {
+        change: 'mounts it read-only for cli',
+        apply: inService('cli', ':/backups\n', ':/backups:ro\n'),
+      },
+      {
+        change: 'mounts it read-write for the restore',
+        apply: inService('restore', ':/backups:ro\n', ':/backups\n'),
+      },
+      {
+        change: 'mounts it at /backup for cli',
+        apply: inService('cli', ':/backups\n', ':/backup\n'),
+      },
+    ],
+  },
+  {
+    rule: 'keeps the database in the volume DB_VOLUME names, mounts the init folder and database-rights.sql read-only, and the proxy’s state in two volumes',
+    holds: (configuration, { root, example }) => {
+      const db = join(root, 'deploy', 'db');
+      expect(configuration.volumes?.['db-data']?.name).toBe(example.get('DB_VOLUME'));
+      expect(
+        each(configuration, (found) =>
+          (found.volumes ?? [])
+            .filter((mount) => mount.target !== '/backups')
+            .map(
+              ({ type, source, target, read_only }) =>
+                `${type} ${source} ${target} ${read_only === true}`,
+            ),
+        ),
+      ).toEqual({
+        db: [
+          'volume db-data /var/lib/postgresql/data false',
+          `bind ${join(db, 'init')} /docker-entrypoint-initdb.d true`,
+          `bind ${join(db, 'database-rights.sql')} /herstelcoach/database-rights.sql true`,
+        ],
+        cli: [],
+        server: [],
+        proxy: ['volume caddy-data /data false', 'volume caddy-config /config false'],
+        restore: [],
+      });
+    },
+    breaks: [
+      { change: 'leaves the volume’s name out', apply: inFile(`    name: \${DB_VOLUME:?}\n`, '') },
+      {
+        change: 'mounts the init folder read-write',
+        apply: inService(
+          'db',
+          ':/docker-entrypoint-initdb.d:ro\n',
+          ':/docker-entrypoint-initdb.d\n',
+        ),
+      },
+    ],
+  },
+  {
+    rule: 'checks the health of db with pg_isready over TCP, of the server with its health route, and of the proxy with wget on Caddy’s admin endpoint',
+    holds: (configuration) => {
+      expect(each(configuration, (found) => found.healthcheck?.test)).toEqual({
+        db: ['CMD', 'pg_isready', '-h', '127.0.0.1', '-U', 'postgres'],
+        cli: undefined,
+        server: ['CMD', 'node', '-e', serverHealthCheck],
+        proxy: ['CMD', 'wget', '-q', '-O', '/dev/null', 'http://127.0.0.1:2019/config/'],
+        restore: undefined,
+      });
+    },
+    breaks: [
+      {
+        change: 'checks the proxy with curl',
+        apply: inService('proxy', '"wget", "-q", "-O", "/dev/null"', '"curl", "-fsS"'),
+      },
+    ],
+  },
+  {
+    rule: 'drops every capability of the proxy but NET_BIND_SERVICE, and lets it gain no privilege',
+    holds: (configuration) => {
+      const proxy = service(configuration, 'proxy');
+      expect(proxy.cap_drop).toEqual(['ALL']);
+      expect(proxy.cap_add).toEqual(['NET_BIND_SERVICE']);
+      expect(proxy.security_opt).toContain('no-new-privileges:true');
+    },
+    breaks: [
+      {
+        change: 'drops only NET_RAW',
+        apply: inService('proxy', 'cap_drop: [ALL]', 'cap_drop: [NET_RAW]'),
+      },
+      {
+        change: 'adds CHOWN back as well',
+        apply: inService(
+          'proxy',
+          'cap_add: [NET_BIND_SERVICE]',
+          'cap_add: [NET_BIND_SERVICE, CHOWN]',
+        ),
+      },
+      {
+        change: 'leaves no-new-privileges out',
+        apply: inService('proxy', '    security_opt: ["no-new-privileges:true"]\n', ''),
+      },
+    ],
+  },
+];
+
+describe('the production Compose file', () => {
+  let example: Map<string, string>;
+  let production: Configuration;
+  const folders: string[] = [];
+
+  async function folder(): Promise<string> {
+    const made = await mkdtemp(join(tmpdir(), 'herstelcoach-compose-'));
+    folders.push(made);
+    return made;
+  }
+
+  /** The configuration of a copy of compose.yaml with `apply` made to it, beside a deploy/ folder. */
+  async function brokenCopy(
+    apply: (yaml: string) => string,
+    envFile = productionExample,
+  ): Promise<{ configuration: Configuration; context: Context }> {
+    const root = await folder();
+    await mkdir(join(root, 'deploy'));
+    const copy = join(root, 'deploy', 'compose.yaml');
+    await writeFile(copy, apply(await text(composeFile)));
+    return { configuration: await composeConfig(copy, envFile), context: { root, example } };
+  }
+
+  /** The environment file with each value changed: to a path for a folder, else to a word. */
+  async function changedEnvironmentFile(): Promise<{
+    file: string;
+    value: (name: string) => string;
+  }> {
+    const value = (name: string) =>
+      ['SECRETS_DIR', 'BACKUP_DIR_HOST'].includes(name) ? `/changed/${name}` : `changed-${name}`;
+    const file = join(await folder(), 'changed.env');
+    await writeFile(file, [...example.keys()].map((name) => `${name}=${value(name)}\n`).join(''));
+    return { file, value };
+  }
+
+  beforeAll(async () => {
+    example = settingsOf(await text(productionExample));
+    production = await composeConfig(composeFile, productionExample);
+  });
+
+  afterAll(async () => {
+    await Promise.all(folders.map((made) => rm(made, { recursive: true, force: true })));
+  });
+
+  it('is accepted by Compose with production.env.example, and a copy with a key Compose does not know is refused', async () => {
+    await expect(composeConfig(composeFile, productionExample)).resolves.toHaveProperty('services');
+    await expect(
+      brokenCopy(inService('server', 'stop_grace_period: 30s', 'stop_grace_perod: 30s')),
+    ).rejects.toThrow(/^Compose refused the configuration: .*stop_grace_perod/s);
+  });
+
+  it('fails, naming the Docker client, when docker is not on PATH', async () => {
+    await expect(composeConfig(composeFile, productionExample, await folder())).rejects.toThrow(
+      'The Docker client (docker) is not on PATH',
+    );
+  });
+
+  it.each(rules)('$rule', ({ holds }) => {
+    holds(production, { root: repositoryRoot, example });
+  });
+
+  it.each(
+    rules.flatMap(({ rule, holds, breaks }) =>
+      breaks.map(({ change, apply }) => ({ rule, change, holds, apply })),
+    ),
+  )('fails "$rule" on a copy that $change', async ({ holds, apply }) => {
+    const { configuration, context } = await brokenCopy(apply);
+    let failure: unknown;
+    try {
+      holds(configuration, context);
+    } catch (error) {
+      failure = error;
+    }
+
+    expect((failure as Error | undefined)?.name).toBe('AssertionError');
+  });
+
+  it('gives each service exactly its settings, each value but the fixed ones from the environment file, SMTP_SECURE among them', async () => {
+    const { file, value } = await changedEnvironmentFile();
+
+    expectEnvironments(await composeConfig(composeFile, file), value);
+  });
+
+  it('fails the settings check on a copy that fixes cli’s SMTP_SECURE', async () => {
+    const { file, value } = await changedEnvironmentFile();
+    const { configuration } = await brokenCopy(
+      inService('cli', `SMTP_SECURE: \${SMTP_SECURE:?}`, 'SMTP_SECURE: "true"'),
+      file,
+    );
+
+    expect(() => expectEnvironments(configuration, value)).toThrow();
+  });
+});
+
+describe('compose.yaml and production.env.example as text', () => {
+  it(`interpolate every value in the form \${NAME:?} and no other`, async () => {
+    expect(interpolationsNotRequired(await text(composeFile))).toEqual([]);
+  });
+
+  it.each([
+    `\${SITE_ADDRESS}`,
+    '$SITE_ADDRESS',
+    `\${SITE_ADDRESS:-app.example.invalid}`,
+    `\${SITE_ADDRESS?}`,
+    `\${SITE_ADDRESS:?set it}`,
+  ])('the interpolation check finds %s, and passes $$ by', (form) => {
+    expect(interpolationsNotRequired(`SITE_ADDRESS: ${form}\ntest: $$HOME\n`)).toEqual([form]);
+  });
+
+  it('the example names exactly the variables compose.yaml interpolates, the guide’s eight among them', async () => {
+    const names = [...settingsOf(await text(productionExample)).keys()].sort();
+
+    expect(names).toEqual(interpolatedNames(await text(composeFile)));
+    expect(names).toEqual(
+      expect.arrayContaining([
+        'SITE_ADDRESS',
+        'PUBLIC_BASE_URL',
+        'SMTP_HOST',
+        'SMTP_PORT',
+        'SMTP_SECURE',
+        'SMTP_USER',
+        'MAIL_FROM',
+        'SECOND_STEP_KEY_ID',
+      ]),
+    );
+  });
+
+  it('the example gives the three fixed values and addresses under .invalid only, and no secret', async () => {
+    const example = settingsOf(await text(productionExample));
+    const host = (name: string) => example.get(name) ?? '';
+
+    expect([
+      example.get('SECRETS_DIR'),
+      example.get('BACKUP_DIR_HOST'),
+      example.get('DB_VOLUME'),
+    ]).toEqual(['/etc/herstelcoach/secrets', '/var/backups/herstelcoach', 'herstelcoach-db']);
+    expect(host('SITE_ADDRESS')).toBe('app.example.invalid');
+    expect(host('PUBLIC_BASE_URL')).toBe('https://app.example.invalid');
+    expect(host('SMTP_HOST')).toBe('smtp.example.invalid');
+    expect(host('MAIL_FROM')).toBe('herstelcoach@example.invalid');
+    expect(
+      [...example].filter(
+        ([name, value]) => value.includes('@') || /(PASSWORD|_KEY|SECRET|TOKEN)$/.test(name),
+      ),
+    ).toEqual([
+      ['SMTP_USER', 'herstelcoach@example.invalid'],
+      ['MAIL_FROM', 'herstelcoach@example.invalid'],
+    ]);
+  });
+
+  it('the example says above each setting, in a comment line, what to put there', async () => {
+    const lines = (await text(productionExample)).split('\n');
+
+    expect(
+      lines.filter((line, at) => /^[A-Z]/.test(line) && !(lines[at - 1] ?? '').startsWith('# ')),
+    ).toEqual([]);
+  });
+});
+
+describe('10-roles-and-database.sh', () => {
+  /** The role options local-databases.ts creates its roles with; the file does not export them. */
+  async function localRoleOptions(): Promise<string> {
+    const setup = await readFile(
+      fileURLToPath(import.meta.resolve('@herstelcoach/api/test-support/local-databases.ts')),
+      'utf8',
+    );
+    const options = /const roleOptions = '([^']*)';/.exec(setup)?.[1];
+    expect(options).toBeDefined();
+    return options ?? '';
+  }
+
+  /** The options of each role the script creates. */
+  function roleOptionsIn(script: string): Record<string, string> {
+    return Object.fromEntries(
+      [...script.matchAll(/^create role (\S+) (.*) password :'\w+';$/gm)].map((match) => [
+        match[1],
+        match[2],
+      ]),
+    );
+  }
+
+  /** The script's heredocs: each delimiter as written, and the lines inside it. */
+  function heredocs(script: string): { delimiter: string; lines: string[] }[] {
+    const lines = script.split('\n');
+    return lines.flatMap((line, at) => {
+      const delimiter = /<<-?\s*(\S+)\s*$/.exec(line)?.[1];
+      if (delimiter === undefined) {
+        return [];
+      }
+      const word = delimiter.replace(/^'(.*)'$/, '$1');
+      const end = lines.indexOf(word, at + 1);
+      return [{ delimiter, lines: lines.slice(at + 1, end === -1 ? undefined : end) }];
+    });
+  }
+
+  it('creates both roles with exactly the options of roleOptions in local-databases.ts', async () => {
+    const options = await localRoleOptions();
+
+    expect(roleOptionsIn(await text(initScript))).toEqual({
+      [ownerRole]: options,
+      [appRole]: options,
+    });
+  });
+
+  it('the role-options check finds a role whose options differ', async () => {
+    const options = await localRoleOptions();
+    const changed = (await text(initScript)).replace(
+      `${appRole} ${options}`,
+      `${appRole} ${options.replace('nobypassrls', 'bypassrls')}`,
+    );
+
+    expect(roleOptionsIn(changed)[appRole]).not.toBe(options);
+  });
+
+  it('runs one psql, stopping at the first error, on one quoted heredoc: the passwords read by \\set from the secret files, the roles, the database owned by the owner role, and database-rights.sql with both role names', async () => {
+    const script = await text(initScript);
+    const options = await localRoleOptions();
+
+    expect(script.split('\n').filter((line) => /^\s*psql /.test(line))).toEqual([
+      `psql -v ON_ERROR_STOP=1 --no-psqlrc --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" <<'SQL'`,
+    ]);
+    expect(heredocs(script)).toEqual([
+      {
+        delimiter: "'SQL'",
+        lines: [
+          '\\set owner_password `cat /run/secrets/owner_db_password`',
+          '\\set app_password `cat /run/secrets/app_db_password`',
+          `create role ${ownerRole} ${options} password :'owner_password';`,
+          `create role ${appRole} ${options} password :'app_password';`,
+          `create database ${database} owner ${ownerRole};`,
+          `\\connect ${database}`,
+          `\\set owner_role ${ownerRole}`,
+          `\\set app_role ${appRole}`,
+          '\\i /herstelcoach/database-rights.sql',
+        ],
+      },
+    ]);
+  });
+
+  it('reads no password in the shell: outside the heredoc no command substitution and no cat', async () => {
+    const script = await text(initScript);
+    const inside = new Set(heredocs(script).flatMap(({ lines }) => lines));
+    const shell = script.split('\n').filter((line) => !inside.has(line) && !line.startsWith('#'));
+
+    expect(shell.filter((line) => /`|\$\(|\bcat\b/.test(line))).toEqual([]);
+  });
+
+  it('stops before psql when a password file is missing or empty', async () => {
+    const lines = (await text(initScript)).split('\n');
+    const beforePsql = lines.slice(
+      0,
+      lines.findIndex((line) => line.startsWith('psql ')),
+    );
+
+    expect(beforePsql).toEqual(
+      expect.arrayContaining([
+        'for secret in owner_db_password app_db_password; do',
+        '  if [ ! -s "/run/secrets/$secret" ]; then',
+        '    exit 1',
+      ]),
+    );
+  });
+
+  it('is executable in git', async () => {
+    const listed = await run(
+      'git',
+      ['ls-files', '-s', '--', 'deploy/db/init/10-roles-and-database.sh'],
+      {
+        cwd: repositoryRoot,
+        env: { PATH: process.env.PATH ?? '' },
+      },
+    );
+
+    expect(listed.code).toBe(0);
+    expect(listed.stdout.split(/\s+/)[0]).toBe('100755');
   });
 });

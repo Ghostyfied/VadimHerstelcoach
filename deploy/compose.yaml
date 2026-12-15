@@ -1,0 +1,177 @@
+# The production stack: run every command in this folder, with the settings in .env (a filled-in
+# copy of production.env.example). Every secret is a file in SECRETS_DIR, given only to the
+# services that use it. HOSTING.md has the steps.
+
+x-server-image: &server-build
+  context: ..
+  dockerfile: deploy/server.Dockerfile
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: "3"
+
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+    secrets:
+      - postgres_password
+      - owner_db_password
+      - app_db_password
+    volumes:
+      - db-data:/var/lib/postgresql/data
+      - ./db/init:/docker-entrypoint-initdb.d:ro
+      - ./db/database-rights.sql:/herstelcoach/database-rights.sql:ro
+    # Over TCP: the image's first start, which runs the init script, listens on its socket only.
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+    logging: *logging
+
+  # The migration on every start, and the host commands and the backup by docker compose run.
+  cli:
+    build: *server-build
+    entrypoint: ["deploy/scripts/run.sh"]
+    command: ["migrate"]
+    restart: "no"
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      APP_ENV: production
+      MIGRATION_DATABASE_URL: postgres://herstelcoach_owner@db:5432/herstelcoach
+      MIGRATION_DATABASE_PASSWORD_FILE: /run/secrets/owner_db_password
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:?}
+      ADDRESS_HASH_KEY_FILE: /run/secrets/address_hash_key
+      MAIL_TRANSPORT: smtp
+      SMTP_HOST: ${SMTP_HOST:?}
+      SMTP_PORT: ${SMTP_PORT:?}
+      SMTP_SECURE: ${SMTP_SECURE:?}
+      SMTP_USER: ${SMTP_USER:?}
+      MAIL_FROM: ${MAIL_FROM:?}
+      SMTP_PASSWORD_FILE: /run/secrets/smtp_password
+      PGHOST: db
+      PGUSER: herstelcoach_owner
+      PGDATABASE: herstelcoach
+      BACKUP_DIR: /backups
+    secrets:
+      - owner_db_password
+      - address_hash_key
+      - smtp_password
+    volumes:
+      - ${BACKUP_DIR_HOST:?}:/backups
+    logging: *logging
+
+  server:
+    build: *server-build
+    depends_on:
+      cli:
+        condition: service_completed_successfully
+    environment:
+      APP_ENV: production
+      HOST: 0.0.0.0
+      PORT: 3000
+      DATABASE_URL: postgres://herstelcoach_app@db:5432/herstelcoach
+      DATABASE_PASSWORD_FILE: /run/secrets/app_db_password
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:?}
+      SECOND_STEP_KEY_FILE: /run/secrets/second_step_key
+      SECOND_STEP_KEY_ID: ${SECOND_STEP_KEY_ID:?}
+      ADDRESS_HASH_KEY_FILE: /run/secrets/address_hash_key
+      MAIL_TRANSPORT: smtp
+      SMTP_HOST: ${SMTP_HOST:?}
+      SMTP_PORT: ${SMTP_PORT:?}
+      SMTP_SECURE: ${SMTP_SECURE:?}
+      SMTP_USER: ${SMTP_USER:?}
+      MAIL_FROM: ${MAIL_FROM:?}
+      SMTP_PASSWORD_FILE: /run/secrets/smtp_password
+    secrets:
+      - app_db_password
+      - second_step_key
+      - address_hash_key
+      - smtp_password
+    # The status alone. Docker does not restart a container whose health check fails.
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3000/api/health').then((response) => process.exit(response.status === 200 ? 0 : 1), () => process.exit(1))"
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    stop_grace_period: 30s
+    restart: unless-stopped
+    logging: *logging
+
+  proxy:
+    build:
+      context: ..
+      dockerfile: deploy/proxy.Dockerfile
+    depends_on:
+      server:
+        condition: service_healthy
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:?}
+    volumes:
+      - caddy-data:/data
+      - caddy-config:/config
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:2019/config/"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    logging: *logging
+
+  # Started only by docker compose run, with the backup's path: restore /backups/<file>.
+  restore:
+    build: *server-build
+    profiles: [restore]
+    entrypoint: ["deploy/scripts/run.sh", "restore"]
+    restart: "no"
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGHOST: db
+      PGUSER: herstelcoach_owner
+      PGDATABASE: herstelcoach
+      MIGRATION_DATABASE_PASSWORD_FILE: /run/secrets/owner_db_password
+    secrets:
+      - owner_db_password
+    volumes:
+      - ${BACKUP_DIR_HOST:?}:/backups:ro
+    logging: *logging
+
+volumes:
+  db-data:
+    name: ${DB_VOLUME:?}
+  caddy-data:
+  caddy-config:
+
+secrets:
+  postgres_password:
+    file: ${SECRETS_DIR:?}/postgres_password
+  owner_db_password:
+    file: ${SECRETS_DIR:?}/owner_db_password
+  app_db_password:
+    file: ${SECRETS_DIR:?}/app_db_password
+  second_step_key:
+    file: ${SECRETS_DIR:?}/second_step_key
+  address_hash_key:
+    file: ${SECRETS_DIR:?}/address_hash_key
+  smtp_password:
+    file: ${SECRETS_DIR:?}/smtp_password
