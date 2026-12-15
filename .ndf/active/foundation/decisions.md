@@ -1,5 +1,19 @@
 <!-- Append new entries at top. Newest first. -->
 
+## [2026-12-15][m] — The close of the `hosting` phase: what its last review settled, the recovery codes after a restore, and how it is merged [affects: phase-hosting]
+
+**Author:** /implement (ghosty session)
+**Decision.** Taken at the phase's close, under the owner's instruction of entry [2026-12-14][v].
+(1) **Recovery codes after a restore are left as the backup has them, and the guide says so.** A code used after the backup was made counts as unused again; the guide's restore section tells the owner to reset the second step of anyone whose code was used because a phone was lost or stolen. The restore does not spend the codes.
+(2) **What later features inherit is in the project's own documents**, not only in this log: the system map says that a new table of sessions or single-use links is named in `deploy/db/end-sessions-and-links.sql`, that scheduled removals run again after a restore, and that the proxy's 30-second limit on a body must be revisited by a feature that uploads files; `conventions.md` says how a new secret is added; the README's settings reference names the three `_FILE` passwords and the refusal of the example's placeholder addresses, and says that the local stack is used in a Chromium-based browser.
+(3) **The open question "What the hosting phase must settle for the server process" is resolved**: plan-guardian read it bullet by bullet at the close and found each answered in the built files or by a recorded decision, but two. The sessions that nothing removes become a cross-feature question in `.ndf/project/project.md`, since a scheduled removal needs the owner's decision and a change to the key rules. What the mailer does with a mail server that offers STARTTLS was not shown by the local stack, whose mail viewer offers none, and is named in `testing.md`'s gaps.
+(4) **The phase's own gate** is the independent run of the container check on Task 10's final code (entry [2026-12-15][l], item (7)): passed.
+(5) **The merge is a squash**, one commit on the integration branch with the tag `feature-foundation-phase-hosting-complete`, as the three phases before; the owner pushes.
+**Rationale.** (1) The app has no way for a person to make new codes except setting the second step up again, so spending every code at a restore would leave each practitioner with none until the owner reset them one by one — on the day a restore has already cost the practice its recent work. A code brought back is one its owner already used, behind a password, with every session ended; the risk is a stolen code, and the guide names what to do then. (2) plan-guardian: a planner of the next feature reads `.ndf/project/`, not this feature's decisions. (5) The owner chose a squash for `skeleton` and `sign-in` when asked, and it was taken for `people-and-teams`.
+**Alternatives considered.** (1) `update public.recovery_codes set used_at = now()` in the restore, with a test. (3) Leaving the question open for the feature's close.
+**Impact.** `deploy/HOSTING.md` (section 9), `README.md`, `.ndf/project/architecture.md`, `.ndf/project/architecture/data-isolation.md`, `.ndf/project/conventions.md`, `.ndf/project/testing.md`, `.ndf/project/project.md`, `open-questions.md` and `open-questions-resolved.md`, `meta.yml`. Listed by plan-guardian as able to wait, and left: a first start of the database that failed leaves a healthy database without the app's roles, which the guide diagnoses and a health check that asks for the roles would prevent; the guide's edit of `DB_VOLUME` in the settings file was not run by hand; a settings file with only the three refused placeholders changed still starts, with a placeholder site address and mail login; the content security policy is written in the proxy's file and in the web app's preview with no test holding the two equal; the health route's "unreachable" answer was not seen in containers.
+**Open questions created.** "Sessions and setup links that nothing removes" (`.ndf/project/project.md`, cross-feature).
+
 ## [2026-12-15][l] — Task 10 of hosting: the container check as run, what it showed that the plan did not expect, and the guide corrected after it [affects: phase-hosting]
 
 **Author:** task-implementer, acceptance-verifier and /implement (ghosty session)
@@ -74,6 +88,7 @@
 **Alternatives considered.** Leaving the list in the decision entries and naming them in the dispatch: the recipe in `testing.md` is copied from the design's steps, so what is not in the steps is not in the recipe.
 **Impact.** `phase-hosting/tasks.md` (Task 10), `phase-hosting/design.md` (Verification ground truth). No built file changes. The parked findings this answers are marked in `open-questions.md`.
 **Open questions created.** none
+**Label.** Filed as K1; item (1)'s definition of a clean checkout is a choice of this correction (plan-guardian, at the phase's close), taken under the owner's instruction of entry [2026-12-14][v] like the K2 corrections of this phase.
 
 ## [2026-12-15][g] — Task 7 of hosting: the Compose file, the example environment and the init script as built, and how its review rounds went [affects: phase-hosting]
 
@@ -163,6 +178,7 @@
 **Alternatives considered.** (1) Starting the scripts under `env -i` with each value as an argument: the password would then be in a process's arguments for a moment. (2) A step in the container check that holds a connection open past each limit: minutes of waiting for what a line of text shows.
 **Impact.** `phase-hosting/tasks.md` (Task 6; Contracts between tasks), `phase-hosting/design.md` (Host commands in containers). No built file changes. The parked findings this answers are marked in `open-questions.md`.
 **Open questions created.** none
+**Label.** Filed as K1; item (2), a text check of the proxy's limits, is a choice of this correction (plan-guardian, at the phase's close), taken under the owner's instruction of entry [2026-12-14][v].
 
 ## [2026-12-15][a] — Task 5 of hosting: the restore as built, the checks its reviews added before and after the load, and what those checks do not prove [affects: phase-hosting]
 

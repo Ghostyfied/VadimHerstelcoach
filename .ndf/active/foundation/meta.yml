@@ -27,5 +27,5 @@ phases:
     title: "Hosting: containers, proxy, backup and restore, hosting guide, the container check"
     owner: ghosty
     branch: feature/foundation/phase-hosting
-    status: in-progress
+    status: shipped
     depends_on: [skeleton, sign-in, people-and-teams]
