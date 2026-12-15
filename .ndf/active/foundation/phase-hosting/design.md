@@ -188,7 +188,7 @@ The close writes them from the shipped files.
 - `deploy/compose.local.yaml` changes only what differs from the host:
   - `APP_ENV=development` for `server` and `cli`. `SMTP_SECURE` is not set here: `compose.yaml` takes it from the environment file (`${SMTP_SECURE:?}`), as the guide has the owner fill it in, and `local.env` gives `false` (`decisions.md`, entries [2026-12-14][w] and [2026-12-15][d]).
   - The proxy's ports replaced (`!override`) by `127.0.0.1:${PROXY_PORT}:${PROXY_PORT}`, its site address being `http://localhost:${PROXY_PORT}`.
-  - The mail viewer `axllent/mailpit` at a fixed version tag, with `MP_SMTP_AUTH_ACCEPT_ANY=1` and `MP_SMTP_AUTH_ALLOW_INSECURE=1` (?), so the server's SMTP login is used as on the host. Its web port is published at `127.0.0.1:${MAIL_VIEWER_PORT}:8025`, restart `unless-stopped`, and it has a health check. `server` and `cli` depend on it.
+  - The mail viewer `axllent/mailpit` at a fixed version tag, with `MP_SMTP_AUTH_ACCEPT_ANY=1` and `MP_SMTP_AUTH_ALLOW_INSECURE=1` (both read in the image, v1.35.1, on 2026-12-15, and seen to take the server's login in a running stack), so the server's SMTP login is used as on the host. Its web port is published at `127.0.0.1:${MAIL_VIEWER_PORT}:8025`, restart `unless-stopped`, and it has a health check (`/mailpit readyz`), the log limits of every other service, `cap_drop: [ALL]` and `no-new-privileges:true` — it runs as root in its image and needs no capability (probed). `server` and `cli` depend on it.
 - Environment files:
   - `deploy/local.env` (committed, no secrets):
     - `COMPOSE_FILE=compose.yaml:compose.local.yaml`;
@@ -199,7 +199,7 @@ The close writes them from the shipped files.
   - `deploy/production.env.example`: every variable the production file requires, with placeholders under the reserved `.invalid` domain for addresses (`app.example.invalid`, `smtp.example.invalid`, `herstelcoach@example.invalid`), `SECRETS_DIR=/etc/herstelcoach/secrets`, `BACKUP_DIR_HOST=/var/backups/herstelcoach` and `DB_VOLUME=herstelcoach-db`.
   - Compose reads `deploy/.env`: the developer's copy of `local.env`, or the owner's filled-in copy of the example on the host. Both are git-ignored by the existing `.env` rule. Every Compose command, in the README and in the guide, is therefore run in `deploy/` and is the same on both machines.
 - Root scripts:
-  - `pnpm stack:init` runs `generate-secrets.sh --local deploy/secrets.local`, makes `deploy/backups.local/` (mode `0700`) when it is absent, so that the folder is the developer's and not one the Docker daemon made as root, and copies `local.env` to `deploy/.env` when that file is absent. It is the one command of H3.
+  - `pnpm stack:init` runs `deploy/scripts/stack-init.sh`, which runs `generate-secrets.sh --local deploy/secrets.local` unless the six files are there, makes `deploy/backups.local/` (mode `0700`) when it is absent, so that the folder is the developer's and not one the Docker daemon made as root, and copies `local.env` to `deploy/.env` when that file is absent. It is the one command of H3.
   - `pnpm stack:up` runs `docker compose up -d --build --wait` in `deploy/`. It is the one command of H2.
 
 **Secrets** (H3, H8). Six files:
@@ -217,7 +217,8 @@ The close writes them from the shipped files.
 - `generate-secrets.sh [--local] <folder>`:
   - Refuses a folder that already holds any of the files, so a database's passwords are never replaced under an existing volume; refuses also a folder that holds anything else, and a path that is not a folder.
   - Creates the folder with mode `0700` — a folder that exists and is empty is taken, and set to `0700` — and writes each file with no trailing newline and mode `0444`: passwords as 64 hexadecimal characters and keys as 32 random bytes in base64, from `openssl rand`.
-  - Asks for the mail password without echoing it. With `--local`, a random value is used instead, which the mail viewer accepts.
+  - Asks for the mail password without echoing it. With `--local`, a random value is used instead, which the mail viewer accepts. A password that is empty or has white space before or after it is refused: the server reads the file trimmed.
+  - Makes every value first, and only then the folder and the files, so a failure leaves no partial set. Refuses a symbolic link in place of the folder and an existing folder the caller does not own. Each file is created with mode `0444`.
   - Locally the folder is `deploy/secrets.local/`, which `.gitignore` lists.
 - On the host the guide runs the same script with `sudo` and the host folder.
 
@@ -399,11 +400,11 @@ No table changes. What the phase stores outside the database:
 
 ## External-system contracts (only when integrating new external systems)
 
-- **Docker Compose** (5.7.1 probed at the design; the owner's computer had v5.4.0 on 2026-12-15, and what Tasks 6 to 8 read from Compose's own output was read from that version): file-based secrets, profiles, `depends_on` conditions, `!override`, `config --format json`; the spec's Research findings, Compose. Setting `COMPOSE_FILE` in `.env` is from Compose's documentation of its predefined environment variables (?). It is shown in the container check, where the guide's commands run in `deploy/`.
+- **Docker Compose** (5.7.1 probed at the design; the owner's computer had v5.4.0 on 2026-12-15, and what Tasks 6 to 8 read from Compose's own output was read from that version): file-based secrets, profiles, `depends_on` conditions, `!override`, `config --format json`; the spec's Research findings, Compose. Setting `COMPOSE_FILE` in `.env` is from Compose's documentation of its predefined environment variables, and was seen to hold with v5.4.0 on 2026-12-15: run in `deploy/` with no file named, Compose read both files from `COMPOSE_FILE` in `deploy/.env`. It is shown in the container check, where the guide's commands run in `deploy/`.
 - **`postgres:16` image**: `POSTGRES_PASSWORD_FILE`, init scripts as `postgres` on an empty volume, the socket-only first start; the spec's Research findings, Compose.
 - **PostgreSQL 16 tools**: `pg_dump -Fc`, `pg_restore --file`, `psql --single-transaction -v ON_ERROR_STOP=1`; PostgreSQL 16 documentation and the spec's Research findings, Backup and restore.
 - **Caddy 2** (2.11.9 probed): the `servers` options, `header` with `defer` and `>`, `handle`, `try_files`, `reverse_proxy`; the spec's Research findings, Proxy. The admin endpoint used by the health check is Caddy's default `localhost:2019` (Caddy documentation, "Admin API") (?). It is shown in the container check.
-- **Mailpit**: the SMTP port 1025 and web port 8025 are from its documentation; the two settings that accept any login without TLS are not verified here (?). Both are shown in the container check.
+- **Mailpit**: the SMTP port 1025 and web port 8025 are from its documentation; the two settings that accept any login without TLS were read in the image and seen working in a running stack on 2026-12-15. Both are shown again in the container check.
 - **Web app manifest**: Chrome's install criteria and the iOS fallbacks; the spec's Research findings, Installable.
 
 ## Verification ground truth
