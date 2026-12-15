@@ -267,10 +267,26 @@ cd /opt/herstelcoach
 sudo deploy/scripts/generate-secrets.sh /etc/herstelcoach/secrets
 ```
 
+Type or paste the mail password without a space before or after it. The app
+reads the file with such spaces removed, so the script refuses a password that
+is empty or begins or ends with a space or a tab, and writes nothing. When it
+is done, it prints one line beginning `wrote` for each of the six files.
+
 The script refuses a folder that already holds secrets. That is on purpose:
 the database passwords are stored inside the database when it is first made,
 and new ones would no longer match. **Never delete this folder and run the
-script again** while the database exists.
+script again** while the database exists. Nor does changing a database
+password's file by hand change the password: the database keeps the one it was
+given at its first start, and the app could no longer sign in to it.
+
+The one exception is before the app's first start, when nothing uses the
+secrets yet. If the script stopped with an error before it had printed all six
+`wrote` lines (a full disk, for example), it refuses to run again while those
+files are there. Remove them, then run the script again:
+
+```sh
+sudo sh -c 'rm -f /etc/herstelcoach/secrets/*'
+```
 
 **Give the secrets their owner and rights.** The folder must be owned by `root`
 and opened by no one else; each file must be readable by the app's containers
@@ -345,7 +361,8 @@ nano .env
 ```
 
 Each line is `NAME=value`. The example's addresses end in `.invalid`; the app
-refuses to start with any of them left in. Change these:
+refuses to start while `PUBLIC_BASE_URL`, `SMTP_HOST` or `MAIL_FROM` still
+holds one, and names it. Change all of these:
 
 - `SITE_ADDRESS` — your domain name alone, without `https://` and without a
   slash, for example `app.example.invalid` becomes the name you chose in
@@ -355,8 +372,8 @@ refuses to start with any of them left in. Change these:
 - `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER` and `MAIL_FROM` — your
   email service's settings; section 6 says what each is.
 - `SECOND_STEP_KEY_ID` — a name for the second-step key: 1 to 64 letters,
-  digits, `_` or `-`. If the example gives one, keep it. Never change it once
-  the app is in use (section 8).
+  digits, `_` or `-`. The example gives `1`: keep it. Never change it once the
+  app is in use (section 8).
 
 Leave `SECRETS_DIR=/etc/herstelcoach/secrets`,
 `BACKUP_DIR_HOST=/var/backups/herstelcoach` and `DB_VOLUME=herstelcoach-db` as
@@ -410,9 +427,11 @@ docker compose up -d --build --wait
 docker compose ps
 ```
 
-You should see `db`, `server` and `proxy`, each with `(healthy)` in its
-status. The `cli` part, which brought the database up to date, has finished
-and is not listed.
+You should see `db`, `server` and `proxy` in the column `SERVICE`, each with
+`(healthy)` in its status; the column `NAME` shows them as
+`herstelcoach-db-1`, `herstelcoach-server-1` and `herstelcoach-proxy-1`. The
+`cli` part, which brought the database up to date, has finished and is not
+listed.
 
 Ask the app itself, through the internet and over HTTPS:
 
@@ -436,6 +455,44 @@ settings:`, which names the setting and never its value. Fix it in `.env` and
 run `docker compose up -d --build --wait` again. If the server cannot read a
 password file, its rights are wrong: run the four commands of "Give the
 secrets their owner and rights" in section 2 again.
+
+On the very first start, read the database's log as well:
+
+```sh
+docker compose logs db
+```
+
+A line that begins `10-roles-and-database.sh:` means the database's first
+start failed: a password file is missing, cannot be read, or is blank, and the
+line names which. The database then starts again by itself and even reports
+`(healthy)`, but without the app's own accounts, and it never makes them on
+that volume afterwards. Start over on an empty volume. Stop everything:
+
+```sh
+docker compose down
+```
+
+Remove the new volume. Do this only for a first start that failed so, before
+the app has ever run on that volume: the volume holds the database itself:
+
+```sh
+docker volume rm herstelcoach-db
+```
+
+Fix what the line named. Usually that is the files' rights: run the four
+commands of "Give the secrets their owner and rights" in section 2 again. Then
+start again with `docker compose up -d --build --wait`.
+
+**What the logs hold.** Each part keeps its own log, of at most three files of
+10 MB. The server writes one line per request: its method, the address within
+the app, the status and the time it took. The database writes its errors
+without their detail lines, so the value that caused an error is usually not
+there; an error's message can still quote what was sent. The proxy records no
+requests, but when it cannot reach the server it writes an error line of its
+own that holds the visitor's internet address, the address within the app and
+the request's headers; every 10 seconds it also writes a line about its own
+health check. Treat the database's and the proxy's logs as holding personal
+data: never paste them into an email or a ticket.
 
 **Run exactly one server.** Never start a second server container, for
 example with `--scale`. Everyone who uses the app shares one server's limits:
@@ -519,7 +576,14 @@ to call it, in a line that begins `Usage: pnpm cli setup` or `Usage: pnpm cli
 owner-recovery`. Those lines are written for a developer's computer. On the
 host, the same command starts with `docker compose run --rm -T cli` where the
 line says `pnpm cli`. A word the container does not know, in place of `setup`,
-prints the list of commands it does know and exits with status 2.
+prints the list of commands it does know and exits with status 2:
+
+```text
+usage: run.sh migrate | setup <options> | owner-recovery <options> | backup | restore <file>
+```
+
+Of those, `migrate` runs by itself at every start, `backup` is section 7's
+and `restore` is run as section 9 says.
 
 **A command that does not finish.** The host commands take turns: a command
 that hangs keeps the next one waiting until it is stopped. If one has printed
@@ -530,7 +594,8 @@ running containers:
 docker ps
 ```
 
-Find the one whose name (last column) contains `cli-run`, and stop it:
+Find the one whose name (last column) contains `cli-run`, such as
+`herstelcoach-cli-run-` followed by a code, and stop it:
 
 ```sh
 docker stop <CONTAINER-NAME>
@@ -599,7 +664,10 @@ docker compose up -d --wait
 ```
 
 **Changing the mail password later.** Write the new password into its secret
-file. The first command asks for it and does not show what you type:
+file. The first command asks for it and does not show what you type. It drops
+any space or tab before or after what you type, as the app does when it reads
+the file, so type it without them; a password that really begins or ends with
+one cannot be used here, so choose another at your email service:
 
 ```sh
 sudo bash -c 'umask 077 && read -r -s -p "New mail password: " p && echo && printf "%s" "$p" > /etc/herstelcoach/secrets/smtp_password.new'
@@ -622,6 +690,9 @@ cd /opt/herstelcoach/deploy
 ```sh
 docker compose up -d --force-recreate --wait server
 ```
+
+A plain `docker compose up -d` is not enough: the running server keeps the old
+password until it is made anew, which `--force-recreate` does.
 
 ## 7. The daily backup, its encryption and its copies inside the EU
 
@@ -659,8 +730,11 @@ sudo crontab -e
 ```
 
 Add this line at the end, all on one line. It runs a backup every night at
-03:00 (the host's clock, usually UTC), and adds the date and what the backup
-printed to the log file `/var/log/herstelcoach-backup.log`:
+03:00 (the host's clock, usually UTC), and adds to the log file
+`/var/log/herstelcoach-backup.log` the date, Docker's own lines about the parts
+it starts (lines that begin `Container` and end in `Running`, `Waiting`,
+`Healthy`, `Creating` or `Created`), and the backup's line, which ends in
+`bytes`:
 
 ```text
 0 3 * * * date -u >> /var/log/herstelcoach-backup.log; cd /opt/herstelcoach/deploy && docker compose run --rm -T cli backup >> /var/log/herstelcoach-backup.log 2>&1
@@ -681,8 +755,12 @@ sudo crontab -l
    sudo ls /var/backups/herstelcoach | tail -n 1
    ```
 
-2. The end of the backup log. Each night adds a date and a line with a file
-   name and size; anything else is an error to look into:
+2. The end of the backup log. Each night adds a date, Docker's lines that
+   begin `Container`, and the backup's line with the file's name and size,
+   ending in `bytes`. A date with no line ending in `bytes` after it is a
+   night the backup failed: the lines under that date say why. After a restore,
+   Docker's warning about the old volume is there too, until you remove that
+   volume (section 9):
 
    ```sh
    sudo tail -n 20 /var/log/herstelcoach-backup.log
@@ -705,13 +783,14 @@ sudo crontab -l
    can ask again. If it happens often, your email service answers too slowly
    (section 6).
 
-**Volumes you must never remove.** Docker keeps the database and the proxy's
-HTTPS certificates in volumes. Never run a `docker compose down` with `-v` or
-`--volumes`, which can remove them, and never remove the `caddy-data` volume:
-the proxy would have to
-ask for new certificates, and the certificate authority allows only a few new
-ones per domain per week, so the site could be unreachable over HTTPS for
-days.
+**Volumes you must never remove.** Docker keeps the database in the volume
+that `DB_VOLUME` in `.env` names (`herstelcoach-db` until a restore), and the
+proxy's HTTPS certificates in the volume `herstelcoach_caddy-data`. Never run a
+`docker compose down` with `-v` or `--volumes`, which can remove them, and
+never remove `herstelcoach_caddy-data`: the proxy would have to ask for new
+certificates, and the certificate authority allows only a few new ones per
+domain per week, so the site could be unreachable over HTTPS for days. A
+database volume is removed only where sections 4 and 9 say so.
 
 **Encrypt a copy before it leaves the host.** The backups on the host are lost
 with the host. Keep copies elsewhere too, encrypted, and only on storage inside
@@ -973,18 +1052,36 @@ an empty database:
 docker compose up -d db
 ```
 
+The command returns as soon as the database has started, before it is ready;
+the restore below waits for it by itself. If this first start on the new volume
+fails, as "When it does not start" in section 4 describes, run
+`docker compose down`, remove the new volume with `docker volume rm` and the
+new name (never the old one), fix the file, and run `docker compose up -d db`
+again.
+
 Load the backup into it, with the name you found in place of
-`herstelcoach-<STAMP>.dump`:
+`herstelcoach-<STAMP>.dump`. On a new host, this first builds the app, which
+takes several minutes:
 
 ```sh
 docker compose run --rm -T restore /backups/herstelcoach-<STAMP>.dump
 ```
 
+When it succeeds, its last line is `DO`, and `echo $?` right after it prints
+`0`. Its output can quote a row of the backup's data when a load fails: never
+paste it into an email or a ticket.
+
 The restore is all or nothing: it first checks that the database is empty and
-that its roles are as they should be, and stops at the first error, leaving
-the database as it was. If it refuses, its message says why; a database that
-already holds tables means `DB_VOLUME` was not changed. When it succeeds,
-start the rest of the app:
+that its roles are as they should be, and stops at the first error. For a
+backup the backup command made, that leaves the database as it was. If it
+refuses, its message says why; a database that already holds tables means
+`DB_VOLUME` was not changed. **After any restore that refused or failed, do not
+restore into the same volume again.** Run `docker compose down`, change
+`DB_VOLUME` to the next new name (`-3`, say), start the database and restore
+again. The failed attempt's volume, under the name you had set for it, can
+then be removed with `docker volume rm` and that name.
+
+When it succeeds, start the rest of the app:
 
 ```sh
 docker compose up -d --wait
@@ -992,10 +1089,13 @@ docker compose up -d --wait
 
 Check its health as in section 4, then sign in.
 
-The old volume still holds the database as it was before. Keep it until you are
-sure the restore is right, and no longer than a week: it holds everything the
-app has stored, also what was removed since. To remove it then, with the old
-name, which is final:
+The old volume still holds the database as it was before (on a new host there
+is none). Until you remove it, every `docker compose` command prints a warning
+that the volume "carries the compose label" but "does not match the compose
+file". That is expected, and goes away with the volume. Keep the old volume
+until you are sure the restore is right, and no longer than a week: it holds
+everything the app has stored, also what was removed since. To remove it then,
+with the old name, which is final:
 
 ```sh
 docker volume rm herstelcoach-db
@@ -1128,7 +1228,9 @@ git pull
 ```
 
 Fetch the newest database image, and build the app's own images on the newest
-base images, so the software inside the containers gets its fixes too:
+base images, so the software inside the containers gets its fixes too.
+`--ignore-buildable` leaves out the two images the app builds itself, which a
+plain `pull` would complain it cannot find:
 
 ```sh
 cd /opt/herstelcoach/deploy
@@ -1143,7 +1245,9 @@ docker compose build --pull
 ```
 
 Start it. It brings the database up to date before the new server starts, and
-returns once every part is healthy:
+returns once every part is healthy. Every `docker compose up` that starts the
+server runs that step first, also when nothing is new; it then changes
+nothing:
 
 ```sh
 docker compose up -d --wait
@@ -1187,7 +1291,8 @@ cd /opt/herstelcoach/deploy
 ```
 
 The first sends the stop a second time. A server started by hand ends at once
-on a second stop; whether it does inside its container has not been tested:
+on a second stop; whether it does inside its container has not been tested,
+because the container check (section 12) could not make a stop hang:
 
 ```sh
 docker compose kill --signal SIGTERM server
@@ -1200,62 +1305,94 @@ does.
 docker compose kill server
 ```
 
-Then run `docker compose up -d --build --wait` again.
+After either of these, Docker does not start the server again by itself, and
+the app answers with a general error until you run
+`docker compose up -d --build --wait` again. That command builds the app and
+starts a new server each time, even when nothing has changed.
 
 ## 12. The container check
 
-Before any host exists, the files this guide uses are run once on the owner's
-computer, with Docker Desktop, in what the project calls the container check.
-**Whether it has run, and what each step showed, is in the project's testing
-guide** (the last paragraph of this section says where); until that record
-says the check passed, read the list below as what is to be shown, not as
-what has been. Its steps, in this order:
+Before any host existed, the files this guide uses were run once on the
+owner's computer, with Docker Desktop, in what the project calls the container
+check. It ran on 2026-12-15, on the local version of the stack: the same files,
+with a mail viewer in place of an email service, and the app at
+`http://localhost:8480` in place of your domain name. It started from a fresh
+copy of the code, with nothing of the app left on Docker. All nine steps
+passed, and no file needed a change. Where a command did something this guide
+had not said, the section that gives the command now says it. What ran and
+what it showed, in this order:
 
-1. **The stack starts.** `pnpm stack:init`, then `pnpm stack:up`, in a clean
-   checkout: the database, the server, the proxy and the mail viewer report
-   healthy, and the `cli` part has brought the database up to date and exited
-   with status 0.
-2. **The images.** A listing inside each image shows no test file, no
-   test-support folder, no `.env` file, no secrets file and no `.git` folder;
-   the server's image does not run as `root`, and its `pg_dump` and
-   `pg_restore` are of PostgreSQL 16.
-3. **The ports.** `docker compose ps` shows only ports bound to the computer
-   itself (`127.0.0.1`), on 8480 and 8425.
-4. **Through the proxy.** The health check answers 200 with the database
-   reachable; the pages and the health check carry exactly one of each
-   security header, and the health check is never cached; a request with an
-   oversized header is refused (431); with the server stopped, what the proxy
-   answers and what the app's first page shows are recorded, and the server
-   comes back healthy when started again.
+1. **The stack starts.** `pnpm stack:init`, then `pnpm stack:up`: the
+   database, the server, the proxy and the mail viewer came up healthy from
+   those two commands, and the `cli` part brought the database up to date and
+   finished with status 0. The database's first start made the app's two
+   database accounts and kept the database closed to every other account.
+2. **The images.** Neither image holds the project's tests, a settings file
+   (`.env`), a secret or the code's history (`.git`). The server runs as an
+   ordinary user, not as `root`, and its backup tools are of PostgreSQL 16.
+3. **The ports.** Only the two local ports were open, both bound to the
+   computer itself (`127.0.0.1`): 8480 for the app and 8425 for the mail
+   viewer. The database and the server publish none.
+4. **Through the proxy.** The health check answered 200 with the database
+   reachable. The pages and the health check carried each security header
+   once, and the health check was marked never to be stored. The app's files
+   came compressed, and a request with an oversized header was refused (431).
+   With the server stopped, the proxy answered `502 Bad Gateway` with an empty
+   body, without the security headers and with a line `Server: Caddy`; the
+   app's first page, reloaded, showed its general error message with a button
+   to try again; the proxy's log held the error line section 4 describes.
+   Started again, the server came back healthy.
 5. **The production refusal.** The server, started with production settings
-   and the example file's placeholder addresses, refuses to start and names
-   `PUBLIC_BASE_URL`.
+   and the example file's placeholder addresses, refused to start and named
+   `PUBLIC_BASE_URL`, `SMTP_HOST` and `MAIL_FROM`.
 6. **The setup command of section 5**, run as written: one invitation email
-   arrives in the mail viewer; its link opens the invitation page; after a
-   password is set, the second-step page shows its code; a code is confirmed,
-   the ten recovery codes are shown once and marked as saved, and the owner
-   lands on the client list.
-7. **Installable.** Chromium reports the app installable to a phone's home
-   screen, and no service worker is registered.
+   arrived in the mail viewer; its link opened the invitation page; after a
+   password was set, the second-step page showed its code; a code was
+   confirmed, the ten recovery codes were shown once and marked as saved, and
+   the owner landed on the client list. An address invited twice was refused
+   the second time, and the database's log then held the error without the
+   address.
+7. **Installable.** Chromium reported the app installable to a phone's home
+   screen, and no service worker was registered.
 8. **Backup and restore**, the commands of sections 7 and 9: a backup; the app
-   stopped; `DB_VOLUME` changed to a new name; the database started on the new
-   volume; the backup restored into it; the app started again. The owner signs
-   in again with the password and a code and lands on the client list, and
-   the session from before the backup is refused.
-9. **The other commands of this guide** that can run on a computer without a
-   domain name, each run once as written: `owner-recovery` (section 10), the
-   health check (`docker compose ps`, section 4) and the logs (section 4).
+   stopped; once, a first start of the database on a throwaway volume with a
+   blank password file, which failed, started again by itself and came up
+   healthy without the app's accounts, as section 4 describes; the database
+   started on a new volume; the backup restored into it, ending with `DO` and
+   status 0; the app started again. The session from before the backup was
+   refused; the owner signed in again with the password and a code and landed
+   on the client list. Docker warned about the old volume until it was
+   removed. One departure: the new volume's name was given to Docker Compose
+   on the command line, not written into `deploy/.env` by hand, which Docker
+   Compose treats the same.
+9. **The other commands of this guide** that can run without a host or a
+   domain name, each once as written: the health check and the logs
+   (section 4); the setup command's refusals and its usage lines (section 5);
+   the change of the mail password and the server's restart (section 6); the
+   nightly backup's two commands, by hand (section 7); `owner-recovery`, and
+   its refusal to change the address of an owner who has set a password
+   (section 10); the update commands and the two ways to end a server
+   (section 11). They did what this guide says.
 
-What it cannot show, because it runs on a desktop computer and not on a host:
+Not run, because they need a host, administrator rights or a domain name, or
+stop a container by its name on a computer with other software in Docker:
+sections 1 to 3 and 8, the scheduled backup, the commands that begin with
+`sudo`, the encrypted copies, and stopping a hanging host command (section 5).
+A stop of the server that hangs (section 11) could not be made to happen.
 
-- HTTPS on a real domain name: you see that in section 4, when the browser
-  shows the padlock.
+What it cannot show, because it ran on a desktop computer and not on a host:
+
+- HTTPS on a real domain name: you see that in section 4, when `curl` answers
+  over HTTPS and the browser shows the padlock.
 - The owners and rights of files on a Linux host: Docker Desktop handles them
-  its own way. You see that in section 4, too: a server that cannot read its
-  password file does not start.
-- The app running with your real settings: the check only shows that it
-  refuses the example's placeholders.
+  its own way. You see that in section 2, when `ls -la` shows the secrets'
+  rights, and in section 4: a server that cannot read its password file does
+  not start, and a database whose first start could not read one says so in
+  its log.
+- The app running with your real settings and a real email service: you see
+  that in section 4, when it starts and its health check answers, and in
+  section 5, when the invitation arrives in your own mailbox.
 
-The result of the run is recorded in the project's testing guide,
-`.ndf/project/testing.md`, under "Verification recipes": the recipe is marked
-`proven`, with its date, once all nine steps have passed.
+The record of the run, step by step, is in the project's testing guide,
+`.ndf/project/testing.md`, under "Verification recipes", where the check is
+marked `proven` with its date.
