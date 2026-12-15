@@ -99,7 +99,7 @@ computer.
   - Root `package.json`, `vitest.config.ts`, `tsconfig.json`, `pnpm-workspace.yaml`, `pnpm-lock.yaml` and `.gitignore` (modified) — the two stack commands, the `deploy` test project, the `deploy` type check, the `deploy` workspace package, the local secrets and backups folders.
 - **Abstraction layers:** `deploy/` is infrastructure. It calls into the app only through the image's entry files: `apps/api/src/server.ts`, the migration runner and the host commands' entry file. The scripts depend on nothing in the app but the database's table names in `end-sessions-and-links.sql`. The app depends on nothing in `deploy/`. The web manifest is a build step of the web app; it reads the shared translation files, as the app does.
 - **Module contracts:**
-  - `run.sh <command> [arguments]` — the entry point of the `cli` and restore services. `migrate`, `setup`, `owner-recovery`, `backup` and `restore <file>`; anything else prints the list and exits 2.
+  - `run.sh <command> [arguments]` — the entry point of the `cli` and restore services. `migrate`, `setup`, `owner-recovery`, `backup` and `restore <file>`; anything else, and `backup` given an argument, prints the list and exits 2; a `backup` or `restore` whose password file is not named, cannot be read or is empty exits 1 and starts nothing.
   - `backup.sh` and `restore.sh <file>` — read only `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD`, `PGDATABASE` and, for the backup, `BACKUP_DIR`.
   - `generate-secrets.sh [--local] <folder>` — writes the secret files.
   - `webManifest()` — a Vite plugin.
@@ -133,7 +133,7 @@ The close writes them from the shipped files.
 **Images** (H1).
 - `deploy/server.Dockerfile`, built from the repository root. It has two stages.
   - The build stage starts from `node:<.nvmrc version>-slim`, today `node:24.23.0-slim`; a test reads the version from `.nvmrc` and the Dockerfile and requires them to agree. It installs pnpm at the version `packageManager` names, then runs `pnpm install --frozen-lockfile --prod --filter @herstelcoach/api...`, so `packages/shared` comes in as a workspace link.
-  - The final stage starts from the same image. It installs `postgresql-client-16` from the PostgreSQL project's apt repository for bookworm, with its signing key, following postgresql.org's Debian page. It copies the root `node_modules`, `apps/api/node_modules` (where pnpm links the server's own dependencies), `packages/shared/node_modules` if the install made one, `apps/api/package.json`, `apps/api/src`, `packages/shared`, the root `package.json`, `THIRD-PARTY-NOTICES.md` (the notice that goes with every copy of the common-password list in `apps/api/src`) and `deploy/scripts`, `deploy/db/*.sql`, and runs as `node` from `/app`.
+  - The final stage starts from the same image. It installs `postgresql-client-16` from the PostgreSQL project's apt repository for bookworm, with its signing key, following postgresql.org's Debian page; the key is fetched over HTTPS only, and the tool that fetched it is removed again. It copies the root `node_modules`, `apps/api/node_modules` (where pnpm links the server's own dependencies), `packages/shared/node_modules` if the install made one, `apps/api/package.json`, `apps/api/src`, `packages/shared`, the root `package.json`, `THIRD-PARTY-NOTICES.md` (the notice that goes with every copy of the common-password list in `apps/api/src`) and `deploy/scripts`, `deploy/db/*.sql`, and runs as `node` from `/app`.
   - It keeps the workspace layout rather than using `pnpm deploy`, pnpm's documented pattern for a workspace image: `pnpm deploy` would place `packages/shared` under `node_modules`, and Node.js refuses to strip types from a file there (`cross-phase.md`, Research findings, Project structure).
   - Command: `node apps/api/src/server.ts`. No pnpm is needed at run time: `run.sh` starts the migration runner and the host commands' entry file with `node` directly.
 - The root `.dockerignore` keeps out:
@@ -142,6 +142,8 @@ The close writes them from the shipped files.
   - `**/*.pem`, `**/*.key` and `**/*.dump`, so a key or a backup left in a folder the images copy whole does not travel with it;
   - `**/*.test.ts`, `**/*.test.tsx`, `apps/api/test-support` and `e2e`;
   - `.ndf`, `.claude` and `docs`.
+
+  It takes nothing back in with a `!` line.
 - `deploy/proxy.Dockerfile`, built from the root.
   - A Node stage installs the workspace with the lockfile frozen and builds the web app by running Vite's build in `apps/web` with the image's own Node.js. The build does not go through `pnpm run`, which would act on `useNodeVersion` in `pnpm-workspace.yaml` (?).
   - The `caddy:2` stage copies `apps/web/dist` to `/srv` and `deploy/proxy/Caddyfile` to `/etc/caddy/Caddyfile`. It runs `caddy validate` with `SITE_ADDRESS=example.com` set for that step only, so an invalid configuration fails the build.
@@ -171,16 +173,19 @@ The close writes them from the shipped files.
   - **`proxy`** — the proxy image.
     - Ports `80:80` and `443:443`. Volumes `caddy-data:/data` and `caddy-config:/config`. Environment `SITE_ADDRESS`.
     - Depends on `server` being healthy.
-    - Health check: `wget -q -O /dev/null http://127.0.0.1:2019/config/`, Caddy's admin endpoint inside the container (?).
+    - Health check: `wget -q -O /dev/null http://127.0.0.1:2019/config/`, Caddy's admin endpoint inside the container; the image holds `wget` and the endpoint answers there (probed on the built image, 2026-12-15).
+    - `cap_drop: [ALL]`, `cap_add: [NET_BIND_SERVICE]` and `security_opt: [no-new-privileges:true]`: the image runs as root, as the official one does, and needs nothing of root's but binding ports 80 and 443 (probed on the built image: it starts and serves so; `decisions.md`, entries [2026-12-15][c] and [2026-12-15][d]).
     - Restart `unless-stopped`.
   - **`restore`** — the server image, profile `restore`.
     - Entrypoint `["deploy/scripts/run.sh", "restore"]`. Restart `no`.
     - Depends on `db` being healthy, and on nothing else, so the migration does not run before it.
     - Environment `PGHOST`, `PGUSER`, `PGDATABASE` and `MIGRATION_DATABASE_PASSWORD_FILE`. Volume: the backup folder at `/backups`, read-only.
+    - Its command is the backup's path alone. Its `/tmp` is the container's own writable layer, removed with the container (`--rm`): the dump's SQL lies there in plain text while the restore runs, on the same disk that holds the database's own files, so a `tmpfs` would hide nothing and would bind the size of a restore to the host's memory (`decisions.md`, entry [2026-12-15][d]).
+  - `cli` and `restore` set no `working_dir` and no `user`: the entrypoint `deploy/scripts/run.sh` and the paths it starts `node` on resolve from the image's `/app`, and both run as the image's `node`. No service is `read_only`. Neither is given `PGPORT` or `PGPASSWORD`: the port is the client's default, and the password comes from `run.sh`.
   - Every service logs through the `json-file` driver with `max-size: 10m` and `max-file: 3`, so logs cannot fill the host's disk.
 - Every interpolated value is written `${NAME:?}`, so a value missing from the environment file stops Compose. No service has `build.args`. A Compose secret is defined for each file under `${SECRETS_DIR:?}`.
 - `deploy/compose.local.yaml` changes only what differs from the host:
-  - `APP_ENV=development` for `server` and `cli`; `SMTP_SECURE=false`.
+  - `APP_ENV=development` for `server` and `cli`. `SMTP_SECURE` is not set here: `compose.yaml` takes it from the environment file (`${SMTP_SECURE:?}`), as the guide has the owner fill it in, and `local.env` gives `false` (`decisions.md`, entries [2026-12-14][w] and [2026-12-15][d]).
   - The proxy's ports replaced (`!override`) by `127.0.0.1:${PROXY_PORT}:${PROXY_PORT}`, its site address being `http://localhost:${PROXY_PORT}`.
   - The mail viewer `axllent/mailpit` at a fixed version tag, with `MP_SMTP_AUTH_ACCEPT_ANY=1` and `MP_SMTP_AUTH_ALLOW_INSECURE=1` (?), so the server's SMTP login is used as on the host. Its web port is published at `127.0.0.1:${MAIL_VIEWER_PORT}:8025`, restart `unless-stopped`, and it has a health check. `server` and `cli` depend on it.
 - Environment files:
@@ -189,7 +194,7 @@ The close writes them from the shipped files.
     - `PROXY_PORT=8480`, `MAIL_VIEWER_PORT=8425`;
     - `SITE_ADDRESS` and `PUBLIC_BASE_URL` both `http://localhost:8480`;
     - `SECRETS_DIR=./secrets.local`, `BACKUP_DIR_HOST=./backups.local`, `DB_VOLUME=herstelcoach-local-db`;
-    - the mail viewer as SMTP host, `SMTP_USER=herstelcoach`, `MAIL_FROM=herstelcoach@localhost`, `SECOND_STEP_KEY_ID=1`.
+    - the mail viewer as SMTP host with its port, `SMTP_SECURE=false`, `SMTP_USER=herstelcoach`, `MAIL_FROM=herstelcoach@localhost`, `SECOND_STEP_KEY_ID=1`.
   - `deploy/production.env.example`: every variable the production file requires, with placeholders under the reserved `.invalid` domain for addresses (`app.example.invalid`, `smtp.example.invalid`, `herstelcoach@example.invalid`), `SECRETS_DIR=/etc/herstelcoach/secrets`, `BACKUP_DIR_HOST=/var/backups/herstelcoach` and `DB_VOLUME=herstelcoach-db`.
   - Compose reads `deploy/.env`: the developer's copy of `local.env`, or the owner's filled-in copy of the example on the host. Both are git-ignored by the existing `.env` rule. Every Compose command, in the README and in the guide, is therefore run in `deploy/` and is the same on both machines.
 - Root scripts:
@@ -210,7 +215,7 @@ The close writes them from the shipped files.
 - On the host the folder is `/etc/herstelcoach/secrets`, owned by root, mode `0700`, so no other user of the host can open it. The files are owned by root with mode `0444`: readable by the container users that need them, writable by none of them. Compose mounts each file read-only into the services that list it. Docker resolves the host path as root, so the folder's mode does not stop the mount (Research findings, inferred; see #fm-linux-file-rights).
 - `generate-secrets.sh [--local] <folder>`:
   - Refuses a folder that already holds any of the files, so a database's passwords are never replaced under an existing volume.
-  - Creates the folder with mode `0700` and writes each file with no trailing newline and mode `0444`: passwords as 64 hexadecimal characters and keys as 32 random bytes in base64, from `openssl rand`.
+  - Creates the folder with mode `0700` — a folder that exists and is empty is taken, and set to `0700` — and writes each file with no trailing newline and mode `0444`: passwords as 64 hexadecimal characters and keys as 32 random bytes in base64, from `openssl rand`.
   - Asks for the mail password without echoing it. With `--local`, a random value is used instead, which the mail viewer accepts.
   - Locally the folder is `deploy/secrets.local/`, which `.gitignore` lists.
 - On the host the guide runs the same script with `sudo` and the host folder.
