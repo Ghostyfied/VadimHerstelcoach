@@ -16,22 +16,36 @@ if [ "$major" != 16 ] || [ "$minor" -lt 10 ]; then
   exit 1
 fi
 
+# A run that was killed left its partial file: removed once it is a day old, when no run is still
+# writing it.
+find "$BACKUP_DIR/." ! -name . -prune -name '.herstelcoach-*.partial' -mtime +0 -exec rm -f -- {} +
+
 stamp=$(date -u +%Y%m%dT%H%M%SZ)
 name="herstelcoach-$stamp.dump"
-partial="$BACKUP_DIR/.herstelcoach-$stamp.partial"
+# The process number keeps two runs in the same second apart.
+partial="$BACKUP_DIR/.herstelcoach-$stamp.$$.partial"
 
 # A failed or stopped run leaves no partial file behind.
 trap 'rm -f -- "$partial"' EXIT
 trap 'exit 1' HUP INT TERM
 
 pg_dump --format=custom --file="$partial"
-mv -- "$partial" "$BACKUP_DIR/$name"
+# A link fails where a rename would replace a backup of the same name.
+if ! ln -- "$partial" "$BACKUP_DIR/$name"; then
+  echo "backup.sh could not name the backup $name; nothing was overwritten" >&2
+  exit 1
+fi
+rm -f -- "$partial"
 
-# The names sort by time, oldest first: remove all but the last 14.
-set -- "$BACKUP_DIR"/herstelcoach-*.dump
-while [ "$#" -gt 14 ]; do
-  rm -f -- "$1"
-  shift
+# The names sort by time, oldest first. Only names in the stamp format count, and the backup this
+# run made is kept even when the clock is behind the newest name.
+set -- "$BACKUP_DIR"/herstelcoach-[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]T[0-9][0-9][0-9][0-9][0-9][0-9]Z.dump
+excess=$(($# - 14))
+for file do
+  if [ "$excess" -gt 0 ] && [ "$file" != "$BACKUP_DIR/$name" ]; then
+    rm -f -- "$file"
+    excess=$((excess - 1))
+  fi
 done
 
 size=$(wc -c < "$BACKUP_DIR/$name")

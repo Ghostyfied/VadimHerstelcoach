@@ -569,9 +569,12 @@ The database setup stops when a role named `herstelcoach_owner` or
 `herstelcoach_app` already exists and differs from the role the setup makes —
 a superuser, for example, a role that may create roles or databases, one with
 role memberships, or an application role that owns objects; the message lists
-what differs. To start over, remove the project's local databases and both
-roles, then run the setup steps again. This deletes the local test and
-development data and nothing else:
+what differs. It stops in the same way for the backup test's three roles,
+`herstelcoach_check_nologin`, `herstelcoach_check_member` and
+`herstelcoach_check_setting`, and when one of its databases already exists and
+is owned by another role than `herstelcoach_owner`. To start over, remove the
+project's local databases and these roles, then run the setup steps again. This
+deletes the local test and development data and nothing else:
 
 ```sh
 sudo -u postgres psql -p 5432 -v ON_ERROR_STOP=1 <<'SQL'
@@ -583,6 +586,7 @@ DROP DATABASE IF EXISTS herstelcoach_e2e WITH (FORCE);
 DROP DATABASE IF EXISTS herstelcoach_dev WITH (FORCE);
 DROP DATABASE IF EXISTS herstelcoach_backup_source WITH (FORCE);
 DROP DATABASE IF EXISTS herstelcoach_backup_target WITH (FORCE);
+DROP ROLE IF EXISTS herstelcoach_check_member, herstelcoach_check_setting, herstelcoach_check_nologin;
 DROP ROLE IF EXISTS herstelcoach_app;
 DROP ROLE IF EXISTS herstelcoach_owner;
 SQL

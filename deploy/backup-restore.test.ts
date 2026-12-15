@@ -1,8 +1,20 @@
 import { execFile } from 'node:child_process';
-import { chmod, mkdir, mkdtemp, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  stat,
+  symlink,
+  utimes,
+  writeFile,
+} from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { applyMigrations } from '@herstelcoach/api/src/cli/migrate.ts';
 import {
   closeWorkerConnections,
@@ -92,6 +104,82 @@ function runBackup(folder: string, changes: Readonly<Record<string, string>> = {
   );
 }
 
+/** A folder for stand-ins of the tools `backup.sh` runs, and an empty backups folder. */
+async function toolsAndBackups(): Promise<{ tools: string; backups: string }> {
+  const tools = join(folder, 'tools');
+  const backups = join(folder, 'backups');
+  await mkdir(tools);
+  await mkdir(backups);
+  return { tools, backups };
+}
+
+async function writeTool(tools: string, name: string, script: string): Promise<void> {
+  const path = join(tools, name);
+  await writeFile(path, script);
+  await chmod(path, 0o755);
+}
+
+/** Runs `backup.sh` into `backups`, with the tools in `tools` first on `PATH`. */
+function runBackupWith(tools: string, backups: string): Promise<Run> {
+  return run(
+    backupScript,
+    [],
+    scriptEnvironment(BACKUP_SOURCE_DATABASE, {
+      BACKUP_DIR: backups,
+      PATH: `${tools}:${process.env.PATH ?? ''}`,
+    }),
+  );
+}
+
+const fakeDump = 'fake dump';
+const fileArgument = 'file-argument';
+
+/**
+ * A stand-in for `pg_dump`. Asked for `--version`, the real tool prints one line, recorded from
+ * the installed tool as `pg_dump (PostgreSQL) 16.16 (Ubuntu 16.16-0ubuntu0.24.04.1)`; this one
+ * prints `reported` instead. Given `--file=<path>`, it writes a few bytes there in place of a dump
+ * (no source — implementation-derived: `backup.sh` only renames the file), and the path to
+ * `file-argument` in `tools`.
+ */
+function fakePgDump(tools: string, reported: string): string {
+  return `#!/bin/sh
+if [ "$1" = --version ]; then
+  echo '${reported}'
+  exit 0
+fi
+for argument do
+  case $argument in
+    --file=*)
+      printf %s "\${argument#--file=}" > '${join(tools, fileArgument)}'
+      printf '${fakeDump}' > "\${argument#--file=}"
+      ;;
+  esac
+done
+`;
+}
+
+/** Where the shell finds `tool` on the test's own `PATH`. */
+function onPath(tool: string): string {
+  for (const directory of (process.env.PATH ?? '').split(':')) {
+    const path = join(directory, tool);
+    if (directory !== '' && existsSync(path)) {
+      return path;
+    }
+  }
+  throw new Error(`${tool} is not on PATH`);
+}
+
+/** `count` backup names a day apart from `start`, as `backup.sh` stamps them. */
+function stampedNames(start: number, count: number): string[] {
+  return Array.from({ length: count }, (_, day) => {
+    const stamp = new Date(start + day * 24 * 60 * 60 * 1000)
+      .toISOString()
+      .replace(/[-:]/g, '')
+      .replace(/\.[0-9]{3}/, '');
+    return `herstelcoach-${stamp}.dump`;
+  });
+}
+
 async function asOwner<T>(database: string, work: (client: Client) => Promise<T>): Promise<T> {
   const client = new Client({
     connectionString: localDatabaseUrl(OWNER_ROLE, database, process.env),
@@ -105,40 +193,25 @@ async function asOwner<T>(database: string, work: (client: Client) => Promise<T>
   }
 }
 
-const missingDatabase = '3D000';
-
-/**
- * The names among `databases` and `roles` the local setup has not made: a database the owner
- * role cannot connect to because it does not exist, and a role the catalogue does not hold.
- */
+/** The names among `databases` and `roles` the catalogue does not hold. */
 async function setupGaps(
   databases: readonly string[],
   roles: readonly string[],
 ): Promise<string[]> {
-  const gaps: string[] = [];
-  let present: string | undefined;
-  for (const database of databases) {
-    try {
-      await asOwner(database, async () => {});
-      present ??= database;
-    } catch (error) {
-      if ((error as { code?: unknown }).code !== missingDatabase) {
-        throw error;
-      }
-      gaps.push(database);
-    }
-  }
-  if (present === undefined) {
-    return gaps;
-  }
-  const found = await asOwner(present, async (client) => {
-    const { rows } = await client.query<{ name: string }>(
-      'select rolname as name from pg_roles where rolname = any($1::text[])',
-      [roles],
-    );
-    return new Set(rows.map((row) => row.name));
+  return asOwner('template1', async (client) => {
+    const missing = async (query: string, names: readonly string[]): Promise<string[]> => {
+      const { rows } = await client.query<{ name: string }>(query, [names]);
+      const found = new Set(rows.map((row) => row.name));
+      return names.filter((name) => !found.has(name));
+    };
+    return [
+      ...(await missing(
+        'select datname as name from pg_database where datname = any($1)',
+        databases,
+      )),
+      ...(await missing('select rolname as name from pg_roles where rolname = any($1)', roles)),
+    ];
   });
-  return [...gaps, ...roles.filter((role) => !found.has(role))];
 }
 
 /** Stops the test, as a worker without its database stops, when the setup has not run. */
@@ -353,13 +426,7 @@ describe('backup.sh', () => {
   it('keeps the newest 14 backups when it makes the fifteenth, and nothing else is removed', async () => {
     // A backup's name has a resolution of one second, so the older ones are placed under
     // stamps a day apart, all before today.
-    const older = Array.from({ length: 14 }, (_, day) => {
-      const stamp = new Date(Date.UTC(2020, 0, 1 + day))
-        .toISOString()
-        .replace(/[-:]/g, '')
-        .replace(/\.[0-9]{3}/, '');
-      return `herstelcoach-${stamp}.dump`;
-    });
+    const older = stampedNames(Date.UTC(2020, 0, 1), 14);
     for (const name of older) {
       await writeFile(join(folder, name), 'an older backup', { mode: 0o600 });
     }
@@ -392,25 +459,15 @@ describe('backup.sh', () => {
     expect(await readdir(folder)).toEqual(before);
   });
 
+  // 16.10 is the threshold of the design's Backup section: the release whose pg_dump and
+  // pg_restore mark a dump's SQL so that psql refuses meta-commands inside it (`\restrict`).
   it.each(['17.2', '16.9', '15.13'])(
     'stops before writing anything, naming the version, when pg_dump reports %s',
     async (version) => {
-      const tools = join(folder, 'tools');
-      const backups = join(folder, 'backups');
-      await mkdir(tools);
-      await mkdir(backups);
-      const fake = join(tools, 'pg_dump');
-      await writeFile(fake, `#!/bin/sh\necho 'pg_dump (PostgreSQL) ${version}'\n`);
-      await chmod(fake, 0o755);
+      const { tools, backups } = await toolsAndBackups();
+      await writeTool(tools, 'pg_dump', fakePgDump(tools, `pg_dump (PostgreSQL) ${version}`));
 
-      const result = await run(
-        backupScript,
-        [],
-        scriptEnvironment(BACKUP_SOURCE_DATABASE, {
-          BACKUP_DIR: backups,
-          PATH: `${tools}:${process.env.PATH ?? ''}`,
-        }),
-      );
+      const result = await runBackupWith(tools, backups);
 
       expect(result.code).not.toBe(0);
       expect(result.stdout).toBe('');
@@ -419,4 +476,153 @@ describe('backup.sh', () => {
       expect(await readdir(backups)).toEqual([]);
     },
   );
+
+  it.each(['pg_dump (PostgreSQL) 16.10', 'pg_dump (PostgreSQL) 16.10 (Debian 16.10-1.pgdg120+1)'])(
+    'accepts pg_dump when it reports %s',
+    async (reported) => {
+      const { tools, backups } = await toolsAndBackups();
+      await writeTool(tools, 'pg_dump', fakePgDump(tools, reported));
+
+      const result = await runBackupWith(tools, backups);
+
+      expect(result).toMatchObject({ code: 0, stderr: '' });
+      const files = await readdir(backups);
+      expect(files).toHaveLength(1);
+      const [name = ''] = files;
+      expect(name).toMatch(backupName);
+      expect(result.stdout).toBe(`${name} ${fakeDump.length} bytes\n`);
+    },
+  );
+
+  it('stops before writing anything, saying so, when no pg_dump is on PATH', async () => {
+    const { tools, backups } = await toolsAndBackups();
+    // The version check reads pg_dump's line with sed, the one tool it needs besides pg_dump.
+    await symlink(onPath('sed'), join(tools, 'sed'));
+
+    const result = await run(
+      backupScript,
+      [],
+      scriptEnvironment(BACKUP_SOURCE_DATABASE, { BACKUP_DIR: backups, PATH: tools }),
+    );
+
+    expect(result.code).not.toBe(0);
+    expect(result.stdout).toBe('');
+    expect(result.stderr).toContain('16.10 or later');
+    expect(result.stderr).toContain('no pg_dump on PATH');
+    expect(await readdir(backups)).toEqual([]);
+  });
+
+  it("writes the dump under a dotted partial name that holds the run's process number", async () => {
+    const { tools, backups } = await toolsAndBackups();
+    await writeTool(tools, 'pg_dump', fakePgDump(tools, 'pg_dump (PostgreSQL) 16.10'));
+
+    const result = await runBackupWith(tools, backups);
+
+    expect(result.code).toBe(0);
+    const target = await readFile(join(tools, fileArgument), 'utf8');
+    expect(dirname(target)).toBe(backups);
+    expect(basename(target)).toMatch(/^\.herstelcoach-[0-9]{8}T[0-9]{6}Z\.[0-9]+\.partial$/);
+    expect(await readdir(backups)).toEqual([expect.stringMatching(backupName)]);
+  });
+
+  it('refuses to overwrite a backup of the same name, and leaves no partial file', async () => {
+    const { tools, backups } = await toolsAndBackups();
+    const stamp = '20300101T000000Z';
+    // A stand-in for `date`: what `date -u +%Y%m%dT%H%M%SZ` prints at one fixed time, so that the
+    // run's name is the one already there.
+    await writeTool(tools, 'date', `#!/bin/sh\necho ${stamp}\n`);
+    const existing = join(backups, `herstelcoach-${stamp}.dump`);
+    await writeFile(existing, 'an earlier backup', { mode: 0o600 });
+
+    const result = await runBackupWith(tools, backups);
+
+    expect(result.code).not.toBe(0);
+    expect(result.stdout).toBe('');
+    expect(result.stderr).toContain(`herstelcoach-${stamp}.dump`);
+    expect(result.stderr).toContain('nothing was overwritten');
+    expect(await readdir(backups)).toEqual([`herstelcoach-${stamp}.dump`]);
+    expect(await readFile(existing, 'utf8')).toBe('an earlier backup');
+  });
+
+  it('counts only names in the stamp format among the 14, and removes no other file', async () => {
+    const older = stampedNames(Date.UTC(2020, 0, 1), 14);
+    for (const name of older) {
+      await writeFile(join(folder, name), 'an older backup', { mode: 0o600 });
+    }
+    const copy = 'herstelcoach-before-upgrade.dump';
+    await writeFile(join(folder, copy), 'a copy made by hand', { mode: 0o600 });
+
+    const result = await runBackup(folder);
+
+    expect(result.code).toBe(0);
+    const files = (await readdir(folder)).sort();
+    const backups = files.filter((name) => backupName.test(name));
+    expect(backups).toHaveLength(14);
+    expect(backups.slice(0, 13)).toEqual(older.slice(1));
+    expect(files).toContain(copy);
+  });
+
+  it('keeps the backup it just made when the clock is behind the newest name', async () => {
+    const ahead = stampedNames(Date.UTC(2099, 0, 1), 14);
+    for (const name of ahead) {
+      await writeFile(join(folder, name), 'a backup from a clock that ran ahead', { mode: 0o600 });
+    }
+
+    const result = await runBackup(folder);
+
+    expect(result).toMatchObject({ code: 0, stderr: '' });
+    const made = result.stdout.split(' ')[0] ?? '';
+    expect(made).toMatch(backupName);
+    expect((await readdir(folder)).sort()).toEqual([made, ...ahead.slice(1)]);
+  });
+
+  it('removes the partial files a stopped run left more than a day ago, and no other', async () => {
+    const leftOver = [
+      '.herstelcoach-20200101T000000Z.partial',
+      '.herstelcoach-20200102T000000Z.41.partial',
+    ];
+    const recent = '.herstelcoach-20200103T000000Z.42.partial';
+    const unrelated = '.other-20200101T000000Z.partial';
+    const twoDaysAgo = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000);
+    for (const name of [...leftOver, recent, unrelated]) {
+      await writeFile(join(folder, name), 'part of a dump', { mode: 0o600 });
+    }
+    for (const name of [...leftOver, unrelated]) {
+      await utimes(join(folder, name), twoDaysAgo, twoDaysAgo);
+    }
+
+    const result = await runBackup(folder);
+
+    expect(result.code).toBe(0);
+    const files = await readdir(folder);
+    expect(files).toEqual(expect.arrayContaining([recent, unrelated]));
+    for (const name of leftOver) {
+      expect(files).not.toContain(name);
+    }
+    expect(files).toHaveLength(3);
+  });
+
+  it('reads no variable but the five PG ones, BACKUP_DIR and its own', async () => {
+    const script = (await readFile(backupScript, 'utf8'))
+      .split('\n')
+      .filter((line) => !line.trimStart().startsWith('#'))
+      .join('\n');
+    const expanded = [...script.matchAll(/\$\{?([A-Za-z_][A-Za-z0-9_]*)/g)].map(
+      (match) => match[1],
+    );
+    // Inside `$(( … ))` the shell reads a bare name as a variable too.
+    const arithmetic = [...script.matchAll(/\$\(\(([^)]*)\)\)/g)].flatMap((match) =>
+      [...(match[1] ?? '').matchAll(/[A-Za-z_][A-Za-z0-9_]*/g)].map((name) => name[0]),
+    );
+    const standard = ['PGHOST', 'PGPORT', 'PGUSER', 'PGPASSWORD', 'PGDATABASE', 'BACKUP_DIR'];
+    const own = ['found', 'major', 'minor', 'stamp', 'name', 'partial', 'excess', 'file', 'size'];
+
+    expect(expanded).toContain('BACKUP_DIR');
+    expect(arithmetic).not.toEqual([]);
+    expect(
+      [...new Set([...expanded, ...arithmetic])].filter(
+        (name) => ![...standard, ...own].includes(name),
+      ),
+    ).toEqual([]);
+  });
 });

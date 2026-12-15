@@ -168,10 +168,7 @@ const differences: Record<keyof RoleAttributes, string> = {
   owns_objects: 'owns database objects',
 };
 
-export function existingRoleStop(role: string, attributes: RoleAttributes): SetupStop | undefined {
-  const found = (Object.keys(roleAsMade) as (keyof RoleAttributes)[])
-    .filter((attribute) => attributes[attribute] !== roleAsMade[attribute])
-    .map((attribute) => differences[attribute]);
+function roleStop(role: string, found: readonly string[]): SetupStop | undefined {
   if (found.length === 0) {
     return undefined;
   }
@@ -179,6 +176,88 @@ export function existingRoleStop(role: string, attributes: RoleAttributes): Setu
     `The role ${role} already exists and ${found.join(', ')}, unlike the role the setup makes.`,
     readmeSteps.localRoles,
   );
+}
+
+export function existingRoleStop(role: string, attributes: RoleAttributes): SetupStop | undefined {
+  return roleStop(
+    role,
+    (Object.keys(roleAsMade) as (keyof RoleAttributes)[])
+      .filter((attribute) => attributes[attribute] !== roleAsMade[attribute])
+      .map((attribute) => differences[attribute]),
+  );
+}
+
+export type CheckRoleState = {
+  rolsuper: boolean;
+  rolcreaterole: boolean;
+  rolcreatedb: boolean;
+  rolcanlogin: boolean;
+  rolreplication: boolean;
+  rolbypassrls: boolean;
+  owns_objects: boolean;
+  /** The roles it is a member of, by name, sorted. */
+  member_of: readonly string[];
+  /** The roles that are its members, by name, sorted. */
+  members: readonly string[];
+  /** Its role-level settings as `name=value`, sorted. */
+  settings: readonly string[];
+};
+
+type CheckRoleFlag = Exclude<keyof CheckRoleState, 'member_of' | 'members' | 'settings'>;
+
+const checkRoleFlags: Record<CheckRoleFlag, string> = {
+  rolsuper: differences.rolsuper,
+  rolcreaterole: differences.rolcreaterole,
+  rolcreatedb: differences.rolcreatedb,
+  rolcanlogin: 'may log in',
+  rolreplication: differences.rolreplication,
+  rolbypassrls: differences.rolbypassrls,
+  owns_objects: differences.owns_objects,
+};
+
+/** The setting role's one role-level setting. */
+const checkSetting = { name: 'application_name', value: 'herstelcoach-check' };
+
+/** What sets each check role apart: its memberships and settings. None of them may do more. */
+const checkRolesAsMade: Record<
+  string,
+  Pick<CheckRoleState, 'member_of' | 'members' | 'settings'>
+> = {
+  [CHECK_NOLOGIN_ROLE]: { member_of: [], members: [CHECK_MEMBER_ROLE], settings: [] },
+  [CHECK_MEMBER_ROLE]: { member_of: [CHECK_NOLOGIN_ROLE], members: [], settings: [] },
+  [CHECK_SETTING_ROLE]: {
+    member_of: [],
+    members: [],
+    settings: [`${checkSetting.name}=${checkSetting.value}`],
+  },
+};
+
+function sameNames(found: readonly string[], expected: readonly string[]): boolean {
+  return found.length === expected.length && found.every((name, at) => name === expected[at]);
+}
+
+function namesOr(names: readonly string[], none: string, some: string): string {
+  return names.length === 0 ? none : `${some} ${names.join(', ')}`;
+}
+
+export function existingCheckRoleStop(role: string, state: CheckRoleState): SetupStop | undefined {
+  const asMade = checkRolesAsMade[role];
+  if (asMade === undefined) {
+    throw new Error(`${role} is not one of the check roles.`);
+  }
+  const found = (Object.keys(checkRoleFlags) as CheckRoleFlag[])
+    .filter((flag) => state[flag])
+    .map((flag) => checkRoleFlags[flag]);
+  if (!sameNames(state.member_of, asMade.member_of)) {
+    found.push(namesOr(state.member_of, 'is a member of no role', 'is a member of'));
+  }
+  if (!sameNames(state.members, asMade.members)) {
+    found.push(namesOr(state.members, 'has no members', 'has the members'));
+  }
+  if (!sameNames(state.settings, asMade.settings)) {
+    found.push(namesOr(state.settings, 'has no role-level setting', 'has the role-level settings'));
+  }
+  return roleStop(role, found);
 }
 
 async function prepareRole(client: Client, role: string): Promise<void> {
@@ -209,19 +288,28 @@ async function prepareRole(client: Client, role: string): Promise<void> {
 }
 
 async function prepareDatabase(client: Client, database: string): Promise<void> {
-  const { rowCount } = await client.query('select 1 from pg_database where datname = $1', [
-    database,
-  ]);
-  if (rowCount === 0) {
+  const { rows } = await client.query<{ owner: string }>(
+    'select pg_get_userbyid(datdba) as owner from pg_database where datname = $1',
+    [database],
+  );
+  const existing = rows[0];
+  if (existing === undefined) {
     await client.query(
       `create database ${escapeIdentifier(database)} owner ${escapeIdentifier(OWNER_ROLE)}`,
+    );
+  } else if (existing.owner !== OWNER_ROLE) {
+    throw new SetupStop(
+      `The database ${database} already exists and is owned by ${existing.owner}, not by ` +
+        `${OWNER_ROLE}, as the databases the setup makes are.`,
+      readmeSteps.localRoles,
     );
   }
 }
 
 /**
  * The backup test's three roles that cannot log in, each made when it is missing and otherwise
- * left as it is. Each is made with its membership or setting in one transaction.
+ * left as it is. Each is made with its membership or setting in one transaction. Then each is
+ * held to the role the setup makes, so that a role of the same name made otherwise stops the setup.
  */
 async function prepareCheckRoles(client: Client): Promise<void> {
   const options = 'nologin nosuperuser nocreaterole nocreatedb noreplication nobypassrls';
@@ -233,7 +321,7 @@ async function prepareCheckRoles(client: Client): Promise<void> {
     ],
     [CHECK_SETTING_ROLE]: [
       `create role ${escapeIdentifier(CHECK_SETTING_ROLE)} ${options}`,
-      `alter role ${escapeIdentifier(CHECK_SETTING_ROLE)} set application_name = 'herstelcoach-check'`,
+      `alter role ${escapeIdentifier(CHECK_SETTING_ROLE)} set ${checkSetting.name} = ${escapeLiteral(checkSetting.value)}`,
     ],
   };
   for (const [role, statements] of Object.entries(made)) {
@@ -250,6 +338,26 @@ async function prepareCheckRoles(client: Client): Promise<void> {
     } catch (error) {
       await client.query('rollback');
       throw error;
+    }
+  }
+  for (const role of Object.keys(made)) {
+    const { rows } = await client.query<CheckRoleState>(
+      `select rolsuper, rolcreaterole, rolcreatedb, rolcanlogin, rolreplication, rolbypassrls,
+              exists (select 1 from pg_shdepend d
+                       where d.refclassid = 'pg_authid'::regclass and d.refobjid = r.oid
+                         and d.deptype = 'o') as owns_objects,
+              array(select g.rolname::text from pg_auth_members m join pg_roles g on g.oid = m.roleid
+                     where m.member = r.oid order by 1) as member_of,
+              array(select g.rolname::text from pg_auth_members m join pg_roles g on g.oid = m.member
+                     where m.roleid = r.oid order by 1) as members,
+              array(select setting from pg_db_role_setting s, unnest(s.setconfig) as setting
+                     where s.setrole = r.oid order by 1) as settings
+         from pg_roles r where r.rolname = $1`,
+      [role],
+    );
+    const stop = rows[0] === undefined ? undefined : existingCheckRoleStop(role, rows[0]);
+    if (stop !== undefined) {
+      throw stop;
     }
   }
 }
@@ -284,31 +392,34 @@ type Target = {
   checkRoles: boolean;
 };
 
-const targets: Record<'test' | 'dev', Target> = {
-  test: {
-    migrated: [...WORKER_DATABASES, E2E_DATABASE],
-    empty: [BACKUP_SOURCE_DATABASE, BACKUP_TARGET_DATABASE],
-    checkRoles: true,
-  },
-  dev: { migrated: [DEV_DATABASE], empty: [], checkRoles: false },
-};
+function targetOf(target: 'test' | 'dev', devDatabase: string): Target {
+  return target === 'test'
+    ? {
+        migrated: [...WORKER_DATABASES, E2E_DATABASE],
+        empty: [BACKUP_SOURCE_DATABASE, BACKUP_TARGET_DATABASE],
+        checkRoles: true,
+      }
+    : { migrated: [devDatabase], empty: [], checkRoles: false };
+}
 
 /**
  * Creates the two roles and the databases of `target` as the superuser, migrates the databases
  * that need it and revokes `TEMPORARY` from `PUBLIC` on every one of them, as the owner role.
- * For `test` it also makes the backup test's two empty databases and three check roles. Prints
- * why it stopped, never an address or a database's message.
+ * For `test` it also makes the backup test's two empty databases and three check roles. The
+ * `dev` target's database is `devDatabase`, which only a test changes. Prints why it stopped,
+ * never an address or a database's message.
  */
 export async function runDatabaseSetup(
   target: string | undefined,
   env: Environment,
   connect: (connection: AdminConnection) => Promise<Client> = connectAsAdmin,
+  devDatabase: string = DEV_DATABASE,
 ): Promise<number> {
   if (target !== 'test' && target !== 'dev') {
     process.stderr.write('Name the databases to prepare: test or dev.\n');
     return 1;
   }
-  const { migrated, empty, checkRoles } = targets[target];
+  const { migrated, empty, checkRoles } = targetOf(target, devDatabase);
   const databases = [...migrated, ...empty];
   let client: Client | undefined;
   try {

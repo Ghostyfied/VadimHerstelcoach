@@ -2,7 +2,7 @@ import { createServer } from 'node:net';
 import { Client } from 'pg';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { workerAppUrl, workerDatabaseName, workerOwnerPool, workerOwnerUrl } from './databases.ts';
-import { readmeSteps, runDatabaseSetup } from './local-databases.ts';
+import { adminConnection, readmeSteps, runDatabaseSetup } from './local-databases.ts';
 import {
   APPLICATION_ROLE,
   BACKUP_SOURCE_DATABASE,
@@ -10,7 +10,6 @@ import {
   CHECK_MEMBER_ROLE,
   CHECK_NOLOGIN_ROLE,
   CHECK_SETTING_ROLE,
-  DEV_DATABASE,
   E2E_DATABASE,
   LOCAL_PASSWORD,
   localDatabasePort,
@@ -106,6 +105,91 @@ const testTargetDatabases = [
   BACKUP_TARGET_DATABASE,
 ];
 
+const cannotLogIn = {
+  rolcanlogin: false,
+  rolsuper: false,
+  rolcreaterole: false,
+  rolcreatedb: false,
+  rolreplication: false,
+  rolbypassrls: false,
+};
+
+/** The backup test's databases and check roles as the setup makes them. */
+const backupTestObjectsAsMade = {
+  databases: [
+    { oid: expect.any(Number), name: BACKUP_SOURCE_DATABASE, owner: OWNER_ROLE },
+    { oid: expect.any(Number), name: BACKUP_TARGET_DATABASE, owner: OWNER_ROLE },
+  ],
+  roles: [
+    {
+      oid: expect.any(Number),
+      name: CHECK_MEMBER_ROLE,
+      ...cannotLogIn,
+      settings: null,
+      member_of: [CHECK_NOLOGIN_ROLE],
+    },
+    {
+      oid: expect.any(Number),
+      name: CHECK_NOLOGIN_ROLE,
+      ...cannotLogIn,
+      settings: null,
+      member_of: [],
+    },
+    {
+      oid: expect.any(Number),
+      name: CHECK_SETTING_ROLE,
+      ...cannotLogIn,
+      settings: ['application_name=herstelcoach-check'],
+      member_of: [],
+    },
+  ],
+};
+
+/**
+ * A database no other test uses, standing in for the development database, so that no test
+ * touches a developer's own.
+ */
+const throwawayDevDatabase = 'herstelcoach_setup_test_dev';
+
+/** Runs `work` on a connection as the superuser of `DATABASE_ADMIN_URL`. */
+async function asAdmin<T>(work: (client: Client) => Promise<T>): Promise<T> {
+  const client = new Client(adminConnection(process.env));
+  client.on('error', () => {});
+  await client.connect();
+  try {
+    return await work(client);
+  } finally {
+    await client.end();
+  }
+}
+
+async function dropThrowawayDevDatabase(): Promise<void> {
+  await asAdmin((client) =>
+    client.query(`drop database if exists ${throwawayDevDatabase} with (force)`),
+  );
+}
+
+/** Runs `work` on a connection to `database` as the owner role. */
+async function asOwnerOn<T>(database: string, work: (client: Client) => Promise<T>): Promise<T> {
+  const client = new Client({
+    connectionString: localDatabaseUrl(OWNER_ROLE, database, process.env),
+  });
+  client.on('error', () => {});
+  await client.connect();
+  try {
+    return await work(client);
+  } finally {
+    await client.end();
+  }
+}
+
+/** Gives `PUBLIC` the right to make temporary tables on `database`, as its owner, the owner role. */
+async function grantTemporary(database: string): Promise<void> {
+  await asOwnerOn(database, (client) =>
+    client.query(`grant temporary on database ${database} to public`),
+  );
+}
+
 afterEach(() => {
   vi.restoreAllMocks();
 });
@@ -158,6 +242,19 @@ describe("the right to make temporary tables on this worker's database", () => {
   });
 });
 
+// What the setup left for the test target, read through the owner role on every run of the tests.
+describe('what the setup left for the test target', () => {
+  it('gives the application role no TEMPORARY, and the owner role TEMPORARY, on each of its databases', async () => {
+    expect(await temporaryRights(testTargetDatabases)).toEqual(
+      withoutTemporaryForTheApplication(testTargetDatabases),
+    );
+  });
+
+  it("made the backup test's databases, owned by the owner role, and its three check roles", async () => {
+    expect(await backupTestObjects()).toEqual(backupTestObjectsAsMade);
+  });
+});
+
 describe('runDatabaseSetup, run again on a machine it has prepared', () => {
   // The superuser's address is only in the environment of whoever runs the setup, so this
   // case runs where DATABASE_ADMIN_URL is exported and is skipped elsewhere.
@@ -181,6 +278,8 @@ describe('runDatabaseSetup, run again on a machine it has prepared', () => {
     },
   );
 
+  // That the setup makes the check roles shows only on a machine where they do not exist yet:
+  // dropping them here would race with the backup test, which needs them.
   it.skipIf(!process.env.DATABASE_ADMIN_URL)(
     "makes the backup test's databases and check roles, and leaves them as they are when run again (needs DATABASE_ADMIN_URL)",
     async () => {
@@ -191,79 +290,106 @@ describe('runDatabaseSetup, run again on a machine it has prepared', () => {
       expect(await runDatabaseSetup('test', process.env)).toBe(0);
       const second = await backupTestObjects();
 
-      const cannotLogIn = {
-        rolcanlogin: false,
-        rolsuper: false,
-        rolcreaterole: false,
-        rolcreatedb: false,
-        rolreplication: false,
-        rolbypassrls: false,
-      };
-      expect(first).toEqual({
-        databases: [
-          { oid: expect.any(Number), name: BACKUP_SOURCE_DATABASE, owner: OWNER_ROLE },
-          { oid: expect.any(Number), name: BACKUP_TARGET_DATABASE, owner: OWNER_ROLE },
-        ],
-        roles: [
-          {
-            oid: expect.any(Number),
-            name: CHECK_MEMBER_ROLE,
-            ...cannotLogIn,
-            settings: null,
-            member_of: [CHECK_NOLOGIN_ROLE],
-          },
-          {
-            oid: expect.any(Number),
-            name: CHECK_NOLOGIN_ROLE,
-            ...cannotLogIn,
-            settings: null,
-            member_of: [],
-          },
-          {
-            oid: expect.any(Number),
-            name: CHECK_SETTING_ROLE,
-            ...cannotLogIn,
-            settings: ['application_name=herstelcoach-check'],
-            member_of: [],
-          },
-        ],
-      });
+      expect(first).toEqual(backupTestObjectsAsMade);
       expect(second).toEqual(first);
     },
   );
 
+  // The browser tests' database is the one of the test target no Vitest test makes temporary
+  // tables in, nor reads the right of while this file runs.
   it.skipIf(!process.env.DATABASE_ADMIN_URL)(
-    'leaves the application role no TEMPORARY on any database of the test target, run once and again (needs DATABASE_ADMIN_URL)',
+    'takes TEMPORARY from PUBLIC again on a database of the test target where it was given back (needs DATABASE_ADMIN_URL)',
     async () => {
       captureOutput();
+      await grantTemporary(E2E_DATABASE);
+      expect(await temporaryRights([E2E_DATABASE])).toEqual([
+        { database: E2E_DATABASE, application: true, owner: true },
+      ]);
 
       expect(await runDatabaseSetup('test', process.env)).toBe(0);
-      expect(await temporaryRights(testTargetDatabases)).toEqual(
-        withoutTemporaryForTheApplication(testTargetDatabases),
-      );
-      expect(await runDatabaseSetup('test', process.env)).toBe(0);
+
       expect(await temporaryRights(testTargetDatabases)).toEqual(
         withoutTemporaryForTheApplication(testTargetDatabases),
       );
     },
   );
 
-  // The development target only makes what is missing, migrates and revokes; it drops, resets
-  // and overwrites nothing in a development database that already exists.
   it.skipIf(!process.env.DATABASE_ADMIN_URL)(
-    'leaves the application role no TEMPORARY on the development database, run once and again (needs DATABASE_ADMIN_URL)',
+    'makes and migrates the development database it is given, and takes TEMPORARY from PUBLIC there, each time it runs (needs DATABASE_ADMIN_URL)',
     async () => {
       const output = captureOutput();
+      await dropThrowawayDevDatabase();
+      try {
+        expect(await runDatabaseSetup('dev', process.env, undefined, throwawayDevDatabase)).toBe(0);
+        expect(await temporaryRights([throwawayDevDatabase])).toEqual(
+          withoutTemporaryForTheApplication([throwawayDevDatabase]),
+        );
+        await grantTemporary(throwawayDevDatabase);
 
-      expect(await runDatabaseSetup('dev', process.env)).toBe(0);
-      expect(await temporaryRights([DEV_DATABASE])).toEqual(
-        withoutTemporaryForTheApplication([DEV_DATABASE]),
+        expect(await runDatabaseSetup('dev', process.env, undefined, throwawayDevDatabase)).toBe(0);
+
+        expect(await temporaryRights([throwawayDevDatabase])).toEqual(
+          withoutTemporaryForTheApplication([throwawayDevDatabase]),
+        );
+        const migrated = await asOwnerOn(throwawayDevDatabase, async (client) => {
+          const { rows } = await client.query(
+            "select to_regclass('public.sessions') is not null as migrated",
+          );
+          return rows;
+        });
+        expect(migrated).toEqual([{ migrated: true }]);
+        expect(output.join('')).toBe(`Databases ready: ${throwawayDevDatabase}.\n`.repeat(2));
+      } finally {
+        await dropThrowawayDevDatabase();
+      }
+    },
+  );
+
+  it.skipIf(!process.env.DATABASE_ADMIN_URL)(
+    'stops, naming the README step, when a database it would make exists and another role owns it (needs DATABASE_ADMIN_URL)',
+    async () => {
+      const output = captureOutput();
+      await dropThrowawayDevDatabase();
+      try {
+        const superuser = await asAdmin(async (client) => {
+          await client.query(`create database ${throwawayDevDatabase}`);
+          const { rows } = await client.query<{ name: string }>('select current_user as name');
+          return rows[0]?.name;
+        });
+
+        expect(await runDatabaseSetup('dev', process.env, undefined, throwawayDevDatabase)).toBe(1);
+
+        expect(output.join('')).toBe(
+          `Database setup stopped: The database ${throwawayDevDatabase} already exists and ` +
+            `is owned by ${superuser}, not by ${OWNER_ROLE}, as the databases the setup makes are. ` +
+            `See the README, step "${readmeSteps.localRoles}".\n`,
+        );
+      } finally {
+        await dropThrowawayDevDatabase();
+      }
+    },
+  );
+
+  // A second setting on the setting role changes none of the reasons the restore's checks give
+  // for that role, so the backup test can run beside this case.
+  it.skipIf(!process.env.DATABASE_ADMIN_URL)(
+    'stops, naming the README step, when a check role exists and differs from the one it makes (needs DATABASE_ADMIN_URL)',
+    async () => {
+      const output = captureOutput();
+      await asAdmin((client) =>
+        client.query(`alter role ${CHECK_SETTING_ROLE} set work_mem = '8MB'`),
       );
-      expect(await runDatabaseSetup('dev', process.env)).toBe(0);
-      expect(await temporaryRights([DEV_DATABASE])).toEqual(
-        withoutTemporaryForTheApplication([DEV_DATABASE]),
+      try {
+        expect(await runDatabaseSetup('test', process.env)).toBe(1);
+      } finally {
+        await asAdmin((client) => client.query(`alter role ${CHECK_SETTING_ROLE} reset work_mem`));
+      }
+
+      expect(output.join('')).toBe(
+        `Database setup stopped: The role ${CHECK_SETTING_ROLE} already exists and has the ` +
+          'role-level settings application_name=herstelcoach-check, work_mem=8MB, unlike the ' +
+          `role the setup makes. See the README, step "${readmeSteps.localRoles}".\n`,
       );
-      expect(output.join('')).toBe('Databases ready: herstelcoach_dev.\n'.repeat(2));
     },
   );
 });
