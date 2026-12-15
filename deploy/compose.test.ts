@@ -260,11 +260,10 @@ describe('the Dockerfiles', () => {
         'COPY deploy/proxy/Caddyfile /etc/caddy/Caddyfile',
       ]),
     );
-    expect(
-      final.filter((instruction) =>
-        instruction.startsWith('RUN SITE_ADDRESS=example.com caddy validate'),
-      ),
-    ).toHaveLength(1);
+    // After the copy: the base image ships a Caddyfile of its own at that path.
+    expect(final.at(-1)).toBe(
+      'RUN SITE_ADDRESS=example.com caddy validate --config /etc/caddy/Caddyfile',
+    );
   });
 
   it('are built from a context that keeps out secrets, environment files, keys, dumps, tests and records, and takes nothing back', async () => {
@@ -313,7 +312,7 @@ describe('the Caddyfile', () => {
     const source = await text(caddyfile);
 
     expect(source.split('\n')[0]).toBe('{');
-    expect(block(source, 'servers {')).toContain('max_header_size 16KiB');
+    expect(children(source, 'servers {')).toEqual(['max_header_size 16KiB', 'timeouts {']);
     expect(block(source, 'timeouts {').sort()).toEqual(
       ['idle 2m', 'read_body 30s', 'read_header 10s'].sort(),
     );
@@ -332,8 +331,12 @@ describe('the Caddyfile', () => {
     );
   });
 
-  it('puts that header block in the site itself, so it holds for /api and the web app alike', async () => {
-    expect(children(await text(caddyfile), '{$SITE_ADDRESS} {')).toContain('header {');
+  it('gives the site that header block and the two handles, in that order, and nothing else', async () => {
+    expect(children(await text(caddyfile), '{$SITE_ADDRESS} {')).toEqual([
+      'header {',
+      'handle /api/* {',
+      'handle {',
+    ]);
   });
 
   it('hands /api/* to the server, uncached, and nothing more', async () => {
