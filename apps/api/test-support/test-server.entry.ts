@@ -18,6 +18,22 @@ if (process.env.APP_ENV === 'production') {
   process.exit(1);
 }
 
+// How long a stop waits for open connections, in milliseconds: set short by the tests that stop
+// a server while a client holds a request open, and the server's own default otherwise. A value
+// a timer would take as "at once" is refused, so a mistyped one cannot pass for a short deadline.
+const stopDeadline = process.env.STOP_DEADLINE_MS;
+const stopDeadlineMs = stopDeadline === undefined ? undefined : Number(stopDeadline);
+if (
+  stopDeadline === '' ||
+  (stopDeadlineMs !== undefined &&
+    !(Number.isInteger(stopDeadlineMs) && stopDeadlineMs >= 1 && stopDeadlineMs <= 2_147_483_647))
+) {
+  process.stderr.write(
+    'STOP_DEADLINE_MS must be a whole number of milliseconds from 1 to 2147483647.\n',
+  );
+  process.exit(1);
+}
+
 const config = loadConfig(process.env);
 const { deps, pool } = createDependencies(config, writeLog);
 
@@ -83,7 +99,7 @@ const routes = defineRoutes()
 
 const { app } = createApp({ ...deps, log: appLog, routeSets: [routes] });
 
-server = serveApp(app, config, writeLog, { deps, pool });
+server = serveApp(app, config, writeLog, { deps, pool }, stopDeadlineMs);
 
 // Whether the pool was closed by the time the process ends.
 process.on('exit', () => {

@@ -14,6 +14,7 @@ import { type AppPool, createAppPool } from '../src/db/pool.ts';
 import { writeLog } from '../src/log.ts';
 import {
   APPLICATION_ROLE,
+  BACKUP_SOURCE_DATABASE,
   E2E_DATABASE,
   type Environment,
   localDatabaseUrl,
@@ -81,6 +82,28 @@ export function useBrowserTestDatabase(env: Environment = process.env): void {
     );
   }
   ownerPool ??= createOwnerPool(localDatabaseUrl(OWNER_ROLE, E2E_DATABASE, env));
+}
+
+/**
+ * Makes the owner pool the factories insert through a pool on the backup test's source
+ * database; `closeWorkerConnections` ends it. The reverse of `useBrowserTestDatabase`: only a
+ * Vitest worker that is not also a Playwright worker may call it. An owner pool already open on
+ * another database is not replaced but refused, so that the factories cannot go on filling it.
+ */
+export function useBackupSourceDatabase(env: Environment = process.env): void {
+  if (env.VITEST_POOL_ID === undefined || env.TEST_WORKER_INDEX !== undefined) {
+    throw new Error(
+      'useBackupSourceDatabase is for a Vitest worker that is not a browser-test worker.',
+    );
+  }
+  const url = localDatabaseUrl(OWNER_ROLE, BACKUP_SOURCE_DATABASE, env);
+  if (ownerPool !== undefined && ownerPool.options.connectionString !== url) {
+    throw new Error(
+      'An owner connection to another database is open in this process; ' +
+        'useBackupSourceDatabase does not replace it.',
+    );
+  }
+  ownerPool ??= createOwnerPool(url);
 }
 
 /** The application pool on this worker's database: the connection the tests of server code use. */

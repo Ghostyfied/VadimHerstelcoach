@@ -1,13 +1,15 @@
 import { type ChildProcess, spawn } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
-import { connect, createServer } from 'node:net';
+import type { Server } from 'node:http';
+import { connect, createServer, Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setImmediate as settled, setTimeout as sleep } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { healthResponseSchema } from '@herstelcoach/shared';
+import { Hono } from 'hono';
 import type { Pool } from 'pg';
-import { afterAll, afterEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { ownerRows, workerAppUrl } from '../test-support/databases.ts';
 import { makeAccount, twoOrganisations } from '../test-support/factories.ts';
 import {
@@ -25,8 +27,9 @@ import {
 } from '../test-support/test-servers.ts';
 import { systemClock } from './clock.ts';
 import type { Config, MailConfig } from './config.ts';
+import type { AppEnv } from './http/routes.ts';
 import type { EmailRequest } from './mail/mailer.ts';
-import { createDependencies, drainThenClose } from './server.ts';
+import { createDependencies, drainThenClose, startServer } from './server.ts';
 
 const publicBaseUrl = 'http://localhost:5173';
 const limit = 100 * 1024;
@@ -484,7 +487,176 @@ describe('a started server stopped while its queue has work', { timeout: 30_000 
   );
 });
 
+describe('a started server stopped while a client holds a request open', {
+  timeout: 30_000,
+}, () => {
+  const stopDeadlineMs = 1000;
+
+  it('closes the connection still open once the stop deadline passes, then drains the queue, closes the pool once and exits successfully', async () => {
+    const server = await startServing(testServerEntry, workerAppUrl(), {
+      env: { STOP_DEADLINE_MS: String(stopDeadlineMs) },
+    });
+    const response = await fetch(`${server.base}/api/queue-work`, {
+      method: 'POST',
+      headers: fromOwnApp,
+    });
+    expect(response.status).toBe(202);
+    await untilLogged(server, 'test job started');
+    // A request whose body is never finished. The server answers its headers with 100 Continue,
+    // so the request is known to be in the server's hands before the stop.
+    const stalled = connect(server.port, server.hostname);
+    stalled.on('error', () => {});
+    const stalledClosed = new Promise<true>((resolve) =>
+      stalled.once('close', () => resolve(true)),
+    );
+    try {
+      await new Promise<void>((resolve) => stalled.once('connect', () => resolve()));
+      const continued = new Promise<void>((resolve) => stalled.once('data', () => resolve()));
+      stalled.write(
+        `POST /api/received HTTP/1.1\r\nHost: ${server.hostname}\r\nOrigin: ${publicBaseUrl}\r\n` +
+          'Content-Type: application/json\r\nContent-Length: 10\r\nExpect: 100-continue\r\n\r\n',
+      );
+      await continued;
+      stalled.write('12345');
+
+      const signalledAt = performance.now();
+      server.child.kill('SIGTERM');
+      const exitCode = await Promise.race([server.exited, sleep(stopDeadlineMs + 8000, 'running')]);
+      const stoppedAfter = performance.now() - signalledAt;
+
+      expect(exitCode).toBe(0);
+      expect(await Promise.race([stalledClosed, sleep(1000, false)])).toBe(true);
+      // Held by the open connection until the deadline, and not past it by more than the stop's
+      // own steps.
+      expect(stoppedAfter).toBeGreaterThanOrEqual(stopDeadlineMs - 50);
+      expect(stoppedAfter).toBeLessThan(stopDeadlineMs + 5000);
+      // The cut-off request may leave a line of its own, in whatever form this entry's app log
+      // gives a failed body read; the stop's own events are these three.
+      const cutOffLine = (line: unknown) =>
+        (line as { event?: unknown }).event === 'unhandled fetch error';
+      expect(events(server).filter((line) => !cutOffLine(line))).toEqual([
+        { event: 'test job started' },
+        { event: 'test job finished', answered: 1 },
+        { event: 'process exit', poolEnded: 'yes' },
+      ]);
+    } finally {
+      stalled.destroy();
+    }
+  });
+
+  it('stops without waiting for the deadline, given none, when no connection is open', async () => {
+    const server = await startServing(testServerEntry, workerAppUrl());
+
+    const signalledAt = performance.now();
+    server.child.kill('SIGTERM');
+
+    expect(await server.exited).toBe(0);
+    // No deadline is given, so the server's own applies: a stop that waited for it would take
+    // four times this bound.
+    expect(performance.now() - signalledAt).toBeLessThan(5000);
+    expect(events(server)).toEqual([{ event: 'process exit', poolEnded: 'yes' }]);
+  });
+});
+
+describe('startServer, in this process, stopped while a request is still being answered', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('given no deadline, closes the connections left open 20 seconds after the stop signal, and calls onClosed once, after they have closed', async () => {
+    const signals = ['SIGTERM', 'SIGINT'] as const;
+    const before = signals.map((signal) => process.listeners(signal));
+    const capture = captureLog();
+    const app = new Hono<AppEnv>();
+    let entered = () => {};
+    const inFlight = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
+    app.post('/held', async (c) => {
+      entered();
+      await c.req.text();
+      return c.body(null, 204);
+    });
+    let openAtClose: number | undefined;
+    let closed = () => {};
+    const stopped = new Promise<void>((resolve) => {
+      closed = resolve;
+    });
+    let serving: Server | undefined;
+    const onClosed = vi.fn(async () => {
+      openAtClose = await new Promise<number>((resolve) => {
+        serving?.getConnections((_error, count) => resolve(count));
+      });
+      closed();
+    });
+    const server = startServer(app, { host: '127.0.0.1', port: 0 }, capture.log, onClosed);
+    serving = server;
+    // What startServer listens to: called here as the signal would call it, so that no other
+    // listener of this process hears a signal.
+    const added = signals.map((signal, index) =>
+      process.listeners(signal).filter((listener) => !before[index]?.includes(listener)),
+    );
+    const client = new Socket();
+    client.on('error', () => {});
+    try {
+      await new Promise<void>((resolve) => server.once('listening', () => resolve()));
+      const address = server.address();
+      const port = typeof address === 'object' && address !== null ? address.port : 0;
+      client.connect(port, '127.0.0.1');
+      await new Promise<void>((resolve) => client.once('connect', () => resolve()));
+      // A request whose body never ends: its handler waits for the rest.
+      client.write(
+        'POST /held HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: text/plain\r\n' +
+          'Content-Length: 10\r\n\r\n12345',
+      );
+      await inFlight;
+      const cut = vi.spyOn(server, 'closeAllConnections');
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+
+      const stop = added[0]?.[0] as (() => void) | undefined;
+      expect(added.map((listeners) => listeners.length)).toEqual([1, 1]);
+      stop?.();
+      await settled();
+      vi.advanceTimersByTime(19_999);
+      await settled();
+      expect(cut).not.toHaveBeenCalled();
+      expect(onClosed).not.toHaveBeenCalled();
+
+      vi.advanceTimersByTime(1);
+      expect(cut).toHaveBeenCalledTimes(1);
+      await stopped;
+
+      expect(onClosed).toHaveBeenCalledTimes(1);
+      expect(openAtClose).toBe(0);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      client.destroy();
+      server.closeAllConnections();
+      signals.forEach((signal, index) => {
+        for (const listener of added[index] ?? []) {
+          process.removeListener(signal, listener);
+        }
+      });
+    }
+  });
+});
+
 describe('the test server entry', { timeout: 30_000 }, () => {
+  it.each(['soon', '', '0', '-5', '1.5', '2147483648'])(
+    'does not start with the stop deadline "%s", which is no whole number of milliseconds a timer takes',
+    async (deadline) => {
+      const { env } = await serverSettings(workerAppUrl());
+
+      const started = startEntry(testServerEntry, { ...env, STOP_DEADLINE_MS: deadline });
+
+      expect(await started.exited).toBe(1);
+      expect(started.stderr()).toBe(
+        'STOP_DEADLINE_MS must be a whole number of milliseconds from 1 to 2147483647.\n',
+      );
+      expect(started.stdout()).toBe('');
+    },
+  );
+
   it('does not start in production', async () => {
     const { env } = await serverSettings(workerAppUrl());
 

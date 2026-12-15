@@ -2,6 +2,8 @@ import { type Client, DatabaseError } from 'pg';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   adminConnection,
+  type CheckRoleState,
+  existingCheckRoleStop,
   existingRoleStop,
   type RoleAttributes,
   readmeSteps,
@@ -9,6 +11,7 @@ import {
   SetupStop,
   stopForConnectionFailure,
 } from './local-databases.ts';
+import { CHECK_MEMBER_ROLE, CHECK_NOLOGIN_ROLE, CHECK_SETTING_ROLE } from './local-settings.ts';
 
 const secret = 'marker-secret';
 
@@ -225,6 +228,98 @@ describe('existingRoleStop', () => {
   });
 });
 
+describe('existingCheckRoleStop', () => {
+  const cannotLogIn = {
+    rolsuper: false,
+    rolcreaterole: false,
+    rolcreatedb: false,
+    rolcanlogin: false,
+    rolreplication: false,
+    rolbypassrls: false,
+    owns_objects: false,
+  };
+  const asMade: Record<string, CheckRoleState> = {
+    [CHECK_NOLOGIN_ROLE]: {
+      ...cannotLogIn,
+      member_of: [],
+      members: [CHECK_MEMBER_ROLE],
+      settings: [],
+    },
+    [CHECK_MEMBER_ROLE]: {
+      ...cannotLogIn,
+      member_of: [CHECK_NOLOGIN_ROLE],
+      members: [],
+      settings: [],
+    },
+    [CHECK_SETTING_ROLE]: {
+      ...cannotLogIn,
+      member_of: [],
+      members: [],
+      settings: ['application_name=herstelcoach-check'],
+    },
+  };
+
+  function made(role: string): CheckRoleState {
+    const state = asMade[role];
+    if (state === undefined) {
+      throw new Error(`no state for ${role}`);
+    }
+    return state;
+  }
+
+  it.each([CHECK_NOLOGIN_ROLE, CHECK_MEMBER_ROLE, CHECK_SETTING_ROLE])(
+    'lets %s pass as the setup makes it',
+    (role) => {
+      expect(existingCheckRoleStop(role, made(role))).toBeUndefined();
+    },
+  );
+
+  it.each([
+    [CHECK_NOLOGIN_ROLE, { rolcanlogin: true }, 'may log in'],
+    [CHECK_NOLOGIN_ROLE, { rolsuper: true }, 'is a superuser'],
+    [CHECK_MEMBER_ROLE, { rolcreaterole: true }, 'may create roles'],
+    [CHECK_MEMBER_ROLE, { rolcreatedb: true }, 'may create databases'],
+    [CHECK_SETTING_ROLE, { rolreplication: true }, 'may replicate'],
+    [CHECK_SETTING_ROLE, { rolbypassrls: true }, 'bypasses row-level security'],
+    [CHECK_SETTING_ROLE, { owns_objects: true }, 'owns database objects'],
+    [CHECK_MEMBER_ROLE, { member_of: [] }, 'is a member of no role'],
+    [
+      CHECK_SETTING_ROLE,
+      { member_of: ['pg_execute_server_program'] },
+      'is a member of pg_execute_server_program',
+    ],
+    [CHECK_NOLOGIN_ROLE, { members: [] }, 'has no members'],
+    [
+      CHECK_NOLOGIN_ROLE,
+      { members: [CHECK_MEMBER_ROLE, 'herstelcoach_other'] },
+      `has the members ${CHECK_MEMBER_ROLE}, herstelcoach_other`,
+    ],
+    [CHECK_SETTING_ROLE, { settings: [] }, 'has no role-level setting'],
+    [
+      CHECK_NOLOGIN_ROLE,
+      { settings: ['work_mem=8MB'] },
+      'has the role-level settings work_mem=8MB',
+    ],
+  ] as const)('stops for %s when it differs by %j', (role, change, description) => {
+    const stop = existingCheckRoleStop(role, { ...made(role), ...change });
+
+    expect(stop?.message).toBe(
+      `The role ${role} already exists and ${description}, unlike the role the setup makes.`,
+    );
+    expect(stop?.step).toBe(readmeSteps.localRoles);
+  });
+
+  it('names every difference at once', () => {
+    const stop = existingCheckRoleStop(CHECK_MEMBER_ROLE, {
+      ...made(CHECK_MEMBER_ROLE),
+      rolcanlogin: true,
+      settings: ['search_path=public'],
+    });
+
+    expect(stop?.message).toContain('may log in, has the role-level settings search_path=public');
+  });
+});
+
 describe('runDatabaseSetup, before it connects', () => {
   it.each([
     ['DATABASE_ADMIN_URL is not set', {}, readmeSteps.adminAddress],
@@ -264,6 +359,36 @@ describe('runDatabaseSetup, before it connects', () => {
     expect(status).toBe(1);
     expect(connect).not.toHaveBeenCalled();
     expect(errors.join('')).toMatch(/test or dev/);
+  });
+});
+
+describe('runDatabaseSetup for dev, given no database name, as the root scripts call it', () => {
+  it('asks about the development database herstelcoach_dev, and no other', async () => {
+    captureStandardError();
+    const asked: unknown[] = [];
+    // A stand-in for the superuser's connection: it answers as a superuser on a machine with no
+    // roles yet, records the name of the database the setup looks up, and stops it there.
+    const client = {
+      query: async (text: string, values?: unknown[]) => {
+        if (text.includes('from pg_database where datname = $1')) {
+          asked.push(...(values ?? []));
+          throw new Error('the stand-in stops at the first database');
+        }
+        return text.includes('current_user')
+          ? { rows: [{ rolsuper: true }], rowCount: 1 }
+          : { rows: [], rowCount: 0 };
+      },
+      end: async () => {},
+    } as unknown as Client;
+
+    const status = await runDatabaseSetup(
+      'dev',
+      { DATABASE_ADMIN_URL: `postgres://postgres:${secret}@127.0.0.1:5432/postgres` },
+      async () => client,
+    );
+
+    expect(status).toBe(1);
+    expect(asked).toEqual(['herstelcoach_dev']);
   });
 });
 

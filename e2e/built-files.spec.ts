@@ -36,7 +36,25 @@ test.describe('the built files', () => {
   test('are the page, a script, a style sheet and the font files', () => {
     const extensions = new Set(builtFiles().map((file) => extname(file.path)));
 
-    expect([...extensions].sort()).toEqual(['.css', '.html', '.js', '.woff2']);
+    expect([...extensions].sort()).toEqual([
+      '.css',
+      '.html',
+      '.js',
+      '.png',
+      '.webmanifest',
+      '.woff2',
+    ]);
+    expect(
+      builtFiles()
+        .filter((file) => ['.png', '.webmanifest'].includes(extname(file.path)))
+        .map((file) => file.path)
+        .sort(),
+    ).toEqual([
+      join('icons', 'apple-touch-icon.png'),
+      join('icons', 'icon-192.png'),
+      join('icons', 'icon-512.png'),
+      'manifest.webmanifest',
+    ]);
   });
 
   test('the built page holds no inline script or style and no attribute value starting with data:', async ({

@@ -10,6 +10,11 @@ import {
 import { applicationRole } from '../src/db/schema.ts';
 import {
   APPLICATION_ROLE,
+  BACKUP_SOURCE_DATABASE,
+  BACKUP_TARGET_DATABASE,
+  CHECK_MEMBER_ROLE,
+  CHECK_NOLOGIN_ROLE,
+  CHECK_SETTING_ROLE,
   DEV_APP_ENV,
   DEV_DATABASE,
   DEV_OUTBOX,
@@ -109,6 +114,14 @@ describe('the local names', () => {
     ]);
     expect(E2E_DATABASE).toBe('herstelcoach_e2e');
     expect(DEV_DATABASE).toBe('herstelcoach_dev');
+  });
+
+  it("are the backup test's two databases and three check roles", () => {
+    expect(BACKUP_SOURCE_DATABASE).toBe('herstelcoach_backup_source');
+    expect(BACKUP_TARGET_DATABASE).toBe('herstelcoach_backup_target');
+    expect(CHECK_NOLOGIN_ROLE).toBe('herstelcoach_check_nologin');
+    expect(CHECK_MEMBER_ROLE).toBe('herstelcoach_check_member');
+    expect(CHECK_SETTING_ROLE).toBe('herstelcoach_check_setting');
   });
 
   it('take the local password from the constant config.ts exports', () => {

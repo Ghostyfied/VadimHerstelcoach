@@ -133,6 +133,75 @@ function readKeyFile(path: string): string | undefined {
   }
 }
 
+/**
+ * `url` with the text of `file` set as its password; undefined when the file cannot be read or is
+ * empty, or when `url` is not an address, has no host, or already carries a password.
+ */
+export function withPasswordFromFile(url: string, file: string): string | undefined {
+  const address = URL.parse(url);
+  // A PostgreSQL client also takes a password from the query, ahead of the one in the address.
+  if (address === null || address.password !== '' || address.searchParams.has('password')) {
+    return undefined;
+  }
+  const password = readKeyFile(file);
+  if (!password) {
+    return undefined;
+  }
+  // The setter leaves `%` as it is, and a client decodes the password, so it is escaped whole.
+  address.password = encodeURIComponent(password);
+  // An address without a host takes no password: the setter leaves it as it was.
+  return address.password === '' ? undefined : address.href;
+}
+
+/** A database address, given as `name`, with its password from `<passwordName>_FILE` when set. */
+function readDatabaseUrl(
+  env: Environment,
+  name: string,
+  passwordName: string,
+  issues: Issues,
+): { readonly name: string; readonly value: string | undefined } {
+  const url = read(env, name, databaseUrlSchema, issues);
+  const file = env[passwordName];
+  if (file === undefined || url === undefined) {
+    return { name, value: url };
+  }
+  const value = withPasswordFromFile(url, file);
+  if (value === undefined) {
+    issues.add(passwordName);
+  }
+  return { name: passwordName, value };
+}
+
+/** The mail server's password, given as `SMTP_PASSWORD` or as a file `SMTP_PASSWORD_FILE` names. */
+function readSmtpPassword(
+  env: Environment,
+  issues: Issues,
+): { readonly name: string; readonly password: string | undefined } {
+  const path = env.SMTP_PASSWORD_FILE;
+  if (path === undefined) {
+    return {
+      name: 'SMTP_PASSWORD',
+      password: read(env, 'SMTP_PASSWORD', textSchema.optional(), issues),
+    };
+  }
+  if (env.SMTP_PASSWORD !== undefined) {
+    issues.add('SMTP_PASSWORD');
+    issues.add('SMTP_PASSWORD_FILE');
+    return { name: 'SMTP_PASSWORD_FILE', password: undefined };
+  }
+  const password = readKeyFile(path) || undefined;
+  if (password === undefined) {
+    issues.add('SMTP_PASSWORD_FILE');
+  }
+  return { name: 'SMTP_PASSWORD_FILE', password };
+}
+
+/** The host is the reserved `invalid` domain or one under it, which can never be a working address. */
+function isUnderInvalid(host: string): boolean {
+  const name = host.trim().toLowerCase().replace(/\.+$/, '');
+  return name === 'invalid' || name.endsWith('.invalid');
+}
+
 function keyFrom(name: string, text: string | undefined, issues: Issues): KeySetting | undefined {
   const key = text === undefined ? undefined : Buffer.from(text, 'base64');
   // Buffer.from skips what is not base64, so a key must also read back as the text it came from.
@@ -166,10 +235,10 @@ function readMail(
   const secure = read(env, 'SMTP_SECURE', secureSchema, issues);
   const from = read(env, 'MAIL_FROM', bareAddressSchema, issues);
   const user = read(env, 'SMTP_USER', textSchema.optional(), issues);
-  const password = read(env, 'SMTP_PASSWORD', textSchema.optional(), issues);
+  const { name: passwordName, password } = readSmtpPassword(env, issues);
   if ((user === undefined) !== (password === undefined)) {
     issues.add('SMTP_USER');
-    issues.add('SMTP_PASSWORD');
+    issues.add(passwordName);
   }
   if (host === undefined || port === undefined || secure === undefined || from === undefined) {
     return undefined;
@@ -205,15 +274,26 @@ type ProductionChecked = {
 
 /**
  * What production refuses, in the server's settings and the commands' alike: the local database
- * password, an address without https, a development key and the file outbox.
+ * password, an address without https or under `.invalid`, a development key and the file outbox.
  */
 function refuseInProduction(checked: ProductionChecked, issues: Issues): void {
   const { databaseUrl, publicBaseUrl, keys, mail } = checked;
   if (databaseUrl.value !== undefined && carriesLocalPassword(databaseUrl.value)) {
     issues.add(databaseUrl.name);
   }
-  if (publicBaseUrl !== undefined && !publicBaseUrl.startsWith('https://')) {
+  if (
+    publicBaseUrl !== undefined &&
+    (!publicBaseUrl.startsWith('https://') || isUnderInvalid(new URL(publicBaseUrl).hostname))
+  ) {
     issues.add('PUBLIC_BASE_URL');
+  }
+  if (mail?.transport === 'smtp') {
+    if (isUnderInvalid(mail.host)) {
+      issues.add('SMTP_HOST');
+    }
+    if (isUnderInvalid(mail.from.slice(mail.from.lastIndexOf('@') + 1))) {
+      issues.add('MAIL_FROM');
+    }
   }
   for (const setting of keys) {
     if (setting !== undefined && developmentKeys.some((key) => key.equals(setting.key))) {
@@ -241,11 +321,13 @@ function settingsOrThrow<T>(
 export function loadConfig(env: Environment): Config {
   const issues: Issues = new Set();
   const { appEnv, publicBaseUrl, addressHashKey, mail } = readShared(env, issues);
-  const databaseUrl = read(env, 'DATABASE_URL', databaseUrlSchema, issues);
+  const databaseUrl = readDatabaseUrl(env, 'DATABASE_URL', 'DATABASE_PASSWORD_FILE', issues);
   const port = read(env, 'PORT', portSchema.default(3000), issues);
   const host = read(env, 'HOST', textSchema.default('127.0.0.1'), issues);
-  if (env.MIGRATION_DATABASE_URL !== undefined) {
-    issues.add('MIGRATION_DATABASE_URL');
+  for (const name of ['MIGRATION_DATABASE_URL', 'MIGRATION_DATABASE_PASSWORD_FILE']) {
+    if (env[name] !== undefined) {
+      issues.add(name);
+    }
   }
   const secondStepKeyId = read(env, 'SECOND_STEP_KEY_ID', keyIdSchema, issues);
   const secondStepKey = readKey(env, 'SECOND_STEP_KEY', issues);
@@ -256,7 +338,7 @@ export function loadConfig(env: Environment): Config {
   if (appEnv === 'production') {
     refuseInProduction(
       {
-        databaseUrl: { name: 'DATABASE_URL', value: databaseUrl },
+        databaseUrl,
         publicBaseUrl,
         keys: [secondStepKey, addressHashKey],
         mail,
@@ -266,7 +348,7 @@ export function loadConfig(env: Environment): Config {
   }
   return settingsOrThrow<Config>('server', issues, {
     appEnv,
-    databaseUrl,
+    databaseUrl: databaseUrl.value,
     publicBaseUrl,
     port,
     host,
@@ -283,11 +365,16 @@ export function loadConfig(env: Environment): Config {
 export function loadHostConfig(env: Environment): HostConfig {
   const issues: Issues = new Set();
   const { appEnv, publicBaseUrl, addressHashKey, mail } = readShared(env, issues);
-  const migrationDatabaseUrl = read(env, 'MIGRATION_DATABASE_URL', databaseUrlSchema, issues);
+  const migrationDatabaseUrl = readDatabaseUrl(
+    env,
+    'MIGRATION_DATABASE_URL',
+    'MIGRATION_DATABASE_PASSWORD_FILE',
+    issues,
+  );
   if (appEnv === 'production') {
     refuseInProduction(
       {
-        databaseUrl: { name: 'MIGRATION_DATABASE_URL', value: migrationDatabaseUrl },
+        databaseUrl: migrationDatabaseUrl,
         publicBaseUrl,
         keys: [addressHashKey],
         mail,
@@ -297,7 +384,7 @@ export function loadHostConfig(env: Environment): HostConfig {
   }
   return settingsOrThrow<HostConfig>('command', issues, {
     appEnv,
-    migrationDatabaseUrl,
+    migrationDatabaseUrl: migrationDatabaseUrl.value,
     publicBaseUrl,
     addressHashKey: addressHashKey?.key,
     mail,

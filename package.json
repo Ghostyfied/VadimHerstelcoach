@@ -14,7 +14,9 @@
     "db:migrate": "node apps/api/src/cli/migrate.ts",
     "cli": "cd apps/api && node --env-file-if-exists=../../.env src/cli/host-commands.ts",
     "db:test:setup": "node apps/api/test-support/local-databases.ts test",
-    "db:dev:setup": "node apps/api/test-support/local-databases.ts dev"
+    "db:dev:setup": "node apps/api/test-support/local-databases.ts dev",
+    "stack:init": "deploy/scripts/stack-init.sh",
+    "stack:up": "cd deploy && docker compose up -d --build --wait"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.10",

@@ -7,6 +7,9 @@ import { isolationPolicy } from '../src/db/schema.ts';
 import type { ExpectedSchema } from '../src/db/schema-checks.expected.ts';
 import { APPLICATION_ROLE, OWNER_ROLE } from './local-settings.ts';
 
+// For tests outside `apps/api`, which reach the server's code only through the test support.
+export { expectedSchema } from '../src/db/schema-checks.expected.ts';
+
 export type CataloguePolicy = {
   name: string;
   permissive: boolean;

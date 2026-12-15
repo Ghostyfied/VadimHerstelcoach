@@ -197,6 +197,12 @@ Out of scope for version one:
 
 <!-- Append new entries at top. Newest first. -->
 
+## [OPEN] Sessions and setup links that nothing removes
+
+**Author:** /implement (ghosty session)
+**Lifted from:** feature-foundation
+Every sign-in stores a session row — 90 days for a client, 10 minutes for a practitioner's second-step session — and an ended or expired one stays; so do old password-reset and setup links. Nothing removes them, and no limit per caller stands before sign-in at the proxy (`feature-foundation`, `decisions.md`, entry [2026-12-14][v], item (1)), so the tables only grow, and someone with a valid password can grow them fast. Removing ended and expired rows on a schedule would keep them small, but Key rule 2 lets a scheduled job do only what rule 3, the signals and the payment schedule name, and rule 3 names two deletions, neither of them this one. It needs the owner's decision and a change to the key rules first; to be decided with the first feature that adds a scheduled job.
+
 ## [OPEN] Is one email address across all organisations still right once there are several?
 
 **Author:** /planning (ghosty session)

@@ -71,13 +71,15 @@ export async function drainThenClose(background: Background, pool: Pool): Promis
 
 /**
  * Serves `app` at the configured host and port. On the first stop signal the server takes no new
- * connection, finishes the requests in flight, and then calls `onClosed`.
+ * connection, finishes the requests in flight, closes whatever connection is still open
+ * `stopDeadlineMs` after the signal, and then calls `onClosed`.
  */
 export function startServer(
   app: Hono<AppEnv>,
   config: Pick<Config, 'host' | 'port'>,
   log: Log,
   onClosed: () => Promise<void>,
+  stopDeadlineMs = 20_000,
 ): Server {
   // What the app itself failed to answer, such as an error thrown while answering an error:
   // left to the adapter it would be printed whole and its message sent to the caller.
@@ -122,7 +124,11 @@ export function startServer(
       return;
     }
     stopping = true;
+    // A client that stalls in the middle of a request would otherwise hold the stop until
+    // Node.js's own request limit. Unreferenced, the timer keeps no finished process alive.
+    const deadline = setTimeout(() => server.closeAllConnections(), stopDeadlineMs).unref();
     server.close(() => {
+      clearTimeout(deadline);
       onClosed().catch((error: unknown) => {
         try {
           log({ event: 'stop failed', error: errorClass(error) });
@@ -139,15 +145,22 @@ export function startServer(
 
 /**
  * Serves `app` with the dependencies made for it: on a stop, once the server has closed, the
- * queued work is waited for and then the pool closed.
+ * queued work is waited for and then the pool closed. `stopDeadlineMs` goes to `startServer`.
  */
 export function serveApp(
   app: Hono<AppEnv>,
   config: Pick<Config, 'host' | 'port'>,
   log: Log,
   made: { readonly deps: Pick<RouteDependencies, 'background'>; readonly pool: Pool },
+  stopDeadlineMs?: number,
 ): Server {
-  return startServer(app, config, log, () => drainThenClose(made.deps.background, made.pool));
+  return startServer(
+    app,
+    config,
+    log,
+    () => drainThenClose(made.deps.background, made.pool),
+    stopDeadlineMs,
+  );
 }
 
 function main(env: NodeJS.ProcessEnv): void {

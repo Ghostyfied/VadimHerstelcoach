@@ -125,6 +125,21 @@ importers:
         specifier: 8.4.1
         version: 8.4.1(@types/node@24.19.4)(esbuild@0.28.2)(tsx@4.23.15)
 
+  deploy:
+    devDependencies:
+      '@herstelcoach/api':
+        specifier: workspace:*
+        version: link:../apps/api
+      '@types/node':
+        specifier: 24.19.4
+        version: 24.19.4
+      '@types/pg':
+        specifier: 8.23.1
+        version: 8.23.1
+      pg:
+        specifier: 8.23.1
+        version: 8.23.1
+
   e2e:
     devDependencies:
       '@herstelcoach/api':

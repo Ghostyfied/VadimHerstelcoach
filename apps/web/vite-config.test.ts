@@ -1,8 +1,13 @@
 // @vitest-environment node
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { createServer as createHttpServer, get } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createServer } from 'vite';
 import { describe, expect, it } from 'vitest';
 import { webConfig } from './vite.config.ts';
+import { webManifest } from './web-manifest.ts';
 
 const apiTarget = (proxy: unknown) => {
   const entry = (proxy as Record<string, unknown> | undefined)?.['/api'];
@@ -20,6 +25,16 @@ function refusalOf(env: Record<string, string | undefined>): Error {
 }
 
 describe('the web app build and server settings', () => {
+  it('has the web manifest plugin among its plugins', () => {
+    const names = (webConfig({}).plugins ?? [])
+      .flat()
+      .map((plugin) =>
+        plugin !== null && typeof plugin === 'object' && 'name' in plugin ? plugin.name : undefined,
+      );
+
+    expect(names).toContain(webManifest().name);
+  });
+
   it('puts no asset inline in the build', () => {
     expect(webConfig({}).build?.assetsInlineLimit).toBe(0);
   });
@@ -113,5 +128,64 @@ describe('the dev scripts', () => {
     const root = scriptsOf(join(import.meta.dirname, '..', '..', 'package.json')).dev;
 
     expect(root).toBe('pnpm --parallel --filter @herstelcoach/api --filter @herstelcoach/web dev');
+  });
+});
+
+/** One GET answered by a server of this machine. The web tests' own `fetch` is a stand-in. */
+function answerOf(
+  url: string,
+): Promise<{ status: number | undefined; contentType: string | undefined; body: string }> {
+  return new Promise((resolve, reject) => {
+    get(url, { headers: { accept: 'text/html' } }, (response) => {
+      let body = '';
+      response.setEncoding('utf8');
+      response.on('data', (chunk: string) => {
+        body += chunk;
+      });
+      response.on('end', () =>
+        resolve({
+          status: response.statusCode,
+          contentType: response.headers['content-type'],
+          body,
+        }),
+      );
+    }).on('error', reject);
+  });
+}
+
+describe("the web app's development server, started from these settings", () => {
+  it('answers /manifest.webmanifest with the manifest, and a page address with the page that links it', async () => {
+    const cacheDir = mkdtempSync(join(tmpdir(), 'herstelcoach-vite-'));
+    const config = webConfig({});
+    // Vite's own server with the app's plugins and settings: nothing listens but the server
+    // below, and nothing is watched, pre-bundled or written beside the source.
+    const vite = await createServer({
+      ...config,
+      configFile: false,
+      root: import.meta.dirname,
+      cacheDir,
+      logLevel: 'silent',
+      optimizeDeps: { noDiscovery: true, include: [] },
+      server: { ...config.server, middlewareMode: true, hmr: false, ws: false, watch: null },
+    });
+    const http = createHttpServer(vite.middlewares);
+    try {
+      await new Promise<void>((resolve) => http.listen(0, '127.0.0.1', resolve));
+      const origin = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
+
+      const manifest = await answerOf(`${origin}/manifest.webmanifest`);
+      expect(manifest.status).toBe(200);
+      expect(manifest.contentType).toContain('application/manifest+json');
+      expect(JSON.parse(manifest.body)).toMatchObject({ start_url: '/', display: 'standalone' });
+
+      const page = await answerOf(`${origin}/clients`);
+      expect(page.status).toBe(200);
+      expect(page.contentType).toContain('text/html');
+      expect(page.body).toContain('<link rel="manifest" href="/manifest.webmanifest"');
+    } finally {
+      await new Promise((resolve) => http.close(resolve));
+      await vite.close();
+      rmSync(cacheDir, { recursive: true, force: true });
+    }
   });
 });

@@ -85,13 +85,15 @@ describe('the second screen', () => {
       await user.type(page.codeField, code);
       await user.click(page.submit);
 
-      await waitFor(() => expect(page.router.state.location.pathname).toBe('/clients'));
-      expect(requestsTo(page.fake).slice(1)).toEqual([
-        { method: 'POST', path: '/api/auth/second-step', body: { code } },
-        { method: 'GET', path: '/api/auth/session', body: undefined },
-        { method: 'GET', path: '/api/me', body: undefined },
-        { method: 'GET', path: '/api/clients', body: undefined },
-      ]);
+      await waitFor(() => {
+        expect(page.router.state.location.pathname).toBe('/clients');
+        expect(requestsTo(page.fake).slice(1)).toEqual([
+          { method: 'POST', path: '/api/auth/second-step', body: { code } },
+          { method: 'GET', path: '/api/auth/session', body: undefined },
+          { method: 'GET', path: '/api/me', body: undefined },
+          { method: 'GET', path: '/api/clients', body: undefined },
+        ]);
+      });
     },
   );
 
