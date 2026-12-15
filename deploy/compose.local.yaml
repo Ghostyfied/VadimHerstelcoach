@@ -1,0 +1,37 @@
+# The local stack: compose.yaml with these changes, on a developer's own computer only. local.env
+# names both files, so every command in this folder reads them; README.md has the steps.
+
+services:
+  cli:
+    environment:
+      APP_ENV: development
+    depends_on:
+      mail:
+        condition: service_healthy
+
+  server:
+    environment:
+      APP_ENV: development
+    depends_on:
+      mail:
+        condition: service_healthy
+
+  proxy:
+    ports: !override
+      - "127.0.0.1:${PROXY_PORT:?}:${PROXY_PORT:?}"
+
+  # The mail viewer: it takes every email the server and the host commands send, accepting their
+  # login over a plain connection, and shows them on its web port.
+  mail:
+    image: axllent/mailpit:v1.35.1
+    environment:
+      MP_SMTP_AUTH_ACCEPT_ANY: "1"
+      MP_SMTP_AUTH_ALLOW_INSECURE: "1"
+    ports:
+      - "127.0.0.1:${MAIL_VIEWER_PORT:?}:8025"
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped

@@ -8,10 +8,11 @@ import {
   readdir,
   readFile,
   rm,
+  stat,
   writeFile,
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
@@ -27,16 +28,21 @@ const initScript = join(import.meta.dirname, 'db', 'init', '10-roles-and-databas
 type Run = { code: number; stdout: string; stderr: string };
 type Recorded = { startedBy: string; arguments: string[]; environment: Map<string, string> };
 
+/** Runs `file`; `input`, when given, is its standard input. */
 function run(
   file: string,
   args: readonly string[],
-  options: { cwd: string; env: Record<string, string> },
+  options: { cwd: string; env: Record<string, string>; input?: string },
 ): Promise<Run> {
+  const { input, ...started } = options;
   return new Promise((resolve) => {
-    execFile(file, args, options, (error, stdout, stderr) => {
+    const child = execFile(file, args, started, (error, stdout, stderr) => {
       const code = error === null ? 0 : typeof error.code === 'number' ? error.code : -1;
       resolve({ code, stdout, stderr });
     });
+    if (input !== undefined) {
+      child.stdin?.end(input);
+    }
   });
 }
 
@@ -710,16 +716,17 @@ type Configuration = {
 };
 
 /**
- * The configuration Compose resolves from `file` and the environment file `envFile`, every profile
- * included. Only PATH is handed on: a variable of the caller's shell would take the place of the
- * environment file's value.
+ * The configuration Compose resolves from `files`, in that order, and the environment file
+ * `envFile`, every profile included. Only PATH is handed on: a variable of the caller's shell would
+ * take the place of the environment file's value.
  */
 function composeConfig(
-  file: string,
+  files: string | readonly string[],
   envFile: string,
   path = process.env.PATH ?? '',
 ): Promise<Configuration> {
-  const args = ['compose', '--env-file', envFile, '-f', file, '--profile', '*', 'config'];
+  const named = (typeof files === 'string' ? [files] : files).flatMap((file) => ['-f', file]);
+  const args = ['compose', '--env-file', envFile, ...named, '--profile', '*', 'config'];
   return new Promise((resolve, reject) => {
     execFile(
       'docker',
@@ -779,21 +786,40 @@ function replaceOnce(source: string, from: string, to: string): string {
   return parts.join(to);
 }
 
-/** A change of `compose.yaml`: its one `from` in the block of the service `name` replaced by `to`. */
+/** Where the block of the service `name` starts in a Compose file's lines, and where it ends. */
+function serviceBlock(lines: readonly string[], name: string): { start: number; end: number } {
+  const start = lines.indexOf(`  ${name}:`);
+  if (start === -1) {
+    throw new Error(`no service ${name}`);
+  }
+  const after = lines.findIndex(
+    (line, at) => at > start && line !== '' && !line.startsWith('    '),
+  );
+  return { start, end: after === -1 ? lines.length : after };
+}
+
+/** A change of a Compose file: its one `from` in the block of the service `name` replaced by `to`. */
 function inService(name: string, from: string, to: string): (yaml: string) => string {
   return (yaml) => {
     const lines = yaml.split('\n');
-    const start = lines.indexOf(`  ${name}:`);
-    if (start === -1) {
-      throw new Error(`no service ${name}`);
-    }
-    const after = lines.findIndex(
-      (line, at) => at > start && line !== '' && !line.startsWith('    '),
-    );
-    const end = after === -1 ? lines.length : after;
+    const { start, end } = serviceBlock(lines, name);
     const block = lines.slice(start, end).join('\n');
     return [...lines.slice(0, start), replaceOnce(block, from, to), ...lines.slice(end)].join('\n');
   };
+}
+
+/** A change of a Compose file: the block of the service `name` taken out. */
+function withoutService(name: string): (yaml: string) => string {
+  return (yaml) => {
+    const lines = yaml.split('\n');
+    const { start, end } = serviceBlock(lines, name);
+    return [...lines.slice(0, start), ...lines.slice(end)].join('\n');
+  };
+}
+
+/** The changes made one after the other. */
+function together(...changes: ((yaml: string) => string)[]): (yaml: string) => string {
+  return (yaml) => changes.reduce((changed, change) => change(changed), yaml);
 }
 
 /** A change of `compose.yaml` anywhere in the file. */
@@ -846,9 +872,9 @@ function mountsAt(configuration: Configuration, name: string, target: string) {
     .map(({ type, source, read_only }) => ({ type, source, read_only: read_only === true }));
 }
 
-type Rule = {
+type Rule<C = Context> = {
   rule: string;
-  holds: (configuration: Configuration, context: Context) => void;
+  holds: (configuration: Configuration, context: C) => void;
   breaks: { change: string; apply: (yaml: string) => string }[];
 };
 
@@ -1432,6 +1458,40 @@ const rules: Rule[] = [
   },
 ];
 
+const folders: string[] = [];
+
+/** A new temporary folder, removed when the file's tests have run. */
+async function folder(): Promise<string> {
+  const made = await mkdtemp(join(tmpdir(), 'herstelcoach-compose-'));
+  folders.push(made);
+  return made;
+}
+
+afterAll(async () => {
+  await Promise.all(folders.map((made) => rm(made, { recursive: true, force: true })));
+});
+
+/**
+ * The configuration Compose resolves, with `environmentFile`, from copies of `files` in `root`'s
+ * deploy/ folder, each changed by the function `changes` gives for its name, if any.
+ */
+async function configurationOfCopies(
+  root: string,
+  files: readonly string[],
+  environmentFile: string,
+  changes: Record<string, (yaml: string) => string> = {},
+): Promise<Configuration> {
+  await mkdir(join(root, 'deploy'), { recursive: true });
+  const copies: string[] = [];
+  for (const file of files) {
+    const copy = join(root, 'deploy', basename(file));
+    const change = changes[basename(file)] ?? ((yaml: string) => yaml);
+    await writeFile(copy, change(await text(file)));
+    copies.push(copy);
+  }
+  return composeConfig(copies, environmentFile);
+}
+
 describe('the production Compose file', () => {
   /** Each value of the environment file under test: a path for a folder, else a word. */
   const value = (name: string) =>
@@ -1439,23 +1499,16 @@ describe('the production Compose file', () => {
   let environmentFile: string;
   let production: Configuration;
   let unchanged: { configuration: Configuration; context: Context };
-  const folders: string[] = [];
-
-  async function folder(): Promise<string> {
-    const made = await mkdtemp(join(tmpdir(), 'herstelcoach-compose-'));
-    folders.push(made);
-    return made;
-  }
 
   /** The configuration of a copy of compose.yaml with `apply` made to it, beside a deploy/ folder. */
   async function brokenCopy(
     apply: (yaml: string) => string,
   ): Promise<{ configuration: Configuration; context: Context }> {
     const root = await folder();
-    await mkdir(join(root, 'deploy'));
-    const copy = join(root, 'deploy', 'compose.yaml');
-    await writeFile(copy, apply(await text(composeFile)));
-    return { configuration: await composeConfig(copy, environmentFile), context: { root, value } };
+    const configuration = await configurationOfCopies(root, [composeFile], environmentFile, {
+      'compose.yaml': apply,
+    });
+    return { configuration, context: { root, value } };
   }
 
   beforeAll(async () => {
@@ -1465,10 +1518,6 @@ describe('the production Compose file', () => {
     await writeFile(environmentFile, names.map((name) => `${name}=${value(name)}\n`).join(''));
     production = await composeConfig(composeFile, environmentFile);
     unchanged = await brokenCopy((yaml) => yaml);
-  });
-
-  afterAll(async () => {
-    await Promise.all(folders.map((made) => rm(made, { recursive: true, force: true })));
   });
 
   it('is accepted by Compose with production.env.example as it is', async () => {
@@ -1552,6 +1601,395 @@ describe('compose.yaml and production.env.example as text', () => {
     expect(
       lines.filter((line, at) => /^[A-Z]/.test(line) && !(lines[at - 1] ?? '').startsWith('# ')),
     ).toEqual([]);
+  });
+});
+
+const localOverride = join(import.meta.dirname, 'compose.local.yaml');
+const localEnvironment = join(import.meta.dirname, 'local.env');
+const portsTakenOnTheOwnersMachine = ['3000', '3100', '5432', '5433'];
+
+/** A local configuration's context: also the configuration of compose.yaml alone, from the same folder and local.env. */
+type LocalContext = Context & { base: Configuration };
+
+/** A service's published ports, as `<host address>:<published>:<target>`. */
+function publishedPorts(found: Service): string[] {
+  return (found.ports ?? []).map(
+    ({ host_ip, published, target }) => `${host_ip ?? ''}:${published}:${target}`,
+  );
+}
+
+const waitsForTheMailViewer = '    depends_on:\n      mail:\n        condition: service_healthy\n';
+
+/**
+ * The rules the local configuration keeps. Each is shown to fail on a copy of `compose.local.yaml`
+ * changed in a temporary folder to break exactly that rule.
+ */
+const localRules: Rule<LocalContext>[] = [
+  {
+    rule: 'binds every published port to 127.0.0.1 and publishes none of 3000, 3100, 5432 and 5433',
+    holds: (configuration) => {
+      const ports = Object.values(configuration.services).flatMap((found) => found.ports ?? []);
+      expect(ports.length).toBeGreaterThan(0);
+      expect(ports.filter(({ host_ip }) => host_ip !== '127.0.0.1')).toEqual([]);
+      expect(
+        ports.filter(({ published }) => portsTakenOnTheOwnersMachine.includes(published ?? '')),
+      ).toEqual([]);
+    },
+    breaks: [
+      {
+        change: 'keeps the proxy’s 80 and 443, without !override',
+        apply: inService('proxy', 'ports: !override', 'ports:'),
+      },
+      {
+        change: 'publishes the mail viewer on every address',
+        apply: inService(
+          'mail',
+          `"127.0.0.1:\${MAIL_VIEWER_PORT:?}:8025"`,
+          `"\${MAIL_VIEWER_PORT:?}:8025"`,
+        ),
+      },
+      {
+        change: 'publishes the proxy on 0.0.0.0',
+        apply: inService('proxy', '"127.0.0.1:', '"0.0.0.0:'),
+      },
+      ...portsTakenOnTheOwnersMachine.map((port) => ({
+        change: `publishes the mail viewer on 127.0.0.1:${port}`,
+        apply: inService('mail', `\${MAIL_VIEWER_PORT:?}:8025`, `${port}:8025`),
+      })),
+      {
+        change: 'publishes the proxy on 127.0.0.1:3000',
+        apply: inService('proxy', `127.0.0.1:\${PROXY_PORT:?}:`, '127.0.0.1:3000:'),
+      },
+    ],
+  },
+  {
+    rule: 'runs the server and cli with APP_ENV=development',
+    holds: (configuration) => {
+      expect(
+        ['server', 'cli'].map((name) => service(configuration, name).environment?.APP_ENV),
+      ).toEqual(['development', 'development']);
+    },
+    breaks: [
+      {
+        change: 'runs the server in production',
+        apply: inService('server', 'APP_ENV: development', 'APP_ENV: production'),
+      },
+      {
+        change: 'runs cli in production',
+        apply: inService('cli', 'APP_ENV: development', 'APP_ENV: production'),
+      },
+      {
+        change: 'leaves cli’s APP_ENV to compose.yaml',
+        apply: inService('cli', '    environment:\n      APP_ENV: development\n', ''),
+      },
+    ],
+  },
+  {
+    rule: 'publishes the proxy at 127.0.0.1:PROXY_PORT alone, in place of 80 and 443',
+    holds: (configuration, { value }) => {
+      const port = value('PROXY_PORT');
+      expect(publishedPorts(service(configuration, 'proxy'))).toEqual([
+        `127.0.0.1:${port}:${port}`,
+      ]);
+    },
+    breaks: [
+      {
+        change: 'keeps 80 and 443 beside it, without !override',
+        apply: inService('proxy', 'ports: !override', 'ports:'),
+      },
+      {
+        change: 'publishes it to the proxy’s port 80',
+        apply: inService('proxy', `:\${PROXY_PORT:?}"`, ':80"'),
+      },
+    ],
+  },
+  {
+    rule: 'runs the mail viewer: axllent/mailpit at a fixed version, accepting any SMTP login without TLS, its web port at 127.0.0.1:MAIL_VIEWER_PORT, restarted unless stopped, with a health check',
+    holds: (configuration, { value }) => {
+      const { image, ...rest } = service(configuration, 'mail');
+      expect(image).toMatch(/^axllent\/mailpit:v\d+\.\d+\.\d+$/);
+      expect(rest).toEqual({
+        command: null,
+        entrypoint: null,
+        environment: { MP_SMTP_AUTH_ACCEPT_ANY: '1', MP_SMTP_AUTH_ALLOW_INSECURE: '1' },
+        healthcheck: {
+          test: ['CMD', '/mailpit', 'readyz'],
+          interval: '5s',
+          timeout: '5s',
+          retries: 5,
+        },
+        networks: { default: null },
+        ports: [
+          {
+            mode: 'ingress',
+            host_ip: '127.0.0.1',
+            target: 8025,
+            published: value('MAIL_VIEWER_PORT'),
+            protocol: 'tcp',
+          },
+        ],
+        restart: 'unless-stopped',
+      });
+    },
+    breaks: [
+      {
+        change: 'leaves the mail viewer out',
+        apply: together(
+          withoutService('mail'),
+          inService('server', waitsForTheMailViewer, ''),
+          inService('cli', waitsForTheMailViewer, ''),
+        ),
+      },
+      {
+        change: 'runs its latest version',
+        apply: (yaml) => {
+          const tag = /image: axllent\/mailpit:(\S+)/.exec(yaml)?.[1] ?? 'no tag';
+          return inService('mail', `axllent/mailpit:${tag}`, 'axllent/mailpit:latest')(yaml);
+        },
+      },
+      {
+        change: 'leaves its health check out',
+        apply: inService(
+          'mail',
+          '    healthcheck:\n      test: ["CMD", "/mailpit", "readyz"]\n      interval: 5s\n      timeout: 5s\n      retries: 5\n',
+          '',
+        ),
+      },
+      {
+        change: 'leaves MP_SMTP_AUTH_ALLOW_INSECURE out',
+        apply: inService('mail', '      MP_SMTP_AUTH_ALLOW_INSECURE: "1"\n', ''),
+      },
+      {
+        change: 'publishes its SMTP port as well',
+        apply: inService('mail', '    ports:\n', '    ports:\n      - "127.0.0.1:8426:1025"\n'),
+      },
+    ],
+  },
+  {
+    rule: 'starts the server and cli once the mail viewer is healthy',
+    holds: (configuration) => {
+      expect(
+        ['server', 'cli'].map((name) => service(configuration, name).depends_on?.mail),
+      ).toEqual([
+        { condition: 'service_healthy', required: true },
+        { condition: 'service_healthy', required: true },
+      ]);
+    },
+    breaks: [
+      {
+        change: 'starts the server without it',
+        apply: inService('server', waitsForTheMailViewer, ''),
+      },
+      {
+        change: 'starts cli once it has started',
+        apply: inService('cli', 'condition: service_healthy', 'condition: service_started'),
+      },
+    ],
+  },
+  {
+    rule: 'differs from compose.yaml alone, with the same local.env, in nothing else',
+    holds: (configuration, { base }) => {
+      const { mail: _, ...services } = configuration.services;
+      const undone = Object.fromEntries(
+        Object.entries(services).map(([name, found]) => {
+          const original = base.services[name];
+          if (name === 'proxy') {
+            return [name, { ...found, ports: original?.ports }];
+          }
+          if (name === 'server' || name === 'cli') {
+            const { mail: __, ...dependsOn } = found.depends_on ?? {};
+            const environment = { ...found.environment, APP_ENV: original?.environment?.APP_ENV };
+            return [name, { ...found, environment, depends_on: dependsOn }];
+          }
+          return [name, found];
+        }),
+      );
+      expect({ ...configuration, services: undone }).toEqual(base);
+    },
+    breaks: [
+      {
+        change: 'sets SMTP_SECURE for the server',
+        apply: inService(
+          'server',
+          '      APP_ENV: development\n',
+          '      APP_ENV: development\n      SMTP_SECURE: "true"\n',
+        ),
+      },
+      {
+        change: 'publishes the server on 127.0.0.1:8300',
+        apply: inService(
+          'server',
+          '    environment:\n',
+          '    ports: ["127.0.0.1:8300:3000"]\n    environment:\n',
+        ),
+      },
+      {
+        change: 'restarts db always',
+        apply: inFile('\nservices:\n', '\nservices:\n  db:\n    restart: always\n'),
+      },
+      {
+        change: 'gives cli the server’s key',
+        apply: inService(
+          'cli',
+          '    depends_on:\n',
+          '    secrets: [second_step_key]\n    depends_on:\n',
+        ),
+      },
+    ],
+  },
+];
+
+describe('the local Compose configuration: compose.yaml and compose.local.yaml with local.env', () => {
+  let value: (name: string) => string;
+  let local: { configuration: Configuration; context: LocalContext };
+  let unchanged: { configuration: Configuration; context: LocalContext };
+
+  /**
+   * The configuration of copies of the two files, compose.local.yaml changed by `apply`, with
+   * compose.yaml's alone from the same folder as its context.
+   */
+  async function brokenCopy(
+    apply: (yaml: string) => string,
+  ): Promise<{ configuration: Configuration; context: LocalContext }> {
+    const root = await folder();
+    const base = await configurationOfCopies(root, [composeFile], localEnvironment);
+    const configuration = await configurationOfCopies(
+      root,
+      [composeFile, localOverride],
+      localEnvironment,
+      { 'compose.local.yaml': apply },
+    );
+    return { configuration, context: { root, value, base } };
+  }
+
+  beforeAll(async () => {
+    const settings = settingsOf(await text(localEnvironment));
+    value = (name) => settings.get(name) ?? '';
+    local = {
+      configuration: await composeConfig([composeFile, localOverride], localEnvironment),
+      context: {
+        root: repositoryRoot,
+        value,
+        base: await composeConfig(composeFile, localEnvironment),
+      },
+    };
+    unchanged = await brokenCopy((yaml) => yaml);
+  });
+
+  it('is accepted by Compose', async () => {
+    await expect(
+      composeConfig([composeFile, localOverride], localEnvironment),
+    ).resolves.toHaveProperty('services.mail');
+  });
+
+  it('is what Compose reads in deploy/ with no file named, local.env copied to .env naming both by COMPOSE_FILE', async () => {
+    const root = await folder();
+    const named = await configurationOfCopies(root, [composeFile, localOverride], localEnvironment);
+    await copyFile(localEnvironment, join(root, 'deploy', '.env'));
+
+    const read = await run('docker', ['compose', '--profile', '*', 'config', '--format', 'json'], {
+      cwd: join(root, 'deploy'),
+      env: { PATH: process.env.PATH ?? '' },
+    });
+
+    expect(read.code).toBe(0);
+    expect(JSON.parse(read.stdout)).toEqual(named);
+  });
+
+  it.each(localRules)(
+    '$rule (the files, and an unchanged copy as the breaks make them)',
+    ({ holds }) => {
+      holds(local.configuration, local.context);
+      holds(unchanged.configuration, unchanged.context);
+    },
+  );
+
+  it.each(
+    localRules.flatMap(({ rule, holds, breaks }) =>
+      breaks.map(({ change, apply }) => ({ rule, change, holds, apply })),
+    ),
+  )('fails "$rule" on a copy that $change', async ({ holds, apply }) => {
+    const { configuration, context } = await brokenCopy(apply);
+    let failure: unknown;
+    try {
+      holds(configuration, context);
+    } catch (error) {
+      failure = error;
+    }
+
+    expect((failure as Error | undefined)?.name).toBe('AssertionError');
+  });
+});
+
+describe('compose.local.yaml and local.env as text', () => {
+  it(`compose.local.yaml interpolates every value in the form \${NAME:?} and no other`, async () => {
+    expect(interpolationsNotRequired(await text(localOverride))).toEqual([]);
+  });
+
+  it('local.env names COMPOSE_FILE first, then exactly the variables the two files interpolate', async () => {
+    const names = [...settingsOf(await text(localEnvironment)).keys()];
+    const interpolated = new Set([
+      ...interpolatedNames(await text(composeFile)),
+      ...interpolatedNames(await text(localOverride)),
+    ]);
+
+    expect(names[0]).toBe('COMPOSE_FILE');
+    expect(names.slice(1).sort()).toEqual([...interpolated].sort());
+  });
+
+  it('local.env gives both files, the two local ports, the local address, the folders git ignores, a volume of its own, and the mail viewer over plain SMTP', async () => {
+    expect(Object.fromEntries(settingsOf(await text(localEnvironment)))).toEqual({
+      COMPOSE_FILE: 'compose.yaml:compose.local.yaml',
+      PROXY_PORT: '8480',
+      MAIL_VIEWER_PORT: '8425',
+      SITE_ADDRESS: 'http://localhost:8480',
+      PUBLIC_BASE_URL: 'http://localhost:8480',
+      SECRETS_DIR: './secrets.local',
+      BACKUP_DIR_HOST: './backups.local',
+      DB_VOLUME: 'herstelcoach-local-db',
+      SMTP_HOST: 'mail',
+      SMTP_PORT: '1025',
+      SMTP_SECURE: 'false',
+      SMTP_USER: 'herstelcoach',
+      MAIL_FROM: 'herstelcoach@localhost',
+      SECOND_STEP_KEY_ID: '1',
+    });
+  });
+
+  it('local.env names no secret', async () => {
+    const names = [...settingsOf(await text(localEnvironment)).keys()];
+
+    expect(names.filter((name) => /(PASSWORD|_KEY)$/.test(name))).toEqual([]);
+  });
+});
+
+describe('the local stack’s commands', () => {
+  it('pnpm stack:init runs deploy/scripts/stack-init.sh, and pnpm stack:up starts the stack in deploy/ and waits for it', () => {
+    expect(rootPackage.scripts['stack:init']).toBe('deploy/scripts/stack-init.sh');
+    expect(rootPackage.scripts['stack:up']).toBe(
+      'cd deploy && docker compose up -d --build --wait',
+    );
+  });
+
+  it('.gitignore lists deploy/secrets.local/ and deploy/backups.local/', async () => {
+    const lines = (await text(join(repositoryRoot, '.gitignore'))).split('\n');
+
+    expect(lines).toEqual(
+      expect.arrayContaining(['deploy/secrets.local/', 'deploy/backups.local/']),
+    );
+  });
+
+  it.each([
+    'deploy/secrets.local/postgres_password',
+    'deploy/backups.local/herstelcoach-20261215T030000Z.dump',
+    'deploy/.env',
+  ])('git ignores %s', async (path) => {
+    const checked = await run('git', ['check-ignore', '--quiet', '--no-index', '--', path], {
+      cwd: repositoryRoot,
+      env: { PATH: process.env.PATH ?? '' },
+    });
+
+    expect(checked.code).toBe(0);
   });
 });
 
@@ -1715,12 +2153,285 @@ describe('10-roles-and-database.sh', () => {
   });
 });
 
-describe('the scripts the containers run', () => {
+const secretsScript = join(import.meta.dirname, 'scripts', 'generate-secrets.sh');
+const stackInitScript = join(import.meta.dirname, 'scripts', 'stack-init.sh');
+const secretNames = [
+  'address_hash_key',
+  'app_db_password',
+  'owner_db_password',
+  'postgres_password',
+  'second_step_key',
+  'smtp_password',
+];
+
+async function modeOf(path: string): Promise<number> {
+  return (await stat(path)).mode & 0o777;
+}
+
+/** Each secret file in `secrets` by its name, with what it holds. */
+async function secretsIn(secrets: string): Promise<Record<string, string>> {
+  const names = (await readdir(secrets)).sort();
+  return Object.fromEntries(
+    await Promise.all(names.map(async (name) => [name, await text(join(secrets, name))])),
+  );
+}
+
+describe('generate-secrets.sh', () => {
+  let root: string;
+  let secrets: string;
+
+  beforeEach(async () => {
+    root = await folder();
+    secrets = join(root, 'secrets');
+  });
+
+  function generate(args: readonly string[], input?: string, path = process.env.PATH ?? '') {
+    return run(secretsScript, args, {
+      cwd: root,
+      env: { PATH: path },
+      ...(input === undefined ? {} : { input }),
+    });
+  }
+
+  /** The six files hold what they must, with no trailing newline, each of mode 0444, in a folder of mode 0700. */
+  async function expectTheSix(): Promise<Record<string, string>> {
+    const written = await secretsIn(secrets);
+    expect(Object.keys(written)).toEqual(secretNames);
+    expect(await modeOf(secrets)).toBe(0o700);
+    for (const name of secretNames) {
+      expect(await modeOf(join(secrets, name)), name).toBe(0o444);
+    }
+    for (const name of ['app_db_password', 'owner_db_password', 'postgres_password']) {
+      expect(written[name], name).toMatch(/^[0-9a-f]{64}$/);
+    }
+    for (const name of ['address_hash_key', 'second_step_key']) {
+      expect(written[name], name).toMatch(/^[A-Za-z0-9+/]{43}=$/);
+      expect(Buffer.from(written[name] ?? '', 'base64')).toHaveLength(32);
+    }
+    expect(new Set(Object.values(written)).size).toBe(6);
+    return written;
+  }
+
+  it('with --local, makes the folder with mode 0700 and writes the six: the passwords 64 hexadecimal characters, the keys 32 bytes in base64, a random mail password, each of mode 0444 with no trailing newline', async () => {
+    const result = await generate(['--local', secrets]);
+
+    expect(result.code).toBe(0);
+    const written = await expectTheSix();
+    expect(written.smtp_password).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it('prints the name of each file it wrote, and no value', async () => {
+    const result = await generate(['--local', secrets]);
+    const printed = result.stdout + result.stderr;
+
+    for (const [name, value] of Object.entries(await secretsIn(secrets))) {
+      expect(printed).toContain(name);
+      expect(printed).not.toContain(value);
+    }
+  });
+
+  it('refuses a second run into the same folder, and changes no file', async () => {
+    await generate(['--local', secrets]);
+    const before = await secretsIn(secrets);
+
+    const second = await generate(['--local', secrets]);
+
+    expect(second.code).toBe(1);
+    expect(second.stderr).toContain('already holds');
+    expect(await secretsIn(secrets)).toEqual(before);
+  });
+
+  it.each([
+    { mode: 0o755, shown: '0755' },
+    { mode: 0o700, shown: '0700' },
+  ])(
+    'takes an existing empty folder of mode $shown, and leaves it with mode 0700 and the six',
+    async ({ mode }) => {
+      await mkdir(secrets);
+      await chmod(secrets, mode);
+
+      const result = await generate(['--local', secrets]);
+
+      expect(result.code).toBe(0);
+      await expectTheSix();
+    },
+  );
+
+  it('sets the folder’s mode to 0700 before the first file is written, as a stand-in openssl sees it each time it is called', async () => {
+    const tools = join(root, 'tools');
+    const record = join(root, 'record');
+    await mkdir(tools);
+    await mkdir(secrets);
+    await chmod(secrets, 0o755);
+    // No source — implementation-derived: it records the folder's mode, then hands on to the real
+    // openssl, the stand-in's folder being the first on PATH.
+    await writeFile(
+      join(tools, 'openssl'),
+      `#!/bin/sh\nls -ld -- '${secrets}' | cut -c1-10 >> '${record}'\nPATH=\${PATH#*:} exec openssl "$@"\n`,
+    );
+    await chmod(join(tools, 'openssl'), 0o755);
+
+    const result = await generate(
+      ['--local', secrets],
+      undefined,
+      `${tools}:${process.env.PATH ?? ''}`,
+    );
+
+    expect(result.code).toBe(0);
+    const seen = (await text(record)).split('\n').filter((line) => line !== '');
+    expect(seen.length).toBeGreaterThan(0);
+    expect(new Set(seen)).toEqual(new Set(['drwx------']));
+    await expectTheSix();
+  });
+
+  it('refuses a path that is a file, and leaves the file as it was', async () => {
+    await writeFile(secrets, 'a file');
+
+    const result = await generate(['--local', secrets]);
+
+    expect(result.code).toBe(1);
+    expect(await text(secrets)).toBe('a file');
+  });
+
+  it('refuses a folder holding another file, writes nothing, and leaves the folder’s mode', async () => {
+    await mkdir(secrets);
+    await chmod(secrets, 0o755);
+    await writeFile(join(secrets, 'notes.txt'), 'notes');
+
+    const result = await generate(['--local', secrets]);
+
+    expect(result.code).toBe(1);
+    expect(await secretsIn(secrets)).toEqual({ 'notes.txt': 'notes' });
+    expect(await modeOf(secrets)).toBe(0o755);
+  });
+
+  it('given no folder, prints how to call it, exits 2 and writes nothing', async () => {
+    const result = await generate(['--local']);
+
+    expect(result.code).toBe(2);
+    expect(result.stderr).toContain('generate-secrets.sh [--local] <folder>');
+    expect(await readdir(root)).toEqual([]);
+  });
+
+  it.each([
+    {
+      given: 'a closing newline',
+      input: `pass word 'one' "two" $HOME \\x \n`,
+      expected: `pass word 'one' "two" $HOME \\x `,
+    },
+    { given: 'no closing newline', input: '  mail-password  ', expected: '  mail-password  ' },
+  ])(
+    'without --local, writes the mail password given on standard input with $given exactly, with no trailing newline, and prints it nowhere',
+    async ({ input, expected }) => {
+      const result = await generate([secrets], input);
+
+      expect(result.code).toBe(0);
+      const written = await expectTheSix();
+      expect(written.smtp_password).toBe(expected);
+      expect(result.stdout + result.stderr).not.toContain(expected.trim());
+    },
+  );
+
+  it('without --local, refuses an empty mail password and makes no folder', async () => {
+    const result = await generate([secrets], '\n');
+
+    expect(result.code).toBe(1);
+    expect(await readdir(root)).toEqual([]);
+  });
+});
+
+describe('stack-init.sh, the steps of pnpm stack:init', () => {
+  let root: string;
+  let deploy: string;
+
+  beforeEach(async () => {
+    root = await folder();
+    deploy = join(root, 'deploy');
+    await mkdir(join(deploy, 'scripts'), { recursive: true });
+    for (const script of [stackInitScript, secretsScript]) {
+      await copyFile(script, join(deploy, 'scripts', basename(script)));
+      await chmod(join(deploy, 'scripts', basename(script)), 0o755);
+    }
+    await copyFile(localEnvironment, join(deploy, 'local.env'));
+  });
+
+  /** Runs the script as pnpm runs the root script: by its path, from the repository's root. */
+  function stackInit(): Promise<Run> {
+    return run('deploy/scripts/stack-init.sh', [], {
+      cwd: root,
+      env: { PATH: process.env.PATH ?? '' },
+    });
+  }
+
+  it('in a new checkout, writes the six secrets into deploy/secrets.local, makes deploy/backups.local with mode 0700, and copies local.env to deploy/.env', async () => {
+    const result = await stackInit();
+
+    expect(result.code).toBe(0);
+    expect(Object.keys(await secretsIn(join(deploy, 'secrets.local')))).toEqual(secretNames);
+    expect(await modeOf(join(deploy, 'secrets.local'))).toBe(0o700);
+    expect(await readdir(join(deploy, 'backups.local'))).toEqual([]);
+    expect(await modeOf(join(deploy, 'backups.local'))).toBe(0o700);
+    expect(await text(join(deploy, '.env'))).toBe(await text(localEnvironment));
+  });
+
+  it('leaves an existing deploy/backups.local as it is: its mode and the file in it', async () => {
+    await mkdir(join(deploy, 'backups.local'));
+    await chmod(join(deploy, 'backups.local'), 0o750);
+    await writeFile(
+      join(deploy, 'backups.local', 'herstelcoach-20261215T030000Z.dump'),
+      'a backup',
+    );
+
+    const result = await stackInit();
+
+    expect(result.code).toBe(0);
+    expect(await modeOf(join(deploy, 'backups.local'))).toBe(0o750);
+    expect(await text(join(deploy, 'backups.local', 'herstelcoach-20261215T030000Z.dump'))).toBe(
+      'a backup',
+    );
+  });
+
+  it('leaves an existing deploy/.env as it is', async () => {
+    await writeFile(join(deploy, '.env'), 'PROXY_PORT=8481\n');
+
+    const result = await stackInit();
+
+    expect(result.code).toBe(0);
+    expect(await text(join(deploy, '.env'))).toBe('PROXY_PORT=8481\n');
+  });
+
+  it('run a second time, says the secrets are there, changes none of them, and exits 0', async () => {
+    await stackInit();
+    const before = await secretsIn(join(deploy, 'secrets.local'));
+
+    const second = await stackInit();
+
+    expect(second.code).toBe(0);
+    expect(second.stdout).toContain('already holds the six secrets');
+    expect(await secretsIn(join(deploy, 'secrets.local'))).toEqual(before);
+  });
+
+  it('stops, changing nothing, when deploy/secrets.local holds only some of the six', async () => {
+    await mkdir(join(deploy, 'secrets.local'), { mode: 0o700 });
+    await writeFile(join(deploy, 'secrets.local', 'postgres_password'), 'an-old-password');
+
+    const result = await stackInit();
+
+    expect(result.code).not.toBe(0);
+    expect(await secretsIn(join(deploy, 'secrets.local'))).toEqual({
+      postgres_password: 'an-old-password',
+    });
+  });
+});
+
+describe('the scripts in deploy/', () => {
   it.each([
     'deploy/scripts/run.sh',
     'deploy/scripts/backup.sh',
     'deploy/scripts/restore.sh',
     'deploy/db/init/10-roles-and-database.sh',
+    'deploy/scripts/generate-secrets.sh',
+    'deploy/scripts/stack-init.sh',
   ])('%s is executable in git', async (path) => {
     const listed = await run('git', ['ls-files', '-s', '--', path], {
       cwd: repositoryRoot,

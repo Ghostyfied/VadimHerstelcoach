@@ -371,6 +371,10 @@ Each line also holds the recipient (`"to"`), the `"subject"`, the email's
 
 The browser tests' server writes its emails to `e2e/.outbox` instead.
 
+The local stack (see [Run the app in containers](#run-the-app-in-containers))
+sends its emails to its mail viewer, not to this file: open
+<http://localhost:8425> to read them.
+
 ## Recover the owner's access
 
 The owner-recovery command helps the owner back in when the owner cannot get in
@@ -475,6 +479,12 @@ Status 1 after an `owner-recovery` that reset the second step, with a line that
 begins `Failed sign-in attempts not cleared`, means the reset stands; the
 attempts lapse within 15 minutes.
 
+**In the local stack.** The same commands run in the stack's `cli` container,
+in the folder `deploy`, as `docker compose run --rm -T cli <command> …`: see
+[Run the app in containers](#run-the-app-in-containers). There they take their
+settings from the stack, need no `MIGRATION_DATABASE_URL`, and send their
+emails to the mail viewer, not to the email file.
+
 ## The server's settings
 
 The server reads these from its environment; in development, from `.env`. When
@@ -505,6 +515,12 @@ value.
     `true` when the connection starts encrypted and `false` when it does not;
     `MAIL_FROM`, the sender's address, one plain address; and, when the mail
     server asks for a login, `SMTP_USER` and `SMTP_PASSWORD`, both or neither.
+
+    Outside production, with `SMTP_SECURE=false`, the server does not insist on
+    encryption: to a mail server that offers none, it logs in and sends over a
+    plain connection, so the password and the links in the emails travel
+    readable. That is meant for a mail viewer on your own machine, such as the
+    local stack's. Never point a development setup at a mail server elsewhere.
 
 Each key is 32 bytes written in base64; the two keys must differ, and neither
 may be all zeros. Instead of a key itself, `SECOND_STEP_KEY_FILE` or
@@ -598,3 +614,116 @@ If PostgreSQL refuses to drop a role because objects in another database depend
 on it, connect to that database (`sudo -u postgres psql -p 5432 -d <database>`),
 run `DROP OWNED BY herstelcoach_app;` or `DROP OWNED BY herstelcoach_owner;`
 there, and drop the role again.
+
+## Run the app in containers
+
+The local stack runs the app in the same containers as the real host: the
+database, the migration, the server and the proxy, with a mail viewer beside
+them. You reach it over plain HTTP; on the host the proxy adds HTTPS. It needs
+Docker with Docker Compose, and nothing else from the steps above: it has its
+own database, in a Docker volume, apart from the development database.
+
+**Prepare it once.** From the repository's root folder:
+
+```sh
+pnpm stack:init
+```
+
+It does three things, each only when its result is not there yet:
+
+- It generates the six secrets — three database passwords, two keys and a mail
+  password — each as a file in `deploy/secrets.local`, from random values. It
+  prints the files' names, never a value. Run again, it changes none of them.
+- It makes the folder `deploy/backups.local`, for the stack's backups, readable
+  by you alone.
+- It copies `deploy/local.env` to `deploy/.env`, the stack's settings. Never copy
+  either file to a host: they run the app with development settings.
+
+git ignores all three.
+
+On Linux, the stack's backup runs as user number 1000, the server image's user,
+and writes into `deploy/backups.local`. Your own user number is what this
+prints:
+
+```sh
+id -u
+```
+
+If it is not 1000, give the folder to user 1000, as the hosting guide does for
+the host's backup folder:
+
+```sh
+sudo chown 1000 deploy/backups.local
+```
+
+**Start it.**
+
+```sh
+pnpm stack:up
+```
+
+It builds the images, starts every container, and returns once all of them
+report healthy. Then open:
+
+- the app on <http://localhost:8480>;
+- the mail viewer on <http://localhost:8425>, where every email the stack sends
+  lands.
+
+Both are published on your own machine only (`127.0.0.1`). Where another
+program holds one of the two ports, change `PROXY_PORT` or `MAIL_VIEWER_PORT` in
+`deploy/.env` — for `PROXY_PORT`, also the port in `SITE_ADDRESS` and
+`PUBLIC_BASE_URL` — and start it again.
+
+**Run the host commands in the stack.** The commands of
+[About the host commands](#about-the-host-commands) run in the stack's `cli`
+container. Run them in the folder `deploy`:
+
+```sh
+cd deploy
+```
+
+```sh
+docker compose run --rm -T cli setup --org 'My Practice' --name 'Your Name' --email you@example.org --role physio --language en
+```
+
+```sh
+docker compose run --rm -T cli owner-recovery
+```
+
+They take the same options, print the same lines and exit with the same
+statuses as through `pnpm cli`, without pnpm's `ELIFECYCLE` line; a usage line
+they print still says `pnpm cli`, and stands for this form. The invitation and
+every other email is in the mail viewer, not in the email file; its link opens
+the app on <http://localhost:8480>.
+
+Every `docker compose` command for the stack is run in `deploy`: `deploy/.env`
+names both of the stack's Compose files, so no command has to.
+
+**Stop it.** In `deploy`:
+
+```sh
+docker compose down
+```
+
+The database's volume stays, and `pnpm stack:up` starts the stack again with
+its data.
+
+**Reset it.** To start over with an empty database, remove the database's volume
+and the secrets together. The database keeps the passwords it was first given,
+so new secrets beside an old volume would not match, and the server could not
+sign in to its database. In `deploy`:
+
+```sh
+docker compose down
+```
+
+```sh
+docker volume rm herstelcoach-local-db
+```
+
+```sh
+rm -rf secrets.local
+```
+
+Then, from the repository's root folder, run `pnpm stack:init` and
+`pnpm stack:up` again.
