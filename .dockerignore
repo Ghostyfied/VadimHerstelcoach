@@ -1,0 +1,16 @@
+.git
+node_modules
+**/node_modules
+**/dist
+.env
+**/.env
+deploy/secrets*
+deploy/backups*
+**/*.test.ts
+**/*.test.tsx
+apps/api/test-support
+e2e
+.ndf
+.claude
+docs
+**/*.tsbuildinfo
