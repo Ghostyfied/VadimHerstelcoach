@@ -57,6 +57,7 @@ const backupScript = join(scripts, 'backup.sh');
 const restoreScript = join(scripts, 'restore.sh');
 const sqlFolder = join(import.meta.dirname, 'db');
 const restoreCheck = join(sqlFolder, 'restore-check.sql');
+const databaseRights = join(sqlFolder, 'database-rights.sql');
 const backupName = /^herstelcoach-[0-9]{8}T[0-9]{6}Z\.dump$/;
 const slowSetup = 60_000;
 
@@ -312,8 +313,8 @@ const later = new Date('2027-01-01T09:00:00.000Z');
 type FilledSource = { openTokens: string[]; endedTokens: string[] };
 
 /**
- * Fills the source with the factories: two organisations, with open sessions and links, and one
- * session already ended in each.
+ * Fills the source with the factories: two organisations, with open sessions and links, and in
+ * each one session, invitation, password reset and second-step link already ended.
  */
 async function fillSource(): Promise<FilledSource> {
   const filled: FilledSource = { openTokens: [], endedTokens: [] };
@@ -330,6 +331,9 @@ async function fillSource(): Promise<FilledSource> {
     await makeInvitation(practitioner, { expiresAt: later });
     await makePasswordReset(client, { expiresAt: later, createdAt: at });
     await makeSecondStepLink(practitioner, { expiresAt: later, createdAt: at });
+    await makeInvitation(client, { expiresAt: later, endedAt: at });
+    await makePasswordReset(practitioner, { expiresAt: later, createdAt: at, endedAt: at });
+    await makeSecondStepLink(client, { expiresAt: later, createdAt: at, endedAt: at });
   }
   // `sign_in_attempts` has no factory: its rows are counted by a hash of an address.
   await asOwner(BACKUP_SOURCE_DATABASE, (client) =>
@@ -670,15 +674,34 @@ describe('backup.sh', () => {
 /** The four tables whose `ended_at` the restore sets. */
 const endingTables = ['sessions', 'invitations', 'password_resets', 'second_step_links'];
 
-/** The start of each message `restore-check.sql` refuses with. */
+/** The start of each message `restore-check.sql` refuses with, in the order it checks. */
 const refusals = {
+  connection: (owner: string, connected: string) =>
+    `restore refused: it must connect as the owner role ${owner}, which may not be a superuser; ` +
+    `it is connected as ${connected}`,
   relations: 'restore refused: the public schema already holds relations',
   missing: (role: string) => `restore refused: the role ${role} does not exist`,
-  member: (role: string) => `restore refused: the role ${role} is a member of another role`,
-  settings: (role: string) => `restore refused: the role ${role} has role-level settings`,
+  member: (role: string) =>
+    `restore refused: the role ${role} is a member of another role, or another role is a member of it`,
+  settings: (role: string) =>
+    `restore refused: the role ${role} has role-level settings, or settings are stored for this database`,
   attributes: (role: string) =>
     `restore refused: the role ${role} has other attributes than the init script gives it`,
 };
+
+/** The messages of the checks `end-sessions-and-links.sql` makes on the restored database. */
+const restoredRefusals = {
+  open: (table: string) =>
+    `restore refused: the table ${table} still has a row with no ended_at after the restore ended them`,
+  isolation: (tables: string) =>
+    `restore refused: these tables hold an organisation_id but have row-level security off or ` +
+    `no policy: ${tables}`,
+};
+
+/** The message of the check `database-rights.sql` makes after it has set the rights. */
+const rightsRefusal = (database: string, role: string) =>
+  `the database-level rights of ${database} were not set: PUBLIC still holds CONNECT or ` +
+  `TEMPORARY there, or ${role} lacks CONNECT`;
 
 /** Runs `restore.sh` on `file` into the target, as the owner role. */
 function runRestore(file: string, changes: Readonly<Record<string, string>> = {}): Promise<Run> {
@@ -690,8 +713,14 @@ function runRestoreWith(tools: string, file: string): Promise<Run> {
   return runRestore(file, { PATH: `${tools}:${process.env.PATH ?? ''}` });
 }
 
-/** Runs `restore-check.sql` alone on the target, with the two role names it is given. */
-function runRestoreCheck(roles: { owner_role: string; app_role: string }): Promise<Run> {
+/**
+ * Runs `restore-check.sql` alone on the target, with the two role names it is given, connected as
+ * `user`: the owner role unless another is named.
+ */
+function runRestoreCheck(
+  roles: { owner_role: string; app_role: string },
+  user: string = OWNER_ROLE,
+): Promise<Run> {
   return run(
     'psql',
     [
@@ -706,8 +735,52 @@ function runRestoreCheck(roles: { owner_role: string; app_role: string }): Promi
       '-f',
       restoreCheck,
     ],
-    scriptEnvironment(BACKUP_TARGET_DATABASE),
+    scriptEnvironment(BACKUP_TARGET_DATABASE, { PGUSER: user }),
   );
+}
+
+/**
+ * Runs `database-rights.sql` alone on the target, connected as `user`, outside a transaction as the
+ * database's init script runs it.
+ */
+function runDatabaseRights(user: string): Promise<Run> {
+  return run(
+    'psql',
+    ['-X', '-v', 'ON_ERROR_STOP=1', '-v', `app_role=${APPLICATION_ROLE}`, '-f', databaseRights],
+    scriptEnvironment(BACKUP_TARGET_DATABASE, { PGUSER: user }),
+  );
+}
+
+/**
+ * Makes a backup of the source after the owner role has run `change` on it, into `into`, and runs
+ * `undo` once the backup is written, whether or not it was; returns the backup's path.
+ */
+async function backupOfChangedSource(into: string, change: string, undo: string): Promise<string> {
+  await asOwner(BACKUP_SOURCE_DATABASE, (client) => client.query(change));
+  try {
+    const made = await runBackup(into);
+    if (made.code !== 0) {
+      throw new Error(`backup.sh failed: ${made.stderr}`);
+    }
+    return join(into, made.stdout.split(' ')[0] ?? '');
+  } finally {
+    await asOwner(BACKUP_SOURCE_DATABASE, (client) => client.query(undo));
+  }
+}
+
+/** Runs `work` with a setting stored for the target database, reset afterwards. */
+async function withTargetSetting(work: () => Promise<void>): Promise<void> {
+  const database = escapeIdentifier(BACKUP_TARGET_DATABASE);
+  await asOwner(BACKUP_TARGET_DATABASE, (client) =>
+    client.query(`alter database ${database} set lock_timeout = '1min'`),
+  );
+  try {
+    await work();
+  } finally {
+    await asOwner(BACKUP_TARGET_DATABASE, (client) =>
+      client.query(`alter database ${database} reset lock_timeout`),
+    );
+  }
 }
 
 const restoreTemporary = /^herstelcoach-restore\.[A-Za-z0-9]+$/;
@@ -715,10 +788,13 @@ const emittedCopy = 'emitted.sql';
 
 /**
  * A stand-in for `tool` that passes every call on to the real one, found on the test's own
- * `PATH`. Asked for `--version`, it prints `reports` instead when one is given. Any other call it
- * notes in `<tool>.called` in `tools`, one argument to a line, copies a file of the restore's
- * temporary naming among its arguments to `emitted.sql` there, and adds `after` — shell text — to
- * the arguments it passes on.
+ * `PATH`. Asked for `--version`, it prints `reports` instead when one is given. The real tools
+ * print one line, recorded from the installed ones as `psql (PostgreSQL) 16.16 (Ubuntu
+ * 16.16-0ubuntu0.24.04.1)` and `pg_restore (PostgreSQL) 16.16 (Ubuntu 16.16-0ubuntu0.24.04.1)`;
+ * the lines the tests pass as `reports` follow that form, with versions that are made up (no
+ * source — implementation-derived). Any other call it notes in `<tool>.called` in `tools`, one
+ * argument to a line, copies a file of the restore's temporary naming among its arguments to
+ * `emitted.sql` there, and adds `after` — shell text — to the arguments it passes on.
  */
 function passOn(tools: string, tool: string, { reports = '', after = '' } = {}): string {
   const real = onPath(tool);
@@ -937,6 +1013,7 @@ describe('restore.sh', () => {
       for (const table of endingTables) {
         const open = Object.entries(before[table] ?? {}).filter(([, ended]) => ended === null);
         expect(open.length, table).toBeGreaterThan(0);
+        expect(Object.values(before[table] ?? {}), table).toContainEqual(at);
         expect(Object.keys(after[table] ?? {}).sort(), table).toEqual(
           Object.keys(before[table] ?? {}).sort(),
         );
@@ -948,7 +1025,6 @@ describe('restore.sh', () => {
           }
         }
       }
-      expect(Object.values(before.sessions ?? {})).toContainEqual(at);
       for (const token of [...filled.openTokens, ...filled.endedTokens]) {
         expect(await sessionLetsIn(BACKUP_TARGET_DATABASE, token, clock)).toBe(false);
       }
@@ -973,6 +1049,56 @@ describe('restore.sh', () => {
         applicationMakesTemporary: false,
         ownerMakesTemporary: true,
       });
+    },
+    slowSetup,
+  );
+
+  it('database-rights.sql fails, run as the application role, which cannot take the rights, and leaves them as they were', async () => {
+    const before = await stateOf(BACKUP_TARGET_DATABASE);
+    expect(await rightsOf(BACKUP_TARGET_DATABASE)).toMatchObject({ publicConnects: true });
+
+    const result = await runDatabaseRights(APPLICATION_ROLE);
+
+    expect(result.code).not.toBe(0);
+    expect(result.stderr).toContain(rightsRefusal(BACKUP_TARGET_DATABASE, APPLICATION_ROLE));
+    expect(await stateOf(BACKUP_TARGET_DATABASE)).toEqual(before);
+  });
+
+  it.each([
+    {
+      what: 'a trigger keeps an invitation open',
+      change: `create function public.keep_open() returns trigger language plpgsql
+                 as $$ begin new.ended_at := null; return new; end $$;
+               create trigger keep_open before update on public.invitations
+                 for each row execute function public.keep_open();`,
+      undo: `drop trigger keep_open on public.invitations; drop function public.keep_open();`,
+      reason: restoredRefusals.open('invitations'),
+    },
+    {
+      what: 'a table with an organisation_id has row-level security off',
+      change: 'alter table public.recovery_codes disable row level security',
+      undo: 'alter table public.recovery_codes enable row level security',
+      reason: restoredRefusals.isolation('recovery_codes'),
+    },
+    {
+      what: 'a table with an organisation_id has no policy',
+      change: `create table public.unguarded (organisation_id uuid);
+               alter table public.unguarded enable row level security;`,
+      undo: 'drop table public.unguarded',
+      reason: restoredRefusals.isolation('unguarded'),
+    },
+  ])(
+    'refuses a backup in which $what, after the load, and leaves no relation in public',
+    async ({ change, undo, reason }) => {
+      const changed = await backupOfChangedSource(folder, change, undo);
+      const before = await stateOf(BACKUP_TARGET_DATABASE);
+
+      const result = await runRestore(changed);
+
+      expect(result.code).not.toBe(0);
+      expect(refusalsIn(result.stderr)).toEqual([expect.stringContaining(reason)]);
+      expect(before.relations).toEqual([]);
+      expect(await stateOf(BACKUP_TARGET_DATABASE)).toEqual(before);
     },
     slowSetup,
   );
@@ -1003,7 +1129,7 @@ describe('restore.sh', () => {
       expect(files).toEqual([
         restoreCheck,
         expect.stringMatching(/^\/tmp\/herstelcoach-restore\.[A-Za-z0-9]+$/),
-        join(sqlFolder, 'database-rights.sql'),
+        databaseRights,
         join(sqlFolder, 'end-sessions-and-links.sql'),
       ]);
       expect(existsSync(files[1] ?? '')).toBe(false);
@@ -1053,40 +1179,118 @@ describe('restore.sh', () => {
       expect(await stateOf(BACKUP_TARGET_DATABASE)).toEqual(before);
     });
 
-    it.each(
-      (['app_role', 'owner_role'] as const).flatMap((variable) =>
-        [
-          [CHECK_MEMBER_ROLE, refusals.member(CHECK_MEMBER_ROLE)],
-          [CHECK_SETTING_ROLE, refusals.settings(CHECK_SETTING_ROLE)],
-          [CHECK_NOLOGIN_ROLE, refusals.attributes(CHECK_NOLOGIN_ROLE)],
-          [absent, refusals.missing(absent)],
-        ].map(([role = '', reason = '']) => ({ variable, role, reason })),
-      ),
-    )(
-      'refuses $role as $variable, with the message "$reason"',
-      async ({ variable, role, reason }) => {
+    it.each([false, true])(
+      'refuses when it connects as the application role, first of all (relations in public: %s), and changes nothing',
+      async (relations) => {
+        if (relations) {
+          await asOwner(BACKUP_TARGET_DATABASE, (client) =>
+            client.query('create table public.left_behind (id int)'),
+          );
+        }
         const before = await stateOf(BACKUP_TARGET_DATABASE);
-        const roles = { owner_role: OWNER_ROLE, app_role: APPLICATION_ROLE, [variable]: role };
 
-        const result = await runRestoreCheck(roles);
+        const result = await runRestoreCheck(
+          { owner_role: OWNER_ROLE, app_role: APPLICATION_ROLE },
+          APPLICATION_ROLE,
+        );
 
         expect(result.code).not.toBe(0);
-        expect(refusalsIn(result.stderr)).toEqual([expect.stringContaining(reason)]);
+        expect(refusalsIn(result.stderr)).toEqual([
+          expect.stringContaining(refusals.connection(OWNER_ROLE, APPLICATION_ROLE)),
+        ]);
         expect(await stateOf(BACKUP_TARGET_DATABASE)).toEqual(before);
       },
     );
+
+    // The test connects as the owner role, so an owner_role naming any other role is refused by
+    // the first check, before that role is looked at. The only roles that can log in here are the
+    // two fixed ones, so the checks after it are shown on app_role.
+    it.each([CHECK_MEMBER_ROLE, CHECK_SETTING_ROLE, CHECK_NOLOGIN_ROLE, absent])(
+      'refuses %s as owner_role, connected as the owner role, for the connection',
+      async (role) => {
+        const before = await stateOf(BACKUP_TARGET_DATABASE);
+
+        const result = await runRestoreCheck({ owner_role: role, app_role: APPLICATION_ROLE });
+
+        expect(result.code).not.toBe(0);
+        expect(refusalsIn(result.stderr)).toEqual([
+          expect.stringContaining(refusals.connection(role, OWNER_ROLE)),
+        ]);
+        expect(await stateOf(BACKUP_TARGET_DATABASE)).toEqual(before);
+      },
+    );
+
+    // herstelcoach_check_nologin has a member, herstelcoach_check_member, so the membership check
+    // refuses it before its attributes are compared. pg_database_owner, which PostgreSQL makes and
+    // which cannot be given a member, differs from the init script's roles in its attributes
+    // alone: it cannot log in.
+    it.each([
+      [CHECK_MEMBER_ROLE, refusals.member(CHECK_MEMBER_ROLE)],
+      [CHECK_NOLOGIN_ROLE, refusals.member(CHECK_NOLOGIN_ROLE)],
+      [CHECK_SETTING_ROLE, refusals.settings(CHECK_SETTING_ROLE)],
+      ['pg_database_owner', refusals.attributes('pg_database_owner')],
+      [absent, refusals.missing(absent)],
+    ])('refuses %s as app_role, with the message "%s"', async (role, reason) => {
+      const before = await stateOf(BACKUP_TARGET_DATABASE);
+
+      const result = await runRestoreCheck({ owner_role: OWNER_ROLE, app_role: role });
+
+      expect(result.code).not.toBe(0);
+      expect(refusalsIn(result.stderr)).toEqual([expect.stringContaining(reason)]);
+      expect(await stateOf(BACKUP_TARGET_DATABASE)).toEqual(before);
+    });
 
     it('names the relations in public before a missing role', async () => {
       await asOwner(BACKUP_TARGET_DATABASE, (client) =>
         client.query('create table public.left_behind (id int)'),
       );
 
-      const result = await runRestoreCheck({ owner_role: absent, app_role: APPLICATION_ROLE });
+      const result = await runRestoreCheck({ owner_role: OWNER_ROLE, app_role: absent });
 
       expect(result.code).not.toBe(0);
       expect(refusalsIn(result.stderr)).toEqual([expect.stringContaining(refusals.relations)]);
     });
 
+    it('refuses a setting stored for the target database, naming the owner role first', async () => {
+      await withTargetSetting(async () => {
+        const before = await stateOf(BACKUP_TARGET_DATABASE);
+
+        const result = await runRestoreCheck({
+          owner_role: OWNER_ROLE,
+          app_role: APPLICATION_ROLE,
+        });
+
+        expect(result.code).not.toBe(0);
+        expect(refusalsIn(result.stderr)).toEqual([
+          expect.stringContaining(refusals.settings(OWNER_ROLE)),
+        ]);
+        expect(await stateOf(BACKUP_TARGET_DATABASE)).toEqual(before);
+      });
+    });
+
+    // With a setting stored for the database, the owner role fails the settings check and app_role
+    // an earlier one. The earlier check's message shows that each check runs over both roles before
+    // the next, rather than every check over one role before the other.
+    it.each([
+      [CHECK_MEMBER_ROLE, refusals.member(CHECK_MEMBER_ROLE)],
+      [absent, refusals.missing(absent)],
+    ])(
+      'with a setting stored for the database, refuses %s as app_role with "%s"',
+      async (role, reason) => {
+        await withTargetSetting(async () => {
+          const result = await runRestoreCheck({ owner_role: OWNER_ROLE, app_role: role });
+
+          expect(result.code).not.toBe(0);
+          expect(refusalsIn(result.stderr)).toEqual([expect.stringContaining(reason)]);
+        });
+      },
+    );
+
+    // Of the six attributes, only rolcanlogin is compared against a real role here, through the
+    // check roles and pg_database_owner, which cannot log in. A role that is a superuser, or can
+    // create roles or databases, replicate or bypass row-level security can be made only by a
+    // superuser or a role that can create roles, and this test connects as neither; those five
+    // comparisons are held by this text check alone.
     it('compares each of the six attributes roleOptions names, with the value it gives', async () => {
       const setup = await readFile(
         fileURLToPath(import.meta.resolve('@herstelcoach/api/test-support/local-databases.ts')),
@@ -1159,6 +1363,10 @@ describe('restore.sh', () => {
     slowSetup,
   );
 
+  // psql runs its -c and -f inputs in the order given, and --single-transaction wraps all of them
+  // in one BEGIN and COMMIT, rolled back when one fails under ON_ERROR_STOP: PostgreSQL 16's psql
+  // reference page (`man psql`, the options -c and -1). So the statement added after the last -f
+  // runs inside the restore's transaction.
   it(
     'fails on a statement after the ending of sessions and links, and leaves no relation in public',
     async () => {
@@ -1179,11 +1387,16 @@ describe('restore.sh', () => {
     slowSetup,
   );
 
+  // 17.12 and 15.13 have a minor of 10 or more, so only the major version refuses them.
   it.each([
     ['psql', '17.2'],
+    ['psql', '17.12'],
     ['psql', '16.9'],
+    ['psql', '15.13'],
     ['pg_restore', '17.2'],
+    ['pg_restore', '17.12'],
     ['pg_restore', '16.9'],
+    ['pg_restore', '15.13'],
   ])(
     'stops before the database is touched, naming the version, when %s reports %s',
     async (tool, version) => {
@@ -1207,17 +1420,46 @@ describe('restore.sh', () => {
     slowSetup,
   );
 
-  it.each(['psql', 'pg_restore'])(
-    'accepts %s reporting 16.10 of a distribution',
-    async (tool) => {
+  it.each([
+    ['psql', ''],
+    ['psql', ' (Debian 16.10-1.pgdg120+1)'],
+    ['pg_restore', ''],
+    ['pg_restore', ' (Debian 16.10-1.pgdg120+1)'],
+  ])(
+    'accepts %s reporting 16.10%s',
+    async (tool, distribution) => {
       const { tools } = await toolsAndBackups();
-      const reports = `${tool} (PostgreSQL) 16.10 (Debian 16.10-1.pgdg120+1)`;
+      const reports = `${tool} (PostgreSQL) 16.10${distribution}`;
       await writeTool(tools, tool, passOn(tools, tool, { reports }));
 
       const result = await runRestoreWith(tools, backup);
 
       expect(result.code, result.stderr).toBe(0);
       expect(existsSync(join(tools, `${tool}.called`))).toBe(true);
+    },
+    slowSetup,
+  );
+
+  it.each([
+    ['pg_restore', 'psql'],
+    ['psql', 'pg_restore'],
+  ])(
+    'stops before the database is touched, saying so, when no %s is on PATH',
+    async (missing, present) => {
+      const { tools } = await toolsAndBackups();
+      // The version check reads each tool's line with sed, the one tool it needs besides them.
+      await symlink(onPath('sed'), join(tools, 'sed'));
+      await writeTool(tools, present, passOn(tools, present));
+      const before = await stateOf(BACKUP_TARGET_DATABASE);
+
+      const result = await runRestore(backup, { PATH: tools });
+
+      expect(result.code).not.toBe(0);
+      expect(result.stdout).toBe('');
+      expect(result.stderr).toContain('16.10 or later');
+      expect(result.stderr).toContain(`no ${missing} on PATH`);
+      expect(existsSync(join(tools, `${present}.called`))).toBe(false);
+      expect(await stateOf(BACKUP_TARGET_DATABASE)).toEqual(before);
     },
     slowSetup,
   );
