@@ -1,5 +1,17 @@
 <!-- Append new entries at top. Newest first. -->
 
+## [2026-12-15][b] — K1 correction: phase-hosting tasks.md and design.md — Task 6 carries what Tasks 4 and 5 handed it, and a text check of the proxy's limits [affects: phase-hosting]
+
+**Author:** /implement (ghosty session)
+**Decision.** Task 6's entry gains one criterion and three lines of test plan, and the contract on the scripts' variables and the design's "Host commands in containers" say the same.
+(1) `run.sh` starts `backup.sh` and `restore.sh` by a path with a slash from its own folder, and gives them no variable beginning with `PG` but `PGHOST`, `PGPORT`, `PGUSER`, `PGDATABASE` and `PGPASSWORD`; `BACKUP_DIR` passes through; the password is in no process's arguments. Its dispatch test shows each with stub scripts.
+(2) `compose.test.ts` holds the `Caddyfile` to the limits and headers the criterion already names, by text.
+(3) The test plan says that each build stage's install accepting the frozen lockfile, with `e2e` kept out and `deploy` not needed, is shown by the builds.
+**Rationale.** (1) Entries [2026-12-15] (Impact) and [2026-12-15][a] (item (6) and Impact) rest on it — the restore declines to unset `PGOPTIONS` itself because `run.sh` does — and Task 6's entry did not carry it (planning-quality, parked 2026-12-15, twice). Only variables beginning with `PG` are named, not an empty environment: every variable the PostgreSQL client library reads for a connection begins so, and the scripts still need `PATH`. (2) The parked finding of 2026-12-10: nothing would catch the proxy's header-size and time limits being dropped; the container check sees the headers and the answer to an over-long header, and the two time limits nowhere. (3) The note entry [2026-12-14][p] left for this task.
+**Alternatives considered.** (1) Starting the scripts under `env -i` with each value as an argument: the password would then be in a process's arguments for a moment. (2) A step in the container check that holds a connection open past each limit: minutes of waiting for what a line of text shows.
+**Impact.** `phase-hosting/tasks.md` (Task 6; Contracts between tasks), `phase-hosting/design.md` (Host commands in containers). No built file changes. The parked findings this answers are marked in `open-questions.md`.
+**Open questions created.** none
+
 ## [2026-12-15][a] — Task 5 of hosting: the restore as built, the checks its reviews added before and after the load, and what those checks do not prove [affects: phase-hosting]
 
 **Author:** task-implementer and /implement (ghosty session)
