@@ -179,3 +179,31 @@ that they bite do not need another round.
 passes on its final code.
 
 Record: `decisions.md`, entry [2026-12-15], item (7).
+
+### 10. The restore got checks the plan did not have, and they are not proof against a forged backup (2026-12-15)
+
+**Where the workflow would have stopped.** Two places. The security review of the restore asked
+for checks the plan did not have, which changes what the task must do. And after the fix both the
+test review and the security review still had points — a reviewer that objects twice goes to the
+owner.
+
+**Chosen.** The checks were added. Before loading a backup, the restore now refuses to run as
+anyone but the app's owner database account, and never as the database's admin. After loading, it
+verifies that every session and emailed link was ended and that the separation between practices is
+still switched on for every table that needs it; if not, the whole restore is undone. The second
+round's points were fixed in a second change and not reviewed a third time.
+
+**What this does not give you.** A backup file that someone altered on purpose, knowing these
+checks, can still pass them or leave the database loaded after a failed restore. The security
+reviewer says no check inside the restore can prevent that. What protects you is what the guide
+already says: restore only backups you made and kept encrypted yourself.
+
+**Why.** The first check closes a real mistake (running the restore with the admin account). The
+others cost a few lines and catch damaged or carelessly altered files.
+
+**Changing it later.** Remove the checks from `deploy/db/restore-check.sql` and
+`deploy/db/end-sessions-and-links.sql`; the tests that hold them are in
+`deploy/backup-restore.test.ts`. Ask for a security review of Task 5 at any time; the whole suite,
+5,813 tests, passes on its final code.
+
+Record: `decisions.md`, entry [2026-12-15][a], items (4) to (7).
