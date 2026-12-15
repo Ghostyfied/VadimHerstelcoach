@@ -295,16 +295,20 @@ describe('runDatabaseSetup, run again on a machine it has prepared', () => {
     },
   );
 
-  // The browser tests' database is the one of the test target no Vitest test makes temporary
-  // tables in, nor reads the right of while this file runs.
+  // The browser tests' database and the backup test's two are the ones of the test target no
+  // Vitest test makes temporary tables in, nor reads the right of while this file runs. One of
+  // the migrated databases and both empty ones are given the right back.
   it.skipIf(!process.env.DATABASE_ADMIN_URL)(
-    'takes TEMPORARY from PUBLIC again on a database of the test target where it was given back (needs DATABASE_ADMIN_URL)',
+    'takes TEMPORARY from PUBLIC again on the databases of the test target where it was given back (needs DATABASE_ADMIN_URL)',
     async () => {
       captureOutput();
-      await grantTemporary(E2E_DATABASE);
-      expect(await temporaryRights([E2E_DATABASE])).toEqual([
-        { database: E2E_DATABASE, application: true, owner: true },
-      ]);
+      const givenBack = [E2E_DATABASE, BACKUP_SOURCE_DATABASE, BACKUP_TARGET_DATABASE];
+      for (const database of givenBack) {
+        await grantTemporary(database);
+      }
+      expect(await temporaryRights(givenBack)).toEqual(
+        givenBack.map((database) => ({ database, application: true, owner: true })),
+      );
 
       expect(await runDatabaseSetup('test', process.env)).toBe(0);
 

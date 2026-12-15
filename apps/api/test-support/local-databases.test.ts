@@ -362,6 +362,36 @@ describe('runDatabaseSetup, before it connects', () => {
   });
 });
 
+describe('runDatabaseSetup for dev, given no database name, as the root scripts call it', () => {
+  it('asks about the development database herstelcoach_dev, and no other', async () => {
+    captureStandardError();
+    const asked: unknown[] = [];
+    // A stand-in for the superuser's connection: it answers as a superuser on a machine with no
+    // roles yet, records the name of the database the setup looks up, and stops it there.
+    const client = {
+      query: async (text: string, values?: unknown[]) => {
+        if (text.includes('from pg_database where datname = $1')) {
+          asked.push(...(values ?? []));
+          throw new Error('the stand-in stops at the first database');
+        }
+        return text.includes('current_user')
+          ? { rows: [{ rolsuper: true }], rowCount: 1 }
+          : { rows: [], rowCount: 0 };
+      },
+      end: async () => {},
+    } as unknown as Client;
+
+    const status = await runDatabaseSetup(
+      'dev',
+      { DATABASE_ADMIN_URL: `postgres://postgres:${secret}@127.0.0.1:5432/postgres` },
+      async () => client,
+    );
+
+    expect(status).toBe(1);
+    expect(asked).toEqual(['herstelcoach_dev']);
+  });
+});
+
 describe('runDatabaseSetup, when something it does not expect goes wrong', () => {
   const env = { DATABASE_ADMIN_URL: `postgres://postgres:${secret}@127.0.0.1:5432/postgres` };
 

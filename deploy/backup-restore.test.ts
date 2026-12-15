@@ -577,29 +577,35 @@ describe('backup.sh', () => {
   });
 
   it('removes the partial files a stopped run left more than a day ago, and no other', async () => {
-    const leftOver = [
-      '.herstelcoach-20200101T000000Z.partial',
-      '.herstelcoach-20200102T000000Z.41.partial',
+    const hour = 60 * 60 * 1000;
+    const now = Date.now();
+    // Each file and how long ago it was last written; the day's boundary lies between 23 and 25
+    // hours.
+    const leftOver: [string, number][] = [
+      ['.herstelcoach-20200101T000000Z.partial', 48 * hour],
+      ['.herstelcoach-20200102T000000Z.41.partial', 48 * hour],
+      ['.herstelcoach-20200103T000000Z.43.partial', 25 * hour],
     ];
-    const recent = '.herstelcoach-20200103T000000Z.42.partial';
-    const unrelated = '.other-20200101T000000Z.partial';
-    const twoDaysAgo = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000);
-    for (const name of [...leftOver, recent, unrelated]) {
+    const kept: [string, number][] = [
+      ['.herstelcoach-20200104T000000Z.42.partial', 0],
+      ['.herstelcoach-20200105T000000Z.44.partial', 23 * hour],
+      ['.other-20200101T000000Z.partial', 48 * hour],
+    ];
+    for (const [name, age] of [...leftOver, ...kept]) {
       await writeFile(join(folder, name), 'part of a dump', { mode: 0o600 });
-    }
-    for (const name of [...leftOver, unrelated]) {
-      await utimes(join(folder, name), twoDaysAgo, twoDaysAgo);
+      const written = new Date(now - age);
+      await utimes(join(folder, name), written, written);
     }
 
     const result = await runBackup(folder);
 
     expect(result.code).toBe(0);
     const files = await readdir(folder);
-    expect(files).toEqual(expect.arrayContaining([recent, unrelated]));
-    for (const name of leftOver) {
+    expect(files).toEqual(expect.arrayContaining(kept.map(([name]) => name)));
+    for (const [name] of leftOver) {
       expect(files).not.toContain(name);
     }
-    expect(files).toHaveLength(3);
+    expect(files).toHaveLength(kept.length + 1);
   });
 
   it('reads no variable but the five PG ones, BACKUP_DIR and its own', async () => {
