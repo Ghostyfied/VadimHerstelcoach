@@ -204,12 +204,15 @@ describe('the setup screen', () => {
 
     await user.click(await within(page.main).findByRole('button', { name: page.t('setup.saved') }));
 
-    await waitFor(() => expect(page.router.state.location.pathname).toBe('/clients'));
-    expect(requestsTo(page.fake).slice(3)).toEqual([
-      { method: 'GET', path: '/api/auth/session', body: undefined },
-      { method: 'GET', path: '/api/me', body: undefined },
-      { method: 'GET', path: '/api/clients', body: undefined },
-    ]);
+    // The client list sends its request a moment after the address changes: both are waited for.
+    await waitFor(() => {
+      expect(page.router.state.location.pathname).toBe('/clients');
+      expect(requestsTo(page.fake).slice(3)).toEqual([
+        { method: 'GET', path: '/api/auth/session', body: undefined },
+        { method: 'GET', path: '/api/me', body: undefined },
+        { method: 'GET', path: '/api/clients', body: undefined },
+      ]);
+    });
   });
 
   it('keeps the key, the codes and the address to scan nowhere in the browser', async () => {
