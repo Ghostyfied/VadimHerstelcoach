@@ -269,3 +269,54 @@ of `db` in `deploy/compose.yaml` and its test. Everything here is in `deploy/com
 `deploy/db/init/10-roles-and-database.sh`, held by `deploy/compose.test.ts`.
 
 Record: `decisions.md`, entries [2026-12-15][f] and [2026-12-15][g].
+
+### 13. The local stack and the secrets script (2026-12-15)
+
+**Where the workflow would have stopped.** The reviews of the local stack and of the script that
+makes the secret files proposed things the plan did not have, and two reviewers still had a point
+after the fix.
+
+**Chosen.**
+- The secrets script makes every password and key first and writes nothing until it has them
+  all. A failing or missing `openssl` can no longer leave a folder with only some of the six files (a disk that fills up in the middle of writing still can).
+- It refuses a mail password with a space before or after it. The server would have sent the
+  password without those spaces, and your emails would simply not have gone out.
+- It refuses a folder that belongs to another user, and one that is a link to somewhere else.
+- The mail viewer of the local stack gets the same log limits and reduced rights as the other
+  containers.
+- The README's command to start over is one line that removes the database and the secrets
+  together. Removing the secrets alone locks the app out of its database.
+- The README says that every copy of the project on one computer shares one stack. That is
+  true for the worktrees this project is built in, and it follows from the fixed stack name of
+  entry 12.
+- The last two review points I changed myself and did not send for a third review.
+
+**Something you should know.** The local stack ran here today, started from a fresh copy with
+the README's two commands, and everything I looked at worked first time. I started it for a
+first look and took it down again before the formal check.
+
+**Why.** Each is a protection against a mistake that is easy to make and hard to diagnose.
+
+**Changing it later.** Everything is in `deploy/scripts/generate-secrets.sh`,
+`deploy/compose.local.yaml` and the README's section "Run the app in containers", held by
+`deploy/compose.test.ts`.
+
+Record: `decisions.md`, entries [2026-12-15][i] and [2026-12-15][j].
+
+### 14. One unreliable test from an earlier phase gets fixed in this one (2026-12-15)
+
+**Where the workflow would have stopped.** The whole test suite failed once, on one test of the
+second-step sign-in screen, built in the `sign-in` phase. A change outside the phase's own files
+needs the owner's go-ahead.
+
+**Chosen.** The fix is added to this phase's last task: the test waits for the requests it
+checks, where it now reads them a moment too early. One line of one test; no change to the app.
+
+**Why.** The app is not at fault: the test checks a list of requests just before the last one is
+sent, and loses that race about once in a few hundred runs. It had already stopped two commits
+in this phase without anyone seeing which test it was. A test that fails now and then for no
+reason teaches everyone to rerun without reading.
+
+**Changing it later.** Nothing to undo; the test checks the same thing as before.
+
+Record: `decisions.md`, entry [2026-12-15][k].
