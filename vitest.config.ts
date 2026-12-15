@@ -33,6 +33,13 @@ export default defineConfig({
           setupFiles: ['apps/api/test-support/integration-each.ts'],
         },
       },
+      {
+        test: {
+          name: 'deploy',
+          environment: 'node',
+          include: ['deploy/**/*.test.ts'],
+        },
+      },
     ],
   },
 });

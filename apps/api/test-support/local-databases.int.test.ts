@@ -1,13 +1,22 @@
 import { createServer } from 'node:net';
+import { Client } from 'pg';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { workerDatabaseName, workerOwnerPool } from './databases.ts';
+import { workerAppUrl, workerDatabaseName, workerOwnerPool, workerOwnerUrl } from './databases.ts';
 import { readmeSteps, runDatabaseSetup } from './local-databases.ts';
 import {
   APPLICATION_ROLE,
+  BACKUP_SOURCE_DATABASE,
+  BACKUP_TARGET_DATABASE,
+  CHECK_MEMBER_ROLE,
+  CHECK_NOLOGIN_ROLE,
+  CHECK_SETTING_ROLE,
+  DEV_DATABASE,
+  E2E_DATABASE,
   LOCAL_PASSWORD,
   localDatabasePort,
   localDatabaseUrl,
   OWNER_ROLE,
+  WORKER_DATABASES,
 } from './local-settings.ts';
 
 const wrongPassword = 'marker-wrong-password';
@@ -34,6 +43,68 @@ async function portNothingListensOn(): Promise<number> {
   }
   return address.port;
 }
+
+/**
+ * Tries a temporary table on this worker's database as the role of `url`, on a connection of its
+ * own that ends with the attempt, so that a table it makes ends with it.
+ */
+async function temporaryTableAttempt(url: string): Promise<unknown> {
+  const client = new Client({ connectionString: url });
+  client.on('error', () => {});
+  await client.connect();
+  try {
+    await client.query('create temporary table temporary_right_probe (id int)');
+    return undefined;
+  } catch (error) {
+    return error;
+  } finally {
+    await client.end();
+  }
+}
+
+/** Whether the application role and the owner role may make temporary tables in each database. */
+async function temporaryRights(
+  databases: readonly string[],
+): Promise<{ database: string; application: boolean; owner: boolean }[]> {
+  const { rows } = await workerOwnerPool().query(
+    `select d as database,
+            has_database_privilege($2, d, 'TEMPORARY') as application,
+            has_database_privilege($3, d, 'TEMPORARY') as owner
+       from unnest($1::text[]) as d`,
+    [databases, APPLICATION_ROLE, OWNER_ROLE],
+  );
+  return rows;
+}
+
+function withoutTemporaryForTheApplication(databases: readonly string[]) {
+  return databases.map((database) => ({ database, application: false, owner: true }));
+}
+
+/** The backup test's databases and check roles as the catalogue holds them. */
+async function backupTestObjects(): Promise<{ databases: unknown[]; roles: unknown[] }> {
+  const pool = workerOwnerPool();
+  const databases = await pool.query(
+    `select oid::int as oid, datname as name, pg_get_userbyid(datdba) as owner
+       from pg_database where datname = any($1::text[]) order by datname`,
+    [[BACKUP_SOURCE_DATABASE, BACKUP_TARGET_DATABASE]],
+  );
+  const roles = await pool.query(
+    `select r.oid::int as oid, r.rolname as name, r.rolcanlogin, r.rolsuper, r.rolcreaterole,
+            r.rolcreatedb, r.rolreplication, r.rolbypassrls, r.rolconfig as settings,
+            array(select g.rolname::text from pg_auth_members m join pg_roles g on g.oid = m.roleid
+                   where m.member = r.oid order by 1) as member_of
+       from pg_roles r where r.rolname = any($1::text[]) order by r.rolname`,
+    [[CHECK_MEMBER_ROLE, CHECK_NOLOGIN_ROLE, CHECK_SETTING_ROLE]],
+  );
+  return { databases: databases.rows, roles: roles.rows };
+}
+
+const testTargetDatabases = [
+  ...WORKER_DATABASES,
+  E2E_DATABASE,
+  BACKUP_SOURCE_DATABASE,
+  BACKUP_TARGET_DATABASE,
+];
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -76,6 +147,17 @@ describe('the roles the setup made', () => {
   });
 });
 
+// What the setup left on this worker's database, checked on every run of the tests.
+describe("the right to make temporary tables on this worker's database", () => {
+  it('is refused to the application role', async () => {
+    expect(await temporaryTableAttempt(workerAppUrl())).toMatchObject({ code: '42501' });
+  });
+
+  it('is kept by the owner role, which owns the database', async () => {
+    expect(await temporaryTableAttempt(workerOwnerUrl())).toBeUndefined();
+  });
+});
+
 describe('runDatabaseSetup, run again on a machine it has prepared', () => {
   // The superuser's address is only in the environment of whoever runs the setup, so this
   // case runs where DATABASE_ADMIN_URL is exported and is skipped elsewhere.
@@ -89,11 +171,99 @@ describe('runDatabaseSetup, run again on a machine it has prepared', () => {
         await runDatabaseSetup('test', process.env),
       ];
 
+      // The line names every database the target makes, the backup test's two included.
       const ready =
         'Databases ready: herstelcoach_test_1, herstelcoach_test_2, herstelcoach_test_3, ' +
-        'herstelcoach_test_4, herstelcoach_e2e.\n';
+        'herstelcoach_test_4, herstelcoach_e2e, herstelcoach_backup_source, ' +
+        'herstelcoach_backup_target.\n';
       expect(statuses).toEqual([0, 0]);
       expect(output.join('')).toBe(ready + ready);
+    },
+  );
+
+  it.skipIf(!process.env.DATABASE_ADMIN_URL)(
+    "makes the backup test's databases and check roles, and leaves them as they are when run again (needs DATABASE_ADMIN_URL)",
+    async () => {
+      captureOutput();
+
+      expect(await runDatabaseSetup('test', process.env)).toBe(0);
+      const first = await backupTestObjects();
+      expect(await runDatabaseSetup('test', process.env)).toBe(0);
+      const second = await backupTestObjects();
+
+      const cannotLogIn = {
+        rolcanlogin: false,
+        rolsuper: false,
+        rolcreaterole: false,
+        rolcreatedb: false,
+        rolreplication: false,
+        rolbypassrls: false,
+      };
+      expect(first).toEqual({
+        databases: [
+          { oid: expect.any(Number), name: BACKUP_SOURCE_DATABASE, owner: OWNER_ROLE },
+          { oid: expect.any(Number), name: BACKUP_TARGET_DATABASE, owner: OWNER_ROLE },
+        ],
+        roles: [
+          {
+            oid: expect.any(Number),
+            name: CHECK_MEMBER_ROLE,
+            ...cannotLogIn,
+            settings: null,
+            member_of: [CHECK_NOLOGIN_ROLE],
+          },
+          {
+            oid: expect.any(Number),
+            name: CHECK_NOLOGIN_ROLE,
+            ...cannotLogIn,
+            settings: null,
+            member_of: [],
+          },
+          {
+            oid: expect.any(Number),
+            name: CHECK_SETTING_ROLE,
+            ...cannotLogIn,
+            settings: ['application_name=herstelcoach-check'],
+            member_of: [],
+          },
+        ],
+      });
+      expect(second).toEqual(first);
+    },
+  );
+
+  it.skipIf(!process.env.DATABASE_ADMIN_URL)(
+    'leaves the application role no TEMPORARY on any database of the test target, run once and again (needs DATABASE_ADMIN_URL)',
+    async () => {
+      captureOutput();
+
+      expect(await runDatabaseSetup('test', process.env)).toBe(0);
+      expect(await temporaryRights(testTargetDatabases)).toEqual(
+        withoutTemporaryForTheApplication(testTargetDatabases),
+      );
+      expect(await runDatabaseSetup('test', process.env)).toBe(0);
+      expect(await temporaryRights(testTargetDatabases)).toEqual(
+        withoutTemporaryForTheApplication(testTargetDatabases),
+      );
+    },
+  );
+
+  // The development target only makes what is missing, migrates and revokes; it drops, resets
+  // and overwrites nothing in a development database that already exists.
+  it.skipIf(!process.env.DATABASE_ADMIN_URL)(
+    'leaves the application role no TEMPORARY on the development database, run once and again (needs DATABASE_ADMIN_URL)',
+    async () => {
+      const output = captureOutput();
+
+      expect(await runDatabaseSetup('dev', process.env)).toBe(0);
+      expect(await temporaryRights([DEV_DATABASE])).toEqual(
+        withoutTemporaryForTheApplication([DEV_DATABASE]),
+      );
+      expect(await runDatabaseSetup('dev', process.env)).toBe(0);
+      expect(await temporaryRights([DEV_DATABASE])).toEqual(
+        withoutTemporaryForTheApplication([DEV_DATABASE]),
+      );
+      expect(output.join('')).toBe('Databases ready: herstelcoach_dev.\n'.repeat(2));
     },
   );
 });

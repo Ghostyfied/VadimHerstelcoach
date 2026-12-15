@@ -1,0 +1,11 @@
+{
+  "name": "@herstelcoach/deploy",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "@herstelcoach/api": "workspace:*",
+    "@types/node": "24.19.4",
+    "@types/pg": "8.23.1",
+    "pg": "8.23.1"
+  }
+}

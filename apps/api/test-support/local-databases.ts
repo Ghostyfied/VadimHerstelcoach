@@ -2,6 +2,11 @@ import { Client, escapeIdentifier, escapeLiteral } from 'pg';
 import { applyMigrations, failureCode } from '../src/cli/migrate.ts';
 import {
   APPLICATION_ROLE,
+  BACKUP_SOURCE_DATABASE,
+  BACKUP_TARGET_DATABASE,
+  CHECK_MEMBER_ROLE,
+  CHECK_NOLOGIN_ROLE,
+  CHECK_SETTING_ROLE,
   DEFAULT_LOCAL_PORT,
   DEV_DATABASE,
   E2E_DATABASE,
@@ -214,6 +219,56 @@ async function prepareDatabase(client: Client, database: string): Promise<void> 
   }
 }
 
+/**
+ * The backup test's three roles that cannot log in, each made when it is missing and otherwise
+ * left as it is. Each is made with its membership or setting in one transaction.
+ */
+async function prepareCheckRoles(client: Client): Promise<void> {
+  const options = 'nologin nosuperuser nocreaterole nocreatedb noreplication nobypassrls';
+  const made: Record<string, string[]> = {
+    [CHECK_NOLOGIN_ROLE]: [`create role ${escapeIdentifier(CHECK_NOLOGIN_ROLE)} ${options}`],
+    [CHECK_MEMBER_ROLE]: [
+      `create role ${escapeIdentifier(CHECK_MEMBER_ROLE)} ${options} ` +
+        `in role ${escapeIdentifier(CHECK_NOLOGIN_ROLE)}`,
+    ],
+    [CHECK_SETTING_ROLE]: [
+      `create role ${escapeIdentifier(CHECK_SETTING_ROLE)} ${options}`,
+      `alter role ${escapeIdentifier(CHECK_SETTING_ROLE)} set application_name = 'herstelcoach-check'`,
+    ],
+  };
+  for (const [role, statements] of Object.entries(made)) {
+    const { rowCount } = await client.query('select 1 from pg_roles where rolname = $1', [role]);
+    if (rowCount !== 0) {
+      continue;
+    }
+    await client.query('begin');
+    try {
+      for (const statement of statements) {
+        await client.query(statement);
+      }
+      await client.query('commit');
+    } catch (error) {
+      await client.query('rollback');
+      throw error;
+    }
+  }
+}
+
+/**
+ * Takes the right to make temporary tables from `PUBLIC` on `database`, as the owner role, which
+ * owns the database and keeps the right itself.
+ */
+async function revokeTemporary(database: string, env: Environment): Promise<void> {
+  const client = new Client({ connectionString: localDatabaseUrl(OWNER_ROLE, database, env) });
+  client.on('error', () => {});
+  await client.connect();
+  try {
+    await client.query(`revoke temporary on database ${escapeIdentifier(database)} from public`);
+  } finally {
+    await client.end();
+  }
+}
+
 async function connectAsAdmin(connection: AdminConnection): Promise<Client> {
   const client = new Client(connection);
   client.on('error', () => {});
@@ -221,14 +276,28 @@ async function connectAsAdmin(connection: AdminConnection): Promise<Client> {
   return client;
 }
 
-const databasesOf = {
-  test: [...WORKER_DATABASES, E2E_DATABASE],
-  dev: [DEV_DATABASE],
+type Target = {
+  /** The databases the setup makes and migrates. */
+  migrated: readonly string[];
+  /** The databases the setup makes and leaves empty. */
+  empty: readonly string[];
+  checkRoles: boolean;
+};
+
+const targets: Record<'test' | 'dev', Target> = {
+  test: {
+    migrated: [...WORKER_DATABASES, E2E_DATABASE],
+    empty: [BACKUP_SOURCE_DATABASE, BACKUP_TARGET_DATABASE],
+    checkRoles: true,
+  },
+  dev: { migrated: [DEV_DATABASE], empty: [], checkRoles: false },
 };
 
 /**
- * Creates the two roles and the databases of `target` as the superuser, and migrates the
- * databases as the owner role. Prints why it stopped, never an address or a database's message.
+ * Creates the two roles and the databases of `target` as the superuser, migrates the databases
+ * that need it and revokes `TEMPORARY` from `PUBLIC` on every one of them, as the owner role.
+ * For `test` it also makes the backup test's two empty databases and three check roles. Prints
+ * why it stopped, never an address or a database's message.
  */
 export async function runDatabaseSetup(
   target: string | undefined,
@@ -239,7 +308,8 @@ export async function runDatabaseSetup(
     process.stderr.write('Name the databases to prepare: test or dev.\n');
     return 1;
   }
-  const databases = databasesOf[target];
+  const { migrated, empty, checkRoles } = targets[target];
+  const databases = [...migrated, ...empty];
   let client: Client | undefined;
   try {
     const connection = adminConnection(env);
@@ -260,11 +330,17 @@ export async function runDatabaseSetup(
     for (const role of [OWNER_ROLE, APPLICATION_ROLE]) {
       await prepareRole(client, role);
     }
+    if (checkRoles) {
+      await prepareCheckRoles(client);
+    }
     for (const database of databases) {
       await prepareDatabase(client, database);
     }
-    for (const database of databases) {
+    for (const database of migrated) {
       await applyMigrations(localDatabaseUrl(OWNER_ROLE, database, env));
+    }
+    for (const database of databases) {
+      await revokeTemporary(database, env);
     }
   } catch (error) {
     process.stderr.write(

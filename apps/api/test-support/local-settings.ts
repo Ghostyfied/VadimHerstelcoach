@@ -27,6 +27,15 @@ export const WORKER_DATABASES: readonly string[] = [
 ];
 export const E2E_DATABASE = 'herstelcoach_e2e';
 export const DEV_DATABASE = 'herstelcoach_dev';
+/** The backup test's two databases: the one it backs up, and the one it restores into. */
+export const BACKUP_SOURCE_DATABASE = 'herstelcoach_backup_source';
+export const BACKUP_TARGET_DATABASE = 'herstelcoach_backup_target';
+/** Roles that cannot log in, each differing from the hosted roles in one way, for the restore's refusals. */
+export const CHECK_NOLOGIN_ROLE = 'herstelcoach_check_nologin';
+/** A member of `CHECK_NOLOGIN_ROLE`. */
+export const CHECK_MEMBER_ROLE = 'herstelcoach_check_member';
+/** A role with a role-level setting. */
+export const CHECK_SETTING_ROLE = 'herstelcoach_check_setting';
 
 // The keys of a developer's machine. Like the password, they guard only local test data.
 export const LOCAL_SECOND_STEP_KEY = DEVELOPMENT_SECOND_STEP_KEY;

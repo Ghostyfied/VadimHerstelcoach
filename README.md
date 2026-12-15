@@ -127,8 +127,16 @@ pnpm db:test:setup
 
 It creates the two database roles the project uses, `herstelcoach_owner` and
 `herstelcoach_app`, then the four databases the test workers use and the one the
-browser tests use, and migrates them. Run it once per machine; running it again
-is safe. Each test run brings its databases up to the latest migration itself.
+browser tests use, and migrates them. For the backup test it also creates two
+empty databases, `herstelcoach_backup_source` and `herstelcoach_backup_target`,
+and three roles that cannot log in, `herstelcoach_check_nologin`,
+`herstelcoach_check_member` and `herstelcoach_check_setting`. On every database
+it makes, it takes from everyone the right to make temporary tables, which only
+the owner role keeps. Run it once per machine; running it again is safe. Each
+test run brings its databases up to the latest migration itself.
+
+If you ran it before the backup test was added, run it again once: the backup
+test stops, and says so, until its databases and roles exist.
 
 When it cannot do its work, it stops with a message that names the step of this
 README that fixes it.
@@ -197,7 +205,9 @@ pnpm db:dev:setup
 ```
 
 It creates the development database, `herstelcoach_dev`, with the same two roles,
-and migrates it. Like the test setup, it reads `DATABASE_ADMIN_URL`.
+and migrates it. Like the test setup, it takes from everyone the right to make
+temporary tables there, which only the owner role keeps, and it reads
+`DATABASE_ADMIN_URL`. If you ran it before that was added, run it again once.
 
 ## Configure the server
 
@@ -571,6 +581,8 @@ DROP DATABASE IF EXISTS herstelcoach_test_3 WITH (FORCE);
 DROP DATABASE IF EXISTS herstelcoach_test_4 WITH (FORCE);
 DROP DATABASE IF EXISTS herstelcoach_e2e WITH (FORCE);
 DROP DATABASE IF EXISTS herstelcoach_dev WITH (FORCE);
+DROP DATABASE IF EXISTS herstelcoach_backup_source WITH (FORCE);
+DROP DATABASE IF EXISTS herstelcoach_backup_target WITH (FORCE);
 DROP ROLE IF EXISTS herstelcoach_app;
 DROP ROLE IF EXISTS herstelcoach_owner;
 SQL
