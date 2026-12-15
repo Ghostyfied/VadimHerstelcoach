@@ -14,8 +14,10 @@ import {
 } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
-import { basename, dirname, join } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { applyMigrations } from '@herstelcoach/api/src/cli/migrate.ts';
+import { testClock } from '@herstelcoach/api/test-support/clock.ts';
 import {
   closeWorkerConnections,
   useBackupSourceDatabase,
@@ -33,6 +35,7 @@ import {
   twoOrganisations,
 } from '@herstelcoach/api/test-support/factories.ts';
 import {
+  APPLICATION_ROLE,
   BACKUP_SOURCE_DATABASE,
   BACKUP_TARGET_DATABASE,
   CHECK_MEMBER_ROLE,
@@ -44,11 +47,16 @@ import {
   localDatabaseUrl,
   OWNER_ROLE,
 } from '@herstelcoach/api/test-support/local-settings.ts';
-import { Client, escapeIdentifier } from 'pg';
+import { checkSchema, expectedSchema } from '@herstelcoach/api/test-support/schema-catalogue.ts';
+import { sessionLetsIn } from '@herstelcoach/api/test-support/session-check.ts';
+import { Client, escapeIdentifier, Pool } from 'pg';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 const scripts = join(import.meta.dirname, 'scripts');
 const backupScript = join(scripts, 'backup.sh');
+const restoreScript = join(scripts, 'restore.sh');
+const sqlFolder = join(import.meta.dirname, 'db');
+const restoreCheck = join(sqlFolder, 'restore-check.sql');
 const backupName = /^herstelcoach-[0-9]{8}T[0-9]{6}Z\.dump$/;
 const slowSetup = 60_000;
 
@@ -300,16 +308,25 @@ async function portNothingListensOn(): Promise<number> {
 const at = new Date('2026-12-01T09:00:00.000Z');
 const later = new Date('2027-01-01T09:00:00.000Z');
 
-/** Fills the source with the factories: two organisations, with open sessions and links. */
-async function fillSource(): Promise<void> {
+/** The tokens of the source's sessions: those still open, and those ended before the backup. */
+type FilledSource = { openTokens: string[]; endedTokens: string[] };
+
+/**
+ * Fills the source with the factories: two organisations, with open sessions and links, and one
+ * session already ended in each.
+ */
+async function fillSource(): Promise<FilledSource> {
+  const filled: FilledSource = { openTokens: [], endedTokens: [] };
   for (const organisation of await twoOrganisations()) {
     const practitioner = await makeAccount(organisation, { role: 'practitioner' });
     const client = await makeAccount(organisation);
     await makeMembership(client, practitioner);
     await makeAuditEntry(practitioner, { clientAccountId: client.id, createdAt: at });
     await makeRecoveryCode(practitioner);
-    await makeSession(practitioner, { expiresAt: later });
-    await makeSession(client, { expiresAt: later });
+    for (const account of [practitioner, client]) {
+      filled.openTokens.push((await makeSession(account, { expiresAt: later })).token);
+    }
+    filled.endedTokens.push((await makeSession(client, { expiresAt: later, endedAt: at })).token);
     await makeInvitation(practitioner, { expiresAt: later });
     await makePasswordReset(client, { expiresAt: later, createdAt: at });
     await makeSecondStepLink(practitioner, { expiresAt: later, createdAt: at });
@@ -322,7 +339,40 @@ async function fillSource(): Promise<void> {
       [at],
     ),
   );
+  return filled;
 }
+
+let source: Promise<FilledSource> | undefined;
+
+/** Empties, migrates and fills the source, once for the whole file. */
+function filledSource(): Promise<FilledSource> {
+  source ??= (async () => {
+    await emptyDatabase(BACKUP_SOURCE_DATABASE);
+    await applyMigrations(localDatabaseUrl(OWNER_ROLE, BACKUP_SOURCE_DATABASE, process.env));
+    return fillSource();
+  })();
+  return source;
+}
+
+/** The names of the variables a shell script expands, its comments left out. */
+async function variablesRead(
+  script: string,
+): Promise<{ expanded: string[]; arithmetic: string[]; all: string[] }> {
+  const text = (await readFile(script, 'utf8'))
+    .split('\n')
+    .filter((line) => !line.trimStart().startsWith('#'))
+    .join('\n');
+  const expanded = [...text.matchAll(/\$\{?([A-Za-z_][A-Za-z0-9_]*)/g)].map(
+    (match) => match[1] ?? '',
+  );
+  // Inside `$(( … ))` the shell reads a bare name as a variable too.
+  const arithmetic = [...text.matchAll(/\$\(\(([^)]*)\)\)/g)].flatMap((match) =>
+    [...(match[1] ?? '').matchAll(/[A-Za-z_][A-Za-z0-9_]*/g)].map((name) => name[0]),
+  );
+  return { expanded, arithmetic, all: [...new Set([...expanded, ...arithmetic])] };
+}
+
+const standardVariables = ['PGHOST', 'PGPORT', 'PGUSER', 'PGPASSWORD', 'PGDATABASE'];
 
 let folder: string;
 
@@ -391,9 +441,7 @@ describe('emptying a backup test database', () => {
 
 describe('backup.sh', () => {
   beforeAll(async () => {
-    await emptyDatabase(BACKUP_SOURCE_DATABASE);
-    await applyMigrations(localDatabaseUrl(OWNER_ROLE, BACKUP_SOURCE_DATABASE, process.env));
-    await fillSource();
+    await filledSource();
   }, slowSetup);
 
   it('writes one dump of mode 0600 that pg_restore reads, and prints its name and size', async () => {
@@ -609,26 +657,586 @@ describe('backup.sh', () => {
   });
 
   it('reads no variable but the five PG ones, BACKUP_DIR and its own', async () => {
-    const script = (await readFile(backupScript, 'utf8'))
-      .split('\n')
-      .filter((line) => !line.trimStart().startsWith('#'))
-      .join('\n');
-    const expanded = [...script.matchAll(/\$\{?([A-Za-z_][A-Za-z0-9_]*)/g)].map(
-      (match) => match[1],
-    );
-    // Inside `$(( … ))` the shell reads a bare name as a variable too.
-    const arithmetic = [...script.matchAll(/\$\(\(([^)]*)\)\)/g)].flatMap((match) =>
-      [...(match[1] ?? '').matchAll(/[A-Za-z_][A-Za-z0-9_]*/g)].map((name) => name[0]),
-    );
-    const standard = ['PGHOST', 'PGPORT', 'PGUSER', 'PGPASSWORD', 'PGDATABASE', 'BACKUP_DIR'];
+    const { expanded, arithmetic, all } = await variablesRead(backupScript);
+    const standard = [...standardVariables, 'BACKUP_DIR'];
     const own = ['found', 'major', 'minor', 'stamp', 'name', 'partial', 'excess', 'file', 'size'];
 
     expect(expanded).toContain('BACKUP_DIR');
     expect(arithmetic).not.toEqual([]);
-    expect(
-      [...new Set([...expanded, ...arithmetic])].filter(
-        (name) => ![...standard, ...own].includes(name),
+    expect(all.filter((name) => ![...standard, ...own].includes(name))).toEqual([]);
+  });
+});
+
+/** The four tables whose `ended_at` the restore sets. */
+const endingTables = ['sessions', 'invitations', 'password_resets', 'second_step_links'];
+
+/** The start of each message `restore-check.sql` refuses with. */
+const refusals = {
+  relations: 'restore refused: the public schema already holds relations',
+  missing: (role: string) => `restore refused: the role ${role} does not exist`,
+  member: (role: string) => `restore refused: the role ${role} is a member of another role`,
+  settings: (role: string) => `restore refused: the role ${role} has role-level settings`,
+  attributes: (role: string) =>
+    `restore refused: the role ${role} has other attributes than the init script gives it`,
+};
+
+/** Runs `restore.sh` on `file` into the target, as the owner role. */
+function runRestore(file: string, changes: Readonly<Record<string, string>> = {}): Promise<Run> {
+  return run(restoreScript, [file], scriptEnvironment(BACKUP_TARGET_DATABASE, changes));
+}
+
+/** Runs `restore.sh` on `file` into the target, with the tools in `tools` first on `PATH`. */
+function runRestoreWith(tools: string, file: string): Promise<Run> {
+  return runRestore(file, { PATH: `${tools}:${process.env.PATH ?? ''}` });
+}
+
+/** Runs `restore-check.sql` alone on the target, with the two role names it is given. */
+function runRestoreCheck(roles: { owner_role: string; app_role: string }): Promise<Run> {
+  return run(
+    'psql',
+    [
+      '-X',
+      '-v',
+      'ON_ERROR_STOP=1',
+      '--single-transaction',
+      '-v',
+      `owner_role=${roles.owner_role}`,
+      '-v',
+      `app_role=${roles.app_role}`,
+      '-f',
+      restoreCheck,
+    ],
+    scriptEnvironment(BACKUP_TARGET_DATABASE),
+  );
+}
+
+const restoreTemporary = /^herstelcoach-restore\.[A-Za-z0-9]+$/;
+const emittedCopy = 'emitted.sql';
+
+/**
+ * A stand-in for `tool` that passes every call on to the real one, found on the test's own
+ * `PATH`. Asked for `--version`, it prints `reports` instead when one is given. Any other call it
+ * notes in `<tool>.called` in `tools`, one argument to a line, copies a file of the restore's
+ * temporary naming among its arguments to `emitted.sql` there, and adds `after` — shell text — to
+ * the arguments it passes on.
+ */
+function passOn(tools: string, tool: string, { reports = '', after = '' } = {}): string {
+  const real = onPath(tool);
+  return `#!/bin/sh
+if [ "$1" = --version ]; then
+  ${reports === '' ? `exec '${real}' "$@"` : `echo '${reports}'; exit 0`}
+fi
+printf '%s\\n' "$@" > '${join(tools, `${tool}.called`)}'
+for argument do
+  case $argument in
+    /tmp/herstelcoach-restore.*) cp "$argument" '${join(tools, emittedCopy)}' ;;
+  esac
+done
+exec '${real}' "$@" ${after}
+`;
+}
+
+/** The files of the restore's temporary naming in `/tmp`. */
+async function restoreTemporaries(): Promise<string[]> {
+  return (await readdir('/tmp')).filter((name) => restoreTemporary.test(name));
+}
+
+/**
+ * Empties the target and gives it back the database-level rights the setup left there: CONNECT
+ * for everyone, TEMPORARY for the owner role alone, and nothing granted to the application role.
+ */
+async function freshTarget(): Promise<void> {
+  await emptyDatabase(BACKUP_TARGET_DATABASE);
+  await asOwner(BACKUP_TARGET_DATABASE, async (client) => {
+    const database = escapeIdentifier(BACKUP_TARGET_DATABASE);
+    await client.query(`grant connect on database ${database} to public`);
+    await client.query(`revoke temporary on database ${database} from public`);
+    await client.query(
+      `revoke all on database ${database} from ${escapeIdentifier(APPLICATION_ROLE)}`,
+    );
+  });
+}
+
+type DatabaseState = { schemas: string[]; relations: string[]; rights: string | null };
+
+/** The schemas, the relations in `public` and the database-level rights of `database`. */
+async function stateOf(database: string): Promise<DatabaseState> {
+  const schemas = await schemasOf(database);
+  return asOwner(database, async (client) => {
+    const relations = await client.query<{ name: string }>(
+      `select relname as name from pg_class
+        where relnamespace = 'public'::regnamespace order by 1`,
+    );
+    const rights = await client.query<{ rights: string | null }>(
+      'select datacl::text as rights from pg_database where datname = current_database()',
+    );
+    return {
+      schemas,
+      relations: relations.rows.map((row) => row.name),
+      rights: rights.rows[0]?.rights ?? null,
+    };
+  });
+}
+
+/** What everyone, the application role and the owner role may do on `database` as a whole. */
+async function rightsOf(database: string): Promise<Record<string, boolean>> {
+  return asOwner(database, async (client) => {
+    const { rows } = await client.query<Record<string, boolean>>(
+      `select has_database_privilege('public', d.oid, 'CONNECT') as "publicConnects",
+              has_database_privilege('public', d.oid, 'TEMPORARY') as "publicMakesTemporary",
+              has_database_privilege($1, d.oid, 'CONNECT') as "applicationConnects",
+              has_database_privilege($1, d.oid, 'TEMPORARY') as "applicationMakesTemporary",
+              has_database_privilege($2, d.oid, 'TEMPORARY') as "ownerMakesTemporary"
+         from pg_database d where d.datname = current_database()`,
+      [APPLICATION_ROLE, OWNER_ROLE],
+    );
+    return rows[0] ?? {};
+  });
+}
+
+/**
+ * Every row of every table of `database`, by `<schema>.<table>`, each row as the text of its JSON
+ * and sorted; without `ended_at` in the four tables the restore ends, unless `withEndedAt`. The
+ * tables are found in the catalogue, every schema but PostgreSQL's own.
+ */
+async function rowsOf(
+  database: string,
+  { withEndedAt }: { withEndedAt: boolean },
+): Promise<Record<string, string[]>> {
+  return asOwner(database, async (client) => {
+    const tables = await client.query<{ schema: string; name: string }>(
+      `select schemaname as schema, tablename as name from pg_tables
+        where schemaname not like 'pg\\_%' and schemaname <> 'information_schema'
+        order by 1, 2`,
+    );
+    const found: Record<string, string[]> = {};
+    for (const { schema, name } of tables.rows) {
+      const leftOut =
+        !withEndedAt && schema === 'public' && endingTables.includes(name) ? ` - 'ended_at'` : '';
+      const { rows } = await client.query<{ row: string }>(
+        `select (to_jsonb(t)${leftOut})::text as row
+           from ${escapeIdentifier(schema)}.${escapeIdentifier(name)} t order by 1`,
+      );
+      found[`${schema}.${name}`] = rows.map((row) => row.row);
+    }
+    return found;
+  });
+}
+
+/** The `ended_at` of every row of the four tables the restore ends, by table and id. */
+async function endsOf(database: string): Promise<Record<string, Record<string, Date | null>>> {
+  return asOwner(database, async (client) => {
+    const found: Record<string, Record<string, Date | null>> = {};
+    for (const table of endingTables) {
+      const { rows } = await client.query<{ id: string; ended_at: Date | null }>(
+        `select id, ended_at from public.${escapeIdentifier(table)}`,
+      );
+      found[table] = Object.fromEntries(rows.map((row) => [row.id, row.ended_at]));
+    }
+    return found;
+  });
+}
+
+/** The schema checks' catalogue rules, run on `database` as the owner role. */
+async function schemaViolationsOf(database: string): Promise<string[]> {
+  const pool = new Pool({ connectionString: localDatabaseUrl(OWNER_ROLE, database, process.env) });
+  try {
+    const client = await pool.connect();
+    try {
+      await client.query('begin');
+      return await checkSchema(client, expectedSchema);
+    } finally {
+      await client.query('rollback');
+      client.release();
+    }
+  } finally {
+    await pool.end();
+  }
+}
+
+/** The lines of `stderr` that carry a refusal of `restore-check.sql`. */
+function refusalsIn(stderr: string): string[] {
+  return stderr.split('\n').filter((line) => line.includes('restore refused'));
+}
+
+describe('restore.sh', () => {
+  let filled: FilledSource;
+  let backups: string;
+  let backup: string;
+  // A time before the sessions and links of the source expire.
+  const checkedAt = new Date('2026-12-15T09:00:00.000Z');
+
+  beforeAll(async () => {
+    filled = await filledSource();
+    backups = await mkdtemp(join(tmpdir(), 'herstelcoach-restore-test-'));
+    const made = await runBackup(backups);
+    if (made.code !== 0) {
+      throw new Error(`backup.sh failed: ${made.stderr}`);
+    }
+    backup = join(backups, made.stdout.split(' ')[0] ?? '');
+  }, slowSetup);
+
+  afterAll(async () => {
+    await rm(backups, { recursive: true, force: true });
+  });
+
+  beforeEach(async () => {
+    await freshTarget();
+  });
+
+  it(
+    'restores every row of every table into the emptied target, but the ended_at it sets, and removes its temporary file',
+    async () => {
+      const temporaries = await restoreTemporaries();
+
+      const result = await runRestore(backup);
+
+      expect(result.code, result.stderr).toBe(0);
+      const inSource = await rowsOf(BACKUP_SOURCE_DATABASE, { withEndedAt: false });
+      expect(Object.keys(inSource)).toEqual(
+        expect.arrayContaining([
+          'drizzle.__drizzle_migrations',
+          'public.sessions',
+          'public.sign_in_attempts',
+          'public.team_memberships',
+        ]),
+      );
+      for (const [table, rows] of Object.entries(inSource)) {
+        expect(rows.length, table).toBeGreaterThan(0);
+      }
+      expect(await rowsOf(BACKUP_TARGET_DATABASE, { withEndedAt: false })).toEqual(inSource);
+      expect(await restoreTemporaries()).toEqual(temporaries);
+    },
+    slowSetup,
+  );
+
+  it(
+    'leaves a database the schema checks pass on',
+    async () => {
+      expect(await schemaViolationsOf(BACKUP_TARGET_DATABASE)).not.toEqual([]);
+
+      expect((await runRestore(backup)).code).toBe(0);
+
+      expect(await schemaViolationsOf(BACKUP_TARGET_DATABASE)).toEqual([]);
+    },
+    slowSetup,
+  );
+
+  it(
+    "ends every session and link open before the backup, keeps an earlier end as it was, and the server's session check refuses a session from before the backup",
+    async () => {
+      const clock = testClock(checkedAt);
+      for (const token of filled.openTokens) {
+        expect(await sessionLetsIn(BACKUP_SOURCE_DATABASE, token, clock)).toBe(true);
+      }
+      const before = await endsOf(BACKUP_SOURCE_DATABASE);
+
+      expect((await runRestore(backup)).code).toBe(0);
+
+      const after = await endsOf(BACKUP_TARGET_DATABASE);
+      for (const table of endingTables) {
+        const open = Object.entries(before[table] ?? {}).filter(([, ended]) => ended === null);
+        expect(open.length, table).toBeGreaterThan(0);
+        expect(Object.keys(after[table] ?? {}).sort(), table).toEqual(
+          Object.keys(before[table] ?? {}).sort(),
+        );
+        for (const [id, ended] of Object.entries(after[table] ?? {})) {
+          expect(ended, `${table} ${id}`).toBeInstanceOf(Date);
+          const earlier = before[table]?.[id];
+          if (earlier !== null && earlier !== undefined) {
+            expect(ended, `${table} ${id}`).toEqual(earlier);
+          }
+        }
+      }
+      expect(Object.values(before.sessions ?? {})).toContainEqual(at);
+      for (const token of [...filled.openTokens, ...filled.endedTokens]) {
+        expect(await sessionLetsIn(BACKUP_TARGET_DATABASE, token, clock)).toBe(false);
+      }
+    },
+    slowSetup,
+  );
+
+  it(
+    'takes CONNECT and TEMPORARY on the database from everyone, and gives CONNECT to the application role',
+    async () => {
+      expect(await rightsOf(BACKUP_TARGET_DATABASE)).toMatchObject({
+        publicConnects: true,
+        applicationMakesTemporary: false,
+      });
+
+      expect((await runRestore(backup)).code).toBe(0);
+
+      expect(await rightsOf(BACKUP_TARGET_DATABASE)).toEqual({
+        publicConnects: false,
+        publicMakesTemporary: false,
+        applicationConnects: true,
+        applicationMakesTemporary: false,
+        ownerMakesTemporary: true,
+      });
+    },
+    slowSetup,
+  );
+
+  it(
+    'replays the SQL pg_restore emits, marked with \\restrict, through one psql transaction on the four inputs in order',
+    async () => {
+      const { tools } = await toolsAndBackups();
+      await writeTool(tools, 'psql', passOn(tools, 'psql'));
+
+      const result = await runRestoreWith(tools, backup);
+
+      expect(result.code, result.stderr).toBe(0);
+      const called = (await readFile(join(tools, 'psql.called'), 'utf8')).trimEnd().split('\n');
+      const inputs = called.slice(8);
+      expect(called.slice(0, 8)).toEqual([
+        '-X',
+        '-v',
+        'ON_ERROR_STOP=1',
+        '--single-transaction',
+        '-v',
+        `owner_role=${OWNER_ROLE}`,
+        '-v',
+        `app_role=${APPLICATION_ROLE}`,
+      ]);
+      expect(inputs.filter((_, at) => at % 2 === 0)).toEqual(['-f', '-f', '-f', '-f']);
+      const files = inputs.filter((_, at) => at % 2 === 1).map((file) => resolve(file));
+      expect(files).toEqual([
+        restoreCheck,
+        expect.stringMatching(/^\/tmp\/herstelcoach-restore\.[A-Za-z0-9]+$/),
+        join(sqlFolder, 'database-rights.sql'),
+        join(sqlFolder, 'end-sessions-and-links.sql'),
+      ]);
+      expect(existsSync(files[1] ?? '')).toBe(false);
+      // The meta-commands of the emitted SQL: a COPY's data line can start with a backslash too,
+      // but never with one followed by a lower-case letter.
+      const emitted = (await readFile(join(tools, emittedCopy), 'utf8')).split('\n');
+      const metaCommands = emitted.filter((line) => /^\\[a-z]/.test(line));
+      expect(metaCommands).toEqual([
+        expect.stringMatching(/^\\restrict [A-Za-z0-9]+$/),
+        expect.stringMatching(/^\\unrestrict [A-Za-z0-9]+$/),
+      ]);
+      expect(metaCommands[1]?.split(' ')[1]).toBe(metaCommands[0]?.split(' ')[1]);
+      expect(emitted.findIndex((line) => line.startsWith('CREATE'))).toBeGreaterThan(
+        emitted.indexOf(metaCommands[0] ?? ''),
+      );
+    },
+    slowSetup,
+  );
+
+  it(
+    'refuses a restore into the database it restored, naming the relations in public, and changes nothing',
+    async () => {
+      expect((await runRestore(backup)).code).toBe(0);
+      const rows = await rowsOf(BACKUP_TARGET_DATABASE, { withEndedAt: true });
+      const state = await stateOf(BACKUP_TARGET_DATABASE);
+
+      const again = await runRestore(backup);
+
+      expect(again.code).not.toBe(0);
+      expect(refusalsIn(again.stderr)).toEqual([expect.stringContaining(refusals.relations)]);
+      expect(await rowsOf(BACKUP_TARGET_DATABASE, { withEndedAt: true })).toEqual(rows);
+      expect(await stateOf(BACKUP_TARGET_DATABASE)).toEqual(state);
+    },
+    slowSetup,
+  );
+
+  describe('restore-check.sql, run alone on the emptied target', () => {
+    const absent = 'herstelcoach_check_absent';
+
+    it('passes with the two roles the init script makes, and changes nothing', async () => {
+      const before = await stateOf(BACKUP_TARGET_DATABASE);
+
+      const result = await runRestoreCheck({ owner_role: OWNER_ROLE, app_role: APPLICATION_ROLE });
+
+      expect(result.code, result.stderr).toBe(0);
+      expect(refusalsIn(result.stderr)).toEqual([]);
+      expect(await stateOf(BACKUP_TARGET_DATABASE)).toEqual(before);
+    });
+
+    it.each(
+      (['app_role', 'owner_role'] as const).flatMap((variable) =>
+        [
+          [CHECK_MEMBER_ROLE, refusals.member(CHECK_MEMBER_ROLE)],
+          [CHECK_SETTING_ROLE, refusals.settings(CHECK_SETTING_ROLE)],
+          [CHECK_NOLOGIN_ROLE, refusals.attributes(CHECK_NOLOGIN_ROLE)],
+          [absent, refusals.missing(absent)],
+        ].map(([role = '', reason = '']) => ({ variable, role, reason })),
       ),
-    ).toEqual([]);
+    )(
+      'refuses $role as $variable, with the message "$reason"',
+      async ({ variable, role, reason }) => {
+        const before = await stateOf(BACKUP_TARGET_DATABASE);
+        const roles = { owner_role: OWNER_ROLE, app_role: APPLICATION_ROLE, [variable]: role };
+
+        const result = await runRestoreCheck(roles);
+
+        expect(result.code).not.toBe(0);
+        expect(refusalsIn(result.stderr)).toEqual([expect.stringContaining(reason)]);
+        expect(await stateOf(BACKUP_TARGET_DATABASE)).toEqual(before);
+      },
+    );
+
+    it('names the relations in public before a missing role', async () => {
+      await asOwner(BACKUP_TARGET_DATABASE, (client) =>
+        client.query('create table public.left_behind (id int)'),
+      );
+
+      const result = await runRestoreCheck({ owner_role: absent, app_role: APPLICATION_ROLE });
+
+      expect(result.code).not.toBe(0);
+      expect(refusalsIn(result.stderr)).toEqual([expect.stringContaining(refusals.relations)]);
+    });
+
+    it('compares each of the six attributes roleOptions names, with the value it gives', async () => {
+      const setup = await readFile(
+        fileURLToPath(import.meta.resolve('@herstelcoach/api/test-support/local-databases.ts')),
+        'utf8',
+      );
+      const attributeOf: Record<string, string> = {
+        login: 'rolcanlogin',
+        superuser: 'rolsuper',
+        createrole: 'rolcreaterole',
+        createdb: 'rolcreatedb',
+        replication: 'rolreplication',
+        bypassrls: 'rolbypassrls',
+      };
+      const options = /const roleOptions = '([^']*)';/.exec(setup)?.[1]?.split(' ') ?? [];
+      const expected = options
+        .map((option) => {
+          const negated = option.startsWith('no');
+          return `${attributeOf[negated ? option.slice(2) : option]} = ${!negated}`;
+        })
+        .sort();
+      const check = await readFile(restoreCheck, 'utf8');
+      const compared = [...check.matchAll(/\b(rol[a-z]+) = (true|false)\b/g)]
+        .map((match) => `${match[1]} = ${match[2]}`)
+        .sort();
+
+      expect(options).toHaveLength(6);
+      expect(expected.join('\n')).not.toContain('undefined');
+      expect(compared).toEqual(expected);
+    });
+  });
+
+  it(
+    'refuses a truncated backup at pg_restore, before psql runs, and leaves the target as it was',
+    async () => {
+      const truncated = join(folder, 'truncated.dump');
+      const whole = await readFile(backup);
+      await writeFile(truncated, whole.subarray(0, Math.floor(whole.length / 2)));
+      const { tools } = await toolsAndBackups();
+      await writeTool(tools, 'psql', passOn(tools, 'psql'));
+      const before = await stateOf(BACKUP_TARGET_DATABASE);
+      const temporaries = await restoreTemporaries();
+
+      const result = await runRestoreWith(tools, truncated);
+
+      expect(result.code).not.toBe(0);
+      expect(result.stderr).toContain('pg_restore: error');
+      expect(existsSync(join(tools, 'psql.called'))).toBe(false);
+      expect(await stateOf(BACKUP_TARGET_DATABASE)).toEqual(before);
+      expect(await restoreTemporaries()).toEqual(temporaries);
+    },
+    slowSetup,
+  );
+
+  it(
+    "fails inside the load on a schema the dump makes and the target already has, with the load's own message, and leaves the target as it was",
+    async () => {
+      // The migration runner's own schema, the first statement of the dump that makes something.
+      await asOwner(BACKUP_TARGET_DATABASE, (client) => client.query('create schema drizzle'));
+      const before = await stateOf(BACKUP_TARGET_DATABASE);
+
+      const result = await runRestore(backup);
+
+      expect(result.code).not.toBe(0);
+      expect(result.stderr).toContain('schema "drizzle" already exists');
+      expect(refusalsIn(result.stderr)).toEqual([]);
+      expect(before.schemas).toEqual(['drizzle', 'public']);
+      expect(before.relations).toEqual([]);
+      expect(await stateOf(BACKUP_TARGET_DATABASE)).toEqual(before);
+    },
+    slowSetup,
+  );
+
+  it(
+    'fails on a statement after the ending of sessions and links, and leaves no relation in public',
+    async () => {
+      const { tools } = await toolsAndBackups();
+      await writeTool(tools, 'psql', passOn(tools, 'psql', { after: `-c 'select 1/0'` }));
+      const before = await stateOf(BACKUP_TARGET_DATABASE);
+
+      const result = await runRestoreWith(tools, backup);
+
+      expect(result.code).not.toBe(0);
+      expect(result.stderr).toContain('division by zero');
+      const called = (await readFile(join(tools, 'psql.called'), 'utf8')).trimEnd().split('\n');
+      expect(called.at(-1)).toMatch(/end-sessions-and-links\.sql$/);
+      expect(result.stdout).toContain('UPDATE');
+      expect(before.relations).toEqual([]);
+      expect(await stateOf(BACKUP_TARGET_DATABASE)).toEqual(before);
+    },
+    slowSetup,
+  );
+
+  it.each([
+    ['psql', '17.2'],
+    ['psql', '16.9'],
+    ['pg_restore', '17.2'],
+    ['pg_restore', '16.9'],
+  ])(
+    'stops before the database is touched, naming the version, when %s reports %s',
+    async (tool, version) => {
+      const { tools } = await toolsAndBackups();
+      for (const each of ['psql', 'pg_restore']) {
+        const reports = each === tool ? `${tool} (PostgreSQL) ${version}` : '';
+        await writeTool(tools, each, passOn(tools, each, { reports }));
+      }
+      const before = await stateOf(BACKUP_TARGET_DATABASE);
+
+      const result = await runRestoreWith(tools, backup);
+
+      expect(result.code).not.toBe(0);
+      expect(result.stdout).toBe('');
+      expect(result.stderr).toContain(`${tool} (PostgreSQL) ${version}`);
+      expect(result.stderr).toContain('16.10 or later');
+      expect(existsSync(join(tools, 'psql.called'))).toBe(false);
+      expect(existsSync(join(tools, 'pg_restore.called'))).toBe(false);
+      expect(await stateOf(BACKUP_TARGET_DATABASE)).toEqual(before);
+    },
+    slowSetup,
+  );
+
+  it.each(['psql', 'pg_restore'])(
+    'accepts %s reporting 16.10 of a distribution',
+    async (tool) => {
+      const { tools } = await toolsAndBackups();
+      const reports = `${tool} (PostgreSQL) 16.10 (Debian 16.10-1.pgdg120+1)`;
+      await writeTool(tools, tool, passOn(tools, tool, { reports }));
+
+      const result = await runRestoreWith(tools, backup);
+
+      expect(result.code, result.stderr).toBe(0);
+      expect(existsSync(join(tools, `${tool}.called`))).toBe(true);
+    },
+    slowSetup,
+  );
+
+  it('stops, saying how it is called, when it is given no file', async () => {
+    const before = await stateOf(BACKUP_TARGET_DATABASE);
+
+    const result = await run(restoreScript, [], scriptEnvironment(BACKUP_TARGET_DATABASE));
+
+    expect(result.code).not.toBe(0);
+    expect(result.stderr).toBe('usage: restore.sh <backup file>\n');
+    expect(await stateOf(BACKUP_TARGET_DATABASE)).toEqual(before);
+  });
+
+  it('reads no variable but the five PG ones and its own', async () => {
+    const { all } = await variablesRead(restoreScript);
+    const own = ['tool', 'found', 'major', 'minor', 'file', 'db', 'sql'];
+
+    expect(all).toEqual(expect.arrayContaining(['file', 'sql']));
+    expect(all.filter((name) => ![...standardVariables, ...own].includes(name))).toEqual([]);
   });
 });
