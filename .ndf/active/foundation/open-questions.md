@@ -1,5 +1,10 @@
 <!-- Append new entries at top. Newest first. -->
 
+## [OPEN] Web tests that read the requests right after the address changes [affects: phase-sign-in, phase-people-and-teams]
+
+**Author:** /implement (ghosty session)
+Found on 2026-12-15 by test-quality-gate, reviewing Task 10 of `hosting` (`decisions.md`, entry [2026-12-15][k]). Two tests waited for the router's address and then at once required an exact list of requests that ends in one the next screen sends a moment later; one of them failed so in the whole suite, and both now wait for the list. The same shape — a wait for the address alone, then a read of `requestsTo(…)` — is in these places, which were not read through, so for each it is not known whether the list includes a request the destination screen sends, which is what makes it a race: `apps/web/src/screens/setup/setup-page.test.tsx` (the two tests that wait for `/sign-in`), `apps/web/src/screens/invitation/invitation-page.test.tsx`, `apps/web/src/layouts/signed-in-layout.test.tsx`, `apps/web/src/screens/clients/client-list-page.test.tsx`, `client-home-page.test.tsx`, `client-summary-page.test.tsx`, `reset-password-page.test.tsx` and `setup-link-page.test.tsx`. The next feature that touches the web app's tests reads each and moves the expectation into the wait where the list ends in the next screen's request; until then a failure of one of them in a full run is this race and not a fault of the screen. A second kind was caught the same day with three runs of the fast tests at once: `apps/api/src/accounts/passwords.test.ts`, "spends as long on the path without a hash as on a wrong password against a real hash", which compares two durations and failed once in nine runs on a loaded machine, and stopped one commit while the container check was running beside it. It guards a timing property of sign-in, so its margin is not to be widened without a security review; it is named here so that a failure of it on a busy machine is read as load first.
+
 ## [OPEN] A recovery code used after a backup works again after that backup is restored [affects: phase-hosting]
 
 **Author:** /implement (ghosty session)

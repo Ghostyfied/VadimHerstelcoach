@@ -320,3 +320,39 @@ reason teaches everyone to rerun without reading.
 **Changing it later.** Nothing to undo; the test checks the same thing as before.
 
 Record: `decisions.md`, entry [2026-12-15][k].
+
+### 15. The container check, and three things it left as they are (2026-12-15)
+
+**Where the workflow would have stopped.** The check showed things the plan had not expected,
+the security review of the guide still had points after its correction, and the phase's own
+final check is the same exercise as the last task's.
+
+**What happened.** The whole stack was built and started on your computer from a fresh copy of
+the code and walked through nine steps: start, what is inside the images, the open ports, the
+proxy, the refusal of placeholder settings, the first run of an owner in a real browser, the
+home-screen install check, a backup restored into a new database, and the guide's other commands.
+It passed the first time, and a second time when an independent checker repeated it. Nothing of
+it is left on Docker; your development database was not touched.
+
+**Chosen.**
+- **One step was done by another means than its words.** For the restore, the new database
+  volume's name was given to Docker Compose in the shell, not typed into the stack's `.env`
+  file: this project forbids an agent to touch any file of that name, and I left that rule alone.
+  Compose treats the two the same. What nobody has done yet is edit that line by hand, as you
+  will on a host.
+- **The proxy's own error answer stays without the security headers.** When the server is
+  down, the proxy answers with an empty "502". Those headers protect a page's content, and
+  there is none. The security reviewer accepted this.
+- **The same run counts for the phase's final check.** It was not run a third time.
+- **The guide's last corrections were not reviewed again.** The security reviewer asked for
+  safer wording in two recovery steps and a more modest account of what a local run proves. I
+  made those edits myself.
+
+**What a local run cannot show, and you will see on the host.** HTTPS on your real domain
+name; file rights on Linux; the app in production mode with your real mail service; the
+firewall. The guide says at which step you see each.
+
+**Changing it later.** For security headers on the proxy's own errors: a `handle_errors` block
+in `deploy/proxy/Caddyfile`, through `/planning`.
+
+Record: `decisions.md`, entry [2026-12-15][l].

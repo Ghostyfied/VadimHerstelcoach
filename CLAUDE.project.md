@@ -12,7 +12,7 @@ steps from a fresh checkout to a running app.
 - Database: PostgreSQL 16, accessed through Drizzle ORM with drizzle-kit migrations; row-level security on organisation data.
 - Validation: Zod 4 schemas shared between web app and server.
 - Tests: Vitest 5 (unit, React components with Testing Library, and integration against a real PostgreSQL), Playwright (browser tests). Lint and format: Biome 2.
-- Deployment: Docker containers started with Docker Compose. Everything runs locally from those containers until the owner sets up a host.
+- Deployment: Docker containers started with Docker Compose, from the files in `deploy/`. The same files run as a local stack on a developer's computer (`pnpm stack:init`, `pnpm stack:up`); no host exists until the owner sets one up with `deploy/HOSTING.md`. Day-to-day development runs from a checkout with `pnpm dev`, not from the containers.
 - Dependency cache path: `node_modules/` (pnpm keeps package sources under `node_modules/.pnpm/`) — used by the inspect-over-execute rule for `Read`/`Grep` on installed library source.
 
 ## Key rules

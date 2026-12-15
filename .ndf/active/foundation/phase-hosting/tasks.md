@@ -377,12 +377,13 @@ Built in the session on the owner's computer, which runs Docker Desktop (`decisi
 
 ## Task 10: The container check, run once, and the records
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
 **Class:** C1 +security
 **Reviewers (declared):** tqg, sr
+**Cost:** class=C1+security · reviewers=tqg,sr · promotions=0 · waivers=0 · dispatches=7 · runtime=43m
 **Files affected:**
 - `.ndf/project/testing.md`, `CLAUDE.project.md`, `README.md`, `deploy/HOSTING.md` (modified)
-- `apps/web/src/screens/second-step/second-step-page.test.tsx` (modified)
+- `apps/web/src/screens/second-step/second-step-page.test.tsx`, `apps/web/src/screens/setup/setup-page.test.tsx` (modified)
 - any file of Tasks 1–9 a failed step shows to be wrong (modified)
 
 **Acceptance criteria:**
@@ -406,7 +407,7 @@ Built in the session on the owner's computer, which runs Docker Desktop (`decisi
 - `.ndf/project/testing.md`: Test infrastructure setup and the tier description say that the `deploy` project is part of `pnpm test` and not of `pnpm test:fast`, and that it needs the Docker client, the PostgreSQL 16 client tools of 16.10 or later on `PATH`, and the backup test's databases and roles, which `pnpm db:test:setup` makes.
 - `CLAUDE.project.md`, Required tooling, names the PostgreSQL 16 client tools, 16.10 or later, for `pnpm test`, and the Docker client for the Compose configuration test.
 - `README.md`, "Install the tools", names the same two, so that `pnpm test` passes in a fresh clone by the README alone. All three records also name `script`, of util-linux, which the secrets script's terminal test runs (`decisions.md`, entry [2026-12-15][j]).
-- The test "sends … as typed, then asks for the session again and goes on to the client list" in `apps/web/src/screens/second-step/second-step-page.test.tsx` waits for the requests it expects, not only for the address: it read the list of requests as soon as the address had changed, a moment before the client list's request was sent, and failed so in the whole suite once on 2026-12-15 and now and then in the commit hook before (`decisions.md`, entry [2026-12-15][k]). No other line of the test changes, and no source file.
+- The test "sends … as typed, then asks for the session again and goes on to the client list" in `apps/web/src/screens/second-step/second-step-page.test.tsx` waits for the requests it expects, not only for the address: it read the list of requests as soon as the address had changed, a moment before the client list's request was sent, and failed so in the whole suite once on 2026-12-15 and now and then in the commit hook before (`decisions.md`, entry [2026-12-15][k]). No other line of the test changes, and no source file. The test in `apps/web/src/screens/setup/setup-page.test.tsx` that marks the recovery codes as saved and goes on to the client list reads its requests the same way and gets the same change (test-quality-gate, on this task).
 
 **Test plan:**
 - The browser steps (6, 7 and 8) and the computing of a second-step code run from the working checkout, which has the browser tests' tools, against `http://localhost:8480`; the clone needs no install, since the images install their own dependencies. When the check ends, the stack is taken down with its volumes and the clone is removed, as the fresh-checkout recipe does.
