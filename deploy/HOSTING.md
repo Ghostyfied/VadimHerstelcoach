@@ -279,14 +279,19 @@ script again** while the database exists. Nor does changing a database
 password's file by hand change the password: the database keeps the one it was
 given at its first start, and the app could no longer sign in to it.
 
-The one exception is before the app's first start, when nothing uses the
-secrets yet. If the script stopped with an error before it had printed all six
-`wrote` lines (a full disk, for example), it refuses to run again while those
-files are there. Remove them, then run the script again:
+The one exception: you have not yet run `docker compose up` (section 4) even
+once, so nothing uses the secrets yet. If the script stopped with an error
+before it had printed all six `wrote` lines (a full disk, for example), it
+refuses to run again while those files are there. Remove them, then run the
+script again:
 
 ```sh
-sudo sh -c 'rm -f /etc/herstelcoach/secrets/*'
+sudo find /etc/herstelcoach/secrets -mindepth 1 -delete
 ```
+
+After the first `docker compose up`, never run this command: the database's
+passwords and the second-step key could not be made again. To change only the
+mail password later, see section 6.
 
 **Give the secrets their owner and rights.** The folder must be owned by `root`
 and opened by no one else; each file must be readable by the app's containers
@@ -450,6 +455,13 @@ last 100 lines:
 docker compose logs --tail 100 server
 ```
 
+If it shows nothing, the step before the server failed, the one that brings
+the database's tables up to date. Read what it wrote:
+
+```sh
+docker compose logs cli
+```
+
 A setting that is wrong is named in a line that begins `Invalid server
 settings:`, which names the setting and never its value. Fix it in `.env` and
 run `docker compose up -d --build --wait` again. If the server cannot read a
@@ -472,11 +484,20 @@ that volume afterwards. Start over on an empty volume. Stop everything:
 docker compose down
 ```
 
-Remove the new volume. Do this only for a first start that failed so, before
-the app has ever run on that volume: the volume holds the database itself:
+Remove the new volume. Do this only if you have not yet done section 5 and the
+app has never answered its health check: from then on the volume holds your
+practice. First check which volume it is:
 
 ```sh
-docker volume rm herstelcoach-db
+grep '^DB_VOLUME=' .env
+```
+
+It prints `DB_VOLUME=herstelcoach-db`. If it prints another name, you are in a
+restore (section 9): remove that name, never `herstelcoach-db`, which is then
+the old database. Remove the volume by the name the line printed:
+
+```sh
+docker volume rm <DB-VOLUME-NAME>
 ```
 
 Fix what the line named. Usually that is the files' rights: run the four
@@ -490,9 +511,10 @@ without their detail lines, so the value that caused an error is usually not
 there; an error's message can still quote what was sent. The proxy records no
 requests, but when it cannot reach the server it writes an error line of its
 own that holds the visitor's internet address, the address within the app and
-the request's headers; every 10 seconds it also writes a line about its own
-health check. Treat the database's and the proxy's logs as holding personal
-data: never paste them into an email or a ticket.
+the request's headers, with the session cookie's value replaced by `REDACTED`;
+every 10 seconds it also writes a line about its own health check. Treat the
+database's and the proxy's logs as holding personal data: never paste them
+into an email or a ticket.
 
 **Run exactly one server.** Never start a second server container, for
 example with `--scale`. Everyone who uses the app shares one server's limits:
@@ -918,6 +940,8 @@ their next sign-in emails them a link to set it up again.
 
 A restore puts the database back as it was when a backup was made. Use it when
 the database is lost or damaged, or on a new host after the old one is lost.
+Do not do it around 03:00, when the nightly backup of section 7 runs: a backup
+made halfway through a restore would be one of an empty database.
 
 **Restore only a backup you made and kept yourself.** A restore replays the
 file's contents as the database's owner, which can change anything in the
@@ -1079,7 +1103,8 @@ refuses, its message says why; a database that already holds tables means
 restore into the same volume again.** Run `docker compose down`, change
 `DB_VOLUME` to the next new name (`-3`, say), start the database and restore
 again. The failed attempt's volume, under the name you had set for it, can
-then be removed with `docker volume rm` and that name.
+then be removed with `docker volume rm` and that name — never the volume the
+app was running on before the restore (`herstelcoach-db` the first time).
 
 When it succeeds, start the rest of the app:
 
@@ -1095,10 +1120,11 @@ that the volume "carries the compose label" but "does not match the compose
 file". That is expected, and goes away with the volume. Keep the old volume
 until you are sure the restore is right, and no longer than a week: it holds
 everything the app has stored, also what was removed since. To remove it then,
-with the old name, which is final:
+with the old name — the value `DB_VOLUME` had before you changed it,
+`herstelcoach-db` the first time — which is final:
 
 ```sh
-docker volume rm herstelcoach-db
+docker volume rm <OLD-VOLUME-NAME>
 ```
 
 If you decrypted a copy for this restore, remove the decrypted file from the
@@ -1314,9 +1340,11 @@ starts a new server each time, even when nothing has changed.
 
 Before any host existed, the files this guide uses were run once on the
 owner's computer, with Docker Desktop, in what the project calls the container
-check. It ran on 2026-12-15, on the local version of the stack: the same files,
-with a mail viewer in place of an email service, and the app at
-`http://localhost:8480` in place of your domain name. It started from a fresh
+check. It ran on 2026-12-15, on the local version of the stack: the same files
+plus one that changes them for a developer's computer. There the server ran in
+development mode, over plain HTTP, at `http://localhost:8480` in place of your
+domain name, publishing its port on the computer itself only, with a mail
+viewer in place of an email service. It started from a fresh
 copy of the code, with nothing of the app left on Docker. All nine steps
 passed, and no file needed a change. Where a command did something this guide
 had not said, the section that gives the command now says it. What ran and
@@ -1326,11 +1354,12 @@ what it showed, in this order:
    database, the server, the proxy and the mail viewer came up healthy from
    those two commands, and the `cli` part brought the database up to date and
    finished with status 0. The database's first start made the app's two
-   database accounts and kept the database closed to every other account.
+   database accounts and closed the database to everyone but those two and
+   the database's own administrator.
 2. **The images.** Neither image holds the project's tests, a settings file
-   (`.env`), a secret or the code's history (`.git`). The server runs as an
+   (`.env`), a secrets file or the code's history (`.git`). The server runs as an
    ordinary user, not as `root`, and its backup tools are of PostgreSQL 16.
-3. **The ports.** Only the two local ports were open, both bound to the
+3. **The ports.** Only the two local ports were published, both bound to the
    computer itself (`127.0.0.1`): 8480 for the app and 8425 for the mail
    viewer. The database and the server publish none.
 4. **Through the proxy.** The health check answered 200 with the database
@@ -1345,7 +1374,8 @@ what it showed, in this order:
 5. **The production refusal.** The server, started with production settings
    and the example file's placeholder addresses, refused to start and named
    `PUBLIC_BASE_URL`, `SMTP_HOST` and `MAIL_FROM`.
-6. **The setup command of section 5**, run as written: one invitation email
+6. **The setup command of section 5**, run as written, in development mode:
+   one invitation email
    arrived in the mail viewer; its link opened the invitation page; after a
    password was set, the second-step page showed its code; a code was
    confirmed, the ten recovery codes were shown once and marked as saved, and
@@ -1363,12 +1393,14 @@ what it showed, in this order:
    refused; the owner signed in again with the password and a code and landed
    on the client list. Docker warned about the old volume until it was
    removed. One departure: the new volume's name was given to Docker Compose
-   on the command line, not written into `deploy/.env` by hand, which Docker
-   Compose treats the same.
+   in the shell that ran its commands, not written into `deploy/.env` by
+   hand. Docker Compose's own rule is that it reads the shell first; the run
+   showed the new volume in use, not the edit of the file.
 9. **The other commands of this guide** that can run without a host or a
    domain name, each once as written: the health check and the logs
    (section 4); the setup command's refusals and its usage lines (section 5);
-   the change of the mail password and the server's restart (section 6); the
+   the server's restart after a changed mail-password file (section 6), not
+   the `sudo` command that writes the file; the
    nightly backup's two commands, by hand (section 7); `owner-recovery`, and
    its refusal to change the address of an owner who has set a password
    (section 10); the update commands and the two ways to end a server
@@ -1389,9 +1421,17 @@ What it cannot show, because it ran on a desktop computer and not on a host:
   rights, and in section 4: a server that cannot read its password file does
   not start, and a database whose first start could not read one says so in
   its log.
-- The app running with your real settings and a real email service: you see
+- The app running in production mode with your real settings and a real email
+  service; only its refusal of the example's placeholders was seen. You see
   that in section 4, when it starts and its health check answers, and in
   section 5, when the invitation arrives in your own mailbox.
+- The ports 80 and 443, which the host's file opens to the internet, and the
+  firewall beside them: you see those in section 1, with `sudo ufw status` and
+  by opening the site from another computer.
+- The refusal to send email without encryption on port 587 (section 6): it is
+  a rule of production mode, and is first met on the host.
+- The copy of the backups you keep off the host (section 7), and a second
+  stop signal on a stop that hangs (section 11).
 
 The record of the run, step by step, is in the project's testing guide,
 `.ndf/project/testing.md`, under "Verification recipes", where the check is
