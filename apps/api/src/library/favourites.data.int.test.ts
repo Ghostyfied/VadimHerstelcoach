@@ -128,15 +128,16 @@ describe('insertFavourite', () => {
     expect(await keysOf(s.first)).toHaveLength(2);
   });
 
-  it('stores nothing for an archived exercise', async () => {
+  // Refusing a new mark on an archived exercise is the service's rule; a mark that meets an
+  // archiving at the same moment is kept, as every mark is kept through archiving.
+  it('stores a mark on an archived exercise, which the service refuses before it gets here', async () => {
     const s = await favouritesScene();
-    const before = await marksOf(s);
 
     await inOrganisation(s.first, (ctx) =>
       insertFavourite(ctx, scopeOf(s.bo), s.archived.id, moment),
     );
 
-    expect(await marksOf(s)).toEqual(before);
+    expect(await keysOf(s.first)).toContainEqual([s.archived.id, s.bo.account.id]);
   });
 });
 

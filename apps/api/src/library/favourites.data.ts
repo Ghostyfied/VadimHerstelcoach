@@ -1,4 +1,4 @@
-import { and, eq, isNull, sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { isPractitionerScope, type PractitionerScope } from '../access/authorise.ts';
 import type { OrganisationContext } from '../db/database.ts';
 import { exerciseFavourites, exercises } from '../db/schema.ts';
@@ -12,9 +12,10 @@ function practitionerScopeChecked(scope: PractitionerScope): PractitionerScope {
 
 /**
  * Marks the exercise `exerciseId` a favourite of the scope's practitioner, made at `now`, in the
- * exercise's organisation, while the exercise is not archived; a mark that is there already is kept
- * as it was. Nothing for an exercise the context cannot read. A value that is not a real
- * `PractitionerScope` is refused before any query.
+ * exercise's organisation; a mark that is there already is kept as it was. Nothing for an exercise
+ * the context cannot read. Whether an archived exercise may get a new mark is the service's to
+ * decide. `exerciseId` is an id the data access read, in the database's form. A value that is not a
+ * real `PractitionerScope` is refused before any query.
  */
 export async function insertFavourite(
   ctx: OrganisationContext,
@@ -34,7 +35,7 @@ export async function insertFavourite(
           createdAt: sql<Date>`${now.toISOString()}::timestamptz`.as('created_at'),
         })
         .from(exercises)
-        .where(and(eq(exercises.id, exerciseId), isNull(exercises.archivedAt))),
+        .where(eq(exercises.id, exerciseId)),
     )
     .onConflictDoNothing();
 }
