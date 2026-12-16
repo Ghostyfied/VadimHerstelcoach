@@ -182,6 +182,7 @@ Taken on 2026-12-11, on the branch `feature/exercise-library` at the commit `[pl
 - `apps/api/src/app.ts` (`buildApp`) lists the route sets; the library's join it. `apps/api/test-support/test-server.entry.ts` builds the same app for tests.
 - `apps/api/src/db/schema.ts` (`isolationPolicy`), `apps/api/src/db/migrations/` and `apps/api/src/db/schema-checks.expected.ts` (`expectedSchema`): the new tables, their policies, their grants and their entries in the schema checks' lists.
 - `apps/api/src/config.ts`, `./.env.example` and `apps/api/src/server.ts`: where the video files are kept and how the conversion tool is found are new settings; `server.ts` starts the server with Node's default limit of 300 seconds on a whole request, which a large upload on a slow connection passes (Research findings, "Receiving a large file").
+- `apps/api/src/http/create-app.ts` and `apps/api/src/errors.ts`: a small body that has not arrived 30 seconds after its request began is refused, with an error class of its own, so that raising Node's limit for an upload does not let a slow body hold every other route.
 - `apps/api/test-support/source-rules.ts` and `apps/api/src/source-rules.test.ts`: the new module joins the list of allowed import directions.
 - `apps/api/test-support/factories.ts`: factories for an exercise, a favourite and a video.
 - `packages/shared/src/index.ts`, `packages/shared/src/errors.ts` and `packages/shared/src/translations/en.json` and `nl.json`: the request and response schemas, any new error code, and the texts.

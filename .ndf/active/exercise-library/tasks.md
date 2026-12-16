@@ -526,22 +526,24 @@ changes a screen or a browser test.
 
 ## Task 17: A time limit on a small body, and Node's limit on a request
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
 **Class:** C3 +security
 **Reviewers (declared):** tqg, pg, sc, sr
+**Cost:** class=C3+security · reviewers=tqg,pg,sc,sr · promotions=0 · waivers=0 · dispatches=11 · runtime=n/a
 **Files affected:**
 - `apps/api/src/http/body-deadline.ts` (new)
 - `apps/api/src/http/body-deadline.int.test.ts` (new)
 - `apps/api/src/http/create-app.ts` (modified)
 - `apps/api/src/errors.ts` (modified)
 - `apps/api/src/server.ts` (modified)
+- `apps/api/test-support/hono-routes.ts` (modified) — the count of the app's global middleware
 
 **Acceptance criteria:**
 - A request on a route without the stream option whose body has not arrived completely 30 seconds after the request began is answered `invalid_input` with a fixed text and `Connection: close`, through an error class in `apps/api/src/errors.ts`; the time allowed is a parameter, so a test uses a short one.
 - The time runs to the end of the body, not of the handler: a request whose body arrived in time and whose handler then works longer than the limit is answered normally.
 - A request on a stream route is not timed by it — known from the same match result the body limit and the content-type rule use (`streamBodyOf` in `create-app.ts`; `decisions.md`, entry [2026-12-16][q]), never from a check of its own. A request without a body is not delayed.
 - The check runs before the body limit. Under an in-process test request, which has no incoming request to time, it does nothing.
-- `server.ts` sets the limit on a whole request (`requestTimeout` on the server `serve` returns, today Node's default of 300 seconds) to 30 minutes.
+- `server.ts` sets the limit on a whole request (`requestTimeout` on the server `serve` returns, Node's default of 300 seconds before this task) to 30 minutes.
 
 **Test plan:**
 - Integration tests on the started server with a body sent in two parts around a short limit; a slow handler after a fast body; a stream route unaffected. Durations asserted are measured with `performance.now()`.
