@@ -64,14 +64,29 @@ const twoExercises: ExerciseListResponse = { exercises: [kneeBend, plank] };
  * other language, once the session is known; `t` gives the texts in the account's language.
  */
 async function library(language: Language, ...answers: Answer[]) {
+  return libraryAt('/library', language, ...answers);
+}
+
+/** As `library`, opened at `address`. */
+async function libraryAt(address: string, language: Language, ...answers: Answer[]) {
   const fake = fakeApi(
     sessionAnswer({ kind: 'full' }),
     meAnswer(practitionerIn(language)),
     ...answers,
   );
-  const { router } = renderApp('/library', { preferred: language === 'nl' ? 'en' : 'nl' });
+  const { router } = renderApp(address, { preferred: language === 'nl' ? 'en' : 'nl' });
   const main = await screen.findByRole('main');
   return { router, fake, main, t: createTranslator(language).t };
+}
+
+/** The filter and the search the page's address holds, as the router has it. */
+function addressOf(router: Awaited<ReturnType<typeof library>>['router']) {
+  const params = new URLSearchParams(router.state.location.search);
+  return {
+    pathname: router.state.location.pathname,
+    filter: params.get('filter'),
+    search: params.get('search'),
+  };
 }
 
 /** The requests after the session's two, as sent. */
@@ -317,41 +332,49 @@ describe('the library page', () => {
     expect(within(main).queryByRole('link', { name: 'Kniebuiging' })).toBeNull();
   });
 
-  it.each([
-    ['marks', false, 'PUT', 'true'],
-    ['unmarks', true, 'DELETE', 'false'],
-  ] as const)(
-    '%s an exercise as a favourite with its star, and shows the list as the server then holds it',
-    async (_, favourite, method, pressedAfter) => {
-      const user = userEvent.setup();
-      const { main, fake, t } = await library(
-        'en',
-        exerciseListAnswer({ exercises: [{ ...plank, favourite }] }),
-        noContentAnswer(204),
-        exerciseListAnswer({ exercises: [{ ...plank, favourite: !favourite }] }),
-      );
-      const star = await within(main).findByRole('button', {
-        name: t('library.favourite', { name: 'Plank' }),
-      });
+  it('marks and unmarks the exercise whose star is clicked, by its own mark, and shows the list as the server then holds it', async () => {
+    const user = userEvent.setup();
+    const { main, fake, t } = await library(
+      'en',
+      exerciseListAnswer(twoExercises),
+      noContentAnswer(204),
+      exerciseListAnswer({ exercises: [kneeBend, { ...plank, favourite: true }] }),
+      noContentAnswer(204),
+      exerciseListAnswer({
+        exercises: [
+          { ...kneeBend, favourite: false },
+          { ...plank, favourite: true },
+        ],
+      }),
+    );
+    const starOf = (name: string) =>
+      within(main).getByRole('button', { name: t('library.favourite', { name }) });
+    await within(main).findAllByRole('listitem');
 
-      await user.click(star);
+    await user.click(starOf('Plank'));
+    await waitFor(() => expect(starOf('Plank')).toHaveAttribute('aria-pressed', 'true'));
+    expect(starOf('Kniebuiging')).toHaveAttribute('aria-pressed', 'true');
 
-      await waitFor(() =>
-        expect(
-          within(main).getByRole('button', { name: t('library.favourite', { name: 'Plank' }) }),
-        ).toHaveAttribute('aria-pressed', pressedAfter),
-      );
-      expect(afterSession(fake)).toEqual([
-        list('all'),
-        {
-          method,
-          path: '/api/exercises/7e2a9c41-5b3d-4e6f-8a1b-2c3d4e5f6a7b/favourite',
-          body: undefined,
-        },
-        list('all'),
-      ]);
-    },
-  );
+    await user.click(starOf('Kniebuiging'));
+    await waitFor(() => expect(starOf('Kniebuiging')).toHaveAttribute('aria-pressed', 'false'));
+    expect(starOf('Plank')).toHaveAttribute('aria-pressed', 'true');
+
+    expect(afterSession(fake)).toEqual([
+      list('all'),
+      {
+        method: 'PUT',
+        path: `/api/exercises/${plank.id}/favourite`,
+        body: undefined,
+      },
+      list('all'),
+      {
+        method: 'DELETE',
+        path: `/api/exercises/${kneeBend.id}/favourite`,
+        body: undefined,
+      },
+      list('all'),
+    ]);
+  });
 
   it('offers an archived exercise’s star only to remove a mark made earlier', async () => {
     const { main, t } = await library(
@@ -479,6 +502,160 @@ describe('the library page', () => {
       expect(afterSession(fake)).toEqual([list('all'), list('all')]);
     },
   );
+});
+
+describe('the library’s filter and search in its address', () => {
+  it('opens with the filter and the search its address holds, chosen and typed, and asks for that list', async () => {
+    const { main, fake, t } = await libraryAt(
+      '/library?filter=mine&search=knie',
+      'en',
+      exerciseListAnswer({ exercises: [kneeBend] }),
+    );
+
+    expect(await within(main).findAllByRole('listitem')).toHaveLength(1);
+    expect(afterSession(fake)).toEqual([list('mine', 'knie')]);
+    expect(
+      within(within(main).getByRole('group', { name: t('library.filters') }))
+        .getAllByRole('button', { pressed: true })
+        .map((button) => button.textContent),
+    ).toEqual([t('library.filter.mine')]);
+    expect(within(main).getByRole('searchbox', { name: t('library.search') })).toHaveValue('knie');
+  });
+
+  it.each([
+    ['an unknown filter', '/library?filter=everything'],
+    ['an empty filter', '/library?filter='],
+  ])('reads %s in its address as All', async (_, address) => {
+    const { main, fake, t } = await libraryAt(address, 'en', exerciseListAnswer(twoExercises));
+
+    expect(await within(main).findAllByRole('listitem')).toHaveLength(2);
+    expect(afterSession(fake)).toEqual([list('all')]);
+    expect(within(main).getByRole('button', { name: t('library.filter.all') })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+  });
+
+  it('takes no more of the search in its address than the server does', async () => {
+    const { main, fake, t } = await libraryAt(
+      `/library?search=${'k'.repeat(150)}`,
+      'en',
+      exerciseListAnswer({ exercises: [] }),
+    );
+
+    expect(await within(main).findByText(t('library.empty'))).toBeVisible();
+    expect(afterSession(fake)).toEqual([list('all', 'k'.repeat(100))]);
+    expect(within(main).getByRole('searchbox', { name: t('library.search') })).toHaveValue(
+      'k'.repeat(100),
+    );
+  });
+
+  it('puts the chosen filter and what is typed in its address, replacing the address rather than adding a step to go back through', async () => {
+    const user = userEvent.setup();
+    const { router, main, t } = await library(
+      'en',
+      exerciseListAnswer(twoExercises),
+      exerciseListAnswer({ exercises: [plank] }),
+      exerciseListAnswer({ exercises: [plank] }),
+    );
+    await within(main).findAllByRole('listitem');
+
+    await user.click(within(main).getByRole('button', { name: t('library.filter.mine') }));
+    await waitFor(() =>
+      expect(addressOf(router)).toEqual({ pathname: '/library', filter: 'mine', search: null }),
+    );
+    await user.click(within(main).getByRole('searchbox', { name: t('library.search') }));
+    await user.paste('knie & co');
+
+    await waitFor(() =>
+      expect(addressOf(router)).toEqual({
+        pathname: '/library',
+        filter: 'mine',
+        search: 'knie & co',
+      }),
+    );
+    expect(router.state.historyAction).toBe('REPLACE');
+  });
+
+  it('keeps each key typed where it is typed, also in the middle of the search, asking once for each', async () => {
+    const user = userEvent.setup();
+    const { router, main, fake, t } = await library(
+      'en',
+      ...Array.from({ length: 6 }, () => exerciseListAnswer(twoExercises)),
+    );
+    await within(main).findAllByRole('listitem');
+    const search = within(main).getByRole('searchbox', { name: t('library.search') });
+
+    await user.type(search, 'knie');
+    await user.keyboard('{ArrowLeft}{ArrowLeft}x');
+
+    expect(search).toHaveValue('knxie');
+    await waitFor(() => expect(addressOf(router).search).toBe('knxie'));
+    expect(afterSession(fake)).toEqual([
+      list('all'),
+      list('all', 'k'),
+      list('all', 'kn'),
+      list('all', 'kni'),
+      list('all', 'knie'),
+      list('all', 'knxie'),
+    ]);
+  });
+
+  it('goes back to All and asks again when the rail’s library is opened while a filter is chosen', async () => {
+    const user = userEvent.setup();
+    const { router, main, fake, t } = await library(
+      'en',
+      exerciseListAnswer(twoExercises),
+      exerciseListAnswer({ exercises: [plank] }),
+      exerciseListAnswer(twoExercises),
+    );
+    await within(main).findAllByRole('listitem');
+    await user.click(within(main).getByRole('button', { name: t('library.filter.mine') }));
+    await waitFor(() => expect(within(main).getAllByRole('listitem')).toHaveLength(1));
+
+    await user.click(
+      within(screen.getByRole('navigation', { name: t('rail.label') })).getByRole('link', {
+        name: t('rail.library'),
+      }),
+    );
+
+    await waitFor(() => expect(within(main).getAllByRole('listitem')).toHaveLength(2));
+    expect(addressOf(router)).toEqual({ pathname: '/library', filter: null, search: null });
+    expect(within(main).getByRole('button', { name: t('library.filter.all') })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    expect(afterSession(fake)).toEqual([list('all'), list('mine'), list('all')]);
+  });
+
+  it('shows the filter and the search again, and asks for that list, on coming back to the library', async () => {
+    const user = userEvent.setup();
+    const { router, main, fake, t } = await library(
+      'en',
+      exerciseListAnswer(twoExercises),
+      exerciseListAnswer({ exercises: [kneeBend] }),
+      exerciseListAnswer({ exercises: [kneeBend] }),
+      exerciseListAnswer({ exercises: [kneeBend] }),
+    );
+    await within(main).findAllByRole('listitem');
+    await user.click(within(main).getByRole('button', { name: t('library.filter.favourites') }));
+    await user.click(within(main).getByRole('searchbox', { name: t('library.search') }));
+    await user.paste('knie');
+    await waitFor(() => expect(addressOf(router).search).toBe('knie'));
+
+    await user.click(
+      within(screen.getByRole('banner')).getByRole('link', { name: t('signedIn.settings') }),
+    );
+    await waitFor(() => expect(router.state.location.pathname).toBe('/settings'));
+    await router.navigate(-1);
+
+    const back = await screen.findByRole('main');
+    await waitFor(() => expect(afterSession(fake).at(-1)).toEqual(list('favourites', 'knie')));
+    expect(
+      within(back).getByRole('button', { name: t('library.filter.favourites') }),
+    ).toHaveAttribute('aria-pressed', 'true');
+    expect(within(back).getByRole('searchbox', { name: t('library.search') })).toHaveValue('knie');
+  });
 });
 
 describe('the library in the navigation', () => {

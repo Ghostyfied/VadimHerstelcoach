@@ -4,13 +4,13 @@ import {
   exerciseFilters,
   exerciseListResponseSchema,
 } from '@herstelcoach/shared';
-import { useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link } from 'react-router';
+import { useSearchParams } from 'react-router';
 import { apiRequest } from '../../api/api-client.ts';
 import { useChange } from '../../session/use-change.ts';
 import { useLoaded } from '../../session/use-loaded.ts';
-import buttonStyles from '../../ui/button.module.css';
+import { LinkButton } from '../../ui/button.tsx';
 import { ErrorNotice, Notice } from '../../ui/error-notice.tsx';
 import { LoadFailed } from '../../ui/load-failed.tsx';
 import { PageHeading } from '../../ui/page-heading.tsx';
@@ -20,6 +20,18 @@ import styles from './library-page.module.css';
 interface Query {
   filter: ExerciseFilter;
   search: string;
+}
+
+/** The query the page's address holds: a missing or unknown filter is All, a search no longer than the server takes. */
+function queryOf(params: URLSearchParams): Query {
+  const filter = exerciseFilters.find((known) => known === params.get('filter')) ?? 'all';
+  const search = (params.get('search') ?? '').slice(0, EXERCISE_SEARCH_MAX_LENGTH);
+  return { filter, search };
+}
+
+/** The page's address for `query`: its filter, and its search unless that is empty. */
+function paramsOf({ filter, search }: Query): URLSearchParams {
+  return new URLSearchParams(search === '' ? { filter } : { filter, search });
 }
 
 /** The list's request; a search of spaces alone narrows nothing, so it is not sent. */
@@ -34,13 +46,16 @@ function favouritePath(exerciseId: string): string {
 
 /**
  * A practitioner's exercise library: the exercises the server lists for the chosen filter and
- * search, as cards, and the way to a new exercise. Each choice of filter and each change of the
- * search asks the server again; only the answer to the latest request is shown. A star marks an
- * exercise a favourite or removes the mark, after which the list is asked for again.
+ * search, as cards, and the way to a new exercise. The filter and the search are kept in the
+ * page's address, so they are there again on coming back; a change replaces the address rather
+ * than adding a step to go back through. Each choice of filter and each change of the search asks
+ * the server again; only the answer to the latest request is shown. A star marks an exercise a
+ * favourite or removes the mark, after which the list is asked for again.
  */
 export function LibraryPage() {
   const { t } = useTranslation();
-  const [query, setQuery] = useState<Query>({ filter: 'all', search: '' });
+  const [params, setParams] = useSearchParams();
+  const query = queryOf(params);
   // The request reads the query from here, so a choice is asked for in the turn it is made.
   const asked = useRef(query);
   const { state: list, load } = useLoaded(() =>
@@ -48,9 +63,18 @@ export function LibraryPage() {
   );
   const { failure, conflict, run } = useChange<'favourite'>(load);
 
+  // A choice asks in the turn it is made; this asks when the address changes otherwise while the
+  // page is open, as through the rail's link to the library.
+  useEffect(() => {
+    if (query.filter !== asked.current.filter || query.search !== asked.current.search) {
+      asked.current = { filter: query.filter, search: query.search };
+      void load();
+    }
+  }, [query.filter, query.search, load]);
+
   function ask(next: Query) {
     asked.current = next;
-    setQuery(next);
+    setParams(paramsOf(next), { replace: true });
     void load();
   }
 
@@ -91,12 +115,11 @@ export function LibraryPage() {
           value={query.search}
           onChange={(event) => ask({ ...query, search: event.target.value })}
         />
-        <Link
-          className={`${buttonStyles.button} ${buttonStyles.primary} ${styles.new}`}
-          to="/library/new"
-        >
-          {t('library.new')}
-        </Link>
+        <div className={styles.new}>
+          <LinkButton variant="primary" to="/library/new">
+            {t('library.new')}
+          </LinkButton>
+        </div>
       </div>
       {conflict !== null && <Notice>{t('library.conflict')}</Notice>}
       {failure !== null && <ErrorNotice code={failure} />}

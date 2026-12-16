@@ -51,9 +51,10 @@
   font: inherit;
 }
 
+/* Holds the new exercise's button at the row's right end. */
 .new {
+  display: flex;
   margin-left: auto;
-  text-decoration: none;
 }
 
 .text {

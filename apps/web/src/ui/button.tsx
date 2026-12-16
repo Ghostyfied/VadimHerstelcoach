@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { Link } from 'react-router';
 import styles from './button.module.css';
 
 type ButtonProps = {
@@ -15,5 +16,21 @@ export function Button({ variant, type = 'button', onClick, children }: ButtonPr
     <button type={type} className={`${styles.button} ${styles[variant]}`} onClick={onClick}>
       {children}
     </button>
+  );
+}
+
+interface LinkButtonProps {
+  variant: 'primary' | 'secondary';
+  /** The address within the app it opens. */
+  to: string;
+  children: ReactNode;
+}
+
+/** A link that looks like the button of `variant`, for an action that opens another page. */
+export function LinkButton({ variant, to, children }: LinkButtonProps) {
+  return (
+    <Link className={`${styles.button} ${styles[variant]}`} to={to}>
+      {children}
+    </Link>
   );
 }

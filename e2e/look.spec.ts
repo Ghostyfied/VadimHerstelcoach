@@ -934,10 +934,27 @@ test.describe('the look of the library page, at both widths', () => {
     const box = await boxOf(card);
     const starBox = await boxOf(star);
     const name = await boxOf(card.getByRole('link', { name: 'Squat met halter' }));
+    const creator = await boxOf(
+      card.getByText(textIn(language, 'library.by', { name: 'Kees Kracht' })),
+    );
+    const measure = await boxOf(card.getByText(text('measures.weighted_repetitions')));
+    const video = await boxOf(card.getByText(text('library.hasVideo')));
     // Inside the card's 12px of padding and 1px of border, at its top and its right.
     expect(starBox.y).toBeCloseTo(box.y + 13, 0);
     expect(starBox.x + starBox.width).toBeCloseTo(box.x + box.width - 13, 0);
+    // The name in the star's row, left of it; whose it is in the row below; then one row with the
+    // measure and, right of it, the video's mark; each starting at the card's padding.
     expect(name.x + name.width).toBeLessThanOrEqual(starBox.x);
+    expect(name.y).toBeGreaterThanOrEqual(starBox.y);
+    expect(name.y + name.height).toBeLessThanOrEqual(starBox.y + starBox.height);
+    expect(creator.y).toBeGreaterThanOrEqual(starBox.y + starBox.height);
+    expect(measure.y).toBeGreaterThanOrEqual(creator.y + creator.height);
+    expect(video.y).toBeLessThan(measure.y + measure.height);
+    expect(video.y + video.height).toBeGreaterThan(measure.y);
+    expect(video.x).toBeGreaterThanOrEqual(measure.x + measure.width);
+    for (const part of [name, creator, measure]) {
+      expect(part.x).toBeCloseTo(box.x + 13, 0);
+    }
     await expect(page.locator('iframe, video')).toHaveCount(0);
   });
 });
