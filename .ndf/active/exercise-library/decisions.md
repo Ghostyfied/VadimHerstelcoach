@@ -1,5 +1,18 @@
 <!-- Append new entries at top. Newest first. -->
 
+## [2026-12-16][g] — Task 7: the change routes as built, and the owner's log line
+
+**Author:** task-implementer and /implement (ghosty session)
+**Decision.** What `[exercise-library][task-7]` settled where the plan left the detail open.
+(1) The order on `PUT /exercises/:exerciseId`: `authorise.practitioner`, then the body, then the exercise read in the transaction, then `authorise.exerciseChange`. A client with a bad body is `not_allowed`; any practitioner with a bad body is `invalid_input` whatever the id, which tells nothing of the exercise. Archive and unarchive read no body.
+(2) `not_allowed` comes before `conflict`: a colleague on an archived exercise is refused before the state is looked at. The service answers a data-access `false` as `conflict` ([2026-12-16][e] item (2)); the route read the row in the same transaction and nothing deletes exercises, so `false` cannot mean a missing row.
+(3) The three routes share `changeOfExercise` (read, check, change, 204). The owner's log line is `logOwnerChange(c, log, scope)` of `exercises.routes.ts`: `{ event: 'exercise changed by the owner', requestId, route, exerciseId, accountId }`, `route` the registered pattern from `routePath`, written once the change has committed and only when `asOwner` is true. Task 9's routes get it through `changeOfExercise`; Tasks 25 and 28 call it themselves (their criteria).
+**Rationale.** (3) A line written before the commit would record changes that roll back on a `conflict`. A separate function keeps one wording of the line for the routes that cannot use the shared helper — those that return a replaced video, and the upload route whose scope is made before its body.
+**Alternatives considered.** (3) An `audit_log` row in place of a log line (security review, low): a stdout line is what the design asks; a crash between the commit and the line loses the line, within the risk the owner accepted (#fm-owner-session). A test that sends a change and an archive at once (security review, low): not added; the conditional updates are decided by the database after any wait for a lock, and the data tests hold each conflict in turn. Moving the copied test helpers now (simplicity review, medium): left to Task 8, the next route test that would copy them (its files).
+**Review.** test-quality-gate and security-reviewer passed. plan-guardian's and simplicity-challenger's medium on the log line fused into the helper, and simplicity-challenger's medium on the body cases that repeat the shared schema's tests, were answered by `[exercise-library][task-7][fix] pg, sc: …`. plan-guardian's medium on these choices recorded nowhere is answered by this entry and Task 7's file list. The low notes are in the task's reviewer-set log.
+**Impact.** `apps/api/src/library/exercises.service.ts`, `exercises.routes.ts`, `exercises.change.int.test.ts`; `apps/api/test-support/route-tests.ts`; `apps/api/src/app.int.test.ts`. Records: `tasks.md` Task 7 (files), Task 8 (files: the shared test helpers), Task 9 (the owner's line on its two routes), Tasks 25 and 28 (`logOwnerChange`).
+**Open questions created.** none
+
 ## [2026-12-16][f] — Task 6: the first routes as built, and what they answer for now
 
 **Author:** task-implementer and /implement (ghosty session)

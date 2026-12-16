@@ -237,13 +237,15 @@ changes a screen or a browser test.
 
 ## Task 7: Change, archive and unarchive
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
 **Class:** C3 +security
 **Reviewers (declared):** tqg, pg, sc, sr
+**Cost:** class=C3+security · reviewers=tqg,pg,sc,sr · promotions=0 · waivers=0 · dispatches=7 · runtime=n/a
 **Files affected:**
 - `apps/api/src/library/exercises.service.ts` (modified)
 - `apps/api/src/library/exercises.routes.ts` (modified)
 - `apps/api/src/library/exercises.change.int.test.ts` (new)
+- `apps/api/test-support/route-tests.ts`, `apps/api/src/app.int.test.ts` (modified) — `call` sends a body with `PUT`; the list of every registered route
 
 **Acceptance criteria:**
 - `PUT /exercises/:exerciseId`, `POST …/archive` and `POST …/unarchive` read the exercise inside the transaction, call `authorise.exerciseChange`, and pass its scope — never a separate id — to the service. The exercise handed to the check is the row the data access returned in that transaction, never an object built from the request; an id of another organisation finds no row and answers `not_found` before the check runs. The scope's `practitionerId` is the acting practitioner, the owner on a colleague's exercise: no service writes it as the creator (`decisions.md`, entry [2026-12-16][d]).
@@ -271,6 +273,7 @@ changes a screen or a browser test.
 - `apps/api/src/library/exercises.data.ts` (modified)
 - `apps/api/src/library/exercises.data.int.test.ts` (modified) — the `favourites` filter; its test of an unknown filter takes another value than `favourites`
 - `apps/api/src/library/exercises.routes.int.test.ts` (modified) — Task 6's refusal of `filter=favourites` becomes a list
+- `apps/api/test-support/route-tests.ts` (modified) — the practitioner routes' refused callers and `pendingCookie`, copied in the route tests of Tasks 6 and 7, move here before a third copy
 - `apps/api/src/library/exercises.routes.ts` (modified)
 - `apps/api/src/library/favourites.int.test.ts` (new)
 
@@ -306,10 +309,11 @@ changes a screen or a browser test.
 - `POST /exercises` accepts `videoAddress` (parsed the same way) or `videoOf` (the id of a readable exercise that is not archived, whose link is copied), never both (`invalid_input`); `videoOf` naming an archived exercise is `conflict`, an unknown one `not_found`. `videoCopied` is true when a link was copied.
 - The list shows `video: 'link'`; an opened exercise shows `{ kind: 'link', site, ref, key? }` and nothing of the address as typed.
 - After a copy, changing or removing the link of either exercise leaves the other's as it was.
+- `PUT …/video-link` and `DELETE …/video` made by the owner on a colleague's exercise write the owner's log line of Task 7 (through `changeOfExercise`, or `logOwnerChange` once Task 25 makes them answer the replaced video), and the creator's own change writes none (`decisions.md`, entry [2026-12-16][g]).
 - An unlisted Vimeo video's key is written to no log line and to no error answer: a refused link answers `invalid_input` with the shared fixed text, and the log line of an owner's change holds no part of the link (`decisions.md`, entry [2026-12-16][c]). A test makes the table's key check refuse a key (written past the service) and shows the key and the constraint's detail in neither the answer nor the captured log: an unexpected error goes through the central handler, which never prints a driver error's message.
 
 **Test plan:**
-- Integration tests: each route's success case; three refused addresses (another site, a `javascript:` address, a name that only contains "youtube.com"); the callers of Task 7; the copy cases; the table's key check made to refuse a key, with neither the key nor the constraint's detail in the answer or the captured log.
+- Integration tests: each route's success case; three refused addresses (another site, a `javascript:` address, a name that only contains "youtube.com"); the callers of Task 7; the copy cases; the owner's line on both routes for a colleague's exercise and none for the creator; the table's key check made to refuse a key, with neither the key nor the constraint's detail in the answer or the captured log.
 
 ---
 
@@ -687,7 +691,7 @@ changes a screen or a browser test.
 **Acceptance criteria:**
 - `acceptUpload(ctx, changeScope, { videoId, uploadedAt })` locks the exercise's row, answers `conflict` when it is archived, sets the video to `videoId`, *being prepared*, clears a link, and returns the id of the uploaded video it replaced, if any.
 - `finishUpload(ctx, { exerciseId, videoId, outcome, now })` is one conditional update — this exercise, still this video, still *being prepared*, uploaded no more than 15 minutes before `now` — and returns whether it changed a row; a late *ready*, and a finish for a replaced or removed video, change nothing.
-- `removeVideo` and `setVideoLink` return the id of an uploaded video they let go of, and their routes remove that file after the transaction; a removal that fails is logged and the request still answers. Each of these, and `acceptUpload`, made with `asOwner` true writes the log line of Task 7.
+- `removeVideo` and `setVideoLink` return the id of an uploaded video they let go of, and their routes remove that file after the transaction; a removal that fails is logged and the request still answers. Their routes, which now answer the replaced video and so leave `changeOfExercise`, write the owner's log line of Task 7 with `logOwnerChange` of `exercises.routes.ts` once the change has committed; the upload route of Task 28 writes it for `acceptUpload`.
 - The list shows `video: 'upload'` in any state; an opened exercise shows `{ kind: 'upload', state }` from `stateOf` in place of the `video: null` Task 6 answers for now (`decisions.md`, entry [2026-12-16][f]), so a video still *being prepared* after 15 minutes reads `failed` and stays so.
 - While its video is *being prepared* an exercise can be read, changed, marked and archived; after a failed conversion the exercise is as it was but for the video's state.
 - Two `acceptUpload` calls for one exercise follow one another, and the second returns the first's video id.
@@ -763,7 +767,7 @@ changes a screen or a browser test.
 - Then it receives the body through the store; a body longer than it declared is `video_too_large`; an abort removes the upload's folder.
 - Then it probes: `checkProbe`'s `not_a_video`, `video_too_long` and `video_too_large` are answered with their codes and the folder removed.
 - `sessionStillUsable(ctx, actor, now)` in `apps/api/src/accounts/sessions.service.ts` reads, inside the organisation context and through a new function of `sessions.data.ts` that takes no lock (`lockSession` locks and returns neither the expiry nor the account's state), the actor's session's end and expiry and the account's state, and applies `isUsable` (`access/session.rules.ts`); it answers false for a session ended or expired and for an account no longer active. `library` may import `accounts`, and a source rule in the shape of rule 22 holds that `sessionStillUsable` is all it takes from it.
-- Then the route reads the session again with `sessionStillUsable` and discards the upload when it is no longer usable; reserves a place in the queue, answering `conflict` and discarding when there is none; calls `acceptUpload` with the scope made before the body was read; removes the replaced video's file; gives the place its job; and answers 202. Until `acceptUpload` succeeds, a refusal leaves the exercise's earlier video in place.
+- Then the route reads the session again with `sessionStillUsable` and discards the upload when it is no longer usable; reserves a place in the queue, answering `conflict` and discarding when there is none; calls `acceptUpload` with the scope made before the body was read, and once it has committed writes the owner's line with `logOwnerChange` (Task 7) when the scope's `asOwner` is true; removes the replaced video's file; gives the place its job; and answers 202. Until `acceptUpload` succeeds, a refusal leaves the exercise's earlier video in place.
 - The job converts inside the upload's folder, with `hdr` as `needsToneMapping` gives it for the upload's probe, places the result, calls `finishUpload` with the `OrganisationRef` of the request, removes the placed file when that changed no row, marks a failed conversion, and removes the upload's folder in every case. The log gets the exercise's id and a reason code, never a program's output.
 - The place for receiving is handed back however the request ends.
 
