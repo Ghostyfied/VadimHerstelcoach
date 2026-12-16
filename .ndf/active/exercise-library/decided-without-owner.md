@@ -5,6 +5,13 @@ the owner's standing instruction to make plan and execution decisions and write
 them down, chose itself. Each names the choice, why, and what changing it later
 takes. Newest first.
 
+## 8. The copy form shows the original's video and lets it be left out (2026-12-16, Task 12)
+
+**Where it would have stopped:** plan-guardian raised a TENSION — Task 12's copy form shows nothing of the original's video and always sends `videoOf`, so a practitioner cannot see that a video comes along or decline it, while `spec.md` (Success criteria, Copy) has the copy form open "filled with the original's name, measure, instructions and video", and Task 13's rule that a blank field sends no address does not say what a copy's field holds.
+**Chosen:** the copy form shows the original's video. Task 13: the link is in the field; left as it is the save sends `videoOf`, changed it sends `videoAddress`, emptied it sends neither. Task 32: an uploaded video is named in the field with a way to leave it out. The "video was not copied" notice shows only when `videoOf` was sent.
+**Why:** it is what the spec asks, and the owner ranks usability high: seeing what the copy will hold, and being able to drop a video that does not fit, is the point of "copy and adapt".
+**To change it later:** have the copy form always send `videoOf` and show no video, and drop the criteria in Tasks 13 and 32 and the spec's word "video" in its Copy criterion.
+
 ## 7. A second fix round on the library page (2026-12-16, Task 10)
 
 **Where it would have stopped:** simplicity-challenger and plan-guardian each flagged again after the first fix: the search field took its value from the router's state, which arrives in a transition, so a fast second keystroke could be lost. The workflow halts for the owner when a reviewer flags again after its one fix.

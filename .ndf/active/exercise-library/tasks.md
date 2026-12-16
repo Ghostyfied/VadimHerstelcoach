@@ -22,7 +22,7 @@ changes a screen or a browser test.
 | 1 One library per organisation, for practitioners | 5, 6 |
 | 2 Creating an exercise | 2, 3, 6, 12 |
 | 3 Who may change an exercise | 4, 7, 11 |
-| 4 Copy and adapt | 9, 12, 26 |
+| 4 Copy and adapt | 9, 12, 13, 26, 32 |
 | 5 Archiving | 7, 11 |
 | 6 Filters | 6, 7, 8, 10 |
 | 7 Search | 5, 6, 10 |
@@ -383,9 +383,10 @@ changes a screen or a browser test.
 
 ## Task 12: The exercise form: new, edit and copy
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
 **Class:** C3
 **Reviewers (declared):** tqg, pg, sc
+**Cost:** class=C3 · reviewers=tqg,pg,sc · promotions=0 · waivers=0 · dispatches=8 · runtime=n/a
 **Files affected:**
 - `apps/web/src/screens/library/exercise-form.tsx` and its style sheet (new)
 - `apps/web/src/screens/library/exercise-form.test.tsx` (new)
@@ -393,12 +394,15 @@ changes a screen or a browser test.
 - `apps/web/src/router.tsx` (modified)
 - `e2e/protected-addresses.json` (modified)
 - `packages/shared/src/translations/en.json`, `nl.json` (modified)
+- `apps/web/src/screens/library/exercise-page.tsx`, `exercise-page.test.tsx`, `exercise-card.tsx` (modified) — the "video was not copied" notice on the saved exercise's page, `libraryAddressIn` shared from the card
+- `apps/web/src/ui/text-field.tsx`, `text-field.module.css`, `text-field.test.tsx` (modified) — `TextField`'s `prose` option and `TextArea`
+- `apps/web/test-support/fake-api.ts`, `e2e/look.spec.ts` (modified) — the created-exercise answer; the form at 390 pixels
 
 **Acceptance criteria:**
 - `/library/new` and `/library/:exerciseId/edit` join `e2e/protected-addresses.json`.
 - The library page's "new exercise" link hands on the library's address with its filter and search (`OpenedFromLibrary` router state), as the exercise page's edit and copy links do.
 - `/library/new` creates and `/library/:exerciseId/edit` changes an exercise: name, measure (three choices), instructions, in that order; the limits are checked before sending with the shared schemas, and each has its own text.
-- `/library/new?copy=<id>` opens filled with that exercise's name, measure and instructions and stores nothing until saved; saving sends `videoOf` with that id. A copy whose answer has `videoCopied` false although the original had a video says that the video was not copied.
+- `/library/new?copy=<id>` opens filled with that exercise's name, measure and instructions and stores nothing until saved; saving sends `videoOf` with that id. A copy whose answer has `videoCopied` false although the original had a video says that the video was not copied. (Task 13 narrows both once the copy form has a video field: no `videoOf` when the link is changed or emptied, and the notice only when `videoOf` was sent.)
 - A failed save keeps what was entered and offers a retry; a successful one opens the exercise's page, handing on the library's address the form was opened with (`OpenedFromLibrary` router state), so the page's way back still returns to the filtered list (`decisions.md`, entry [2026-12-16][k]).
 - The form works at 390 pixels wide: no field is cut off and every control can be reached.
 
@@ -418,6 +422,7 @@ changes a screen or a browser test.
 - `apps/web/src/screens/library/video-field.tsx` (new)
 - `apps/web/src/screens/library/video-field.test.tsx` (new)
 - `apps/web/src/screens/library/exercise-form.tsx`, `exercise-page.tsx` (modified)
+- `apps/web/src/screens/library/exercise-form.test.tsx` (modified) — Task 12's tests of the copy's `videoOf` and the "not copied" notice narrowed to the copy's link
 - `apps/web/src/screens/library/exercise-page.test.tsx` (modified) — Task 11's test "holds no player and no frame" for an exercise with a link becomes the test that the page shows the player
 - `apps/web/vite.config.ts`, `apps/web/vite-config.test.ts` (modified)
 - `packages/shared/src/translations/en.json`, `nl.json` (modified)
@@ -429,10 +434,13 @@ changes a screen or a browser test.
 - The exercise page shows the player, with `load="open"`, for an exercise with a link; the list never does. The opened exercise's link carries `kind: 'link'`, which `videoLinkSchema` and so `playerAddress` refuse: the page hands the player the link without it (`decisions.md`, entry [2026-12-16][b]), and a component test with a faked answer that parses with the shared schema shows the frame.
 - The form's video field has a link input; saving a new or changed link calls `PUT …/video-link` (or sends `videoAddress` when creating), a refused link shows "the link is not recognised" at the field and keeps what was typed, and a link can be removed.
 - A blank or emptied field sends no address: creating leaves `videoAddress` out, and an emptied field on an exercise with a link calls `DELETE …/video`, never `PUT` with an empty address, which the server refuses. On a copy, a link typed in the field is sent as `videoAddress` and `videoOf` is dropped (the server refuses both together). A `conflict` from the two link routes shows a text of its own and loads the exercise again (`decisions.md`, entry [2026-12-16][i]).
+- The copy form opens with the original's link in the field (`spec.md`, Success criteria, Copy): left as it is, the save sends `videoOf`; changed, it sends `videoAddress` and no `videoOf`; emptied, it sends neither, and the copy has no video. The link shown is built from the stored link (the opened exercise holds no typed address) and parses back to it with `parseVideoAddress`, which a test pins; an original whose video is uploaded shows an empty field, and left untouched the save still sends `videoOf` (Task 32 names that video in the field). The "video was not copied" notice of Task 12 shows only when `videoOf` was sent (`decided-without-owner.md`, entry 8).
+- A save of the exercise that succeeds while the link's request after it fails keeps the form open, with the link's own text at the field and everything entered kept; a retry sends both again, which is harmless.
 - The policy of the preview is exactly `default-src 'self'; frame-src https://www.youtube-nocookie.com https://player.vimeo.com; frame-ancestors 'none'`, and the test of the web app's settings pins that text.
 
 **Test plan:**
 - Component tests: the frame's attributes for a YouTube link, a Vimeo link and one with a key; a link object with a forged `ref` rendering no frame; `load="tap"` before and after the tap; the field's save, refusal and removal. The settings test with the new policy text.
+- Form tests with the fake API (`exercise-form.test.tsx`): a copy with the link unchanged sends `videoOf` and no `videoAddress`; changed, `videoAddress` and no `videoOf`; emptied, neither; the shown link parses back to the stored link with `parseVideoAddress`, for a YouTube link, a Vimeo link and one with a key; an original with an uploaded video and its field left empty sends `videoOf`; the "not copied" notice shows when `videoOf` was sent and `videoCopied` is false, and not when the link was changed or emptied; a link request failing after a successful save keeps the form open with the link's own text and every value, and the retry sends both; a `conflict` from each link route shows its own text and loads the exercise again.
 
 ---
 
@@ -872,10 +880,11 @@ changes a screen or a browser test.
 - For a chosen file the form saves the exercise first, then refuses a file over 524,288,000 bytes itself, then calls the check route, and only after a 204 sends the file with `apiUpload`; a refusal by the check route sends no file.
 - It shows the upload's progress; on a refusal the reason — too long, too large, not a video, no room right now — and on an upload that did not arrive that text; in each case the entered values stay, the exercise is saved, and a retry is offered.
 - After a successful upload the exercise's page opens. A link and an upload are never both sent: choosing one clears the other.
+- On a copy of an exercise with an uploaded video, the field says that the original's video will be copied and offers to leave it out; left in, the save sends `videoOf`; left out, or replaced by a link or a chosen file, it does not (`decided-without-owner.md`, entry 8).
 - The field works at 390 pixels wide.
 
 **Test plan:**
-- Component tests with the fake API and a fake upload: the order save, check, upload; each refusal's text; progress; no upload after a refused check; retry; the two controls' attributes.
+- Component tests with the fake API and a fake upload: the order save, check, upload; each refusal's text; progress; no upload after a refused check; retry; the two controls' attributes. On a copy of an exercise with an uploaded video: the field names the video; left in, the save sends `videoOf`; left out, or replaced by a link or a chosen file, it sends no `videoOf`, and no "not copied" notice shows.
 
 ---
 
