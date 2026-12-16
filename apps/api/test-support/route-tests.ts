@@ -150,19 +150,47 @@ export const notOwners = [
 ] as const;
 
 /**
- * The cookie of a caller of `notOwners`: someone new, signed in to `organisation` with their last
- * code entered at the clock's time; none for nobody.
+ * Each caller a practitioner route refuses whatever it is asked, with the refusal they are answered:
+ * kind C's callers 10, and the two pending kinds of session, which no practitioner route takes.
+ */
+export const notPractitioners = [
+  ['a client', 403, 'not_allowed'],
+  ['nobody signed in', 401, 'not_signed_in'],
+  ['a practitioner with a second-step session', 401, 'not_signed_in'],
+  ['a practitioner with a setup session', 401, 'not_signed_in'],
+] as const;
+
+/** A new account of `organisation` signed in with a session of `kind`, pending its second step or its setup. */
+export async function pendingCookie(
+  organisation: Organisation,
+  kind: 'second_step' | 'setup',
+  clock: TestClock,
+): Promise<string> {
+  return (await signInAs(organisation, 'practitioner', { clock, kind })).cookie;
+}
+
+/**
+ * The cookie of a caller of `notOwners` or `notPractitioners`: someone new, signed in to
+ * `organisation` — with a full session, their last code entered at the clock's time, unless the
+ * caller's session is a pending one; none for nobody.
  */
 export async function cookieOf(
-  who: (typeof notOwners)[number][0],
+  who: (typeof notOwners)[number][0] | (typeof notPractitioners)[number][0],
   organisation: Organisation,
   clock: TestClock,
 ): Promise<string | undefined> {
-  if (who === 'nobody signed in') {
-    return undefined;
+  switch (who) {
+    case 'nobody signed in':
+      return undefined;
+    case 'a practitioner with a second-step session':
+      return pendingCookie(organisation, 'second_step', clock);
+    case 'a practitioner with a setup session':
+      return pendingCookie(organisation, 'setup', clock);
+    default: {
+      const person = who === 'a client' ? 'client' : 'practitioner';
+      return (await signInAs(organisation, person, { clock, secondStepAt: clock.now() })).cookie;
+    }
   }
-  const person = who === 'a client' ? 'client' : 'practitioner';
-  return (await signInAs(organisation, person, { clock, secondStepAt: clock.now() })).cookie;
 }
 
 /**

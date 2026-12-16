@@ -14,14 +14,15 @@ import {
   makeAccount,
   makeExercise,
   makeFavourite,
-  type Organisation,
   twoOrganisations,
 } from '../../test-support/factories.ts';
 import {
   appWithRecordingMailer,
   bothOf,
+  cookieOf,
   expectNoAuditEntryAfterEachTest,
   expectRefused,
+  notPractitioners,
   stateOf,
 } from '../../test-support/route-tests.ts';
 import { signInAs } from '../../test-support/sign-in.ts';
@@ -102,40 +103,6 @@ const setUp = (clock: TestClock) => appWithRecordingMailer(clock);
 
 const exerciseOf = (id: string): string => `/api/exercises/${id}`;
 
-/** A new account of `organisation` signed in with a session of `kind`, pending its second step or its setup. */
-async function pendingCookie(
-  organisation: Organisation,
-  kind: 'second_step' | 'setup',
-  clock: TestClock,
-): Promise<string> {
-  return (await signInAs(organisation, 'practitioner', { clock, kind })).cookie;
-}
-
-type Caller = readonly [
-  string,
-  number,
-  string,
-  (w: World, clock: TestClock) => Promise<string | undefined> | string | undefined,
-];
-
-// Kind C, callers 10, and the two pending kinds of session, which no route of this file takes.
-const refusedCallers: readonly Caller[] = [
-  ['a client', 403, 'not_allowed', (w) => w.client.cookie],
-  ['nobody signed in', 401, 'not_signed_in', () => undefined],
-  [
-    'a practitioner with a second-step session',
-    401,
-    'not_signed_in',
-    (w, clock) => pendingCookie(w.first, 'second_step', clock),
-  ],
-  [
-    'a practitioner with a setup session',
-    401,
-    'not_signed_in',
-    (w, clock) => pendingCookie(w.first, 'setup', clock),
-  ],
-];
-
 const routesOfThisFile = [
   ['GET', (_w: World) => '/api/exercises?filter=all'],
   ['POST', (_w: World) => '/api/exercises'],
@@ -145,7 +112,7 @@ const routesOfThisFile = [
 describe('the exercise routes, for a caller who is not a practitioner with a full session', () => {
   it.each(
     routesOfThisFile.flatMap(([method, pathOf], index) =>
-      refusedCallers.map(([who, status, code, cookieOf]) => ({
+      notPractitioners.map(([who, status, code]) => ({
         method,
         route: ['GET /api/exercises', 'POST /api/exercises', 'GET /api/exercises/:exerciseId'][
           index
@@ -154,15 +121,14 @@ describe('the exercise routes, for a caller who is not a practitioner with a ful
         who,
         status,
         code,
-        cookieOf,
       })),
     ),
   )(
     'answers $route $code for $who, naming no exercise and changing nothing',
-    async ({ method, pathOf, status, code, cookieOf }) => {
+    async ({ method, pathOf, who, status, code }) => {
       const clock = testClock(moment);
       const w = await practice(clock);
-      const cookie = await cookieOf(w, clock);
+      const cookie = await cookieOf(who, w.first, clock);
       const routes = await setUp(clock);
       const before = await bothOf(w.first, w.second);
 
@@ -282,7 +248,7 @@ describe('GET /api/exercises', () => {
     expect(cass.map(({ favourite }) => favourite)).toEqual([false, false, true]);
   });
 
-  it("answers mine, archived and a search with the data access's filters, for the owner too", async () => {
+  it("answers mine, favourites, archived and a search with the data access's filters, for the owner too", async () => {
     const clock = testClock(moment);
     const w = await practice(clock);
     const routes = await setUp(clock);
@@ -291,6 +257,11 @@ describe('GET /api/exercises', () => {
 
     expect(await ids(w.bo.cookie, 'filter=mine')).toEqual([w.linked.id, w.plain.id]);
     expect(await ids(w.cas.cookie, 'filter=mine')).toEqual([]);
+    expect(await ids(w.bo.cookie, 'filter=favourites')).toEqual([w.linked.id, w.uploaded.id]);
+    expect(await ids(w.cas.cookie, 'filter=favourites')).toEqual([w.plain.id]);
+    expect(await ids(w.owner.cookie, 'filter=favourites')).toEqual([]);
+    expect(await ids(w.bo.cookie, 'filter=favourites&search=HIEL')).toEqual([w.uploaded.id]);
+    expect(await ids(w.bo.cookie, 'filter=favourites&search=knie')).toEqual([]);
     expect(await ids(w.owner.cookie, 'filter=archived')).toEqual([w.archived.id]);
     expect(await ids(w.owner.cookie, 'filter=all&search=TELLEN')).toEqual([w.linked.id]);
     expect(await ids(w.bo.cookie, 'filter=all&search=')).toEqual([
@@ -327,8 +298,6 @@ describe('GET /api/exercises', () => {
     ['no filter', ''],
     ['a filter it does not know', 'filter=everything'],
     ['a filter in capitals', 'filter=ALL'],
-    // The favourites filter is not served yet: it is answered as no filter the list knows.
-    ['the favourites filter', 'filter=favourites'],
     [
       'a search one character too long',
       `filter=all&search=${'k'.repeat(EXERCISE_SEARCH_MAX_LENGTH + 1)}`,

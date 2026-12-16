@@ -14,6 +14,7 @@ import {
   listExercises,
   unarchiveExercise,
 } from './exercises.data.ts';
+import { deleteFavourite, insertFavourite } from './favourites.data.ts';
 
 /** An exercise's fields as a request gives them, new or changed; `instructions` is absent for none. */
 export type NewExercise = {
@@ -95,4 +96,34 @@ export async function unarchive(
   if (!(await unarchiveExercise(ctx, scope))) {
     throw new ConflictError('The exercise is not archived.');
   }
+}
+
+/**
+ * Marks the exercise `id` a favourite of the scope's practitioner at the clock's time; a mark that
+ * is there already is kept. `not_found` as `open`; `conflict` when the exercise is archived.
+ */
+export async function markFavourite(
+  ctx: OrganisationContext,
+  scope: PractitionerScope,
+  id: string,
+  clock: Clock,
+): Promise<void> {
+  const exercise = await open(ctx, scope, id);
+  if (exercise.archivedAt !== null) {
+    throw new ConflictError('The exercise is archived.');
+  }
+  await insertFavourite(ctx, scope, exercise.id, clock.now());
+}
+
+/**
+ * Removes the scope's practitioner's favourite mark from the exercise `id`, archived or not;
+ * nothing when there is none. `not_found` as `open`.
+ */
+export async function unmarkFavourite(
+  ctx: OrganisationContext,
+  scope: PractitionerScope,
+  id: string,
+): Promise<void> {
+  const exercise = await open(ctx, scope, id);
+  await deleteFavourite(ctx, scope, exercise.id);
 }

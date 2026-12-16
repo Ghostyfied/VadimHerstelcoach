@@ -248,6 +248,66 @@ describe('listExercises', () => {
     expect(marks(colleaguesArchived)).toEqual([[s.archived.id, false]]);
   });
 
+  it("lists under favourites only the exercises the scope's practitioner marked that are not archived, on an own exercise and a colleague's", async () => {
+    const s = await libraryScene();
+    const colleague = await signedIn(s.first, 'Collega Proef');
+    const newcomer = await signedIn(s.first, 'Nieuw Proef');
+    // Bo marked Brug (Bo's own), Hielheffen (Kim's) and the archived Plank; the colleague
+    // marked Brug and Kniebuiging.
+    await makeFavourite(s.linked, s.bo.account);
+    await makeFavourite(s.uploaded, s.bo.account);
+    await makeFavourite(s.archived, s.bo.account);
+    await makeFavourite(s.linked, colleague.account);
+    await makeFavourite(s.plain, colleague.account);
+
+    const bos = await list(s, authorise.practitioner(s.bo), { filter: 'favourites' });
+    const colleagues = await list(s, authorise.practitioner(colleague), { filter: 'favourites' });
+    const newcomers = await list(s, authorise.practitioner(newcomer), { filter: 'favourites' });
+
+    expect(bos).toEqual([
+      {
+        id: s.linked.id,
+        name: 'Brug',
+        measure: 'seconds',
+        creatorName: 'Bo Proef',
+        video: 'link',
+        favourite: true,
+        archived: false,
+      },
+      {
+        id: s.uploaded.id,
+        name: 'Hielheffen',
+        measure: 'weighted_repetitions',
+        creatorName: 'Kim Oud',
+        video: 'upload',
+        favourite: true,
+        archived: false,
+      },
+    ]);
+    expect(colleagues.map(({ id }) => id)).toEqual([s.linked.id, s.plain.id]);
+    expect(newcomers).toEqual([]);
+  });
+
+  it('searches within the favourites', async () => {
+    const s = await libraryScene();
+    const colleague = await signedIn(s.first, 'Collega Proef');
+    await makeFavourite(s.linked, s.bo.account);
+    await makeFavourite(s.uploaded, s.bo.account);
+    await makeFavourite(s.plain, colleague.account);
+    const scope = authorise.practitioner(s.bo);
+
+    expect(
+      (await list(s, scope, { filter: 'favourites', search: 'VASTHOUDEN' })).map(({ id }) => id),
+    ).toEqual([s.linked.id]);
+    expect(
+      (await list(s, scope, { filter: 'favourites', search: 'hiel' })).map(({ id }) => id),
+    ).toEqual([s.uploaded.id]);
+    // Kniebuiging is the colleague's favourite, not Bo's.
+    expect(
+      (await list(s, scope, { filter: 'favourites', search: 'knie' })).map(({ id }) => id),
+    ).toEqual([]);
+  });
+
   it('orders by the name without regard to capitals, then by id, the same on every read', async () => {
     const [first] = await twoOrganisations();
     const bo = await signedIn(first, 'Bo Proef');
@@ -344,12 +404,14 @@ describe('listExercises', () => {
 
   it("reads none of the second organisation's exercises under any filter or search", async () => {
     const s = await libraryScene();
+    await makeFavourite(s.elsewhere, s.elsewhereActor.account);
     const scope = authorise.practitioner(s.bo);
     const theirs = [s.elsewhere.id, s.elsewhereArchived.id];
 
     const listed = [
       ...(await list(s, scope, { filter: 'all' })),
       ...(await list(s, scope, { filter: 'mine' })),
+      ...(await list(s, scope, { filter: 'favourites' })),
       ...(await list(s, scope, { filter: 'archived' })),
       ...(await list(s, scope, { filter: 'all', search: 'Kniebuiging' })),
       ...(await list(s, scope, { filter: 'archived', search: 'Plank' })),
@@ -358,14 +420,21 @@ describe('listExercises', () => {
     expect(listed.filter(({ id }) => theirs.includes(id))).toEqual([]);
   });
 
-  it("lists, from the second organisation's context, only its own exercises", async () => {
+  it("lists, from the second organisation's context, only its own exercises and favourites", async () => {
     const s = await libraryScene();
+    await makeFavourite(s.elsewhere, s.elsewhereActor.account);
+    await makeFavourite(s.plain, s.bo.account);
+    const scope = authorise.practitioner(s.elsewhereActor);
 
-    const listed = await inOrganisation(s.second, (ctx) =>
-      listExercises(ctx, authorise.practitioner(s.elsewhereActor), { filter: 'all' }),
-    );
+    const [all, favourites] = await inOrganisation(s.second, async (ctx) => [
+      await listExercises(ctx, scope, { filter: 'all' }),
+      await listExercises(ctx, scope, { filter: 'favourites' }),
+    ]);
 
-    expect(listed.map(({ id }) => id)).toEqual([s.elsewhere.id]);
+    expect(all.map(({ id }) => id)).toEqual([s.elsewhere.id]);
+    expect(favourites.map(({ id, favourite }) => [id, favourite])).toEqual([
+      [s.elsewhere.id, true],
+    ]);
   });
 
   it('refuses, before any query, a filter it does not know rather than listing without one', async () => {
@@ -373,7 +442,7 @@ describe('listExercises', () => {
     const scope = authorise.practitioner(s.bo);
 
     const refusals = [];
-    for (const filter of ['favourites', 'ALL', '']) {
+    for (const filter of ['everything', 'FAVOURITES', '']) {
       refusals.push(
         await refusedInAFailedTransaction(s.first, (ctx) =>
           listExercises(ctx, scope, { filter: filter as 'all' }),

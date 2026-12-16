@@ -19,15 +19,21 @@ import { InvalidInputError, NotAllowedError } from '../errors.ts';
 import { requestBody } from '../http/request-body.ts';
 import { type AppEnv, defineRoutes, type SignedInDependencies } from '../http/routes.ts';
 import type { ExerciseListQuery, ExerciseRow } from './exercises.data.ts';
-import { archive, change, create, list, open, unarchive } from './exercises.service.ts';
+import {
+  archive,
+  change,
+  create,
+  list,
+  markFavourite,
+  open,
+  unarchive,
+  unmarkFavourite,
+} from './exercises.service.ts';
 
-/**
- * The list's query, parsed with its shared schema; `invalid_input` for one that does not fit it,
- * and for the `favourites` filter, which the list does not offer yet.
- */
+/** The list's query, parsed with its shared schema; `invalid_input` for one that does not fit it. */
 function listQuery(c: Context): ExerciseListQuery {
   const parsed = exerciseListQuerySchema.safeParse(c.req.query());
-  if (!parsed.success || parsed.data.filter === 'favourites') {
+  if (!parsed.success) {
     throw new InvalidInputError('The query is not valid.');
   }
   const { filter, search } = parsed.data;
@@ -98,8 +104,9 @@ export function logOwnerChange(
 /**
  * The exercise library's routes, for a practitioner with a full session, the owner included; a
  * client is not allowed, and the access check comes before the query or the body is read.
- * `GET /exercises?filter=all|mine|archived&search=`: the organisation's exercises of the filter,
- * each with its creator's name, the kind of its video and the caller's own favourite mark.
+ * `GET /exercises?filter=all|mine|favourites|archived&search=`: the organisation's exercises of
+ * the filter, each with its creator's name, the kind of its video and the caller's own favourite
+ * mark.
  * `POST /exercises`: a new exercise of the caller's, with a name, a measure and instructions; 201
  * with its id. A video with it is refused as `invalid_input` for now.
  * `GET /exercises/:exerciseId`: one exercise, archived or not, with the caller's favourite mark and
@@ -109,6 +116,9 @@ export function logOwnerChange(
  * `POST /exercises/:exerciseId/archive` and `…/unarchive`. Each for the exercise's creator, and for
  * the owner on another's exercise; any other practitioner is not allowed. A change of an archived
  * exercise, archiving one that is archived and unarchiving one that is not are `conflict`.
+ * `PUT` and `DELETE /exercises/:exerciseId/favourite`: the caller's own favourite mark on any
+ * exercise of the organisation, set or removed; 204 whether or not it was there. A new mark on an
+ * archived exercise is `conflict`; removing one stays possible.
  */
 export const exercisesRoutes = defineRoutes()
   .full('GET', '/exercises', async (c, { db }, actor) => {
@@ -171,4 +181,16 @@ export const exercisesRoutes = defineRoutes()
   )
   .full('POST', '/exercises/:exerciseId/unarchive', async (c, deps, actor) =>
     changeOfExercise(c, deps, actor, authorise.practitioner(actor), unarchive),
-  );
+  )
+  .full('PUT', '/exercises/:exerciseId/favourite', async (c, { db, clock }, actor) => {
+    const scope = authorise.practitioner(actor);
+    const id = c.req.param('exerciseId') ?? '';
+    await db.inOrganisation(actor, (ctx) => markFavourite(ctx, scope, id, clock));
+    return c.body(null, 204);
+  })
+  .full('DELETE', '/exercises/:exerciseId/favourite', async (c, { db }, actor) => {
+    const scope = authorise.practitioner(actor);
+    const id = c.req.param('exerciseId') ?? '';
+    await db.inOrganisation(actor, (ctx) => unmarkFavourite(ctx, scope, id));
+    return c.body(null, 204);
+  });

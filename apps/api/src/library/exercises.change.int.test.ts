@@ -12,14 +12,15 @@ import {
   type Exercise,
   makeAccount,
   makeExercise,
-  type Organisation,
   twoOrganisations,
 } from '../../test-support/factories.ts';
 import {
   appWithRecordingMailer,
   bothOf,
+  cookieOf,
   expectNoAuditEntryAfterEachTest,
   expectRefused,
+  notPractitioners,
 } from '../../test-support/route-tests.ts';
 import { signInAs } from '../../test-support/sign-in.ts';
 
@@ -188,15 +189,6 @@ function expectNoExerciseTextIn(routes: Routes): void {
   }
 }
 
-/** A new account of `organisation` signed in with a session of `kind`, pending its second step or its setup. */
-async function pendingCookie(
-  organisation: Organisation,
-  kind: 'second_step' | 'setup',
-  clock: TestClock,
-): Promise<string> {
-  return (await signInAs(organisation, 'practitioner', { clock, kind })).cookie;
-}
-
 describe('changing, archiving and unarchiving an exercise, by those who may', () => {
   it.each(changes)(
     'answers $method $route 204 for the creator, changes that exercise alone and logs no line of its own',
@@ -330,25 +322,19 @@ type Caller = readonly [
   (w: World, clock: TestClock) => Promise<string | undefined> | string | undefined,
 ];
 
-// Kind C, callers 10 and 11, a colleague who did not create the exercise, and the two pending kinds
-// of session, which no route of this file takes.
+// Kind C, caller 11, a colleague who did not create the exercise, and every caller a practitioner
+// route refuses.
 const refusedCallers: readonly Caller[] = [
   ['a colleague who did not create it', 403, 'not_allowed', (w) => w.cas.cookie],
-  ['a client', 403, 'not_allowed', (w) => w.client.cookie],
   ['a practitioner of another organisation', 404, 'not_found', (w) => w.elsewhere.cookie],
-  ['nobody signed in', 401, 'not_signed_in', () => undefined],
-  [
-    'a practitioner with a second-step session',
-    401,
-    'not_signed_in',
-    (w, clock) => pendingCookie(w.first, 'second_step', clock),
-  ],
-  [
-    'a practitioner with a setup session',
-    401,
-    'not_signed_in',
-    (w, clock) => pendingCookie(w.first, 'setup', clock),
-  ],
+  ...notPractitioners.map(
+    ([who, status, code]): Caller => [
+      who,
+      status,
+      code,
+      (w, clock) => cookieOf(who, w.first, clock),
+    ],
+  ),
 ];
 
 describe('changing, archiving and unarchiving an exercise, by those who may not', () => {

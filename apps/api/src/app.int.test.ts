@@ -143,6 +143,8 @@ describe('buildApp — registered routes', () => {
       { method: 'PUT', path: '/api/exercises/:exerciseId', kind: 'full' },
       { method: 'POST', path: '/api/exercises/:exerciseId/archive', kind: 'full' },
       { method: 'POST', path: '/api/exercises/:exerciseId/unarchive', kind: 'full' },
+      { method: 'PUT', path: '/api/exercises/:exerciseId/favourite', kind: 'full' },
+      { method: 'DELETE', path: '/api/exercises/:exerciseId/favourite', kind: 'full' },
     ]);
   });
 

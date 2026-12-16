@@ -44,7 +44,7 @@ export type ListedExercise = {
 };
 
 export type ExerciseListQuery = {
-  readonly filter: 'all' | 'mine' | 'archived';
+  readonly filter: 'all' | 'mine' | 'favourites' | 'archived';
   readonly search?: string;
 };
 
@@ -78,6 +78,8 @@ function filterOf(filter: ExerciseListQuery['filter'], practitionerId: string): 
       return isNull(exercises.archivedAt);
     case 'mine':
       return and(isNull(exercises.archivedAt), eq(exercises.createdBy, practitionerId));
+    case 'favourites':
+      return and(isNull(exercises.archivedAt), isFavourite);
     case 'archived':
       return isNotNull(exercises.archivedAt);
     default:
@@ -99,8 +101,9 @@ function searchOf(search: string | undefined): SQL | undefined {
 }
 
 /**
- * The organisation's exercises of `filter` — `all` and `mine` without the archived ones, `mine`
- * those the scope's practitioner created, `archived` only those — whose name or instructions hold
+ * The organisation's exercises of `filter` — `all`, `mine` and `favourites` without the archived
+ * ones, `mine` those the scope's practitioner created, `favourites` those the scope's practitioner
+ * marked, `archived` only those — whose name or instructions hold
  * `search`, without regard to capitals, in the order of the name without regard to capitals, then
  * of the id; each with whether the scope's practitioner marked it a favourite. A value that is not
  * a real `PractitionerScope` is refused before any query.
