@@ -78,6 +78,7 @@ export const scopeClasses = [
   'PractitionerScope',
   'OwnerScope',
   'OwnerChangeScope',
+  'ExerciseChangeScope',
 ];
 export const mayMakeAScope = ['access/'];
 // The values beside the scopes that carry a client's id into a data function, each a class that
@@ -162,6 +163,9 @@ export const mayNameIsActiveMember = ['access/authorise.ts', 'access/membership.
 // The owner checks are named where they are made, the route helper that puts them before an owner
 // route's handler, and the re-confirmation route, which checks the owner itself.
 export const mayNameOwnerChecks = ['access/', 'http/routes.ts', 'accounts/account.routes.ts'];
+// The check that lets the owner change another's exercise is named where it is made and in
+// library, which changes exercises; a file of library names no other owner check.
+export const mayNameExerciseChange = ['access/', 'library/'];
 // An actor's owner mark is read by the owner checks alone: a route that read it itself would be an
 // owner route without the owner methods, their fresh code and their mark in the registry.
 export const mayReadTheOwnerMark = ['access/'];
@@ -275,18 +279,25 @@ const isActiveMemberPattern = /\bisActiveMember\b/g;
 // The audit log's table: the schema's identifier or the SQL name, in any case, as SQL folds an
 // unquoted name; a longer name, such as one of the table's constraints, is not the table.
 const auditLogPattern = /(?<![\w$])(?:auditLog|audit_log)(?![\w$])/gi;
-// Every use of authorise but two: one of the three checks any module may call, taken directly
-// after a dot, and authorise as a plain name in an import list. What is left is an owner check, or
-// authorise copied, handed on or renamed, which would hide one. A path that ends in authorise.ts
-// is no use of it.
-const ownerCheckPattern = new RegExp(
-  [
-    String.raw`(?<![\w$/])authorise(?![\w$])`,
-    String.raw`(?!\s*\.\s*(?:client|clientAsPractitioner|practitioner)(?![\w$]))`,
-    String.raw`(?!(?<=\bimport\s*(?:type\s+)?\{[^{}]*authorise)\s*(?:,[^{}]*)?\}\s*from\b)`,
-  ].join(''),
-  'g',
-);
+// Every use of authorise but two: one of `checks`, taken directly after a dot, and authorise as a
+// plain name in an import list. What is left is an owner check, or authorise copied, handed on or
+// renamed, which would hide one. A path that ends in authorise.ts is no use of it.
+const authoriseBeyond = (checks: readonly string[]): RegExp =>
+  new RegExp(
+    [
+      String.raw`(?<![\w$/])authorise(?![\w$])`,
+      String.raw`(?!\s*\.\s*(?:${checks.join('|')})(?![\w$]))`,
+      String.raw`(?!(?<=\bimport\s*(?:type\s+)?\{[^{}]*authorise)\s*(?:,[^{}]*)?\}\s*from\b)`,
+    ].join(''),
+    'g',
+  );
+// The three checks any module may call.
+const openChecks = ['client', 'clientAsPractitioner', 'practitioner'];
+const ownerCheckPattern = authoriseBeyond(openChecks);
+const ownerCheckBesideExerciseChangePattern = authoriseBeyond([...openChecks, 'exerciseChange']);
+// The exercise check by its name, in any form: the files that may name every other owner check
+// still may not name this one.
+const exerciseChangePattern = /(?<![\w$])exerciseChange(?![\w$])/g;
 // The owner mark of an actor's account: read after a dot or an optional chain, by a quoted key, or
 // taken out of an account that is itself a member of something. A row's own mark, such as
 // `account.isOwner` on a variable or `{ isOwner } = found`, is no actor's.
@@ -399,7 +410,7 @@ function violationsIn(file: SourceFile, errorClasses: readonly string[]): Source
       checkWords(file.text, cast, path, [], 16, report);
     }
     checkWords(file.text, isActiveMemberPattern, path, mayNameIsActiveMember, 17, report);
-    checkWords(file.text, ownerCheckPattern, path, mayNameOwnerChecks, 19, report);
+    checkOwnerChecks(file.text, path, report);
     checkWords(file.text, ownerMarkPattern, path, mayReadTheOwnerMark, 20, report);
     checkWords(file.text, lockClientPattern, path, mayNameLockClient, 21, report);
     checkBareIdAccountFunctions(file.text, path, imports, report);
@@ -491,6 +502,19 @@ function checkHostCommand(
   }
   for (const match of text.matchAll(statementInCommandPattern)) {
     report(14, match.index, `a host command holds "${match[0]}"`);
+  }
+}
+
+/**
+ * Rule 19: the owner checks, named only where `mayNameOwnerChecks` lets them be, and the exercise
+ * check only where `mayNameExerciseChange` does; a file of library may name that one and no other.
+ */
+function checkOwnerChecks(text: string, path: string, report: Report): void {
+  const inLibrary = isUnder(path, mayNameExerciseChange);
+  const pattern = inLibrary ? ownerCheckBesideExerciseChangePattern : ownerCheckPattern;
+  checkWords(text, pattern, path, mayNameOwnerChecks, 19, report);
+  if (isUnder(path, mayNameOwnerChecks)) {
+    checkWords(text, exerciseChangePattern, path, mayNameExerciseChange, 19, report);
   }
 }
 

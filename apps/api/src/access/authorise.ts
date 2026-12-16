@@ -23,6 +23,12 @@ let makeOwnerScope: (actor: Actor) => OwnerScope;
 let hasOwnerMark: (value: unknown) => boolean;
 let makeOwnerChangeScope: (actor: Actor) => OwnerChangeScope;
 let hasOwnerChangeMark: (value: unknown) => boolean;
+let makeExerciseChangeScope: (
+  exerciseId: string,
+  practitionerId: string,
+  asOwner: boolean,
+) => ExerciseChangeScope;
+let hasExerciseChangeMark: (value: unknown) => boolean;
 
 /**
  * One client whose data the actor may reach, given only by `authorise.client`: as a member of the
@@ -143,6 +149,34 @@ export class OwnerChangeScope {
   }
 }
 
+/**
+ * One exercise and the practitioner who changes it, given only by `authorise.exerciseChange`: its
+ * creator, or the owner on another's exercise, `asOwner`.
+ */
+export class ExerciseChangeScope {
+  readonly #mark = true;
+  readonly exerciseId: string;
+  readonly practitionerId: string;
+  readonly asOwner: boolean;
+
+  private constructor(key: symbol, exerciseId: string, practitionerId: string, asOwner: boolean) {
+    if (key !== scopeKey) {
+      throw new Error('Only authorise makes an exercise change scope.');
+    }
+    this.exerciseId = exerciseId;
+    this.practitionerId = practitionerId;
+    this.asOwner = asOwner;
+    Object.freeze(this);
+  }
+
+  static {
+    makeExerciseChangeScope = (exerciseId, practitionerId, asOwner) =>
+      new ExerciseChangeScope(scopeKey, exerciseId, practitionerId, asOwner);
+    hasExerciseChangeMark = (value) =>
+      typeof value === 'object' && value !== null && #mark in value;
+  }
+}
+
 /** Whether `value` is a `ClientScope` that `authorise.client` gave; false for a copy or a cast. */
 export function isClientScope(value: unknown): value is ClientScope {
   return hasClientMark(value);
@@ -166,6 +200,11 @@ export function isOwnerScope(value: unknown): value is OwnerScope {
 /** Whether `value` is an `OwnerChangeScope` that `authorise` gave; false for a copy or a cast. */
 export function isOwnerChangeScope(value: unknown): value is OwnerChangeScope {
   return hasOwnerChangeMark(value);
+}
+
+/** Whether `value` is an `ExerciseChangeScope` that `authorise` gave; false for a copy or a cast. */
+export function isExerciseChangeScope(value: unknown): value is ExerciseChangeScope {
+  return hasExerciseChangeMark(value);
 }
 
 /**
@@ -292,5 +331,28 @@ export const authorise = {
       throw new SecondStepRequiredError('A fresh authenticator code is required.');
     }
     return makeOwnerChangeScope(actor);
+  },
+
+  /**
+   * A change to `exercise`, the row read in the caller's organisation context: for its creator, and
+   * for the owner on another's exercise with no fresh authenticator code asked. A client and any
+   * other practitioner are not allowed.
+   */
+  exerciseChange(
+    actor: Actor,
+    exercise: { readonly id: string; readonly createdBy: string },
+  ): ExerciseChangeScope {
+    const { account } = trusted(actor);
+    const { id, createdBy } = exercise;
+    if (account.role === 'client') {
+      throw new NotAllowedError('Only a practitioner may do this.');
+    }
+    if (account.id === createdBy) {
+      return makeExerciseChangeScope(id, account.id, false);
+    }
+    if (!account.isOwner) {
+      throw new NotAllowedError('Only the creator or the owner may change this exercise.');
+    }
+    return makeExerciseChangeScope(id, account.id, true);
   },
 };

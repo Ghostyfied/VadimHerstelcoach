@@ -24,6 +24,7 @@ import {
   mayImportTeamMembersData,
   mayMakeAScope,
   mayNameCheckWithinSlot,
+  mayNameExerciseChange,
   mayNameHostOrganisationSource,
   mayNameInsertInvitedAccount,
   mayNameIsActiveMember,
@@ -137,6 +138,11 @@ function file(path: string, text: string): SourceFile {
 /** The rule of each violation found in the given files, in the order found. */
 function rulesBroken(...files: SourceFile[]): number[] {
   return findSourceViolations(files).map((violation) => violation.rule);
+}
+
+/** As `rulesBroken`, without rule 1: for a file of a part the table of directions may not name. */
+function rulesBrokenBesideDirections(...files: SourceFile[]): number[] {
+  return rulesBroken(...files).filter((rule) => rule !== 1);
 }
 
 describe('the source rules, on the files under apps/api/src', () => {
@@ -1239,7 +1245,7 @@ describe('findSourceViolations, on password hashing outside its slots (rule 12)'
 });
 
 describe('findSourceViolations, on making a scope or casting to one (rule 16)', () => {
-  it('names the five scope classes of access/authorise.ts, which only a file of access may make', () => {
+  it('names the six scope classes of access/authorise.ts, which only a file of access may make', () => {
     expect(scopeFile).toBe('access/authorise.ts');
     expect(scopeClasses).toEqual([
       'ClientScope',
@@ -1247,6 +1253,7 @@ describe('findSourceViolations, on making a scope or casting to one (rule 16)', 
       'PractitionerScope',
       'OwnerScope',
       'OwnerChangeScope',
+      'ExerciseChangeScope',
     ]);
     expect(mayMakeAScope).toEqual(['access/']);
   });
@@ -1304,6 +1311,14 @@ describe('findSourceViolations, on making a scope or casting to one (rule 16)', 
       for (const text of castsTo(name)) {
         expect(rulesBroken(file(path, text)), `${path}: ${text}`).toEqual([16]);
       }
+    }
+  });
+
+  it('reports an ExerciseChangeScope made or cast to in a file of library, the module that takes it', () => {
+    const path = 'library/exercises.service.ts';
+
+    for (const text of [...makings('ExerciseChangeScope'), ...castsTo('ExerciseChangeScope')]) {
+      expect(rulesBrokenBesideDirections(file(path, text)), text).toEqual([16]);
     }
   });
 
@@ -1485,7 +1500,11 @@ describe('findSourceViolations, on naming the owner checks (rule 19)', () => {
     expect(mayNameOwnerChecks).toEqual(['access/', 'http/routes.ts', 'accounts/account.routes.ts']);
   });
 
-  it('finds access/authorise.ts giving owner and ownerChange, which the rule is about', () => {
+  it('lets the files of access and of library name authorise.exerciseChange, and no other file', () => {
+    expect(mayNameExerciseChange).toEqual(['access/', 'library/']);
+  });
+
+  it('finds access/authorise.ts giving owner, ownerChange and exerciseChange, which the rule is about', () => {
     const text = readFileSync(
       join(repositoryRoot, 'apps', 'api', 'src', 'access', 'authorise.ts'),
       'utf8',
@@ -1493,6 +1512,7 @@ describe('findSourceViolations, on naming the owner checks (rule 19)', () => {
 
     expect(text).toMatch(/\n {2}owner\(actor: Actor\)/);
     expect(text).toMatch(/\n {2}ownerChange\(actor: Actor, clock: Clock\)/);
+    expect(text).toMatch(/\n {2}exerciseChange\(\s*actor: Actor,/);
   });
 
   const namings = [
@@ -1569,6 +1589,60 @@ describe('findSourceViolations, on naming the owner checks (rule 19)', () => {
     ].join('\n');
 
     expect(rulesBroken(file('people/teams.service.ts', text))).toEqual([]);
+  });
+
+  const exerciseChangeNamings = [
+    ['called', 'const scope = authorise.exerciseChange(actor, exercise);'],
+    ['called across a line', 'const scope = authorise\n  .exerciseChange(actor, exercise);'],
+    ['reached through a namespace', 'const scope = access.authorise.exerciseChange(a, e);'],
+    ['taken without a call', 'const check = authorise.exerciseChange;'],
+    ['by a quoted key', "const scope = authorise['exerciseChange'](actor, exercise);"],
+    ['taken out by destructuring', 'const { exerciseChange } = authorise;'],
+    ['taken out under another name', 'const { exerciseChange: check } = authorise;'],
+    ['read with Reflect.get', "const check = Reflect.get(authorise, 'exerciseChange');"],
+  ] as const;
+
+  it.each(exerciseChangeNamings)(
+    'reports authorise.exerciseChange %s outside access and library, in the files that may name the other owner checks too',
+    (_how, text) => {
+      for (const path of [
+        'http/create-app.ts',
+        'people/practitioners.service.ts',
+        'app.ts',
+        'http/routes.ts',
+        'accounts/account.routes.ts',
+      ]) {
+        expect(rulesBroken(file(path, text)), `${path}: ${text}`).toEqual([19]);
+      }
+    },
+  );
+
+  it('reports nothing for authorise.exerciseChange called in a file of library or of access', () => {
+    const text = [
+      "import { authorise, isExerciseChangeScope } from '../access/authorise.ts';",
+      'const scope = authorise.exerciseChange(actor, exercise);',
+      'const split = authorise\n  .exerciseChange(actor, exercise);',
+      'const reading = authorise.practitioner(actor);',
+    ].join('\n');
+
+    for (const path of ['library/exercises.routes.ts', 'library/exercises.service.ts']) {
+      expect(rulesBrokenBesideDirections(file(path, text)), path).toEqual([]);
+    }
+    for (const path of ['access/authorise.ts', 'access/membership.data.ts']) {
+      expect(rulesBroken(file(path, text.replaceAll('../access/', './'))), path).toEqual([]);
+    }
+  });
+
+  it.each(namings)('reports the owner check %s in a file of library', (_how, text) => {
+    for (const path of ['library/exercises.routes.ts', 'library/exercises.service.ts']) {
+      expect(rulesBrokenBesideDirections(file(path, text)), `${path}: ${text}`).toEqual([19]);
+    }
+  });
+
+  it('reports a longer name than exerciseChange in a file of library', () => {
+    const text = 'const scope = authorise.exerciseChanges(actor, exercise);';
+
+    expect(rulesBrokenBesideDirections(file('library/exercises.service.ts', text))).toEqual([19]);
   });
 });
 
