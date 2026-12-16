@@ -5,6 +5,20 @@ the owner's standing instruction to make plan and execution decisions and write
 them down, chose itself. Each names the choice, why, and what changing it later
 takes. Newest first.
 
+## 7. A second fix round on the library page (2026-12-16, Task 10)
+
+**Where it would have stopped:** simplicity-challenger and plan-guardian each flagged again after the first fix: the search field took its value from the router's state, which arrives in a transition, so a fast second keystroke could be lost. The workflow halts for the owner when a reviewer flags again after its one fix.
+**Chosen:** a second fix: the filter and search are page state seeded from the address, the address follows them, and one effect asks the server. A unit test of two quick keystrokes failed on the old code (the field showed only the second key) and passes now; a browser test types in the middle of the search.
+**Why:** both reviewers named the same cause and the same remedy, and the test showed the fault; a stop would only have asked the owner to approve it.
+**To change it later:** nothing to undo; this is the state the reviewers asked for.
+
+## 6. The library page keeps its filter and search in its address (2026-12-16, Task 10)
+
+**Where it would have stopped:** plan-guardian raised a TENSION — the plan's `/library` with no view state in the address, as no other screen keeps, against a practitioner losing the chosen filter and search each time they open an exercise and come back.
+**Chosen:** keep them in the address (`/library?filter=…&search=…`, replaced, not added to the history); an unknown filter reads as `all`; the request to the server is unchanged.
+**Why:** the owner ranks usability high; going back from an exercise to the list they came from is the common path, and the cost is a few lines.
+**To change it later:** read the filter and search from component state again in `library-page.tsx`, and drop the tests of the address.
+
 ## 5. The `favourites` filter stays Task 8's (2026-12-16, Task 6)
 
 **Where it would have stopped:** simplicity-challenger raised a TENSION — the filter is one more case in the data access, now that Task 6 reads the mark, against the plan that gives it to Task 8 with criteria of its own.

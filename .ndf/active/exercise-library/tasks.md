@@ -323,9 +323,10 @@ changes a screen or a browser test.
 
 ## Task 10: The library page and the navigation entry
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
 **Class:** C3
 **Reviewers (declared):** tqg, pg, sc
+**Cost:** class=C3 · reviewers=tqg,pg,sc · promotions=0 · waivers=0 · dispatches=13 · runtime=n/a
 **Files affected:**
 - `apps/web/src/screens/library/library-page.tsx` and its style sheet (new)
 - `apps/web/src/screens/library/exercise-card.tsx` and its style sheet (new)
@@ -334,9 +335,10 @@ changes a screen or a browser test.
 - `apps/web/src/ui/navigation-rail.tsx` (modified)
 - `apps/web/src/ui/navigation-rail.test.tsx` (modified)
 - `apps/web/src/layouts/signed-in-layout.test.tsx` (modified)
-- `apps/web/src/router.test.tsx`, `e2e/protected-addresses.json` (modified)
+- `e2e/protected-addresses.json` (modified); `apps/web/src/router.test.tsx` unchanged — its test of the guarded pages reads that file
 - `packages/shared/src/translations/en.json`, `nl.json` (modified)
 - `e2e/look.spec.ts` (modified)
+- `apps/web/src/ui/navigation-rail.module.css`, `apps/web/src/ui/button.tsx`, `button.module.css`, `button.test.tsx`, `apps/web/test-support/fake-api.ts`, `e2e/first-run.spec.ts`, `e2e/sign-in.spec.ts` (modified) — the rail's padding at phone width, `LinkButton`, the fake list answer, and the browser tests that count the rail's entries
 
 **Acceptance criteria:**
 - `/library` lists the exercises `GET /exercises` returns, with the four filters as one segmented control, a search field and the primary button for a new exercise; choosing a filter or typing a search asks the server again.
@@ -359,19 +361,21 @@ changes a screen or a browser test.
 **Files affected:**
 - `apps/web/src/screens/library/exercise-page.tsx` and its style sheet (new)
 - `apps/web/src/screens/library/exercise-page.test.tsx` (new)
+- `apps/web/src/screens/library/favourite-star.tsx` (new), `exercise-card.tsx` (modified) — the star, taken out of the card so the card and the page share it
 - `apps/web/src/router.tsx` (modified)
 - `e2e/protected-addresses.json` (modified)
 - `packages/shared/src/translations/en.json`, `nl.json` (modified)
 
 **Acceptance criteria:**
 - `/library/:exerciseId` joins `e2e/protected-addresses.json`.
+- The favourite star is one component the card and the page share, with one label and one rule: on an archived exercise it can only remove a mark made earlier, as on the card (`decisions.md`, entries [2026-12-16][h] and [2026-12-16][j]).
 - `/library/:exerciseId` shows the name, the measure, the creator's name, the instructions as text with their line breaks — never as markup — and the favourite star.
-- With `canChange` true it offers edit, archive or unarchive, and "copy and adapt"; with `canChange` false it offers "copy and adapt" and the star only. An archived exercise says that it is archived and offers unarchive to who may change it, and no edit, star or copy.
+- With `canChange` true it offers edit, archive or unarchive, and "copy and adapt"; with `canChange` false it offers "copy and adapt" and the star only. An archived exercise says that it is archived and offers unarchive to who may change it, and no edit or copy; its star only removes a mark made earlier.
 - Archiving and unarchiving ask the server and show the result; a `conflict` answer shows the action's own text and loads the exercise again.
 - An id the server answers `not_found` shows the not-found text inside the layout.
 
 **Test plan:**
-- Component tests with the fake API: each of the three sets of actions; instructions holding `<b>` shown as text; archive and unarchive; `conflict`; `not_found`.
+- Component tests with the fake API: each of the three sets of actions; instructions holding `<b>` shown as text; archive and unarchive; `conflict`; `not_found`. The page's star: marking and unmarking, each request and the exercise loaded again; on an archived exercise with a mark made earlier the star removes it, and without one it is disabled. The card's star tests in `library-page.test.tsx` keep passing on the shared component.
 
 ---
 
