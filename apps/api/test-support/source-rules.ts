@@ -21,14 +21,15 @@ const directions: Readonly<Record<string, readonly string[]>> = {
   mail: [],
   accounts: ['db', 'access', 'mail', 'http'],
   people: ['db', 'access', 'audit', 'http', 'accounts'],
+  library: ['db', 'access', 'http'],
   cli: ['db', 'accounts', 'mail'],
   'errors.ts': [],
   'config.ts': [],
   'log.ts': [],
   'clock.ts': [],
   'background.ts': ['log.ts'],
-  'app.ts': ['db', 'access', 'http', 'audit', 'mail', 'accounts', 'people'],
-  'server.ts': ['db', 'access', 'http', 'audit', 'mail', 'accounts', 'people', 'app.ts'],
+  'app.ts': ['db', 'access', 'http', 'audit', 'mail', 'accounts', 'people', 'library'],
+  'server.ts': ['db', 'access', 'http', 'audit', 'mail', 'accounts', 'people', 'library', 'app.ts'],
 };
 
 // Files that belong to no module: they import no part but what their own line names, and every

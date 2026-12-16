@@ -1,0 +1,238 @@
+import {
+  and,
+  asc,
+  eq,
+  getTableColumns,
+  ilike,
+  isNotNull,
+  isNull,
+  or,
+  type SQL,
+  sql,
+} from 'drizzle-orm';
+import {
+  type ExerciseChangeScope,
+  isExerciseChangeScope,
+  isPractitionerScope,
+  type PractitionerScope,
+} from '../access/authorise.ts';
+import type { OrganisationContext } from '../db/database.ts';
+import { accounts, exercises } from '../db/schema.ts';
+
+type ExerciseTableRow = typeof exercises.$inferSelect;
+
+/** An exercise as it is opened: every column, and the name of the account that created it. */
+export type ExerciseRow = ExerciseTableRow & { readonly creatorName: string };
+
+/** An exercise as the library's list shows it. */
+export type ListedExercise = {
+  readonly id: string;
+  readonly name: string;
+  readonly measure: ExerciseTableRow['measure'];
+  readonly creatorName: string;
+  readonly video: 'none' | 'link' | 'upload';
+  readonly archived: boolean;
+};
+
+export type ExerciseListQuery = {
+  readonly filter: 'all' | 'mine' | 'archived';
+  readonly search?: string;
+};
+
+/** What a practitioner writes of an exercise; `instructions` is null for none, never empty. */
+export type ExerciseFields = {
+  readonly name: string;
+  readonly measure: ExerciseTableRow['measure'];
+  readonly instructions: string | null;
+};
+
+// The one form the database gives an id: a UUID in lower case, with its hyphens.
+const exerciseIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+// The creator's account, in whatever state, a deactivated one included.
+const creatorJoin = and(
+  eq(accounts.organisationId, exercises.organisationId),
+  eq(accounts.id, exercises.createdBy),
+);
+
+function filterOf(filter: ExerciseListQuery['filter'], practitionerId: string): SQL | undefined {
+  switch (filter) {
+    case 'all':
+      return isNull(exercises.archivedAt);
+    case 'mine':
+      return and(isNull(exercises.archivedAt), eq(exercises.createdBy, practitionerId));
+    case 'archived':
+      return isNotNull(exercises.archivedAt);
+    default:
+      throw new Error('Not a filter of the list.');
+  }
+}
+
+/** `search` as a pattern that finds it anywhere in a text, its `%`, `_` and `\` as themselves. */
+function containing(search: string): string {
+  return `%${search.replace(/[\\%_]/g, (character) => `\\${character}`)}%`;
+}
+
+function searchOf(search: string | undefined): SQL | undefined {
+  if (search === undefined) {
+    return undefined;
+  }
+  const pattern = containing(search);
+  return or(ilike(exercises.name, pattern), ilike(exercises.instructions, pattern));
+}
+
+/**
+ * The organisation's exercises of `filter` — `all` and `mine` without the archived ones, `mine`
+ * those the scope's practitioner created, `archived` only those — whose name or instructions hold
+ * `search`, without regard to capitals, in the order of the name without regard to capitals, then
+ * of the id. A value that is not a real `PractitionerScope` is refused before any query.
+ */
+export async function listExercises(
+  ctx: OrganisationContext,
+  scope: PractitionerScope,
+  { filter, search }: ExerciseListQuery,
+): Promise<ListedExercise[]> {
+  if (!isPractitionerScope(scope)) {
+    throw new Error('Not a practitioner scope.');
+  }
+  const rows = await ctx.tx
+    .select({
+      id: exercises.id,
+      name: exercises.name,
+      measure: exercises.measure,
+      creatorName: accounts.name,
+      videoSite: exercises.videoSite,
+      videoId: exercises.videoId,
+      archivedAt: exercises.archivedAt,
+    })
+    .from(exercises)
+    .innerJoin(accounts, creatorJoin)
+    .where(and(filterOf(filter, scope.practitionerId), searchOf(search)))
+    .orderBy(sql`lower(${exercises.name})`, asc(exercises.id));
+  return rows.map(({ videoSite, videoId, archivedAt, ...listed }) => ({
+    ...listed,
+    video: videoSite !== null ? 'link' : videoId !== null ? 'upload' : 'none',
+    archived: archivedAt !== null,
+  }));
+}
+
+/**
+ * The organisation's exercise `id`, archived or not, with its creator's name; null for an id the
+ * context cannot read, and, before any query, for a text that is not an id in the database's form.
+ */
+export async function exerciseById(
+  ctx: OrganisationContext,
+  id: string,
+): Promise<ExerciseRow | null> {
+  if (!exerciseIdPattern.test(id)) {
+    return null;
+  }
+  const [row] = await ctx.tx
+    .select({ ...getTableColumns(exercises), creatorName: accounts.name })
+    .from(exercises)
+    .innerJoin(accounts, creatorJoin)
+    .where(eq(exercises.id, id));
+  return row ?? null;
+}
+
+/**
+ * Stores a new exercise created by the scope's practitioner at `now`, with no video, and answers
+ * its id. A value that is not a real `PractitionerScope` is refused before any query.
+ */
+export async function insertExercise(
+  ctx: OrganisationContext,
+  scope: PractitionerScope,
+  fields: ExerciseFields,
+  now: Date,
+): Promise<string> {
+  if (!isPractitionerScope(scope)) {
+    throw new Error('Not a practitioner scope.');
+  }
+  const [row] = await ctx.tx
+    .insert(exercises)
+    .values({
+      // The creator's own organisation. The context reads no account of another, so a creator of
+      // another organisation gives none here and the database refuses the row.
+      organisationId: sql`(select ${accounts.organisationId} from ${accounts} where ${accounts.id} = ${scope.practitionerId})`,
+      createdBy: scope.practitionerId,
+      createdAt: now,
+      ...fields,
+    })
+    .returning({ id: exercises.id });
+  if (row === undefined) {
+    throw new Error('The insert returned no exercise.');
+  }
+  return row.id;
+}
+
+function changeScopeChecked(scope: ExerciseChangeScope): ExerciseChangeScope {
+  if (!isExerciseChangeScope(scope)) {
+    throw new Error('Not an exercise change scope.');
+  }
+  return scope;
+}
+
+/** Runs one update of the scope's exercise, limited by `condition`; whether it changed the row. */
+async function updateOne(
+  ctx: OrganisationContext,
+  { exerciseId }: ExerciseChangeScope,
+  values: Partial<typeof exercises.$inferInsert>,
+  condition: SQL,
+): Promise<boolean> {
+  const changed = await ctx.tx
+    .update(exercises)
+    .set(values)
+    .where(and(eq(exercises.id, exerciseId), condition))
+    .returning({ id: exercises.id });
+  return changed.length === 1;
+}
+
+/**
+ * Changes the name, measure and instructions of the scope's exercise while it is not archived;
+ * whether it did. A value that is not a real `ExerciseChangeScope` is refused before any query.
+ */
+export async function changeExercise(
+  ctx: OrganisationContext,
+  scope: ExerciseChangeScope,
+  { name, measure, instructions }: ExerciseFields,
+): Promise<boolean> {
+  return updateOne(
+    ctx,
+    changeScopeChecked(scope),
+    { name, measure, instructions },
+    isNull(exercises.archivedAt),
+  );
+}
+
+/**
+ * Archives the scope's exercise at `now` when it is not archived; whether it did. A value that is
+ * not a real `ExerciseChangeScope` is refused before any query.
+ */
+export async function archiveExercise(
+  ctx: OrganisationContext,
+  scope: ExerciseChangeScope,
+  now: Date,
+): Promise<boolean> {
+  return updateOne(
+    ctx,
+    changeScopeChecked(scope),
+    { archivedAt: now },
+    isNull(exercises.archivedAt),
+  );
+}
+
+/**
+ * Unarchives the scope's exercise when it is archived; whether it did. A value that is not a real
+ * `ExerciseChangeScope` is refused before any query.
+ */
+export async function unarchiveExercise(
+  ctx: OrganisationContext,
+  scope: ExerciseChangeScope,
+): Promise<boolean> {
+  return updateOne(
+    ctx,
+    changeScopeChecked(scope),
+    { archivedAt: null },
+    isNotNull(exercises.archivedAt),
+  );
+}

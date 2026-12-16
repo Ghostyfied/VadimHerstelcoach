@@ -268,7 +268,8 @@ export async function ownerRows(
     | 'second_step_links'
     | 'sessions'
     | 'team_memberships'
-    | 'audit_log',
+    | 'audit_log'
+    | 'exercises',
   organisation: { readonly id: string },
 ): Promise<Record<string, unknown>[]> {
   const { rows } = await workerOwnerPool().query(

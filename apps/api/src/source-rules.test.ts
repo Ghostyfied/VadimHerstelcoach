@@ -92,7 +92,17 @@ function classesDeclaredIn(text: string): string[] {
 
 // The table of directions of the design, written out again so that a change to the checker's own
 // table fails the tests of rule 1.
-const designModules = ['db', 'access', 'http', 'audit', 'mail', 'accounts', 'people', 'cli'];
+const designModules = [
+  'db',
+  'access',
+  'http',
+  'audit',
+  'mail',
+  'accounts',
+  'people',
+  'library',
+  'cli',
+];
 const freeFiles = ['errors.ts', 'config.ts', 'log.ts', 'clock.ts', 'background.ts'];
 const modulesButCli = designModules.filter((module) => module !== 'cli');
 const designDirections: Record<string, readonly string[]> = {
@@ -103,6 +113,7 @@ const designDirections: Record<string, readonly string[]> = {
   mail: [],
   accounts: ['db', 'access', 'mail', 'http'],
   people: ['db', 'access', 'audit', 'http', 'accounts'],
+  library: ['db', 'access', 'http'],
   cli: ['db', 'accounts', 'mail'],
   'errors.ts': [],
   'config.ts': [],
@@ -138,11 +149,6 @@ function file(path: string, text: string): SourceFile {
 /** The rule of each violation found in the given files, in the order found. */
 function rulesBroken(...files: SourceFile[]): number[] {
   return findSourceViolations(files).map((violation) => violation.rule);
-}
-
-/** As `rulesBroken`, without rule 1: for a file of a part the table of directions may not name. */
-function rulesBrokenBesideDirections(...files: SourceFile[]): number[] {
-  return rulesBroken(...files).filter((rule) => rule !== 1);
 }
 
 describe('the source rules, on the files under apps/api/src', () => {
@@ -187,6 +193,7 @@ describe('the source rules, on the files under apps/api/src', () => {
     ...mayMakeAScope,
     ...mayNameIsActiveMember,
     ...mayNameOwnerChecks,
+    ...mayNameExerciseChange,
     ...mayReadTheOwnerMark,
     ...guardedValueClasses.map(({ file: path }) => path),
     ...mayNameLockClient.filter((path) => path.startsWith('accounts/')),
@@ -1318,7 +1325,7 @@ describe('findSourceViolations, on making a scope or casting to one (rule 16)', 
     const path = 'library/exercises.service.ts';
 
     for (const text of [...makings('ExerciseChangeScope'), ...castsTo('ExerciseChangeScope')]) {
-      expect(rulesBrokenBesideDirections(file(path, text)), text).toEqual([16]);
+      expect(rulesBroken(file(path, text)), text).toEqual([16]);
     }
   });
 
@@ -1626,7 +1633,7 @@ describe('findSourceViolations, on naming the owner checks (rule 19)', () => {
     ].join('\n');
 
     for (const path of ['library/exercises.routes.ts', 'library/exercises.service.ts']) {
-      expect(rulesBrokenBesideDirections(file(path, text)), path).toEqual([]);
+      expect(rulesBroken(file(path, text)), path).toEqual([]);
     }
     for (const path of ['access/authorise.ts', 'access/membership.data.ts']) {
       expect(rulesBroken(file(path, text.replaceAll('../access/', './'))), path).toEqual([]);
@@ -1635,14 +1642,14 @@ describe('findSourceViolations, on naming the owner checks (rule 19)', () => {
 
   it.each(namings)('reports the owner check %s in a file of library', (_how, text) => {
     for (const path of ['library/exercises.routes.ts', 'library/exercises.service.ts']) {
-      expect(rulesBrokenBesideDirections(file(path, text)), `${path}: ${text}`).toEqual([19]);
+      expect(rulesBroken(file(path, text)), `${path}: ${text}`).toEqual([19]);
     }
   });
 
   it('reports a longer name than exerciseChange in a file of library', () => {
     const text = 'const scope = authorise.exerciseChanges(actor, exercise);';
 
-    expect(rulesBrokenBesideDirections(file('library/exercises.service.ts', text))).toEqual([19]);
+    expect(rulesBroken(file('library/exercises.service.ts', text))).toEqual([19]);
   });
 });
 
