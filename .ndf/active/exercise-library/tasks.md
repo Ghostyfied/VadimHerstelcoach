@@ -109,9 +109,10 @@ changes a screen or a browser test.
 
 ## Task 2: Shared library contracts and the two address functions
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
 **Class:** C3 +security
 **Reviewers (declared):** tqg, pg, sc, sr
+**Cost:** class=C3+security · reviewers=tqg,pg,sc,sr · promotions=0 · waivers=0 · dispatches=8 · runtime=n/a
 **Files affected:**
 - `packages/shared/src/library.ts` (new)
 - `packages/shared/src/library.test.ts` (new)
@@ -190,7 +191,7 @@ changes a screen or a browser test.
 - `library` is in the source rules' table of import directions, importing `db`, `access`, `http` and the shared files (Task 28 adds `accounts`); `app.ts` and `server.ts` may import `library`.
 - Reads: a list by filter (`all`, `mine`, `archived`) and search, and one exercise by id, each with the creator's name read from `accounts`, also for a deactivated account. `all` and `mine` leave archived exercises out.
 - The list is ordered by the name without regard to capitals, then by `id`; two exercises of one name come in the same order on every read.
-- Search matches text in the name or the instructions without regard to capitals, and treats `%` and `_` as plain characters.
+- Search matches text in the name or the instructions without regard to capitals, and treats `%`, `_` and `\` as plain characters.
 - Writes: insert an exercise (the creator and the time given by the caller); update name, measure and instructions; set and clear `archived_at`.
 - A second organisation's exercises are neither read nor changed by any function of the file.
 
@@ -390,7 +391,7 @@ changes a screen or a browser test.
 
 **Acceptance criteria:**
 - `LinkedVideoPlayer` renders a frame whose `src` is `playerAddress(link)` and nothing a user typed, with `referrerpolicy="strict-origin-when-cross-origin"`, `allow="fullscreen; picture-in-picture; encrypted-media"`, the `sandbox` value of `design.md` (Web app), a translated `title`, and a size of at least 200 by 200 pixels. With `load="tap"` it renders a play control and no frame until that is activated.
-- The exercise page shows the player, with `load="open"`, for an exercise with a link; the list never does.
+- The exercise page shows the player, with `load="open"`, for an exercise with a link; the list never does. The opened exercise's link carries `kind: 'link'`, which `videoLinkSchema` and so `playerAddress` refuse: the page hands the player the link without it (`decisions.md`, entry [2026-12-16][b]), and a component test with a faked answer that parses with the shared schema shows the frame.
 - The form's video field has a link input; saving a new or changed link calls `PUT …/video-link` (or sends `videoAddress` when creating), a refused link shows "the link is not recognised" at the field and keeps what was typed, and a link can be removed.
 - The policy of the preview is exactly `default-src 'self'; frame-src https://www.youtube-nocookie.com https://player.vimeo.com; frame-ancestors 'none'`, and the test of the web app's settings pins that text.
 
