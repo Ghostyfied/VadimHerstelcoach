@@ -104,9 +104,8 @@ export async function create(
   const id = await insertExercise(
     ctx,
     scope,
-    { name, measure, instructions: instructions ?? null },
+    { name, measure, instructions: instructions ?? null, link },
     clock.now(),
-    link,
   );
   return { id, videoCopied: copied !== null };
 }

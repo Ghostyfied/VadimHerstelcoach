@@ -41,10 +41,21 @@ const youtubeAddress = 'https://www.youtube.com/watch?v=M7lc1UVf-VE&t=42s';
 const youtubeColumns = { video_site: 'youtube', video_ref: 'M7lc1UVf-VE', video_key: null };
 const unlistedAddress = 'https://vimeo.com/123456789/0a1b2c3d4e?share=copy';
 const unlistedColumns = { video_site: 'vimeo', video_ref: '123456789', video_key: '0a1b2c3d4e' };
+const publicVimeoAddress = 'https://vimeo.com/24681357';
+const publicVimeoColumns = { video_site: 'vimeo', video_ref: '24681357', video_key: null };
 const noLink = { video_site: null, video_ref: null, video_key: null };
 
 // The parts of every link of this file, stored or sent: none may reach a log line.
-const linkParts = ['dQw4w9WgXcQ', 'M7lc1UVf-VE', '123456789', '0a1b2c3d4e', '76979871', 'f00dfeed'];
+const linkParts = [
+  'dQw4w9WgXcQ',
+  'M7lc1UVf-VE',
+  '123456789',
+  '0a1b2c3d4e',
+  '76979871',
+  'f00dfeed',
+  '24681357',
+  '31415926',
+];
 
 /** An address `parseVideoAddress` reads as a YouTube video, `length` characters long. */
 function addressOfLength(length: number): string {
@@ -52,7 +63,11 @@ function addressOfLength(length: number): string {
   return `${start}${'a'.repeat(length - start.length)}`;
 }
 
-/** A spy on `fetch` for the rest of the test, which a request to either site would call. */
+/**
+ * A spy on `fetch` for the rest of the test. It is a smoke guard over `fetch` only, not over every
+ * way out to the network: the guarantee that neither site is contacted is that the routes contain no
+ * outbound call; this catches one added through `fetch`.
+ */
 function watchFetch() {
   const fetches = vi.spyOn(globalThis, 'fetch');
   onTestFinished(() => fetches.mockRestore());
@@ -67,8 +82,8 @@ const refusedAddresses = [
 
 /**
  * Two organisations. In the first: Bo, a practitioner, with an exercise without a video, one with
- * a YouTube link, one with an unlisted Vimeo video's link, an archived one with a link and one with
- * an uploaded video; Cas, a colleague who made nothing; the owner; a client. In the second: a
+ * a YouTube link, one with an unlisted Vimeo video's link, one with a public Vimeo video's link, an
+ * archived one with a link and one with an uploaded video; Cas, a colleague who made nothing; the owner; a client. In the second: a
  * practitioner with an exercise with a link.
  */
 async function practice(clock: TestClock) {
@@ -88,6 +103,11 @@ async function practice(clock: TestClock) {
     videoSite: 'vimeo',
     videoRef: '76979871',
     videoKey: 'f00dfeed',
+  });
+  const publicVimeo = await makeExercise(bo.account, {
+    name: 'Uitvalspas',
+    videoSite: 'vimeo',
+    videoRef: '31415926',
   });
   const archived = await makeExercise(bo.account, {
     name: 'Plank',
@@ -120,6 +140,7 @@ async function practice(clock: TestClock) {
     plain,
     linked,
     unlisted,
+    publicVimeo,
     archived,
     uploaded,
     elsewhere,
@@ -218,6 +239,12 @@ describe('PUT /api/exercises/:exerciseId/video-link', () => {
       unlistedAddress,
       unlistedColumns,
     ],
+    [
+      'a public Vimeo video, without a key, in place of an unlisted one and its key',
+      'unlisted',
+      publicVimeoAddress,
+      publicVimeoColumns,
+    ],
   ] as const)(
     'stores the site, the video and a key of %s for the creator, answers 204 and changes nothing else, without contacting the site',
     async (_what, targetOf, address, columns) => {
@@ -288,6 +315,26 @@ describe('PUT /api/exercises/:exerciseId/video-link', () => {
       expectNoLinkIn(JSON.stringify(routes.capture.entries), [address]);
     },
   );
+
+  // An empty address is no video's address, not a request to remove the link.
+  it('answers invalid_input for an empty address with the fixed text, and keeps the video as it was', async () => {
+    const clock = testClock(moment);
+    const w = await practice(clock);
+    const routes = await setUp(clock);
+    const before = await bothOf(w.first, w.second);
+
+    for (const target of [w.plain, w.linked, w.unlisted]) {
+      const response = await routes.call('PUT', setLink.pathOf(target.id), w.bo.cookie, {
+        address: '',
+      });
+
+      expect(errorEnvelopeSchema.parse(await response.clone().json()).error.message).toBe(
+        'The address is not one of a YouTube or Vimeo video.',
+      );
+      await expectRefused(response, 400, 'invalid_input');
+    }
+    expect(await bothOf(w.first, w.second)).toEqual(before);
+  });
 
   // The body is the shared strict schema, whose limits its own tests hold; these show the route is
   // wired to it.
@@ -544,6 +591,37 @@ describe('POST /api/exercises with a video', () => {
     });
   });
 
+  it('stores the link of a public Vimeo videoAddress without a key, and opens it with no key', async () => {
+    const clock = testClock(moment);
+    const w = await practice(clock);
+    const routes = await setUp(clock);
+
+    const response = await createWith(routes, w.bo.cookie, { videoAddress: publicVimeoAddress });
+
+    expect(response.status).toBe(201);
+    const { id } = exerciseCreateResponseSchema.parse(await response.json());
+    expect(await ownerRow('exercises', id)).toMatchObject(publicVimeoColumns);
+    const { text, exercise } = await opened(routes, id, w.bo.cookie);
+    expect(exercise.video).toStrictEqual({ kind: 'link', site: 'vimeo', ref: '24681357' });
+    expect(JSON.parse(text).video).toStrictEqual({ kind: 'link', site: 'vimeo', ref: '24681357' });
+  });
+
+  // An empty videoAddress is no video's address, not a request for an exercise without a video.
+  it('answers invalid_input for an empty videoAddress with the fixed text, and stores nothing', async () => {
+    const clock = testClock(moment);
+    const w = await practice(clock);
+    const routes = await setUp(clock);
+    const before = await bothOf(w.first, w.second);
+
+    const response = await createWith(routes, w.bo.cookie, { videoAddress: '' });
+
+    expect(errorEnvelopeSchema.parse(await response.clone().json()).error.message).toBe(
+      'The address is not one of a YouTube or Vimeo video.',
+    );
+    await expectRefused(response, 400, 'invalid_input');
+    expect(await bothOf(w.first, w.second)).toEqual(before);
+  });
+
   it.each(refusedAddresses)(
     'answers invalid_input for a videoAddress that is %s, with the fixed text of the link route, and stores nothing',
     async (_what, address) => {
@@ -574,6 +652,11 @@ describe('POST /api/exercises with a video', () => {
       'an unlisted Vimeo link with its key',
       'unlisted',
       { video_site: 'vimeo', video_ref: '76979871', video_key: 'f00dfeed' },
+    ],
+    [
+      'a public Vimeo link without a key',
+      'publicVimeo',
+      { video_site: 'vimeo', video_ref: '31415926', video_key: null },
     ],
   ] as const)(
     "copies %s of the exercise videoOf names into the caller's new exercise, answers videoCopied true and leaves the original as it was",

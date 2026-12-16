@@ -32,6 +32,7 @@ import {
   insertExercise,
   listExercises,
   unarchiveExercise,
+  updateVideoLink,
 } from './exercises.data.ts';
 
 const moment = new Date('2026-12-16T09:00:00.000Z');
@@ -591,7 +592,7 @@ describe('insertExercise', () => {
       insertExercise(
         ctx,
         authorise.practitioner(s.bo),
-        { name: 'Zijplank', measure: 'seconds', instructions: 'Heup omhoog.' },
+        { name: 'Zijplank', measure: 'seconds', instructions: 'Heup omhoog.', link: null },
         moment,
       ),
     );
@@ -615,13 +616,14 @@ describe('insertExercise', () => {
     expect(await ownerRows('exercises', s.second)).toEqual(beforeSecond);
   });
 
-  it('stores only the name, measure and instructions of what it is handed, whatever else the value holds', async () => {
+  it('stores only the name, measure, instructions and link of what it is handed, whatever else the value holds', async () => {
     const s = await libraryScene();
     const other = await signedIn(s.first, 'Ander Proef');
     const handed = {
       name: 'Zijplank',
       measure: 'seconds',
       instructions: null,
+      link: null,
       id: '00000000-0000-4000-8000-000000000001',
       createdBy: other.account.id,
       createdAt: archivedAt,
@@ -656,7 +658,7 @@ describe('insertExercise', () => {
       insertExercise(
         ctx,
         authorise.practitioner(s.bo),
-        { name: 'Zijplank', measure: 'seconds', instructions: null },
+        { name: 'Zijplank', measure: 'seconds', instructions: null, link: null },
         moment,
       ),
     );
@@ -676,7 +678,7 @@ describe('insertExercise', () => {
         insertExercise(
           ctx,
           authorise.practitioner(s.elsewhereActor),
-          { name: 'Zijplank', measure: 'seconds', instructions: null },
+          { name: 'Zijplank', measure: 'seconds', instructions: null, link: null },
           moment,
         ),
       ),
@@ -707,7 +709,7 @@ describe('insertExercise', () => {
           insertExercise(
             ctx,
             wrong as PractitionerScope,
-            { name: 'Zijplank', measure: 'seconds', instructions: null },
+            { name: 'Zijplank', measure: 'seconds', instructions: null, link: null },
             moment,
           ),
         ),
@@ -731,6 +733,10 @@ const writes: readonly [string, Write][] = [
   ['changeExercise', (ctx, scope) => changeExercise(ctx, scope, fields)],
   ['archiveExercise', (ctx, scope) => archiveExercise(ctx, scope, moment)],
   ['unarchiveExercise', (ctx, scope) => unarchiveExercise(ctx, scope)],
+  [
+    'updateVideoLink',
+    (ctx, scope) => updateVideoLink(ctx, scope, { site: 'youtube', ref: 'dQw4w9WgXcQ' }),
+  ],
 ];
 
 /** Every row of both organisations, read through the owner role. */
@@ -862,6 +868,79 @@ describe('unarchiveExercise', () => {
     );
 
     expect(unarchived).toBe(false);
+    expect(await bothOrganisations(s)).toEqual(before);
+  });
+});
+
+describe('updateVideoLink', () => {
+  it("sets the three link columns of the scope's exercise and nothing else, a key for a Vimeo video, and answers true", async () => {
+    const s = await libraryScene();
+    const before = await ownerRow('exercises', s.plain.id);
+    const others = await allBut(s, s.plain.id);
+
+    const set = await inOrganisation(s.first, (ctx) =>
+      updateVideoLink(ctx, authorise.exerciseChange(s.bo, s.plain), {
+        site: 'vimeo',
+        ref: '123456789',
+        key: '0a1b2c3d4e',
+      }),
+    );
+
+    expect(set).toBe(true);
+    expect(await ownerRow('exercises', s.plain.id)).toEqual({
+      ...before,
+      video_site: 'vimeo',
+      video_ref: '123456789',
+      video_key: '0a1b2c3d4e',
+    });
+    expect(await allBut(s, s.plain.id)).toEqual(others);
+  });
+
+  it("clears the three link columns of the scope's exercise for null and nothing else, and answers true", async () => {
+    const s = await libraryScene();
+    const before = await ownerRow('exercises', s.linked.id);
+    const others = await allBut(s, s.linked.id);
+
+    const removed = await inOrganisation(s.first, (ctx) =>
+      updateVideoLink(ctx, authorise.exerciseChange(s.bo, s.linked), null),
+    );
+
+    expect(removed).toBe(true);
+    expect(await ownerRow('exercises', s.linked.id)).toEqual({
+      ...before,
+      video_site: null,
+      video_ref: null,
+      video_key: null,
+    });
+    expect(await allBut(s, s.linked.id)).toEqual(others);
+  });
+
+  it('changes nothing of an archived exercise, setting or removing, and answers false', async () => {
+    const s = await libraryScene();
+    const before = await bothOrganisations(s);
+    const scope = authorise.exerciseChange(s.bo, s.archived);
+
+    const answers = await inOrganisation(s.first, async (ctx) => [
+      await updateVideoLink(ctx, scope, { site: 'youtube', ref: 'dQw4w9WgXcQ' }),
+      await updateVideoLink(ctx, scope, null),
+    ]);
+
+    expect(answers).toEqual([false, false]);
+    expect(await bothOrganisations(s)).toEqual(before);
+  });
+
+  it('changes nothing of an exercise with an uploaded video, setting or removing, and answers false', async () => {
+    const s = await libraryScene();
+    const owner = await signedIn(s.first, 'Eigenaar Proef', true);
+    const before = await bothOrganisations(s);
+    const scope = authorise.exerciseChange(owner, s.uploaded);
+
+    const answers = await inOrganisation(s.first, async (ctx) => [
+      await updateVideoLink(ctx, scope, { site: 'youtube', ref: 'dQw4w9WgXcQ' }),
+      await updateVideoLink(ctx, scope, null),
+    ]);
+
+    expect(answers).toEqual([false, false]);
     expect(await bothOrganisations(s)).toEqual(before);
   });
 });

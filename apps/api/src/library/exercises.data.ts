@@ -56,6 +56,9 @@ export type ExerciseFields = {
   readonly instructions: string | null;
 };
 
+/** A new exercise to store: what a practitioner writes of it, and its video's link, null for none. */
+export type ExerciseToStore = ExerciseFields & { readonly link: VideoLink | null };
+
 // The creator's account, in whatever state, a deactivated one included.
 const creatorJoin = and(
   eq(accounts.organisationId, exercises.organisationId),
@@ -176,16 +179,15 @@ function linkColumns(link: VideoLink | null) {
 }
 
 /**
- * Stores a new exercise created by the scope's practitioner at `now`, with `link` as its video or
- * none, and answers its id. A value that is not a real `PractitionerScope` is refused before any
+ * Stores a new exercise created by the scope's practitioner at `now`, with its `link` as its video
+ * or none, and answers its id. A value that is not a real `PractitionerScope` is refused before any
  * query.
  */
 export async function insertExercise(
   ctx: OrganisationContext,
   scope: PractitionerScope,
-  { name, measure, instructions }: ExerciseFields,
+  { name, measure, instructions, link }: ExerciseToStore,
   now: Date,
-  link: VideoLink | null = null,
 ): Promise<string> {
   if (!isPractitionerScope(scope)) {
     throw new Error('Not a practitioner scope.');
