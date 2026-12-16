@@ -10,6 +10,7 @@ import { captureLog } from '../../test-support/log-capture.ts';
 import { signInAs } from '../../test-support/sign-in.ts';
 import { createIdentity } from '../db/identity.ts';
 import { startServer } from '../server.ts';
+import { defaultBodyDeadlineMs } from './body-deadline.ts';
 import { createApp } from './create-app.ts';
 import { defineRoutes } from './routes.ts';
 
@@ -35,6 +36,8 @@ type Exchange = {
   /** From the first write to the answer's first byte, measured with `performance.now()`. */
   readonly answeredAfterMs: number | undefined;
   readonly closedByServer: boolean;
+  /** From the first write to the server's closing of the connection, if it closed it. */
+  readonly closedAfterMs: number | undefined;
 };
 
 /** Reads one HTTP/1.1 answer whose body has a declared length. */
@@ -66,6 +69,7 @@ async function exchange(
   const socket = connect(port, '127.0.0.1');
   let raw = '';
   let firstByteAt: number | undefined;
+  let closedAt: number | undefined;
   socket.setEncoding('utf8');
   socket.on('data', (chunk: string) => {
     firstByteAt ??= performance.now();
@@ -73,7 +77,12 @@ async function exchange(
   });
   // A write after the server closed the connection fails; what was received still counts.
   socket.on('error', () => {});
-  const closed = new Promise<boolean>((resolve) => socket.once('close', () => resolve(true)));
+  const closed = new Promise<boolean>((resolve) =>
+    socket.once('close', () => {
+      closedAt = performance.now();
+      resolve(true);
+    }),
+  );
   await new Promise<void>((resolve) => socket.once('connect', () => resolve()));
   let startedAt: number | undefined;
   for (const step of steps) {
@@ -89,11 +98,13 @@ async function exchange(
   }
   const closedByServer = await Promise.race([closed, sleep(afterMs, false)]);
   socket.destroy();
+  const since = (at: number | undefined) =>
+    at === undefined || startedAt === undefined ? undefined : at - startedAt;
   return {
     answer: answerIn(raw),
-    answeredAfterMs:
-      firstByteAt === undefined || startedAt === undefined ? undefined : firstByteAt - startedAt,
+    answeredAfterMs: since(firstByteAt),
     closedByServer,
+    closedAfterMs: closedByServer ? since(closedAt) : undefined,
   };
 }
 
@@ -106,6 +117,11 @@ function head(port: number, requestLine: string, more: readonly string[]): strin
     '',
     '',
   ].join('\r\n');
+}
+
+/** `count` single bytes of a body, `everyMs` milliseconds apart. */
+function trickle(count: number, everyMs: number): (string | number)[] {
+  return Array.from({ length: count }, () => [everyMs, 'x']).flat();
 }
 
 /** One piece of a body sent without a length. */
@@ -125,22 +141,32 @@ afterEach(async () => {
 type Received = { readonly route: string; readonly body: string };
 
 /**
- * Serves, through `startServer`, an app made by `createApp` with a body limit of `limitMs`: a
- * route that reads its JSON body and answers what it received; one that reads its body, then
+ * Serves, through `startServer`, an app made by `createApp` with a body limit of `deadlineMs`, or
+ * with none given for `'default'`: a route that reads its JSON body and answers what it received;
+ * one that reads its body and records it, or records that its read failed; one that reads its body, then
  * works twice the limit; one that works twice the limit and reads no body, for GET and POST; and
  * a stream route that counts the bytes of its body. A practitioner's session is made for the
  * stream route. `entered` holds when, by `performance.now()`, each route's handler started.
  */
-async function serveWithLimit(deadlineMs = limitMs) {
+async function serveWithLimit(deadlineMs: number | 'default' = limitMs) {
   const clock = testClock(new Date('2026-12-11T09:00:00.000Z'));
   const { cookie } = await signInAs(await makeOrganisation(), 'practitioner', { clock });
   const capture = captureLog();
   const received: Received[] = [];
+  const failedReads: string[] = [];
   const entered: Record<string, number> = {};
   const routes = defineRoutes()
     .public('POST', '/notes', async (c) => {
       const body = await c.req.text();
       received.push({ route: 'notes', body });
+      return c.json({ received: body.length });
+    })
+    .public('POST', '/record', async (c) => {
+      const body = await c.req.text().catch((error: unknown) => {
+        failedReads.push('record');
+        throw error;
+      });
+      received.push({ route: 'record', body });
       return c.json({ received: body.length });
     })
     .public('POST', '/slow-after-body', async (c) => {
@@ -182,7 +208,7 @@ async function serveWithLimit(deadlineMs = limitMs) {
       log: capture.log,
     }),
     routeSets: [routes],
-    bodyDeadlineMs: deadlineMs,
+    ...(deadlineMs === 'default' ? {} : { bodyDeadlineMs: deadlineMs }),
   });
   const before = signals.map((signal) => process.listeners(signal));
   const server = startServer(app, { host: '127.0.0.1', port: 0 }, capture.log, async () => {});
@@ -202,7 +228,7 @@ async function serveWithLimit(deadlineMs = limitMs) {
   await new Promise<void>((resolve) => server.once('listening', () => resolve()));
   const address = server.address();
   const port = typeof address === 'object' && address !== null ? address.port : 0;
-  return { app, server, port, cookie, received, entered, entries: capture.entries };
+  return { app, server, port, cookie, received, failedReads, entered, entries: capture.entries };
 }
 
 const json = 'Content-Type: application/json';
@@ -254,6 +280,45 @@ describe('the time limit on a body, on a server started in this process', {
       // One line for the request, with the answer's status, and nothing logged as an error.
       await sleep(200);
       expect(entries).toEqual([expect.objectContaining({ route: '/api/notes', status: 400 })]);
+    },
+  );
+
+  it('ends the body read of a request answered too slow, so that its handler records nothing', async () => {
+    const { port, received, failedReads } = await serveWithLimit();
+
+    const { answer, closedByServer } = await exchange(port, [
+      head(port, 'POST /api/record HTTP/1.1', [json, 'Content-Length: 20']),
+      '{"text":"',
+    ]);
+
+    expect(answer?.status).toBe(400);
+    expect(closedByServer).toBe(true);
+    // The handler's read of the body fails, rather than waiting for bytes that cannot come.
+    await vi.waitFor(() => expect(failedReads).toEqual(['record']), { timeout: 5000 });
+    expect(received).toEqual([]);
+  });
+
+  it.each<[string, string, readonly string[], number]>([
+    // The adapter does not end the body of a GET: the time limit does, at the limit.
+    ['a GET', 'GET /api/nowhere HTTP/1.1', [], limitMs - timerSlackMs],
+    // The adapter drops the rest of a POST's body for half a second, then closes the connection.
+    ['a POST', 'POST /api/nowhere HTTP/1.1', [json], 0],
+  ])(
+    'closes the connection by the limit when %s answered before its body arrives goes on sending it',
+    async (_case, requestLine, more, notBeforeMs) => {
+      const { port } = await serveWithLimit();
+
+      const { answer, answeredAfterMs, closedByServer, closedAfterMs } = await exchange(port, [
+        head(port, requestLine, [...more, 'Content-Length: 100']),
+        'x',
+        ...trickle(20, 100),
+      ]);
+
+      expect(answer?.status).toBe(404);
+      expect(answeredAfterMs).toBeLessThan(limitMs / 2);
+      expect(closedByServer).toBe(true);
+      expect(closedAfterMs).toBeGreaterThanOrEqual(notBeforeMs);
+      expect(closedAfterMs).toBeLessThan(limitMs + 400);
     },
   );
 
@@ -345,9 +410,21 @@ describe('the time limit on a body, on a server started in this process', {
       2000,
     ],
     [
+      // The client waits a moment for an answer that does not come, then closes the connection.
       'once the client has gone away in the middle of its body',
       (port) => [head(port, 'POST /api/notes HTTP/1.1', [json, 'Content-Length: 14']), '{"text":'],
       100,
+    ],
+    [
+      // The answer goes out first; the timer runs on until the body's end.
+      'answered before its body arrives, once the body has arrived',
+      (port) => [
+        head(port, 'GET /api/nowhere HTTP/1.1', ['Content-Length: 14']),
+        '{"text":',
+        50,
+        '"abc"}',
+      ],
+      300,
     ],
   ])('stops the timer of a request %s', async (_case, steps, waitMs) => {
     // A limit no test waits for, and no other timer of the server has: its timer is told apart.
@@ -357,12 +434,30 @@ describe('the time limit on a body, on a server started in this process', {
     const cleared = vi.spyOn(globalThis, 'clearTimeout');
 
     await exchange(port, steps(port), waitMs);
-    await sleep(100);
 
-    const index = made.mock.calls.findIndex(([, delay]) => delay === longLimitMs);
-    const timer = made.mock.results[index]?.value;
-    expect(timer).toBeDefined();
-    expect(cleared.mock.calls.map(([handle]) => handle)).toContain(timer);
+    await vi.waitFor(
+      () => {
+        const index = made.mock.calls.findIndex(([, delay]) => delay === longLimitMs);
+        const timer = made.mock.results[index]?.value;
+        expect(timer).toBeDefined();
+        expect(cleared.mock.calls.map(([handle]) => handle)).toContain(timer);
+      },
+      { timeout: 5000 },
+    );
+  });
+
+  it('gives a body 30 seconds when createApp is given no time', async () => {
+    expect(defaultBodyDeadlineMs).toBe(30_000);
+    const { port } = await serveWithLimit('default');
+    const made = vi.spyOn(globalThis, 'setTimeout');
+
+    const { answer } = await exchange(port, [
+      head(port, 'POST /api/notes HTTP/1.1', [json, 'Content-Length: 14', 'Connection: close']),
+      '{"text":"abc"}',
+    ]);
+
+    expect(answer?.status).toBe(200);
+    expect(made.mock.calls.map(([, delay]) => delay)).toContain(30_000);
   });
 
   it('does nothing under an in-process test request, which has no Node.js request to time', async () => {
