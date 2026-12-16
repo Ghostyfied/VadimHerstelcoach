@@ -184,6 +184,7 @@ export const routeSetMethods = [
   'anySession',
   'ownerRead',
   'ownerChange',
+  'fullStream',
 ];
 // An audit-log entry is appended by the owner's team change alone: the file that appends one is
 // imported or passed on by the team service and no other file.

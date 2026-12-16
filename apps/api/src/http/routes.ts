@@ -9,6 +9,7 @@ import type { Database } from '../db/database.ts';
 import type { Identity } from '../db/identity.ts';
 import type { Log } from '../log.ts';
 import type { Mailer } from '../mail/mailer.ts';
+import { acceptsContentType } from './cross-site-check.ts';
 import type { PendingSession, ResolvedSession } from './session.ts';
 
 export type AppEnv = { Variables: { requestId: string; session: ResolvedSession } };
@@ -62,6 +63,16 @@ export type PendingDependencies = Omit<RouteDependencies, 'identity'>;
 /** What a handler of a full or any-session route is given: no identity lookups, no attempt store. */
 export type SignedInDependencies = Omit<RouteDependencies, 'identity' | 'attempts'>;
 
+/**
+ * What a stream route takes in place of a JSON body of at most 100 kilobytes: a body of a content
+ * type whose media type starts with `prefix` or is one of `exact`, of at most `maxBytes`, which
+ * the handler counts as it reads.
+ */
+export type StreamBody = {
+  readonly contentTypes: { readonly prefix: string; readonly exact: readonly string[] };
+  readonly maxBytes: number;
+};
+
 type Answer = Response | Promise<Response>;
 
 export type RouteHandler = (c: Context<AppEnv>, deps: RouteDependencies) => Answer;
@@ -100,15 +111,20 @@ export type RouteDefinition =
   | Route<'public', RouteHandler>
   | Route<'full', FullHandler>
   | (Route<'full', FullHandler> & { readonly owner: OwnerMark })
+  | (Route<'full', FullHandler> & { readonly streamBody: StreamBody })
   | Route<'secondStep' | 'setup', PendingHandler>
   | Route<'anySession', AnySessionHandler>;
 
-/** A route as `createApp` registered it, with its full path under `/api`; an owner route marked. */
+/**
+ * A route as `createApp` registered it, with its full path under `/api`; an owner route marked, a
+ * stream route with its stream body.
+ */
 export type RegisteredRoute = {
   readonly method: HttpMethod;
   readonly path: string;
   readonly kind: RouteKind;
   readonly owner?: OwnerMark;
+  readonly streamBody?: StreamBody;
 };
 
 type Path = `/${string}`;
@@ -122,7 +138,16 @@ export type RouteSet = {
   anySession(method: HttpMethod, path: Path, handler: AnySessionHandler): RouteSet;
   ownerRead(method: 'GET', path: Path, handler: OwnerReadHandler): RouteSet;
   ownerChange(method: ChangeMethod, path: Path, handler: OwnerChangeHandler): RouteSet;
+  fullStream(
+    method: ChangeMethod,
+    path: Path,
+    handler: FullHandler,
+    streamBody: StreamBody,
+  ): RouteSet;
 };
+
+// The content types a form on another site can send without the browser asking first.
+const formContentTypes = ['application/x-www-form-urlencoded', 'multipart/form-data', 'text/plain'];
 
 /**
  * A set of routes, each recorded with the kind of session it accepts. `createApp` mounts the set
@@ -136,6 +161,11 @@ export type RouteSet = {
  * the owner's scope beside the actor: `ownerRead` registers a GET behind `authorise.owner`, and
  * `ownerChange` any other method behind `authorise.ownerChange`, which also asks for a fresh code.
  * Either refuses, when it is registered, a method it does not take.
+ *
+ * A stream route (`fullStream`) is a route of a full session whose body is not held to the
+ * 100-kilobyte limit nor to the JSON content type, but to the content types of its stream body;
+ * its handler receives the body unread. It is refused, when it is registered, for GET, which the
+ * cross-site request check does not hold, and for content types a form can send.
  */
 export function defineRoutes(): RouteSet {
   const routes: RouteDefinition[] = [];
@@ -186,6 +216,16 @@ export function defineRoutes(): RouteSet {
         handler: (c, deps, actor) =>
           handler(c, deps, actor, authorise.ownerChange(actor, deps.clock)),
       });
+      return set;
+    },
+    fullStream(method, path, handler, streamBody) {
+      if (!changeMethods.includes(method)) {
+        throw new Error('A stream route is registered for POST, PUT, PATCH or DELETE only.');
+      }
+      if (formContentTypes.some((type) => acceptsContentType(streamBody.contentTypes, type))) {
+        throw new Error('A stream route accepts no content type a form can send.');
+      }
+      routes.push({ method, path, kind: 'full', streamBody, handler });
       return set;
     },
   };

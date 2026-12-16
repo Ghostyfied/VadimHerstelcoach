@@ -1,6 +1,7 @@
 import type { ErrorEnvelope } from '@herstelcoach/shared';
 import { type Context, Hono, type MiddlewareHandler } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
+import { matchedRoutes } from 'hono/route';
 import { AppError, InvalidInputError, statusOf } from '../errors.ts';
 import { errorClass, errorCode } from '../log.ts';
 import { crossSiteCheck } from './cross-site-check.ts';
@@ -14,6 +15,7 @@ import type {
   RouteDependencies,
   RouteSet,
   SignedInDependencies,
+  StreamBody,
 } from './routes.ts';
 import { anySession, fullSession, pendingSession, sessionResolution } from './session.ts';
 
@@ -102,7 +104,13 @@ function gated(
  * The Hono app with the request id, `no-store` on every answer, the request log, the body limit,
  * the cross-site request check, session resolution, every route set mounted under `/api` behind
  * its gate, and the one place errors and unmatched requests are answered; and the list of
- * registered routes, an owner route marked with what it is for.
+ * registered routes, an owner route marked with what it is for, a stream route with its stream
+ * body.
+ *
+ * A request Hono answers with a stream route is not held to the body limit, and is held by the
+ * cross-site request check to the route's content types in place of JSON; its body is left unread
+ * for the handler. Every other request, the same path with another method included, is held to
+ * both.
  */
 export function createApp(deps: AppDependencies): {
   app: Hono<AppEnv>;
@@ -116,7 +124,18 @@ export function createApp(deps: AppDependencies): {
     path: `${apiPrefix}${route.path}`,
     kind: route.kind,
     ...('owner' in route ? { owner: route.owner } : {}),
+    ...('streamBody' in route ? { streamBody: route.streamBody } : {}),
   }));
+
+  // The handler of each registered route, and the stream body of each stream route's handler.
+  const routeHandlers = new Set<unknown>();
+  const streamBodies = new Map<unknown, StreamBody>();
+  // The stream body of the route that answers the request, if that is a stream route: the first
+  // registered route among those Hono matched, which is the one Hono runs.
+  const streamBodyOf = (c: Context<AppEnv>): StreamBody | undefined => {
+    const answering = matchedRoutes(c).find(({ handler }) => routeHandlers.has(handler));
+    return answering === undefined ? undefined : streamBodies.get(answering.handler);
+  };
 
   const app = new Hono<AppEnv>();
   app.use(requestId());
@@ -124,19 +143,23 @@ export function createApp(deps: AppDependencies): {
   app.use(requestLog(log, routes));
   app.use(errorsOnly());
   // A declared length is compared with the limit; a body sent without one is counted as it arrives.
-  app.use(
-    bodyLimit({
-      maxSize: maxBodyBytes,
-      onError: () => {
-        throw new InvalidInputError(tooLargeMessage);
-      },
-    }),
-  );
-  app.use(crossSiteCheck(config.publicBaseUrl));
+  const limitBody = bodyLimit({
+    maxSize: maxBodyBytes,
+    onError: () => {
+      throw new InvalidInputError(tooLargeMessage);
+    },
+  });
+  app.use((c, next) => (streamBodyOf(c) === undefined ? limitBody(c, next) : next()));
+  app.use(crossSiteCheck(config.publicBaseUrl, streamBodyOf));
   app.use(sessionResolution(routeDeps.identity, routeDeps.clock));
 
   for (const route of definitions) {
-    app.on(route.method, `${apiPrefix}${route.path}`, gated(route, routeDeps));
+    const handler = gated(route, routeDeps);
+    routeHandlers.add(handler);
+    if ('streamBody' in route) {
+      streamBodies.set(handler, route.streamBody);
+    }
+    app.on(route.method, `${apiPrefix}${route.path}`, handler);
   }
 
   app.onError((error, c) => {

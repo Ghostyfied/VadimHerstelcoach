@@ -1,10 +1,12 @@
 import { errorEnvelopeSchema } from '@herstelcoach/shared';
 import { DrizzleQueryError } from 'drizzle-orm';
+import type { Context } from 'hono';
 import { DatabaseError } from 'pg';
 import { describe, expect, it } from 'vitest';
 import { testDependencies } from '../../test-support/dependencies.ts';
 import { routesHonoReports } from '../../test-support/hono-routes.ts';
 import { captureLog } from '../../test-support/log-capture.ts';
+import { buildApp } from '../app.ts';
 import type { Config } from '../config.ts';
 import type { Database } from '../db/database.ts';
 import {
@@ -392,6 +394,54 @@ describe('createApp — body limit', () => {
     expect(received).toEqual([limit]);
   });
 
+  describe("on every route of the server's own that takes a body", () => {
+    const { app, routes } = buildApp(testDependencies({ config, db, log: captureLog().log }));
+    // Every route but a GET, which takes no body, and the stream routes, which the tests below hold
+    // to their own rules. Each parameter of the path filled with an id of the right shape.
+    const bodyRoutes = routes
+      .filter((route) => route.method !== 'GET' && !('streamBody' in route))
+      .map((route) => ({
+        ...route,
+        address: route.path.replace(/:[A-Za-z]+/g, '0b5f0d2e-4c8a-4e1b-9f3d-6a7c8b9d0e1f'),
+      }));
+
+    it('covers the routes it should', () => {
+      expect(bodyRoutes.length).toBeGreaterThan(10);
+      expect(bodyRoutes.every((route) => !route.address.includes(':'))).toBe(true);
+    });
+
+    it.each(bodyRoutes)(
+      'refuses a JSON body over 100 kilobytes from its own app on $method $path with invalid_input',
+      async ({ method, address }) => {
+        const response = await app.request(address, {
+          method,
+          headers: fromOwnApp,
+          body: JSON.stringify({ text: 'x'.repeat(limit) }),
+        });
+
+        expect(response.status).toBe(400);
+        expect((await envelopeOf(response)).error.code).toBe('invalid_input');
+      },
+    );
+
+    it.each(bodyRoutes)(
+      'refuses a small body that is not JSON from its own app on $method $path with not_allowed',
+      async ({ method, address }) => {
+        // The types a stream route accepts, which no other route may.
+        for (const type of ['video/mp4', 'application/octet-stream']) {
+          const response = await app.request(address, {
+            method,
+            headers: { 'Content-Type': type, Origin: config.publicBaseUrl },
+            body: 'x'.repeat(1024),
+          });
+
+          expect(response.status, type).toBe(403);
+          expect((await envelopeOf(response)).error.code, type).toBe('not_allowed');
+        }
+      },
+    );
+  });
+
   it('checks the size of a body before where it comes from', async () => {
     const { app, received } = buildReceiver();
 
@@ -402,6 +452,144 @@ describe('createApp — body limit', () => {
 
     expect((await envelopeOf(response)).error.code).toBe('invalid_input');
     expect(received).toEqual([]);
+  });
+});
+
+describe('createApp — a stream route', () => {
+  const limit = 100 * 1024;
+  const video = {
+    contentTypes: { prefix: 'video/', exact: ['application/octet-stream'] },
+    maxBytes: 500 * 1024 * 1024,
+  };
+  const handler = (c: Context) => c.json({});
+
+  // One stream route, beside routes that share its path or its method. A request has no session:
+  // one that got past the body limit and the cross-site check is answered not_signed_in by the
+  // gate of the full route it reached.
+  function buildWithStream() {
+    const routes = defineRoutes()
+      .fullStream('PUT', '/exercises/:exerciseId/video', handler, video)
+      .full('POST', '/exercises/:exerciseId/video', handler)
+      .full('PUT', '/exercises/:exerciseId', handler)
+      .public('PUT', '/other/:otherId/video', handler);
+    return build([routes]);
+  }
+
+  const streamPath = '/api/exercises/0b5f0d2e-4c8a-4e1b-9f3d-6a7c8b9d0e1f/video';
+  const fromOwnAppAs = (type: string) => ({ 'Content-Type': type, Origin: config.publicBaseUrl });
+
+  function over(method: string, type: string): RequestInit {
+    return { method, headers: fromOwnAppAs(type), body: 'x'.repeat(2 * limit) };
+  }
+
+  // A body sent in pieces, with no length declared beforehand.
+  function overInPieces(method: string, type: string): RequestInit {
+    let left = 2 * limit;
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (left === 0) {
+          controller.close();
+          return;
+        }
+        left -= 1024;
+        controller.enqueue(new Uint8Array(1024));
+      },
+    });
+    return { method, headers: fromOwnAppAs(type), body, duplex: 'half' } as RequestInit;
+  }
+
+  async function codeOf(response: Response) {
+    return (await envelopeOf(response)).error.code;
+  }
+
+  it('is recorded in the registry with its stream body, and no other route is', () => {
+    const { routes } = buildWithStream();
+
+    expect(routes).toStrictEqual([
+      { method: 'PUT', path: '/api/exercises/:exerciseId/video', kind: 'full', streamBody: video },
+      { method: 'POST', path: '/api/exercises/:exerciseId/video', kind: 'full' },
+      { method: 'PUT', path: '/api/exercises/:exerciseId', kind: 'full' },
+      { method: 'PUT', path: '/api/other/:otherId/video', kind: 'public' },
+    ]);
+  });
+
+  it('is registered with Hono like any route', () => {
+    const built = buildWithStream();
+
+    expect(routesHonoReports(built.app)).toEqual(
+      built.routes.map(({ method, path }) => ({ method, path })),
+    );
+  });
+
+  it.each([
+    ['declared', over],
+    ['not declared', overInPieces],
+  ])('is not held to the 100-kilobyte limit, the length %s', async (_how, init) => {
+    const { app } = buildWithStream();
+
+    const response = await app.request(streamPath, init('PUT', 'video/mp4'));
+
+    expect(response.status).toBe(401);
+    expect(await codeOf(response)).toBe('not_signed_in');
+  });
+
+  it.each([
+    ['the same path with another method', 'POST', streamPath],
+    ['the same method on another route of the set', 'PUT', '/api/exercises/42'],
+    ['the same method on a route whose path ends the same', 'PUT', '/api/other/42/video'],
+    ['its path with a slash after it', 'PUT', `${streamPath}/`],
+    ['its path in capitals', 'PUT', streamPath.toUpperCase()],
+    ['its path with more after it', 'PUT', `${streamPath}/more`],
+    ['its path with letters added', 'PUT', `${streamPath}s`],
+    ['its path without its parameter', 'PUT', '/api/exercises//video'],
+    ['its path outside /api', 'PUT', '/exercises/42/video'],
+  ])(
+    'leaves %s held to the 100-kilobyte limit and to the JSON rule',
+    async (_what, method, path) => {
+      const { app } = buildWithStream();
+
+      for (const init of [over(method, 'application/json'), overInPieces(method, 'video/mp4')]) {
+        const tooLarge = await app.request(path, init);
+        expect(tooLarge.status).toBe(400);
+        expect(await codeOf(tooLarge)).toBe('invalid_input');
+      }
+      for (const type of ['video/mp4', 'application/octet-stream']) {
+        const notJson = await app.request(path, { method, headers: fromOwnAppAs(type), body: 'x' });
+        expect(notJson.status, type).toBe(403);
+        expect(await codeOf(notJson), type).toBe('not_allowed');
+      }
+    },
+  );
+
+  // The route is the one Hono routes the request to: Hono reads an escaped letter in a path as
+  // the letter itself, and runs the stream route's handler for it.
+  it('follows the route Hono answers with, for an address Hono routes to the stream route', async () => {
+    const { app } = buildWithStream();
+
+    const response = await app.request(
+      '/api/exercises/0b5f0d2e-4c8a-4e1b-9f3d-6a7c8b9d0e1f/vide%6F',
+      over('PUT', 'video/mp4'),
+    );
+
+    expect(response.status).toBe(401);
+    expect(await codeOf(response)).toBe('not_signed_in');
+  });
+
+  it('holds a request to the rules when a route registered before the stream route answers it', async () => {
+    const { app } = build([
+      defineRoutes().full('PUT', '/exercises/:exerciseId/:part', handler),
+      defineRoutes().fullStream('PUT', '/exercises/:exerciseId/video', handler, video),
+    ]);
+
+    const tooLarge = await app.request(streamPath, over('PUT', 'application/json'));
+    const notJson = await app.request(streamPath, {
+      method: 'PUT',
+      headers: fromOwnAppAs('video/mp4'),
+      body: 'x',
+    });
+
+    expect(await codeOf(tooLarge)).toBe('invalid_input');
+    expect(await codeOf(notJson)).toBe('not_allowed');
   });
 });
 

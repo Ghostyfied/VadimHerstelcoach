@@ -6,12 +6,19 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setImmediate as settled, setTimeout as sleep } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
-import { healthResponseSchema } from '@herstelcoach/shared';
+import { errorEnvelopeSchema, healthResponseSchema } from '@herstelcoach/shared';
 import { Hono } from 'hono';
 import type { Pool } from 'pg';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
-import { ownerRows, workerAppUrl } from '../test-support/databases.ts';
-import { makeAccount, twoOrganisations } from '../test-support/factories.ts';
+import { testClock } from '../test-support/clock.ts';
+import {
+  ownerRows,
+  workerAppPool,
+  workerAppUrl,
+  workerDatabase,
+} from '../test-support/databases.ts';
+import { testDependencies, testSettings } from '../test-support/dependencies.ts';
+import { makeAccount, makeOrganisation, twoOrganisations } from '../test-support/factories.ts';
 import {
   E2E_APP_ENV,
   LOCAL_ADDRESS_HASH_KEY,
@@ -20,6 +27,7 @@ import {
 } from '../test-support/local-settings.ts';
 import { captureLog } from '../test-support/log-capture.ts';
 import { readOutbox } from '../test-support/outbox.ts';
+import { signInAs } from '../test-support/sign-in.ts';
 import {
   neverAnsweringListener,
   type TestServer,
@@ -27,7 +35,9 @@ import {
 } from '../test-support/test-servers.ts';
 import { systemClock } from './clock.ts';
 import type { Config, MailConfig } from './config.ts';
-import type { AppEnv } from './http/routes.ts';
+import { createIdentity } from './db/identity.ts';
+import { createApp } from './http/create-app.ts';
+import { type AppEnv, defineRoutes } from './http/routes.ts';
 import type { EmailRequest } from './mail/mailer.ts';
 import { createDependencies, drainThenClose, startServer } from './server.ts';
 
@@ -981,5 +991,153 @@ describe('the body limit on a started server, for a request whose declared lengt
     for (const bytes of await bodiesReceived(server)) {
       expect(bytes).toBeLessThanOrEqual(limit);
     }
+  });
+});
+
+describe('a stream route on a server started in this process', { timeout: 30_000 }, () => {
+  const signals = ['SIGTERM', 'SIGINT'] as const;
+  const size = 200 * 1024;
+  const video = {
+    contentTypes: { prefix: 'video/', exact: ['application/octet-stream'] },
+    maxBytes: 500 * 1024 * 1024,
+  };
+
+  type Received = { route: string; unread: boolean; bytes: number };
+
+  const stops: (() => Promise<void>)[] = [];
+
+  afterEach(async () => {
+    for (const stop of stops.splice(0)) {
+      await stop();
+    }
+  });
+
+  /**
+   * Serves, through `startServer`, an app with a stream route and another full route on the
+   * worker's database, each counting the bytes of the body it receives, and a practitioner's
+   * session for both. `entered` resolves when the stream route's handler starts.
+   */
+  async function serveStreamRoute() {
+    const clock = testClock(new Date('2026-12-11T09:00:00.000Z'));
+    const { cookie } = await signInAs(await makeOrganisation(), 'practitioner', { clock });
+    const received: Received[] = [];
+    let enter = () => {};
+    const entered = new Promise<void>((resolve) => {
+      enter = resolve;
+    });
+    const count = async (route: string, request: Request) => {
+      const unread = !request.bodyUsed;
+      let bytes = 0;
+      const reader = request.body?.getReader();
+      for (let part = await reader?.read(); part && !part.done; part = await reader?.read()) {
+        bytes += part.value.byteLength;
+      }
+      received.push({ route, unread, bytes });
+      return bytes;
+    };
+    const routes = defineRoutes()
+      .fullStream(
+        'PUT',
+        '/uploads/:uploadId',
+        async (c) => {
+          enter();
+          return c.json({ bytes: await count('stream', c.req.raw) });
+        },
+        video,
+      )
+      .full('PUT', '/notes/:noteId', async (c) =>
+        c.json({ bytes: await count('other', c.req.raw) }),
+      );
+    const { app } = createApp({
+      ...testDependencies({
+        config: testSettings,
+        db: workerDatabase(),
+        identity: createIdentity(workerAppPool()),
+        clock,
+        log: captureLog().log,
+      }),
+      routeSets: [routes],
+    });
+    const before = signals.map((signal) => process.listeners(signal));
+    const server = startServer(
+      app,
+      { host: '127.0.0.1', port: 0 },
+      captureLog().log,
+      async () => {},
+    );
+    // startServer listens for the stop signals; this test stops the server itself.
+    const added = signals.map((signal, index) =>
+      process.listeners(signal).filter((listener) => !before[index]?.includes(listener)),
+    );
+    stops.push(async () => {
+      signals.forEach((signal, index) => {
+        for (const listener of added[index] ?? []) {
+          process.removeListener(signal, listener);
+        }
+      });
+      server.closeAllConnections();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    });
+    await new Promise<void>((resolve) => server.once('listening', () => resolve()));
+    const address = server.address();
+    const port = typeof address === 'object' && address !== null ? address.port : 0;
+    return { port, base: `http://127.0.0.1:${port}`, cookie, received, entered };
+  }
+
+  it('lets 200 kilobytes reach the stream route, whose handler receives them unread and counts them, and refuses them on another route', async () => {
+    const { base, cookie, received } = await serveStreamRoute();
+    const send = (path: string, type: string) =>
+      fetch(`${base}${path}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': type, Origin: testSettings.publicBaseUrl, Cookie: cookie },
+        body: new Uint8Array(size),
+      });
+
+    const toStream = await send('/api/uploads/42', 'video/mp4');
+    const toOther = await send('/api/notes/42', 'application/json');
+
+    expect(toStream.status).toBe(200);
+    expect(await toStream.json()).toEqual({ bytes: size });
+    expect(toOther.status).toBe(400);
+    expect(errorEnvelopeSchema.parse(await toOther.json()).error.code).toBe('invalid_input');
+    expect(received).toEqual([{ route: 'stream', unread: true, bytes: size }]);
+  });
+
+  it("starts the stream route's handler before the body has all arrived", async () => {
+    const { port, cookie, received, entered } = await serveStreamRoute();
+    const socket = connect(port, '127.0.0.1');
+    let raw = '';
+    socket.setEncoding('utf8');
+    socket.on('data', (chunk: string) => {
+      raw += chunk;
+    });
+    const closed = new Promise<void>((resolve) => socket.once('close', () => resolve()));
+    const write = (piece: string | Uint8Array) =>
+      new Promise<void>((written) => socket.write(piece, () => written()));
+    await new Promise<void>((resolve) => socket.once('connect', () => resolve()));
+
+    await write(
+      [
+        'PUT /api/uploads/42 HTTP/1.1',
+        `Host: 127.0.0.1:${port}`,
+        'Content-Type: application/octet-stream',
+        `Origin: ${testSettings.publicBaseUrl}`,
+        `Cookie: ${cookie}`,
+        `Content-Length: ${size}`,
+        'Connection: close',
+        '',
+        '',
+      ].join('\r\n'),
+    );
+    await write(new Uint8Array(64 * 1024));
+    // The rest is sent only once the handler has started: a body held back until it had all
+    // arrived would never reach it.
+    const started = await Promise.race([entered.then(() => true), sleep(5000, false)]);
+    expect(started, 'the handler started before the whole body had arrived').toBe(true);
+    await write(new Uint8Array(size - 64 * 1024));
+    await closed;
+
+    expect(responsesIn(raw)).toEqual([{ status: 200, body: JSON.stringify({ bytes: size }) }]);
+    expect(received).toEqual([{ route: 'stream', unread: true, bytes: size }]);
   });
 });

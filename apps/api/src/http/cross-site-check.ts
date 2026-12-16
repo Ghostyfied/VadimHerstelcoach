@@ -1,17 +1,43 @@
-import type { MiddlewareHandler } from 'hono';
+import type { Context, MiddlewareHandler } from 'hono';
 import { NotAllowedError } from '../errors.ts';
-import type { AppEnv } from './routes.ts';
+import type { AppEnv, StreamBody } from './routes.ts';
 
 // Messages for developers; never built from a request value.
 const notJsonMessage = 'A request that is not a GET or HEAD must have the JSON content type.';
+const notStreamTypeMessage = 'A request to this route must have a content type the route declares.';
 const notOwnOriginMessage =
   "A request that is not a GET or HEAD must come from the app's own address.";
 
 const unchecked = new Set(['GET', 'HEAD']);
 
+// A media type, `type/subtype`, each part one or more of the characters a token may hold
+// (RFC 9110, section 5.6.2), in lower case.
+const mediaTypePattern = /^[a-z0-9!#$%&'*+.^_`|~-]+\/[a-z0-9!#$%&'*+.^_`|~-]+$/;
+
+/** The media type of a content type: before any parameter, trimmed, in lower case. */
+function mediaTypeOf(contentType: string | undefined): string | undefined {
+  return contentType?.split(';', 1)[0]?.trim().toLowerCase();
+}
+
 function isJson(contentType: string | undefined): boolean {
-  const type = contentType?.split(';', 1)[0]?.trim().toLowerCase();
-  return type === 'application/json';
+  return mediaTypeOf(contentType) === 'application/json';
+}
+
+/**
+ * Whether `contentType` is one a stream body declares: its media type, read as the JSON rule
+ * reads one — parameters and case set aside — is a whole `type/subtype` that starts with the
+ * prefix or is one of the exact values. Anything else, a missing content type included, is not.
+ */
+export function acceptsContentType(
+  { prefix, exact }: StreamBody['contentTypes'],
+  contentType: string | undefined,
+): boolean {
+  const type = mediaTypeOf(contentType);
+  return (
+    type !== undefined &&
+    mediaTypePattern.test(type) &&
+    (exact.includes(type) || type.startsWith(prefix))
+  );
 }
 
 function comesFrom(
@@ -26,13 +52,23 @@ function comesFrom(
 /**
  * Refuses every request that is not a GET or HEAD unless it has the JSON content type and comes
  * from `publicBaseUrl`: its `Origin` is that address, or it has no `Origin` and the browser marks
- * it `Sec-Fetch-Site: same-origin`. The request's own `Host` plays no part.
+ * it `Sec-Fetch-Site: same-origin`. The request's own `Host` plays no part. A request answered by
+ * a stream route, which `streamBodyOf` names, is held to its stream body's content types in place
+ * of JSON, and to the same origin.
  */
-export function crossSiteCheck(publicBaseUrl: string): MiddlewareHandler<AppEnv> {
+export function crossSiteCheck(
+  publicBaseUrl: string,
+  streamBodyOf: (c: Context<AppEnv>) => StreamBody | undefined,
+): MiddlewareHandler<AppEnv> {
   return async (c, next) => {
     if (!unchecked.has(c.req.method)) {
-      if (!isJson(c.req.header('Content-Type'))) {
+      const contentType = c.req.header('Content-Type');
+      const stream = streamBodyOf(c);
+      if (stream === undefined && !isJson(contentType)) {
         throw new NotAllowedError(notJsonMessage);
+      }
+      if (stream !== undefined && !acceptsContentType(stream.contentTypes, contentType)) {
+        throw new NotAllowedError(notStreamTypeMessage);
       }
       if (!comesFrom(publicBaseUrl, c.req.header('Origin'), c.req.header('Sec-Fetch-Site'))) {
         throw new NotAllowedError(notOwnOriginMessage);

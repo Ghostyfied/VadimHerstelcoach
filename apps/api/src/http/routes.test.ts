@@ -109,6 +109,74 @@ describe('defineRoutes', () => {
     },
   );
 
+  const video = {
+    contentTypes: { prefix: 'video/', exact: ['application/octet-stream'] },
+    maxBytes: 500 * 1024 * 1024,
+  };
+
+  it('records a stream route as a full route with its stream body, and no owner mark', () => {
+    const handler = (): Response => new Response('');
+
+    const set = defineRoutes().fullStream('PUT', '/exercises/:exerciseId/video', handler, video);
+
+    expect(set.routes).toStrictEqual([
+      {
+        method: 'PUT',
+        path: '/exercises/:exerciseId/video',
+        kind: 'full',
+        streamBody: video,
+        handler,
+      },
+    ]);
+  });
+
+  it('gives no route of the other methods a stream body', () => {
+    const handler = (): Response => new Response('');
+
+    const set = defineRoutes()
+      .public('POST', '/things', handler)
+      .full('PUT', '/things/:id', handler)
+      .secondStep('POST', '/auth/second-step', handler)
+      .setup('POST', '/auth/setup/start', handler)
+      .anySession('POST', '/auth/sign-out', handler)
+      .ownerRead('GET', '/practitioners', handler)
+      .ownerChange('POST', '/practitioners', handler);
+
+    for (const route of set.routes) {
+      expect(route, `${route.method} ${route.path}`).not.toHaveProperty('streamBody');
+    }
+  });
+
+  // A GET or HEAD is held to no part of the cross-site request check, so a stream route of that
+  // method would take any body from any site.
+  it.each(['GET', 'get', 'HEAD', 'OPTIONS', 'post'])(
+    'refuses a stream route registered for %s, and records nothing',
+    (method) => {
+      const set = defineRoutes();
+
+      expect(() =>
+        set.fullStream(asChangeMethod(method), '/upload', (c) => c.json({}), video),
+      ).toThrow('A stream route is registered for POST, PUT, PATCH or DELETE only.');
+      expect(set.routes).toEqual([]);
+    },
+  );
+
+  // The three content types a form on another site can send without asking first.
+  it.each([
+    ['a prefix that takes text/plain', { prefix: 'text/', exact: [] }],
+    ['an empty prefix', { prefix: '', exact: [] }],
+    ['text/plain by name', { prefix: 'video/', exact: ['text/plain'] }],
+    ['a form', { prefix: 'video/', exact: ['application/x-www-form-urlencoded'] }],
+    ['a multipart form, by its prefix', { prefix: 'multipart/', exact: [] }],
+  ])('refuses a stream route that would accept %s, and records nothing', (_what, contentTypes) => {
+    const set = defineRoutes();
+
+    expect(() =>
+      set.fullStream('PUT', '/upload', (c) => c.json({}), { contentTypes, maxBytes: 1024 }),
+    ).toThrow('A stream route accepts no content type a form can send.');
+    expect(set.routes).toEqual([]);
+  });
+
   it('starts every set empty, so two sets never share a route', () => {
     const first = defineRoutes().public('GET', '/first', () => new Response('first'));
     const second = defineRoutes();

@@ -2071,6 +2071,8 @@ describe("findSourceViolations, on how the owner's route files register a route 
     ['a second-step route', "  .secondStep('POST', '/practitioners/step', handler)"],
     ['a setup route', "  .setup('POST', '/practitioners/setup', handler)"],
     ['a route of any session', "  .anySession('GET', '/practitioners/any', handler)"],
+    ['a stream route', "  .fullStream('PUT', '/practitioners/:id/photo', handler, body)"],
+    ['a stream route by a quoted key', "set['fullStream']('PUT', '/x', handler, body);"],
     ['through an optional chain', "set?.full('GET', '/x', handler);"],
     ['with a comment before the name', "set./**/full('GET', '/x', handler);"],
     ['by a quoted key', "set['full']('GET', '/x', handler);"],

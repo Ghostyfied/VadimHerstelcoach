@@ -1,4 +1,5 @@
 import { errorEnvelopeSchema } from '@herstelcoach/shared';
+import type { Context } from 'hono';
 import { describe, expect, it } from 'vitest';
 import { testDependencies } from '../../test-support/dependencies.ts';
 import { captureLog } from '../../test-support/log-capture.ts';
@@ -283,6 +284,181 @@ describe('cross-site request check — which methods it holds', () => {
       expect(ran).toEqual(['GET', 'GET', 'GET']);
     },
   );
+});
+
+describe('cross-site request check — on a stream route', () => {
+  const video = {
+    contentTypes: { prefix: 'video/', exact: ['application/octet-stream'] },
+    maxBytes: 500 * 1024 * 1024,
+  };
+
+  // One stream route and the routes beside it. A request has no session: one the check let
+  // through is answered not_signed_in by the gate of the full route it reached.
+  function buildWithStream() {
+    const capture = captureLog();
+    const handler = (c: Context) => c.json({});
+    const routes = defineRoutes()
+      .fullStream('PUT', '/uploads/:uploadId', handler, video)
+      .full('POST', '/uploads/:uploadId', handler);
+    const { app } = createApp({
+      ...testDependencies({ config, db, log: capture.log }),
+      routeSets: [routes],
+    });
+    return { app, capture };
+  }
+
+  async function answered(response: Response, status: number, code: string): Promise<void> {
+    expect(response.status).toBe(status);
+    expect(errorEnvelopeSchema.parse(await response.json()).error.code).toBe(code);
+  }
+
+  const put = (headers: Record<string, string> | [string, string][]) => ({
+    method: 'PUT',
+    headers,
+    body: 'x',
+  });
+
+  // A media type is compared as the JSON rule compares it: its case and any parameters are no
+  // part of it.
+  it.each([
+    'video/mp4',
+    'video/quicktime',
+    'video/x-matroska',
+    'VIDEO/MP4',
+    'video/mp4; codecs="avc1.42E01E"',
+    'application/octet-stream',
+    'Application/Octet-Stream',
+    'application/octet-stream;x=y',
+    ' video/mp4 ',
+  ])('lets a request from its own origin with content type "%s" through', async (type) => {
+    const { app } = buildWithStream();
+
+    const response = await app.request(
+      '/api/uploads/42',
+      put({ 'Content-Type': type, Origin: ownOrigin }),
+    );
+
+    await answered(response, 401, 'not_signed_in');
+  });
+
+  it.each([
+    ['empty', ''],
+    ['JSON', 'application/json'],
+    ['text/plain', 'text/plain'],
+    ['a form', 'application/x-www-form-urlencoded'],
+    ['a multipart form', 'multipart/form-data; boundary=x'],
+    ['the prefix without a slash', 'video'],
+    ['the prefix alone', 'video/'],
+    ['the prefix in a longer type', 'videos/mp4'],
+    ['the prefix after something else', 'x-video/mp4'],
+    ['the prefix in a parameter', 'text/plain; x=video/mp4'],
+    ['the exact type with more after it', 'application/octet-streamx'],
+    ['the exact type with a suffix', 'application/octet-stream+json'],
+    ['the exact type in a longer one', 'application/x-octet-stream'],
+    ['a type with a space in it', 'video/mp4 x'],
+    ['two types in one value', 'video/mp4, text/plain'],
+  ])('refuses a request from its own origin whose content type is %s', async (_what, type) => {
+    const { app } = buildWithStream();
+
+    const response = await app.request(
+      '/api/uploads/42',
+      put({ 'Content-Type': type, Origin: ownOrigin }),
+    );
+
+    await answered(response, 403, 'not_allowed');
+  });
+
+  it('refuses a request from its own origin with no content type', async () => {
+    const { app } = buildWithStream();
+
+    const response = await app.request('/api/uploads/42', put({ Origin: ownOrigin }));
+
+    await answered(response, 403, 'not_allowed');
+  });
+
+  it('refuses two content types sent as two headers, an accepted one first', async () => {
+    const { app } = buildWithStream();
+
+    const response = await app.request(
+      '/api/uploads/42',
+      put([
+        ['Content-Type', 'video/mp4'],
+        ['Content-Type', 'text/plain'],
+        ['Origin', ownOrigin],
+      ]),
+    );
+
+    await answered(response, 403, 'not_allowed');
+  });
+
+  it.each([
+    ['another site', { Origin: 'https://other.example' }],
+    ['null', { Origin: 'null' }],
+    ['its own address with a path', { Origin: `${ownOrigin}/` }],
+    ['missing', {}],
+    ['missing, the request same-site', { 'Sec-Fetch-Site': 'same-site' }],
+    [
+      'another site, the request said to be same-origin',
+      {
+        Origin: 'https://other.example',
+        'Sec-Fetch-Site': 'same-origin',
+      },
+    ],
+  ])('refuses a request whose origin is %s, exactly as on every route', async (_what, from) => {
+    const { app } = buildWithStream();
+
+    const response = await app.request(
+      '/api/uploads/42',
+      put({ 'Content-Type': 'video/mp4', ...from }),
+    );
+
+    await answered(response, 403, 'not_allowed');
+  });
+
+  it('lets a request with no Origin and Sec-Fetch-Site: same-origin through, as on every route', async () => {
+    const { app } = buildWithStream();
+
+    const response = await app.request(
+      '/api/uploads/42',
+      put({ 'Content-Type': 'video/mp4', 'Sec-Fetch-Site': 'same-origin' }),
+    );
+
+    await answered(response, 401, 'not_signed_in');
+  });
+
+  it('holds the same path with another method to the JSON rule', async () => {
+    const { app } = buildWithStream();
+
+    const asVideo = await app.request('/api/uploads/42', {
+      method: 'POST',
+      headers: { 'Content-Type': 'video/mp4', Origin: ownOrigin },
+      body: 'x',
+    });
+    const asJson = await app.request('/api/uploads/42', {
+      method: 'POST',
+      headers: { ...json, Origin: ownOrigin },
+      body: '{}',
+    });
+
+    await answered(asVideo, 403, 'not_allowed');
+    await answered(asJson, 401, 'not_signed_in');
+  });
+
+  it('writes nothing of a refused request to the log but the request log line', async () => {
+    const { app, capture } = buildWithStream();
+    const marker = 'marker-refused-stream-6b1c';
+
+    const response = await app.request(
+      '/api/uploads/42',
+      put({ 'Content-Type': `text/${marker}`, Origin: ownOrigin }),
+    );
+
+    expect(response.status).toBe(403);
+    expect(capture.entries).toEqual([
+      expect.objectContaining({ method: 'PUT', route: '/api/uploads/:uploadId', status: 403 }),
+    ]);
+    expect(JSON.stringify(capture.entries)).not.toContain(marker);
+  });
 });
 
 describe('cross-site request check — the address it compares with', () => {
