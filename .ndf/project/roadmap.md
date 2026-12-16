@@ -18,7 +18,7 @@ out wider on a PC.
 - **chat** — One chat per client shared with the treatment team, quick replies, the inactivity reminder message in the chat, online hours shown as information (planned; not yet opened)
 - **reports-and-record** — Session reports, internal notes, the per-client and organisation-wide record export, export and deletion-on-request entries added to the app's log that `foundation` created, and the owner's view of that log; archiving (planned; not yet opened)
 - **progress-and-goals** — Progress chart and table; goals, phases, sub-goals, proposals, templates (planned; not yet opened)
-- **execution-videos** — Upload, review, written feedback, deletion after 6 months (planned; not yet opened)
+- **execution-videos** — Upload, review, written feedback, deletion after 6 months; also uploading a video file for a library exercise, which `exercise-library` left to links (planned; not yet opened)
 - **agenda** — Availability, free slots, appointments, the client's read-only agenda (planned; not yet opened)
 - **intake** — Public questionnaire with questions the owner can edit, submissions list, conversion to a client with a trajectory, deletion rules (planned; not yet opened)
 - **payments** — The payment provider setting; a trajectory's price and collection mode; owed and paid; payment requests; automatic charges; the client's own price and open amount (planned; not yet opened)

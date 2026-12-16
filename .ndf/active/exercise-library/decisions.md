@@ -1,0 +1,10 @@
+<!-- Append new entries at top. Newest first. -->
+
+## [2026-12-16][a] — Clarify: video by link only, played inside the app after a tap; the exercise carries how it is recorded
+
+**Author:** /planning (ghosty session)
+**Decision.** Locked by the owner in Clarify. (1) A library exercise's video is a link to YouTube or Vimeo only; uploading a video file for a library exercise is added with the `execution-videos` feature, which builds file storage. Asked as a decision; the owner chose links only. (2) A linked video plays inside the app, in a player that loads only after the viewer taps it, with a line saying the video comes from YouTube or Vimeo. The page protection that today blocks every other site's content is loosened for those two video sites alone. Asked as a decision; the owner chose this over opening the video in a new tab. (3) An exercise carries how the client records it — repetitions, weight (kg) or seconds — as in the concept; the schema editor (`schema-and-training`) starts from it. A client's own video upload stays optional, as the version-one scope says.
+**Rationale.** (1) File storage, its backup and its size limits are designed once, for the harder case of clients' videos; the library starts empty and exercises without a video are the normal case (product definition, decision 25). (2) The owner preferred watching inside the app; loading the player only after a tap keeps YouTube and Vimeo from seeing a page that only lists exercises. (3) The owner's answer.
+**Alternatives considered.** For (1): links and uploads in this feature, as the product definition's assumption S12 allows. For (2): a button that opens the video on YouTube or Vimeo in a new tab, which keeps the page protection unchanged. For (3): choosing how a client records an exercise only on the schema line.
+**Impact.** `spec.md`; `.ndf/project/roadmap.md`'s `execution-videos` line gains library video uploads; the page protection (content security policy) set by `foundation` in the web app's preview server and the hosting phase's proxy; `.ndf/project/architecture.md` (Deliberately absent).
+**Open questions created.** none
