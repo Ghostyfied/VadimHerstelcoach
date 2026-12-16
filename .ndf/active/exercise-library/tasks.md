@@ -449,9 +449,10 @@ changes a screen or a browser test.
 
 ## Task 14: The page watch's named hosts and the library's browser tests
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
 **Class:** C3
 **Reviewers (declared):** tqg, pg, sc
+**Cost:** class=C3 · reviewers=tqg,pg,sc,pq · promotions=1 · waivers=0 · dispatches=8 · runtime=n/a
 **Files affected:**
 - `e2e/fixtures.ts` (modified)
 - `e2e/library.spec.ts` (new)
@@ -460,7 +461,7 @@ changes a screen or a browser test.
 - `.ndf/project/testing.md` (modified)
 
 **Acceptance criteria:**
-- `pageWatch.answersItself(host)`: a request to a host a test named is not reported; a named host that received no request fails the test; a request to any host a test did not name fails it as before, which the existing test of a request to another host still shows.
+- `pageWatch.answerWithEmptyPage(address)`, which names the address's host and answers the address with an empty page (named `answersItself(host)` until Task 14's review joined the naming and the answer — `decisions.md`, entry [2026-12-16][n]): a request to a host a test named is not reported; a named host that received no request fails the test; a request to any host a test did not name fails it as before, which the existing test of a request to another host still shows.
 - A browser test, at the phone's and the desktop's width, has a practitioner reach the library from the navigation, create an exercise with a YouTube link, find it under *Mine*, mark it and find it under *Favourites*, and open it.
 - On the opened exercise the test answers the player's address itself with a stand-in page: the frame's document loads, no policy violation is reported, the request's `referer` — read with `request.headerValue('referer')` — is the app's origin and nothing more of the page's address, and a frame from a host the policy does not name is refused and reported.
 - `.ndf/project/testing.md` (Suite execution) lists the library path among the browser tests' critical paths.

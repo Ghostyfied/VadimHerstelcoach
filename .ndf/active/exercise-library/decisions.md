@@ -1,5 +1,20 @@
 <!-- Append new entries at top. Newest first. -->
 
+## [2026-12-16][n] — Task 14: the page watch's named hosts and the library's browser tests as built; K1 correction: design.md, spec.md, tasks.md
+
+**Author:** task-implementer and /implement (ghosty session)
+**Decision.** What `[exercise-library][task-14]` settled where the plan left the detail open, and the description it corrected.
+(1) The page watch names a host and answers it in one call: `pageWatch.answerWithEmptyPage(address)` names the address's origin and answers that address with an empty `text/html` page, refusing any other address on the origin; at the test's end a named origin that received no request fails it. The design's `answersItself(host)` was built first and replaced in review, because every caller named a host and then answered it separately, writing the host twice. The exported function `answerWithEmptyPage(page, address)` stays for a page the watch does not follow. The player's address and video id are exported from `e2e/fixtures.ts` for every spec.
+(2) The stand-in answer mocks no response of YouTube's: the address form is from `docs/references/video-embeds.md`, the body has no source (implementation-derived), as each use says.
+(3) A frame from a host the policy does not name is checked in a test of its own, on a page the watch does not follow (the watch fails a test on any policy violation): the page opens `/sign-in`, which the preview serves under the same policy, adds the frame, and expects a `frame-src` violation naming the blocked origin — Chromium reports another host's address by its origin only — and no request reaching that host.
+(4) The browser tests run against `vite preview`, which sends the policy header; the library path is critical path 8 in `.ndf/project/testing.md`. A colleague's exercise made with the factory gives *Mine* and *Favourites* something to leave out.
+(5) K1 correction, in place: `design.md` (Browser tests) and Task 14's criterion name `answerWithEmptyPage(address)` for `answersItself(host)`; `spec.md` (Success criteria, Policy; Impact analysis) names `e2e/fixtures.spec.ts`, the test of a request to another host, for `e2e/start-page.spec.ts`, which does not exist ([2026-12-16], the K1 correction of Task 1, corrected `design.md` and `tasks.md` but left these two lines).
+**Rationale.** (1) One call cannot name a host without answering it, which the two calls allowed. (3) A test of its own on any page under the policy shows the refusal without reopening the exercise.
+**Alternatives considered.** (3) A way for one test to expect one violation from the watch: a page the watch does not follow needs no new mechanism.
+**Review.** planning-quality passed the change to `testing.md`; plan-guardian passed, its low notes answered by this entry. test-quality-gate's medium (the stand-in's source unstated) and simplicity-challenger's three mediums (the frame's load read once by a handle; the refused frame on a reloaded exercise page; the host written twice at three places), with their cheap lows, were answered by `[exercise-library][task-14][fix] tqg, sc: …`. The low notes are in the task's reviewer-set log.
+**Impact.** `e2e/fixtures.ts`, `fixtures.spec.ts`, `library.spec.ts` (new), `look.spec.ts`; `.ndf/project/testing.md`. Records: `design.md` (Browser tests), `spec.md` (Success criteria, Policy; Impact analysis), `tasks.md` Task 14 (its criterion's name).
+**Open questions created.** none
+
 ## [2026-12-16][m] — Task 13: the linked player and the link field as built
 
 **Author:** task-implementer and /implement (ghosty session)
