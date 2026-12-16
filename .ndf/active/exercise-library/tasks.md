@@ -263,9 +263,10 @@ changes a screen or a browser test.
 
 ## Task 8: Favourites
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
 **Class:** C3 +security
 **Reviewers (declared):** tqg, pg, sc, sr
+**Cost:** class=C3+security · reviewers=tqg,pg,sc,sr · promotions=0 · waivers=0 · dispatches=6 · runtime=n/a
 **Files affected:**
 - `apps/api/src/library/favourites.data.ts` (new)
 - `apps/api/src/library/favourites.data.int.test.ts` (new)
@@ -274,6 +275,7 @@ changes a screen or a browser test.
 - `apps/api/src/library/exercises.data.int.test.ts` (modified) — the `favourites` filter; its test of an unknown filter takes another value than `favourites`
 - `apps/api/src/library/exercises.routes.int.test.ts` (modified) — Task 6's refusal of `filter=favourites` becomes a list
 - `apps/api/test-support/route-tests.ts` (modified) — the practitioner routes' refused callers and `pendingCookie`, copied in the route tests of Tasks 6 and 7, move here before a third copy
+- `apps/api/src/library/exercises.change.int.test.ts`, `apps/api/src/app.int.test.ts` (modified) — Task 7's copy of those helpers; the list of every registered route
 - `apps/api/src/library/exercises.routes.ts` (modified)
 - `apps/api/src/library/favourites.int.test.ts` (new)
 

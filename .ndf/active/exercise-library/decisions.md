@@ -1,5 +1,19 @@
 <!-- Append new entries at top. Newest first. -->
 
+## [2026-12-16][h] — Task 8: favourites as built
+
+**Author:** task-implementer and /implement (ghosty session)
+**Decision.** What `[exercise-library][task-8]` settled where the plan left the detail open.
+(1) `apps/api/src/library/favourites.data.ts` holds `insertFavourite(ctx, PractitionerScope, exerciseId, now)` and `deleteFavourite(ctx, PractitionerScope, exerciseId)`, each for the scope's practitioner only and refusing a forged scope before any query. The insert reads the organisation from the exercise row it marks, so it writes nothing for an exercise the context cannot read; a mark already there is kept as it was, its time included.
+(2) `markFavourite` and `unmarkFavourite` of the service read the exercise with `open` first, so an unknown or another organisation's id is `not_found` before anything else; marking an archived exercise is `conflict`, unmarking one is allowed. The rule on an archived exercise is the service's alone: a mark that meets an archiving at the same moment is kept, as every mark is kept through archiving.
+(3) The routes read no body and no query: the account is always the scope's practitioner. The `favourites` filter is the caller's marks on exercises not archived, through Task 6's left join; the route no longer refuses it.
+(4) The practitioner routes' refused callers (`notPractitioners`) and `pendingCookie` moved to `apps/api/test-support/route-tests.ts`; the route tests of Tasks 6, 7 and 8 use them, with no copy left.
+**Rationale.** (2) A second copy of the archived rule in the insert made it write nothing on a lost race while the route answered 204 (simplicity review); without it the race leaves a valid state.
+**Alternatives considered.** (1) An insert with `values()` and a subselect for the organisation, as `insertExercise` has (simplicity review): it would raise on an exercise the context cannot read, where the insert-select writes nothing, which the data file's isolation test holds. (2) A boolean from the insert to answer `conflict` on a lost race (plan-guardian, low): "kept an existing mark" also writes no row, so it could not tell the two apart.
+**Review.** test-quality-gate and security-reviewer passed. simplicity-challenger's medium — the archived rule in two places — was answered by `[exercise-library][task-8][fix] sc: …`. plan-guardian's medium — these choices recorded nowhere, and two test files changed outside Task 8's list — is answered by this entry and Task 8's file list. The low notes are in the task's reviewer-set log.
+**Impact.** `apps/api/src/library/favourites.data.ts`, `favourites.data.int.test.ts`, `favourites.int.test.ts`, `exercises.service.ts`, `exercises.data.ts`, `exercises.data.int.test.ts`, `exercises.routes.ts`, `exercises.routes.int.test.ts`, `exercises.change.int.test.ts`; `apps/api/test-support/route-tests.ts`; `apps/api/src/app.int.test.ts`. Records: `tasks.md` Task 8 (files).
+**Open questions created.** none
+
 ## [2026-12-16][g] — Task 7: the change routes as built, and the owner's log line
 
 **Author:** task-implementer and /implement (ghosty session)

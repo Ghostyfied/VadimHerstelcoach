@@ -10,7 +10,7 @@ takes. Newest first.
 **Where it would have stopped:** simplicity-challenger raised a TENSION — the filter is one more case in the data access, now that Task 6 reads the mark, against the plan that gives it to Task 8 with criteria of its own.
 **Chosen:** keep it in Task 8; Task 6's route refuses `filter=favourites` as `invalid_input` until then.
 **Why:** Task 8 carries the filter's own criteria (archived exercises left out, a mark kept through archiving); building it in Task 6 would ship it without them.
-**To change it later:** nothing to undo; Task 8 removes the refusal (its criterion).
+**To change it later:** nothing to undo; Task 8 removes the refusal (its criterion). Lifted in Task 8 (`decisions.md`, entry [2026-12-16][h], item (3)).
 
 ## 4. Where a new exercise's organisation comes from (2026-12-16, Task 5)
 
