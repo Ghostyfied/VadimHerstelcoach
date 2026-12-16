@@ -70,6 +70,20 @@ async function changeOfExercise(
     await work(ctx, changeScope);
     return changeScope;
   });
+  logOwnerChange(c, log, scope);
+  return c.body(null, 204);
+}
+
+/**
+ * For a change made as the owner on another's exercise, the one log line that traces it: the
+ * exercise's id, the route's pattern and the acting account's id, and no text of the exercise.
+ * Called once the change has committed; nothing for a change made by the creator.
+ */
+export function logOwnerChange(
+  c: Context<AppEnv>,
+  log: SignedInDependencies['log'],
+  scope: ExerciseChangeScope,
+): void {
   if (scope.asOwner) {
     log({
       event: 'exercise changed by the owner',
@@ -79,7 +93,6 @@ async function changeOfExercise(
       accountId: scope.practitionerId,
     });
   }
-  return c.body(null, 204);
 }
 
 /**

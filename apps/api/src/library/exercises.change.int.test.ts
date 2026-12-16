@@ -448,30 +448,13 @@ describe('changing, archiving and unarchiving an exercise, by those who may not'
     },
   );
 
+  // The change body is the shared strict schema, whose limits its own tests hold; these show the
+  // route is wired to it and refuses before anything changes.
   it.each<[string, unknown]>([
     ['a body that is not JSON', 'not json'],
-    ['an empty body', ''],
-    ['no name', { measure: 'seconds', instructions: '' }],
     ['an empty name', { ...changed, name: '' }],
-    ['a name of white space only', { ...changed, name: '   ' }],
-    [
-      'a name one character too long',
-      { ...changed, name: 'n'.repeat(EXERCISE_NAME_MAX_LENGTH + 1) },
-    ],
-    ['a name with a null character', { ...changed, name: 'Zij\u0000plank' }],
-    ['no measure', { name: 'Zijplank', instructions: '' }],
-    ['a measure it does not know', { ...changed, measure: 'minutes' }],
-    ['no instructions', { name: 'Zijplank', measure: 'seconds' }],
-    ['instructions of null', { ...changed, instructions: null }],
-    [
-      'instructions one character too long',
-      { ...changed, instructions: 'i'.repeat(EXERCISE_INSTRUCTIONS_MAX_LENGTH + 1) },
-    ],
     ['a creator', { ...changed, createdBy: randomUUID() }],
-    ['an organisation', { ...changed, organisationId: randomUUID() }],
-    ['an id', { ...changed, id: randomUUID() }],
     ['an archive time', { ...changed, archivedAt: null }],
-    ['a video address', { ...changed, videoAddress: 'https://youtu.be/dQw4w9WgXcQ' }],
   ])('answers PUT invalid_input for %s, and changes nothing', async (_what, body) => {
     const clock = testClock(moment);
     const w = await practice(clock);
