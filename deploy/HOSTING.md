@@ -523,8 +523,18 @@ player may show the video full screen, in a small window of its own
 (picture-in-picture), and play protected videos. The app's pages load nothing
 else from another website: the proxy tells the browser to refuse anything else,
 and to let neither the pages nor a player use the camera, the microphone, the
-location, payments or USB devices. Opening such an exercise contacts YouTube
-or Vimeo, which then sees the visitor's internet address.
+location, payments, USB devices or the browser's advertising topics.
+
+Opening such an exercise contacts YouTube or Vimeo. That site then learns the
+visitor's internet address, and the app's own address (your `PUBLIC_BASE_URL`,
+without the page within the app), which the browser
+sends along because the players refuse to play without it. The player may store
+cookies or other data in the visitor's browser: YouTube's privacy-enhanced
+address promises no personalised advertising, not no cookies, and Vimeo still
+sets cookies when asked not to track. The player also loads parts of itself
+from further addresses of YouTube's or Vimeo's own. Whether this needs the
+visitor's consent first under Dutch law (Telecommunicatiewet, article 11.7a)
+was not established. Decide that before you rely on videos from these sites.
 
 **Run exactly one server.** Never start a second server container, for
 example with `--scale`. Everyone who uses the app shares one server's limits:

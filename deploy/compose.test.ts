@@ -23,6 +23,7 @@ const serverDockerfile = join(import.meta.dirname, 'server.Dockerfile');
 const proxyDockerfile = join(import.meta.dirname, 'proxy.Dockerfile');
 const caddyfile = join(import.meta.dirname, 'proxy', 'Caddyfile');
 const viteConfig = join(repositoryRoot, 'apps', 'web', 'vite.config.ts');
+const hostingGuide = join(import.meta.dirname, 'HOSTING.md');
 const runScript = join(import.meta.dirname, 'scripts', 'run.sh');
 const composeFile = join(import.meta.dirname, 'compose.yaml');
 const productionExample = join(import.meta.dirname, 'production.env.example');
@@ -146,6 +147,26 @@ async function headerValue(name: string): Promise<string> {
     throw new Error(`the Caddyfile's header block sets ${name} ${values.length} times`);
   }
   return values[0] ?? '';
+}
+
+/** The Caddyfile's Permissions-Policy: each feature and its allowlist; throws on a member it cannot read or a feature listed twice. */
+async function permissionsPolicy(): Promise<Map<string, string[]>> {
+  const quoted = (await headerValue('Permissions-Policy')).match(/^`([^`]+)`$/)?.[1];
+  if (quoted === undefined) {
+    throw new Error('no backtick-quoted Permissions-Policy in the Caddyfile');
+  }
+  const features = new Map<string, string[]>();
+  for (const member of quoted.split(', ')) {
+    const parsed = member.match(/^([a-z-]+)=\(([^()]*)\)$/);
+    if (parsed?.[1] === undefined || parsed[2] === undefined) {
+      throw new Error(`not a feature and its allowlist: ${member}`);
+    }
+    if (features.has(parsed[1])) {
+      throw new Error(`${parsed[1]} listed twice`);
+    }
+    features.set(parsed[1], parsed[2] === '' ? [] : parsed[2].split(' '));
+  }
+  return features;
 }
 
 describe('the Dockerfiles', () => {
@@ -346,8 +367,8 @@ describe('the Caddyfile', () => {
     expect(block(await text(caddyfile), 'header {').sort()).toEqual(
       [
         'defer',
-        `Content-Security-Policy "default-src 'self'; frame-src https://www.youtube-nocookie.com https://player.vimeo.com; frame-ancestors 'none'"`,
-        `Permissions-Policy \`camera=(), microphone=(), geolocation=(), payment=(), usb=(), fullscreen=(self "https://www.youtube-nocookie.com" "https://player.vimeo.com"), picture-in-picture=(self "https://www.youtube-nocookie.com" "https://player.vimeo.com"), encrypted-media=(self "https://www.youtube-nocookie.com" "https://player.vimeo.com")\``,
+        `Content-Security-Policy "default-src 'self'; base-uri 'self'; form-action 'self'; frame-src https://www.youtube-nocookie.com https://player.vimeo.com; frame-ancestors 'none'"`,
+        `Permissions-Policy \`camera=(), microphone=(), geolocation=(), payment=(), usb=(), browsing-topics=(), fullscreen=(self "https://www.youtube-nocookie.com" "https://player.vimeo.com"), picture-in-picture=(self "https://www.youtube-nocookie.com" "https://player.vimeo.com"), encrypted-media=(self "https://www.youtube-nocookie.com" "https://player.vimeo.com")\``,
         'Strict-Transport-Security "max-age=31536000"',
         'X-Content-Type-Options nosniff',
         'Referrer-Policy no-referrer',
@@ -368,17 +389,7 @@ describe('the Caddyfile', () => {
   });
 
   it('gives fullscreen, picture-in-picture and encrypted-media to the page and the two player hosts only, and every other feature it lists to nobody', async () => {
-    const quoted = (await headerValue('Permissions-Policy')).match(/^`([^`]+)`$/)?.[1];
-    expect(quoted, 'no backtick-quoted Permissions-Policy in the Caddyfile').toBeDefined();
-    const features = new Map<string, string[]>();
-    for (const member of (quoted ?? '').split(', ')) {
-      const parsed = member.match(/^([a-z-]+)=\(([^()]*)\)$/);
-      if (parsed?.[1] === undefined || parsed[2] === undefined) {
-        throw new Error(`not a feature and its allowlist: ${member}`);
-      }
-      expect(features.has(parsed[1]), `${parsed[1]} listed twice`).toBe(false);
-      features.set(parsed[1], parsed[2] === '' ? [] : parsed[2].split(' '));
-    }
+    const features = await permissionsPolicy();
     const players = ['self', '"https://www.youtube-nocookie.com"', '"https://player.vimeo.com"'];
     const playerFeatures = ['fullscreen', 'picture-in-picture', 'encrypted-media'];
 
@@ -386,9 +397,33 @@ describe('the Caddyfile', () => {
       expect(features.get(feature), feature).toEqual(players);
     }
     const others = [...features].filter(([feature]) => !playerFeatures.includes(feature));
-    expect(others.length).toBeGreaterThan(0);
+    expect(others.map(([feature]) => feature)).toEqual(
+      expect.arrayContaining([
+        'camera',
+        'microphone',
+        'geolocation',
+        'payment',
+        'usb',
+        'browsing-topics',
+      ]),
+    );
     for (const [feature, allowlist] of others) {
       expect(allowlist, feature).toEqual([]);
+    }
+  });
+
+  it('has the hosting guide name both player hosts the policy allows frames from', async () => {
+    const policy = (await headerValue('Content-Security-Policy')).match(/^"([^"]+)"$/)?.[1] ?? '';
+    const frameSources = policy
+      .split('; ')
+      .find((directive) => directive.startsWith('frame-src '))
+      ?.split(' ')
+      .slice(1);
+    const guide = await text(hostingGuide);
+
+    expect(frameSources).toHaveLength(2);
+    for (const host of frameSources ?? []) {
+      expect(guide, host).toContain(host);
     }
   });
 

@@ -25,7 +25,7 @@ export function webConfig(env: Record<string, string | undefined>): UserConfig {
       strictPort: true,
       headers: {
         'Content-Security-Policy':
-          "default-src 'self'; frame-src https://www.youtube-nocookie.com https://player.vimeo.com; frame-ancestors 'none'",
+          "default-src 'self'; base-uri 'self'; form-action 'self'; frame-src https://www.youtube-nocookie.com https://player.vimeo.com; frame-ancestors 'none'",
       },
     },
   };
