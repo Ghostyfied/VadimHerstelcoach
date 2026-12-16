@@ -23,6 +23,7 @@ import {
   noContentAnswer,
   requestsTo,
   sessionAnswer,
+  signedOutAnswer,
 } from '../../../test-support/fake-api.ts';
 import { renderApp } from '../../../test-support/render-app.tsx';
 
@@ -859,6 +860,12 @@ describe('the form that changes an exercise', () => {
     ['a changed link', withLink, otherYoutube, [putLink(otherYoutube)]],
     ['an emptied field on an exercise with a link', withLink, '', [deleteVideo]],
     ['a field of white space only on an exercise with a link', withLink, '  ', [deleteVideo]],
+    [
+      'a link typed over an uploaded video',
+      { ...kneeBend, video: { kind: 'upload', state: 'ready' } } satisfies ExerciseResponse,
+      otherYoutube,
+      [putLink(otherYoutube)],
+    ],
     ['the link left as it is', withLink, null, []],
     ['an empty field on an exercise without a video', kneeBend, null, []],
     [
@@ -1036,6 +1043,99 @@ describe('the form that changes an exercise', () => {
       expect(videoField(main, t)).toHaveValue(typed);
     },
   );
+
+  it('decides the retry after a conflict on the link from the exercise loaded again', async () => {
+    const watchPage = 'https://www.youtube.com/watch?v=dQw4w9WgXcQ';
+    const reloaded: ExerciseResponse = {
+      ...kneeBend,
+      video: { kind: 'link', site: 'youtube', ref: 'dQw4w9WgXcQ' },
+    };
+    const { main, fake, t, user, router } = await editForm(
+      kneeBend,
+      undefined,
+      noContentAnswer(204),
+      errorOf('conflict'),
+      exerciseAnswer(reloaded),
+      noContentAnswer(204),
+      exerciseAnswer(reloaded),
+    );
+
+    await fill(
+      user,
+      await within(main).findByRole('textbox', { name: t('exerciseForm.video.label') }),
+      watchPage,
+    );
+    await user.click(within(main).getByRole('button', { name: t('exerciseForm.save') }));
+    expect(await within(main).findByText(t('exerciseForm.video.conflict'))).toBeVisible();
+    await waitFor(() => expect(afterSession(fake)).toHaveLength(4));
+
+    await user.click(within(main).getByRole('button', { name: t('exerciseForm.save') }));
+
+    // The exercise loaded again already holds the link typed, so the retry sends no link request.
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/library/${originalId}`));
+    expect(afterSession(fake)).toEqual([
+      loadOriginal,
+      putExercise,
+      putLink(watchPage),
+      loadOriginal,
+      putExercise,
+      loadOriginal,
+    ]);
+  });
+
+  it('says the removal was not saved, not that a link is not recognised, when the server refuses it as invalid_input', async () => {
+    const { main, t, user, router } = await editForm(
+      withLink,
+      undefined,
+      noContentAnswer(204),
+      errorOf('invalid_input'),
+    );
+
+    await fill(
+      user,
+      await within(main).findByRole('textbox', { name: t('exerciseForm.video.label') }),
+      '',
+    );
+    await user.click(within(main).getByRole('button', { name: t('exerciseForm.save') }));
+
+    expect(await within(main).findByText(t('exerciseForm.video.notSaved'))).toBeVisible();
+    expect(within(main).queryByText(t('exerciseForm.video.notRecognised'))).toBeNull();
+    expect(within(main).queryByText(t('errors.invalid_input'))).toBeNull();
+    expect(router.state.location.pathname).toBe(`/library/${originalId}/edit`);
+  });
+
+  it('asks for the session again when the link’s request is answered not_signed_in after the exercise was saved, and the guard sends the person to sign in', async () => {
+    const { main, fake, t, user, router } = await editForm(
+      kneeBend,
+      undefined,
+      noContentAnswer(204),
+      errorOf('not_signed_in'),
+      signedOutAnswer,
+    );
+
+    await fill(
+      user,
+      await within(main).findByRole('textbox', { name: t('exerciseForm.video.label') }),
+      otherYoutube,
+    );
+    await user.click(within(main).getByRole('button', { name: t('exerciseForm.save') }));
+
+    // Signed out, the screen is in the browser's language, which `formAt` sets to the other one.
+    expect(
+      await screen.findByRole('heading', {
+        level: 1,
+        name: createTranslator('nl').t('signIn.heading'),
+      }),
+    ).toBeVisible();
+    expect(router.state.location.pathname).toBe('/sign-in');
+    expect(screen.queryByText(t('exerciseForm.video.notSaved'))).toBeNull();
+    expect(afterSession(fake)).toEqual([
+      loadOriginal,
+      putExercise,
+      putLink(otherYoutube),
+      { method: 'GET', path: '/api/auth/session', body: undefined },
+    ]);
+  });
 
   it('leads its way back to the exercise’s page, handing on the library’s address', async () => {
     const { main, t, user, router } = await editForm(

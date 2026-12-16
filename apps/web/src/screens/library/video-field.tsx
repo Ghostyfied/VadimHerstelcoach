@@ -2,7 +2,7 @@ import {
   type ExerciseResponse,
   parseVideoAddress,
   VIDEO_ADDRESS_MAX_LENGTH,
-  type VideoLink,
+  watchAddress,
 } from '@herstelcoach/shared';
 import { useTranslation } from 'react-i18next';
 import { apiErrorCodeOf, apiRequest } from '../../api/api-client.ts';
@@ -27,23 +27,18 @@ export function linkProblemOf(text: string): 'notRecognised' | null {
     : 'notRecognised';
 }
 
-/** The address of one video a stored link is shown as, which `parseVideoAddress` reads back to it. */
-function addressOf(link: VideoLink): string {
-  if (link.site === 'youtube') {
-    return `https://www.youtube.com/watch?v=${link.ref}`;
-  }
-  return link.key === undefined
-    ? `https://vimeo.com/${link.ref}`
-    : `https://vimeo.com/${link.ref}/${link.key}`;
-}
-
 /**
  * What the field shows for an opened exercise's video: its link, built from the stored site and
  * video, since the exercise holds no address as typed; nothing for no video or an uploaded one.
  */
 export function shownAddressOf(video: ExerciseResponse['video']): string {
   const link = linkIn(video);
-  return link === null ? '' : addressOf(link);
+  return link === null ? '' : watchAddress(link);
+}
+
+/** Whether the field's text, without the spaces around it, is what it showed for `video`. */
+export function isAsShown(text: string, video: ExerciseResponse['video']): boolean {
+  return text.trim() === shownAddressOf(video);
 }
 
 /** A link's request that failed after the exercise was saved, with the text the field says. */
@@ -69,10 +64,10 @@ export async function saveVideoLink(
   text: string,
   reload: () => Promise<void>,
 ): Promise<void> {
-  const address = text.trim();
-  if (address === shownAddressOf(video)) {
+  if (isAsShown(text, video)) {
     return;
   }
+  const address = text.trim();
   try {
     if (address === '') {
       await apiRequest(null, `${exercisePath}/video`, { method: 'DELETE' });
@@ -87,8 +82,13 @@ export async function saveVideoLink(
     if (code === 'conflict') {
       await reload();
     }
+    // Only a link is read by the server: a removal it refuses is a save that failed.
     throw new VideoNotSaved(
-      code === 'conflict' ? 'conflict' : code === 'invalid_input' ? 'notRecognised' : 'notSaved',
+      code === 'conflict'
+        ? 'conflict'
+        : code === 'invalid_input' && address !== ''
+          ? 'notRecognised'
+          : 'notSaved',
     );
   }
 }

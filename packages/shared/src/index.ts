@@ -71,6 +71,7 @@ export {
   videoLinkSchema,
   videoStates,
   videoUploadCheckRequestSchema,
+  watchAddress,
 } from './library.ts';
 export {
   givenPasswordSchema,

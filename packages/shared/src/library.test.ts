@@ -20,6 +20,7 @@ import {
   videoLinkSchema,
   videoStates,
   videoUploadCheckRequestSchema,
+  watchAddress,
 } from './library.ts';
 
 const youtubeId = 'aB3_-xY9zQ0';
@@ -321,6 +322,22 @@ describe('playerAddress', () => {
   ])('throws for %s', (_case, forged) => {
     expect(() => playerAddress(forged as VideoLink)).toThrow();
   });
+});
+
+describe('watchAddress', () => {
+  it.each([
+    ['a YouTube link', youtube, `https://www.youtube.com/watch?v=${youtubeId}`],
+    ['a Vimeo link', vimeo, `https://vimeo.com/${vimeoId}`],
+    ['a Vimeo link with a key', unlistedVimeo, `https://vimeo.com/${vimeoId}/${vimeoKey}`],
+  ])(
+    'builds the watch address of %s, which parseVideoAddress reads back to the same link',
+    (_case, link, address) => {
+      const built = watchAddress(link as VideoLink);
+
+      expect(built).toBe(address);
+      expect(parseVideoAddress(built)).toEqual(link);
+    },
+  );
 });
 
 const name = 'Squat to box';

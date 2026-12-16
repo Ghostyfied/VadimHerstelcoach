@@ -26,6 +26,7 @@ import { exerciseAddress, libraryAddressIn, type OpenedFromLibrary } from './exe
 import styles from './exercise-form.module.css';
 import type { Saved } from './exercise-page.tsx';
 import {
+  isAsShown,
   linkProblemOf,
   saveVideoLink,
   shownAddressOf,
@@ -147,11 +148,11 @@ function CopiedExercise({ originalId }: { originalId: string }) {
           conflictText={t('exerciseForm.conflict.copy')}
           save={async (fields, video) => {
             // The original's video comes along while the field is as it was shown — its link, or
-            // nothing for an uploaded video; a link typed in its place is the copy's own, and an
-            // emptied field leaves the copy without a video.
+            // empty for an uploaded video, which the field does not name. A link typed in its place
+            // is the copy's own; a field emptied of the original's link leaves the copy without a
+            // video, while an empty field over an uploaded one is as shown and brings it along.
             const videoAddress = video.trim();
-            const videoOf =
-              original.video !== null && videoAddress === shownAddressOf(original.video);
+            const videoOf = original.video !== null && isAsShown(video, original.video);
             const body: ExerciseCreateRequest = videoOf
               ? { ...fields, videoOf: original.id }
               : videoAddress === ''

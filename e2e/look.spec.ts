@@ -1121,8 +1121,11 @@ test.describe('the exercise page at 390 pixels wide', () => {
 test.describe('the exercise form at 390 pixels wide', () => {
   test.skip(({ viewport }) => viewport?.width !== 390, 'This is the phone width.');
 
-  /** The form's fields, its measures and its two buttons, by their names in `words`. */
-  function partsOf(page: Page, words: Language, submit: string): Locator[] {
+  /**
+   * The form's fields, its measures, the video link's field with its remove control (`withLink`:
+   * there only while the field holds a link) and its two buttons, by their names in `words`.
+   */
+  function partsOf(page: Page, words: Language, submit: string, withLink: boolean): Locator[] {
     const form = page.getByRole('main').getByRole('form');
     return [
       page.getByRole('heading', { level: 1 }),
@@ -1131,6 +1134,10 @@ test.describe('the exercise form at 390 pixels wide', () => {
         form.getByText(textIn(words, `measures.${measure}`), { exact: true }),
       ),
       form.getByRole('textbox', { name: textIn(words, 'exerciseForm.instructions') }),
+      form.getByRole('textbox', { name: textIn(words, 'exerciseForm.video.label') }),
+      ...(withLink
+        ? [form.getByRole('button', { name: textIn(words, 'exerciseForm.video.remove') })]
+        : []),
       form.getByRole('button', { name: textIn(words, submit) }),
       form.getByRole('link', { name: textIn(words, 'exerciseForm.cancel') }),
     ];
@@ -1153,7 +1160,7 @@ test.describe('the exercise form at 390 pixels wide', () => {
       await main.getByRole('link', { name: textIn(words, 'library.new') }).click();
 
       await expect(page).toHaveURL('/library/new');
-      await expectInsideMain(page, partsOf(page, words, 'exerciseForm.create'));
+      await expectInsideMain(page, partsOf(page, words, 'exerciseForm.create', false));
       await main.getByRole('button', { name: textIn(words, 'exerciseForm.create') }).click();
       const refused = main.getByText(textIn(words, 'exerciseForm.nameRequired'));
       await expectInsideMain(page, [refused]);
@@ -1163,6 +1170,18 @@ test.describe('the exercise form at 390 pixels wide', () => {
       await main
         .getByRole('textbox', { name: textIn(words, 'exerciseForm.instructions') })
         .fill('Sta rechtop.\nStap opzij en draai.');
+      // A link, and its remove control, fit too. It is removed again before the save: the page of
+      // an exercise with a link loads the player from another host, which the page watch refuses
+      // until a test can name that host and answer it itself.
+      const videoField = main.getByRole('textbox', {
+        name: textIn(words, 'exerciseForm.video.label'),
+      });
+      await videoField.fill(
+        'https://www.youtube.com/watch?v=aqz-KE-bpKQ&list=PLx1x2x3x4x5x6x7x8x9&index=12&t=42s',
+      );
+      await expectInsideMain(page, partsOf(page, words, 'exerciseForm.create', true));
+      await main.getByRole('button', { name: textIn(words, 'exerciseForm.video.remove') }).click();
+      await expect(videoField).toHaveValue('');
       await main.getByRole('button', { name: textIn(words, 'exerciseForm.create') }).click();
 
       await expect(page.getByRole('heading', { level: 1 })).toHaveText(name);
@@ -1170,7 +1189,7 @@ test.describe('the exercise form at 390 pixels wide', () => {
       await expect(
         main.getByRole('textbox', { name: textIn(words, 'exerciseForm.name') }),
       ).toHaveValue(name);
-      await expectInsideMain(page, partsOf(page, words, 'exerciseForm.save'));
+      await expectInsideMain(page, partsOf(page, words, 'exerciseForm.save', false));
 
       await main.getByRole('link', { name: textIn(words, 'exerciseForm.cancel') }).click();
       await expect(page.getByRole('heading', { level: 1 })).toHaveText(name);

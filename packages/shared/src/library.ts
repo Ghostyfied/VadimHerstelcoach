@@ -163,6 +163,19 @@ export function playerAddress(link: VideoLink): string {
   return parsed.key === undefined ? address : `${address}&h=${parsed.key}`;
 }
 
+/**
+ * The address of the page of a link's video on its own site, which `parseVideoAddress` reads back
+ * to the same link: what a form shows for a stored link, since an exercise holds no address as typed.
+ */
+export function watchAddress(link: VideoLink): string {
+  if (link.site === 'youtube') {
+    return `https://www.youtube.com/watch?v=${link.ref}`;
+  }
+  return link.key === undefined
+    ? `https://vimeo.com/${link.ref}`
+    : `https://vimeo.com/${link.ref}/${link.key}`;
+}
+
 /** Text the database can store: no null character and no half of a surrogate pair. */
 function storableText(maxLength: number) {
   return z
