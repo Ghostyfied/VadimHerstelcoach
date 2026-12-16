@@ -1,14 +1,14 @@
 # Conventions: Herstelcoach
 
-Greenfield: no code exists yet, so these are the defaults for the stack in
-`CLAUDE.project.md`, not patterns read off a code base. The non-negotiable rules
+These began as the defaults for the stack in `CLAUDE.project.md`, before any
+code existed; the `foundation` feature built the code base on them. The non-negotiable rules
 are the Key rules in `CLAUDE.project.md`; this document covers what keeps the
 code base consistent. Where the two seem to disagree, the Key rules govern.
 
 ## Codebase conventions
 
 ### Layout
-Intended layout, confirmed or changed by the first feature's design:
+Layout, as the `foundation` feature built it:
 
 - `apps/web/` — the React web app.
 - `apps/api/` — the Hono server: routes, business rules, data access, scheduled jobs.
@@ -17,8 +17,8 @@ Intended layout, confirmed or changed by the first feature's design:
 - `deploy/` — Dockerfiles, the Docker Compose files, an example environment file, backup and restore scripts, and a short hosting guide.
 
 The framework's write gate only covers the directories named in
-`NDF_SOURCE_ROOTS` in `.claude/hooks/hooks.config.sh`. The first feature's design
-records the confirmed top-level directories there before any code is written.
+`NDF_SOURCE_ROOTS` in `.claude/hooks/hooks.config.sh`. It names `apps`,
+`packages`, `e2e` and `deploy`.
 
 ### Naming
 - Files and directories: kebab-case (`client-list.tsx`, `session-report.ts`). In `apps/api`, a routes file is named `<name>.routes.ts` and a services file `<name>.service.ts`; the source rules tell them by these names.
@@ -42,10 +42,10 @@ records the confirmed top-level directories there before any code is written.
 - Migrations are generated with drizzle-kit, forward-only, and never edited after they have been merged.
 
 ### Error handling
-- Services throw typed errors from one small set (not signed in, not found, not allowed, invalid input, conflict). A feature adds a code only for a case the user must be told apart from these, and lists it in its design. Errors are thrown, never returned as a response by a handler. One place in the server maps them to HTTP status codes and to one response shape, defined as a shared Zod schema: `{ "error": { "code": string, "message": string } }`.
+- Services throw typed errors from one small set (not signed in, not found, not allowed, invalid input, conflict). A feature adds a code only for a case the user must be told apart from these, and lists it in its design. The exception: a service whose refusal must still commit what it wrote — the count of wrong answers on a session (`changePassword`, `reconfirm`) — returns the outcome, and its route throws the error once the transaction has committed. Errors are thrown, never returned as a response by a handler. One place in the server maps them to HTTP status codes and to one response shape, defined as a shared Zod schema: `{ "error": { "code": string, "message": string } }`.
 - The web app shows a translated text chosen by `code`. `message` is for logs and developers and is never shown to a user. It travels in the answer all the same, so it is a fixed text, never built from a value of a request or a record.
 - A request for another organisation's or another client's data is answered as "not found", so the API does not reveal that something exists. "Not allowed" is used only inside the user's own reach, such as a practitioner calling an owner-only route.
-- No error is swallowed. An unexpected error is logged without sensitive content (Key rule 5) and returned as a generic error. A request is logged as method, route pattern, status, duration and request id; a database error's message is never logged, because it carries the statement's values.
+- No error is swallowed, with one exception: the owner pool's `error` listener (`apps/api/src/db/owner-pool.ts`) ignores an idle connection's error, which shows again as the next statement's failure (`decisions.md` of `foundation`, entry [2026-12-07][m], item (5)). An unexpected error is logged without sensitive content (Key rule 5) and returned as a generic error. A request is logged as method, route pattern, status, duration and request id; a database error's message is never logged, because it carries the statement's values.
 - The web app shows errors through one shared mechanism; a failed save keeps what the user entered on the screen and offers a retry.
 
 ### Data conventions
@@ -58,6 +58,8 @@ records the confirmed top-level directories there before any code is written.
 - Mobile-first: the client screens are designed for a phone and laid out wider on a PC; the practitioner screens are designed for a PC and remain usable on a phone.
 - Every text the interface or an email shows comes from the same Dutch and English translation files (Key rule 6). A translation key names what the text is for (`training.done.button`), not what it says.
 - `Herstelcoach-concept-v0.2.html` is the reference for look and feel. It is not a specification of behaviour: where it differs from section 4 of `docs/01-product-definition.md`, section 4 governs. Brand colours in it are placeholders.
+- A colour, a font size or a radius is a token in `apps/web/src/styles/tokens.css`, the one file that declares custom properties; every other style sheet reads tokens it declares and states no such value of its own (`apps/web/src/styles/style-sheets.test.ts` holds this).
+  Decided: feature-foundation [2026-12-10][d] K1 correction: phase-skeleton design.md and tasks.md — the look as Task 14 built it
 
 ### Documentation and comments
 - Comments explain non-obvious local behaviour. Design rationale and decisions live in the `.ndf/` records, not in comments, and code does not cite record ids or document line numbers.
@@ -84,12 +86,13 @@ records the confirmed top-level directories there before any code is written.
 
 ### Toolchain
 - Node.js, pnpm and PostgreSQL in the versions the Stack in `CLAUDE.project.md` names (`.nvmrc` mirrors the Node.js version; `useNodeVersion` in `pnpm-workspace.yaml` pins the Node.js that pnpm runs the project's commands on, and `packageManager` in the root `package.json` pins pnpm), Docker with Docker Compose, and Chromium for Playwright.
-- The first feature writes the fresh-checkout steps into the repository's README: install, start the database, run the tests, start the app locally.
+  Decided: feature-foundation [2026-12-06][i] K2 correction: phase-skeleton/design.md, phase-skeleton/spec.md, phase-skeleton/tasks.md, .ndf/project/conventions.md — the workspace pins the Node.js and the pnpm its commands run on
+- The repository's README gives the fresh-checkout steps: install, start the database, run the tests, start the app locally.
 
 ### Deployment
 - Everything needed to host is part of the repository: Dockerfiles, Docker Compose files, an example environment file, backup and restore scripts, and a short hosting guide.
 - The target is a self-managed host running Ubuntu 24.04 LTS inside the EU, which the owner sets up later. Until then the same containers run locally.
-- Secrets live in environment files that are never committed. The repository holds only an example file with placeholder values.
+- Secrets are never committed. On a developer's machine they are in the git-ignored `.env`; in the containers each is a file in the secrets folder (A secret is a file, below). The repository holds only example files with placeholder values.
 
 ## Project-specific patterns
 

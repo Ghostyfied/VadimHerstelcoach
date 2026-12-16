@@ -1,6 +1,6 @@
 # Feature foundation: Project skeleton, accounts, treatment teams and access rules
 
-**Status:** IN PROGRESS
+**Status:** SHIPPED (2026-12-16)
 **Slug:** foundation
 **Owner:** ghosty
 **Depends on:** none

@@ -197,6 +197,12 @@ Out of scope for version one:
 
 <!-- Append new entries at top. Newest first. -->
 
+## [OPEN] Hardening and wording left from `foundation`
+
+**Author:** /implement (ghosty session)
+**Lifted from:** feature-foundation
+Found at the close of `foundation` (2026-12-16) and left, because a close changes no code, key rule or hosting guide. The list, with where each is, is the entry "What the last sweep of the parked review notes left for later" in `.ndf/archive/foundation/open-questions.md`. In short: Key rule 1's list of who uses the owner role leaves out the integration tests, which reach it through the test support — the owner words a key rule; the hosting guide's paragraph on a stop says a cut request simply fails, where its change may already be saved; and five low hardening points in the server — the lock on a session for answers has no lock timeout, the lock on a client's row is stronger than it needs to be, invitation emails to one address have no interval, the audit log's action has no check constraint, and the practitioner check holds by call order rather than by type. One more, accepted by the owner at the close: an owner's fresh code is refused when the server's wall clock steps back between the sign-in and the change (`isFresh` holds a code time later than "now" as not fresh), which on the owner's computer fails a browser test now and then and on a host would, rarely, ask the owner for one more code; the archived entry "A fresh code refused when the server's wall clock steps back" names the two ways to fix it, the first with a security review. A feature that next touches the file in question takes the point up, or records why not. Three more open entries stay in that archived file for whoever next touches what they name: "Description statements corrected on the last check, not re-checked" (one statement of `architecture/access.md`, for the next close whose check covers that page), "Web tests that read the requests right after the address changes" (for the next feature that touches the web app's tests), and "Which email service sends the emails on the real host?" (deferred to the host's set-up).
+
 ## [OPEN] Sessions and setup links that nothing removes
 
 **Author:** /implement (ghosty session)
