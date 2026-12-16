@@ -957,6 +957,23 @@ test.describe('the look of the library page, at both widths', () => {
     }
     await expect(page.locator('iframe, video')).toHaveCount(0);
   });
+
+  test('keys typed fast, and one in the middle of the search, stay where they are typed, the caret after the last', async ({
+    page,
+    text,
+  }) => {
+    const search = page.getByRole('main').getByRole('searchbox', { name: text('library.search') });
+
+    await search.click();
+    await page.keyboard.type('knie');
+    await page.keyboard.press('ArrowLeft');
+    await page.keyboard.press('ArrowLeft');
+    await page.keyboard.type('x');
+
+    await expect(search).toHaveValue('knxie');
+    expect(await search.evaluate((field: HTMLInputElement) => field.selectionStart)).toBe(3);
+    await expect(page).toHaveURL('/library?filter=all&search=knxie');
+  });
 });
 
 test.describe('the library page at 1280 pixels wide', () => {

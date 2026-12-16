@@ -4,7 +4,7 @@ import {
   exerciseFilters,
   exerciseListResponseSchema,
 } from '@herstelcoach/shared';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router';
 import { apiRequest } from '../../api/api-client.ts';
@@ -34,6 +34,10 @@ function paramsOf({ filter, search }: Query): URLSearchParams {
   return new URLSearchParams(search === '' ? { filter } : { filter, search });
 }
 
+function sameQuery(one: Query, other: Query): boolean {
+  return one.filter === other.filter && one.search === other.search;
+}
+
 /** The list's request; a search of spaces alone narrows nothing, so it is not sent. */
 function listPath({ filter, search }: Query): string {
   const searched = search.trim() === '' ? '' : `&search=${encodeURIComponent(search)}`;
@@ -55,27 +59,44 @@ function favouritePath(exerciseId: string): string {
 export function LibraryPage() {
   const { t } = useTranslation();
   const [params, setParams] = useSearchParams();
-  const query = queryOf(params);
-  // The request reads the query from here, so a choice is asked for in the turn it is made.
+  const { filter: addressedFilter, search: addressedSearch } = queryOf(params);
+  // The page holds the query itself, so a key typed is in the field at once; the router takes a
+  // new address in a transition, later, and a key typed before then would otherwise be lost.
+  const [query, setQuery] = useState<Query>(() => queryOf(params));
+  // The addresses the page wrote that the router has not yet taken, oldest first.
+  const written = useRef<Query[]>([]);
+  // The query of the latest request. The list is asked for only from the effect below, once for
+  // each query the page is given, also a filter chosen again.
   const asked = useRef(query);
   const { state: list, load } = useLoaded(() =>
     apiRequest(exerciseListResponseSchema, listPath(asked.current)),
   );
   const { failure, conflict, run } = useChange<'favourite'>(load);
 
-  // A choice asks in the turn it is made; this asks when the address changes otherwise while the
-  // page is open, as through the rail's link to the library.
   useEffect(() => {
-    if (query.filter !== asked.current.filter || query.search !== asked.current.search) {
-      asked.current = { filter: query.filter, search: query.search };
+    if (query !== asked.current) {
+      asked.current = query;
       void load();
     }
-  }, [query.filter, query.search, load]);
+  }, [query, load]);
+
+  // An address the page did not write, as through the rail's link to the library or going back,
+  // is followed; one it wrote is already held.
+  useEffect(() => {
+    const addressed = { filter: addressedFilter, search: addressedSearch };
+    const own = written.current.findIndex((write) => sameQuery(write, addressed));
+    if (own === -1) {
+      written.current = [];
+      setQuery((held) => (sameQuery(held, addressed) ? held : addressed));
+    } else {
+      written.current = written.current.slice(own + 1);
+    }
+  }, [addressedFilter, addressedSearch]);
 
   function ask(next: Query) {
-    asked.current = next;
+    setQuery(next);
+    written.current.push(next);
     setParams(paramsOf(next), { replace: true });
-    void load();
   }
 
   function star(exercise: ExerciseListEntry) {

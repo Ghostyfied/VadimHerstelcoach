@@ -7,7 +7,7 @@ import {
   type MeResponse,
   measures,
 } from '@herstelcoach/shared';
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -599,6 +599,29 @@ describe('the library’s filter and search in its address', () => {
       list('all', 'knie'),
       list('all', 'knxie'),
     ]);
+  });
+
+  it('keeps both of two keys typed at once, in the field and in the last request', async () => {
+    const { router, main, fake, t } = await library(
+      'en',
+      ...Array.from({ length: 3 }, () => exerciseListAnswer(twoExercises)),
+    );
+    await within(main).findAllByRole('listitem');
+    const search = within(main).getByRole<HTMLInputElement>('searchbox', {
+      name: t('library.search'),
+    });
+
+    // Both keys in one turn, each added to what the field then holds, as a key does: the second
+    // comes before the router has taken the first into its address.
+    act(() => {
+      for (const key of 'kn') {
+        fireEvent.change(search, { target: { value: `${search.value}${key}` } });
+      }
+    });
+
+    expect(search).toHaveValue('kn');
+    await waitFor(() => expect(addressOf(router).search).toBe('kn'));
+    expect(afterSession(fake).at(-1)).toEqual(list('all', 'kn'));
   });
 
   it('goes back to All and asks again when the rail’s library is opened while a filter is chosen', async () => {
