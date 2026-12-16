@@ -1,3 +1,4 @@
+import type { VideoLink } from '@herstelcoach/shared';
 import {
   and,
   asc,
@@ -165,15 +166,26 @@ export async function exerciseById(
   return row ?? null;
 }
 
+/** The three link columns for `link`, each null for none; a key only for a Vimeo video. */
+function linkColumns(link: VideoLink | null) {
+  return {
+    videoSite: link?.site ?? null,
+    videoRef: link?.ref ?? null,
+    videoKey: link?.site === 'vimeo' ? (link.key ?? null) : null,
+  };
+}
+
 /**
- * Stores a new exercise created by the scope's practitioner at `now`, with no video, and answers
- * its id. A value that is not a real `PractitionerScope` is refused before any query.
+ * Stores a new exercise created by the scope's practitioner at `now`, with `link` as its video or
+ * none, and answers its id. A value that is not a real `PractitionerScope` is refused before any
+ * query.
  */
 export async function insertExercise(
   ctx: OrganisationContext,
   scope: PractitionerScope,
   { name, measure, instructions }: ExerciseFields,
   now: Date,
+  link: VideoLink | null = null,
 ): Promise<string> {
   if (!isPractitionerScope(scope)) {
     throw new Error('Not a practitioner scope.');
@@ -189,6 +201,7 @@ export async function insertExercise(
       name,
       measure,
       instructions,
+      ...linkColumns(link),
     })
     .returning({ id: exercises.id });
   if (row === undefined) {
@@ -204,17 +217,17 @@ function changeScopeChecked(scope: ExerciseChangeScope): ExerciseChangeScope {
   return scope;
 }
 
-/** Runs one update of the scope's exercise, limited by `condition`; whether it changed the row. */
+/** Runs one update of the scope's exercise, limited by `conditions`; whether it changed the row. */
 async function updateOne(
   ctx: OrganisationContext,
   { exerciseId }: ExerciseChangeScope,
   values: Partial<typeof exercises.$inferInsert>,
-  condition: SQL,
+  ...conditions: SQL[]
 ): Promise<boolean> {
   const changed = await ctx.tx
     .update(exercises)
     .set(values)
-    .where(and(eq(exercises.id, exerciseId), condition))
+    .where(and(eq(exercises.id, exerciseId), ...conditions))
     .returning({ id: exercises.id });
   return changed.length === 1;
 }
@@ -266,5 +279,24 @@ export async function unarchiveExercise(
     changeScopeChecked(scope),
     { archivedAt: null },
     isNotNull(exercises.archivedAt),
+  );
+}
+
+/**
+ * Sets the link of the scope's exercise to `link`, or removes it for null, while the exercise is
+ * not archived and has no uploaded video; whether it did. A value that is not a real
+ * `ExerciseChangeScope` is refused before any query.
+ */
+export async function updateVideoLink(
+  ctx: OrganisationContext,
+  scope: ExerciseChangeScope,
+  link: VideoLink | null,
+): Promise<boolean> {
+  return updateOne(
+    ctx,
+    changeScopeChecked(scope),
+    linkColumns(link),
+    isNull(exercises.archivedAt),
+    isNull(exercises.videoId),
   );
 }

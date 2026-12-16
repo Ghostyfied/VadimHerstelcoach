@@ -490,9 +490,11 @@ describe('POST /api/exercises', () => {
         videoOf: randomUUID(),
       },
     ],
-    // A video with a new exercise is not served yet: it is refused, never ignored.
-    ['a video address', { ...newExercise, videoAddress: 'https://youtu.be/dQw4w9WgXcQ' }],
-    ['an exercise to copy', { ...newExercise, videoOf: randomUUID() }],
+    ['a video address that names no video', { ...newExercise, videoAddress: 'https://youtu.be/' }],
+    [
+      'an exercise to copy one character too long',
+      { ...newExercise, videoOf: `${randomUUID()}${'0'.repeat(29)}` },
+    ],
   ])('answers invalid_input for %s, and stores nothing', async (_what, body) => {
     const clock = testClock(moment);
     const w = await practice(clock);
@@ -507,7 +509,7 @@ describe('POST /api/exercises', () => {
 });
 
 describe('GET /api/exercises/:exerciseId', () => {
-  it("gives the creator the exercise, with the caller's favourite mark, canChange true and no video, and changes nothing", async () => {
+  it("gives the creator the exercise, with the caller's favourite mark, canChange true and its link, and changes nothing", async () => {
     const clock = testClock(moment);
     const w = await practice(clock);
     const routes = await setUp(clock);
@@ -526,7 +528,7 @@ describe('GET /api/exercises/:exerciseId', () => {
       archived: false,
       favourite: true,
       canChange: true,
-      video: null,
+      video: { kind: 'link', site: 'youtube', ref: 'dQw4w9WgXcQ' },
     });
     expect(await bothOf(w.first, w.second)).toEqual(before);
   });

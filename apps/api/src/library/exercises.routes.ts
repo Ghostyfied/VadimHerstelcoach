@@ -5,6 +5,9 @@ import {
   exerciseChangeRequestSchema,
   exerciseCreateRequestSchema,
   exerciseListQuerySchema,
+  parseVideoAddress,
+  type VideoLink,
+  videoLinkRequestSchema,
 } from '@herstelcoach/shared';
 import type { Context } from 'hono';
 import { routePath } from 'hono/route';
@@ -23,9 +26,12 @@ import {
   archive,
   change,
   create,
+  linkOf,
   list,
   markFavourite,
   open,
+  removeVideo,
+  setVideoLink,
   unarchive,
   unmarkFavourite,
 } from './exercises.service.ts';
@@ -38,6 +44,24 @@ function listQuery(c: Context): ExerciseListQuery {
   }
   const { filter, search } = parsed.data;
   return search === undefined ? { filter } : { filter, search };
+}
+
+/**
+ * The video an address names, read with `parseVideoAddress`; `invalid_input` for an address it
+ * does not recognise, answered with one fixed text that repeats nothing of the address.
+ */
+function linkOfAddress(address: string): VideoLink {
+  const link = parseVideoAddress(address);
+  if (link === null) {
+    throw new InvalidInputError('The address is not one of a YouTube or Vimeo video.');
+  }
+  return link;
+}
+
+/** An opened exercise's video: its link, or null for none. An uploaded video is null for now. */
+function videoOf(exercise: ExerciseRow): ExerciseResponse['video'] {
+  const link = linkOf(exercise);
+  return link === null ? null : { kind: 'link', ...link };
 }
 
 /**
@@ -107,8 +131,9 @@ export function logOwnerChange(
  * `GET /exercises?filter=all|mine|favourites|archived&search=`: the organisation's exercises of
  * the filter, each with its creator's name, the kind of its video and the caller's own favourite
  * mark.
- * `POST /exercises`: a new exercise of the caller's, with a name, a measure and instructions; 201
- * with its id. A video with it is refused as `invalid_input` for now.
+ * `POST /exercises`: a new exercise of the caller's, with a name, a measure and instructions, and
+ * a video: a link from `videoAddress`, or the link of the exercise `videoOf` names, which must be
+ * of the organisation and not archived; 201 with its id and whether a link was copied.
  * `GET /exercises/:exerciseId`: one exercise, archived or not, with the caller's favourite mark and
  * whether the caller may change it. An id of another organisation, and a text that is no id, are
  * `not_found`.
@@ -116,6 +141,10 @@ export function logOwnerChange(
  * `POST /exercises/:exerciseId/archive` and `…/unarchive`. Each for the exercise's creator, and for
  * the owner on another's exercise; any other practitioner is not allowed. A change of an archived
  * exercise, archiving one that is archived and unarchiving one that is not are `conflict`.
+ * `PUT /exercises/:exerciseId/video-link`: the exercise's link, from `address`, in place of any it
+ * had; `DELETE /exercises/:exerciseId/video`: its link removed, 204 also when it has none. Each for
+ * the creator and the owner as a change is; an archived exercise, and one with an uploaded video,
+ * are `conflict`. Neither contacts the video's site.
  * `PUT` and `DELETE /exercises/:exerciseId/favourite`: the caller's own favourite mark on any
  * exercise of the organisation, set or removed; 204 whether or not it was there. A new mark on an
  * archived exercise is `conflict`; removing one stays possible.
@@ -143,11 +172,16 @@ export const exercisesRoutes = defineRoutes()
   .full('POST', '/exercises', async (c, { db, clock }, actor) => {
     const scope = authorise.practitioner(actor);
     const { videoAddress, videoOf, ...input } = await requestBody(c, exerciseCreateRequestSchema);
-    if (videoAddress !== undefined || videoOf !== undefined) {
-      throw new InvalidInputError('A new exercise takes no video yet.');
-    }
-    const id = await db.inOrganisation(actor, (ctx) => create(ctx, scope, input, clock));
-    const body: ExerciseCreateResponse = { id, videoCopied: false };
+    const video =
+      videoAddress !== undefined
+        ? { link: linkOfAddress(videoAddress) }
+        : videoOf !== undefined
+          ? { copyOf: videoOf }
+          : undefined;
+    const { id, videoCopied } = await db.inOrganisation(actor, (ctx) =>
+      create(ctx, scope, { ...input, video }, clock),
+    );
+    const body: ExerciseCreateResponse = { id, videoCopied };
     return c.json(body, 201);
   })
   .full('GET', '/exercises/:exerciseId', async (c, { db }, actor) => {
@@ -165,7 +199,7 @@ export const exercisesRoutes = defineRoutes()
       archived: exercise.archivedAt !== null,
       favourite: exercise.favourite,
       canChange: mayChange(actor, exercise),
-      video: null,
+      video: videoOf(exercise),
     };
     return c.json(body);
   })
@@ -181,6 +215,15 @@ export const exercisesRoutes = defineRoutes()
   )
   .full('POST', '/exercises/:exerciseId/unarchive', async (c, deps, actor) =>
     changeOfExercise(c, deps, actor, authorise.practitioner(actor), unarchive),
+  )
+  .full('PUT', '/exercises/:exerciseId/video-link', async (c, deps, actor) => {
+    const reader = authorise.practitioner(actor);
+    const { address } = await requestBody(c, videoLinkRequestSchema);
+    const link = linkOfAddress(address);
+    return changeOfExercise(c, deps, actor, reader, (ctx, scope) => setVideoLink(ctx, scope, link));
+  })
+  .full('DELETE', '/exercises/:exerciseId/video', async (c, deps, actor) =>
+    changeOfExercise(c, deps, actor, authorise.practitioner(actor), removeVideo),
   )
   .full('PUT', '/exercises/:exerciseId/favourite', async (c, { db, clock }, actor) => {
     const scope = authorise.practitioner(actor);
