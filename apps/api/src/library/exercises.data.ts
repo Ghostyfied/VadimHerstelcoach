@@ -10,6 +10,8 @@ import {
   type SQL,
   sql,
 } from 'drizzle-orm';
+// The one form the database gives an id, an account's or an exercise's alike.
+import { isAccountId as isIdInTheDatabasesForm } from '../access/access.rules.ts';
 import {
   type ExerciseChangeScope,
   isExerciseChangeScope,
@@ -45,9 +47,6 @@ export type ExerciseFields = {
   readonly measure: ExerciseTableRow['measure'];
   readonly instructions: string | null;
 };
-
-// The one form the database gives an id: a UUID in lower case, with its hyphens.
-const exerciseIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 // The creator's account, in whatever state, a deactivated one included.
 const creatorJoin = and(
@@ -119,12 +118,17 @@ export async function listExercises(
 /**
  * The organisation's exercise `id`, archived or not, with its creator's name; null for an id the
  * context cannot read, and, before any query, for a text that is not an id in the database's form.
+ * A value that is not a real `PractitionerScope` is refused before any query.
  */
 export async function exerciseById(
   ctx: OrganisationContext,
+  scope: PractitionerScope,
   id: string,
 ): Promise<ExerciseRow | null> {
-  if (!exerciseIdPattern.test(id)) {
+  if (!isPractitionerScope(scope)) {
+    throw new Error('Not a practitioner scope.');
+  }
+  if (!isIdInTheDatabasesForm(id)) {
     return null;
   }
   const [row] = await ctx.tx
@@ -142,7 +146,7 @@ export async function exerciseById(
 export async function insertExercise(
   ctx: OrganisationContext,
   scope: PractitionerScope,
-  fields: ExerciseFields,
+  { name, measure, instructions }: ExerciseFields,
   now: Date,
 ): Promise<string> {
   if (!isPractitionerScope(scope)) {
@@ -156,7 +160,9 @@ export async function insertExercise(
       organisationId: sql`(select ${accounts.organisationId} from ${accounts} where ${accounts.id} = ${scope.practitionerId})`,
       createdBy: scope.practitionerId,
       createdAt: now,
-      ...fields,
+      name,
+      measure,
+      instructions,
     })
     .returning({ id: exercises.id });
   if (row === undefined) {

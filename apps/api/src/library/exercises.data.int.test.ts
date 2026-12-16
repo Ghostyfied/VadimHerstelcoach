@@ -155,6 +155,28 @@ describe('listExercises', () => {
     ]);
   });
 
+  it('marks an uploaded video as an upload in every state, being prepared and failed included', async () => {
+    const s = await libraryScene();
+    const preparing = await makeExercise(creatorOf(s.bo, s.first), {
+      name: 'Opdrukken',
+      videoId: randomUUID(),
+      videoState: 'being_prepared',
+      videoUploadedAt: archivedAt,
+    });
+    const failed = await makeExercise(creatorOf(s.bo, s.first), {
+      name: 'Opstappen',
+      videoId: randomUUID(),
+      videoState: 'failed',
+      videoUploadedAt: archivedAt,
+    });
+
+    const listed = await list(s, authorise.practitioner(s.bo), { filter: 'all' });
+
+    expect(
+      listed.filter(({ id }) => id === preparing.id || id === failed.id).map(({ video }) => video),
+    ).toEqual(['upload', 'upload']);
+  });
+
   it("lists under mine only the scope's practitioner's exercises that are not archived", async () => {
     const s = await libraryScene();
 
@@ -350,17 +372,20 @@ describe('exerciseById', () => {
   it('reads one exercise of the organisation, every column, with its creator', async () => {
     const s = await libraryScene();
 
-    const found = await inOrganisation(s.first, (ctx) => exerciseById(ctx, s.linked.id));
+    const found = await inOrganisation(s.first, (ctx) =>
+      exerciseById(ctx, authorise.practitioner(s.bo), s.linked.id),
+    );
 
     expect(found).toEqual({ ...s.linked, creatorName: 'Bo Proef' });
   });
 
   it('reads an archived exercise, and one whose creator is deactivated', async () => {
     const s = await libraryScene();
+    const scope = authorise.practitioner(s.bo);
 
     const [archived, uploaded] = await inOrganisation(s.first, async (ctx) => [
-      await exerciseById(ctx, s.archived.id),
-      await exerciseById(ctx, s.uploaded.id),
+      await exerciseById(ctx, scope, s.archived.id),
+      await exerciseById(ctx, scope, s.uploaded.id),
     ]);
 
     expect(archived).toEqual({ ...s.archived, creatorName: 'Bo Proef' });
@@ -370,12 +395,35 @@ describe('exerciseById', () => {
   it("answers none for the second organisation's exercise and for an unknown id", async () => {
     const s = await libraryScene();
 
+    const scope = authorise.practitioner(s.bo);
+
     const found = await inOrganisation(s.first, async (ctx) => [
-      await exerciseById(ctx, s.elsewhere.id),
-      await exerciseById(ctx, randomUUID()),
+      await exerciseById(ctx, scope, s.elsewhere.id),
+      await exerciseById(ctx, scope, randomUUID()),
     ]);
 
     expect(found).toEqual([null, null]);
+  });
+
+  it('refuses, before any query, a value that is not the real PractitionerScope', async () => {
+    const s = await libraryScene();
+    const scope = authorise.practitioner(s.bo);
+    const forged: unknown[] = [
+      { ...scope },
+      { organisation: scope.organisation, practitionerId: scope.practitionerId },
+      authorise.exerciseChange(s.bo, s.plain),
+    ];
+
+    const refusals = [];
+    for (const wrong of forged) {
+      refusals.push(
+        await refusedInAFailedTransaction(s.first, (ctx) =>
+          exerciseById(ctx, wrong as PractitionerScope, s.plain.id),
+        ),
+      );
+    }
+
+    expect(refusals).toEqual(Array(3).fill(new Error('Not a practitioner scope.')));
   });
 
   it.each([
@@ -390,8 +438,9 @@ describe('exerciseById', () => {
     const s = await libraryScene();
     let found: unknown = 'not read';
 
+    const scope = authorise.practitioner(s.bo);
     const refused = await refusedInAFailedTransaction(s.first, async (ctx) => {
-      found = await exerciseById(ctx, text);
+      found = await exerciseById(ctx, scope, text);
     });
 
     expect(refused).toBeUndefined();
@@ -430,6 +479,40 @@ describe('insertExercise', () => {
       video_uploaded_at: null,
     });
     expect(await ownerRows('exercises', s.second)).toEqual(beforeSecond);
+  });
+
+  it('stores only the name, measure and instructions of what it is handed, whatever else the value holds', async () => {
+    const s = await libraryScene();
+    const other = await signedIn(s.first, 'Ander Proef');
+    const handed = {
+      name: 'Zijplank',
+      measure: 'seconds',
+      instructions: null,
+      id: '00000000-0000-4000-8000-000000000001',
+      createdBy: other.account.id,
+      createdAt: archivedAt,
+      archivedAt,
+      videoSite: 'youtube',
+      videoRef: 'dQw4w9WgXcQ',
+    };
+
+    const id = await inOrganisation(s.first, (ctx) =>
+      insertExercise(
+        ctx,
+        authorise.practitioner(s.bo),
+        handed as unknown as Parameters<typeof insertExercise>[2],
+        moment,
+      ),
+    );
+
+    expect(id).not.toBe(handed.id);
+    expect(await ownerRow('exercises', id)).toMatchObject({
+      created_by: s.bo.account.id,
+      created_at: moment,
+      archived_at: null,
+      video_site: null,
+      video_ref: null,
+    });
   });
 
   it('stores no instructions as none', async () => {
