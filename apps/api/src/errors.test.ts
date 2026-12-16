@@ -9,6 +9,7 @@ import {
   InvalidInputError,
   LinkInvalidError,
   NotAllowedError,
+  NotAVideoError,
   NotFoundError,
   NotSignedInError,
   PasswordTooCommonError,
@@ -16,6 +17,8 @@ import {
   SignInFailedError,
   statusOf,
   TooManyAttemptsError,
+  VideoTooLargeError,
+  VideoTooLongError,
 } from './errors.ts';
 
 const expectedStatuses: Record<string, number> = {
@@ -32,6 +35,9 @@ const expectedStatuses: Record<string, number> = {
   code_not_accepted: 400,
   current_password_wrong: 400,
   password_too_common: 400,
+  video_too_long: 422,
+  video_too_large: 413,
+  not_a_video: 415,
   unexpected: 500,
 };
 
@@ -66,6 +72,20 @@ describe('the error classes', () => {
     expect(error).toBeInstanceOf(AppError);
     expect(error.code).toBe(code);
     expect(error.message).not.toBe('');
+  });
+
+  // An upload's refusals carry a fixed text of their own: nothing of the file goes into a message.
+  it.each([
+    ['VideoTooLongError', () => new VideoTooLongError(), 'video_too_long'],
+    ['VideoTooLargeError', () => new VideoTooLargeError(), 'video_too_large'],
+    ['NotAVideoError', () => new NotAVideoError(), 'not_a_video'],
+  ])('%s carries its code and the same fixed message each time', (_name, create, code) => {
+    const error = create();
+
+    expect(error).toBeInstanceOf(AppError);
+    expect(error.code).toBe(code);
+    expect(error.message).not.toBe('');
+    expect(create().message).toBe(error.message);
   });
 
   it('keeps the developer message it was given', () => {

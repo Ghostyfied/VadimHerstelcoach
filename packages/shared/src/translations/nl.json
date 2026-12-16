@@ -367,6 +367,9 @@
     "code_not_accepted": "Deze code is niet geaccepteerd.",
     "current_password_wrong": "Je huidige wachtwoord klopt niet.",
     "password_too_common": "Dit wachtwoord wordt te vaak gebruikt. Kies een ander wachtwoord.",
+    "video_too_long": "Deze video is langer dan 60 seconden. Kies een kortere video.",
+    "video_too_large": "Deze video is te groot: hooguit 500 megabyte, met een beeld niet groter dan 4K. Kies een kleinere video.",
+    "not_a_video": "Dit bestand kan niet worden gebruikt. Kies een MP4- of MOV-video.",
     "unexpected": "Er ging iets mis. Probeer het opnieuw.",
     "unreachable": "De server is niet bereikbaar. Controleer je verbinding en probeer het opnieuw."
   },

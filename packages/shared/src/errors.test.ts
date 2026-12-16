@@ -15,11 +15,14 @@ const expectedCodes = [
   'code_not_accepted',
   'current_password_wrong',
   'password_too_common',
+  'video_too_long',
+  'video_too_large',
+  'not_a_video',
   'unexpected',
 ];
 
 describe('errorCodes', () => {
-  it('holds exactly the fourteen shared codes', () => {
+  it('holds exactly the seventeen shared codes', () => {
     expect([...errorCodes].sort()).toEqual([...expectedCodes].sort());
   });
 });

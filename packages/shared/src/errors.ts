@@ -14,6 +14,9 @@ export const errorCodes = [
   'code_not_accepted',
   'current_password_wrong',
   'password_too_common',
+  'video_too_long',
+  'video_too_large',
+  'not_a_video',
   'unexpected',
 ] as const;
 

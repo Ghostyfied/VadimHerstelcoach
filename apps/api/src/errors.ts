@@ -93,6 +93,27 @@ export class PasswordTooCommonError extends AppError {
   }
 }
 
+// An upload's three refusals, told apart for the practitioner. Each message is a fixed text: none
+// carries anything read from the file.
+
+export class VideoTooLongError extends AppError {
+  constructor() {
+    super('video_too_long', 'The video is longer than 60 seconds.');
+  }
+}
+
+export class VideoTooLargeError extends AppError {
+  constructor() {
+    super('video_too_large', 'The video is larger than 500 megabytes or its picture beyond 4K.');
+  }
+}
+
+export class NotAVideoError extends AppError {
+  constructor() {
+    super('not_a_video', 'The file is not an MP4 or MOV video.');
+  }
+}
+
 const statuses = {
   not_signed_in: 401,
   not_found: 404,
@@ -107,6 +128,9 @@ const statuses = {
   code_not_accepted: 400,
   current_password_wrong: 400,
   password_too_common: 400,
+  video_too_long: 422,
+  video_too_large: 413,
+  not_a_video: 415,
   unexpected: 500,
 } as const satisfies Record<ErrorCode, number>;
 
