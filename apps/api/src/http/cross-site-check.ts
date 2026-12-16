@@ -10,9 +10,22 @@ const notOwnOriginMessage =
 
 const unchecked = new Set(['GET', 'HEAD']);
 
-// A media type, `type/subtype`, each part one or more of the characters a token may hold
-// (RFC 9110, section 5.6.2), in lower case.
-const mediaTypePattern = /^[a-z0-9!#$%&'*+.^_`|~-]+\/[a-z0-9!#$%&'*+.^_`|~-]+$/;
+// One or more of the characters a token may hold (RFC 9110, section 5.6.2), in lower case.
+const token = "[a-z0-9!#$%&'*+.^_`|~-]+";
+// A media type, `type/subtype`, each part a token.
+const mediaTypePattern = new RegExp(`^${token}/${token}$`);
+// The start of a media type a stream body may declare: a whole type and its slash.
+const mediaTypePrefixPattern = new RegExp(`^${token}/$`);
+
+/** Whether `value` is a whole media type, `type/subtype`, in lower case. */
+export function isMediaType(value: string): boolean {
+  return mediaTypePattern.test(value);
+}
+
+/** Whether `value` is a whole type and its slash, `type/`, in lower case. */
+export function isMediaTypePrefix(value: string): boolean {
+  return mediaTypePrefixPattern.test(value);
+}
 
 /** The media type of a content type: before any parameter, trimmed, in lower case. */
 function mediaTypeOf(contentType: string | undefined): string | undefined {
@@ -34,9 +47,7 @@ export function acceptsContentType(
 ): boolean {
   const type = mediaTypeOf(contentType);
   return (
-    type !== undefined &&
-    mediaTypePattern.test(type) &&
-    (exact.includes(type) || type.startsWith(prefix))
+    type !== undefined && isMediaType(type) && (exact.includes(type) || type.startsWith(prefix))
   );
 }
 

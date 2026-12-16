@@ -7,15 +7,16 @@ import { errorClass, errorCode } from '../log.ts';
 import { crossSiteCheck } from './cross-site-check.ts';
 import { requestId } from './request-id.ts';
 import { requestLog } from './request-log.ts';
-import type {
-  AppEnv,
-  PendingDependencies,
-  RegisteredRoute,
-  RouteDefinition,
-  RouteDependencies,
-  RouteSet,
-  SignedInDependencies,
-  StreamBody,
+import {
+  type AppEnv,
+  checkedStreamBody,
+  type PendingDependencies,
+  type RegisteredRoute,
+  type RouteDefinition,
+  type RouteDependencies,
+  type RouteSet,
+  type SignedInDependencies,
+  type StreamBody,
 } from './routes.ts';
 import { anySession, fullSession, pendingSession, sessionResolution } from './session.ts';
 
@@ -110,7 +111,8 @@ function gated(
  * A request Hono answers with a stream route is not held to the body limit, and is held by the
  * cross-site request check to the route's content types in place of JSON; its body is left unread
  * for the handler. Every other request, the same path with another method included, is held to
- * both.
+ * both. A stream route is held again to the rules `fullStream` holds it to (`checkedStreamBody`),
+ * and `createApp` throws for one that breaks them, so a route set built by hand gets no further.
  */
 export function createApp(deps: AppDependencies): {
   app: Hono<AppEnv>;
@@ -118,7 +120,15 @@ export function createApp(deps: AppDependencies): {
 } {
   const { routeSets, ...routeDeps } = deps;
   const { config, log } = routeDeps;
-  const definitions: RouteDefinition[] = routeSets.flatMap((set) => set.routes);
+  // A route set may be built by hand, past `fullStream`: each stream route is held again to its
+  // rules, and its stream body replaced with the checked, frozen copy.
+  const definitions: RouteDefinition[] = routeSets
+    .flatMap((set) => set.routes)
+    .map((route) =>
+      'streamBody' in route
+        ? { ...route, streamBody: checkedStreamBody(route.method, route.kind, route.streamBody) }
+        : route,
+    );
   const routes: RegisteredRoute[] = definitions.map((route) => ({
     method: route.method,
     path: `${apiPrefix}${route.path}`,

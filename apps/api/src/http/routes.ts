@@ -9,7 +9,7 @@ import type { Database } from '../db/database.ts';
 import type { Identity } from '../db/identity.ts';
 import type { Log } from '../log.ts';
 import type { Mailer } from '../mail/mailer.ts';
-import { acceptsContentType } from './cross-site-check.ts';
+import { acceptsContentType, isMediaType, isMediaTypePrefix } from './cross-site-check.ts';
 import type { PendingSession, ResolvedSession } from './session.ts';
 
 export type AppEnv = { Variables: { requestId: string; session: ResolvedSession } };
@@ -150,6 +150,48 @@ export type RouteSet = {
 const formContentTypes = ['application/x-www-form-urlencoded', 'multipart/form-data', 'text/plain'];
 
 /**
+ * The stream body of a stream route, checked and copied, the copy frozen: a caller that changed
+ * the object it passed would otherwise change what the route accepts. Throws, and so refuses the
+ * route, unless the route is of a full session and of a method the cross-site request check holds
+ * — POST, PUT, PATCH or DELETE — and its stream body declares a prefix that is a whole lower-case
+ * type and its slash, exact values that are each a whole lower-case `type/subtype`, and no content
+ * type a form can send. `fullStream` and `createApp` both call it: a route set built by hand is
+ * held to the same rules.
+ */
+export function checkedStreamBody(
+  method: string,
+  kind: string,
+  { contentTypes: { prefix, exact }, maxBytes }: StreamBody,
+): StreamBody {
+  if (kind !== 'full') {
+    throw new Error('A stream route is a route of a full session.');
+  }
+  if (!(changeMethods as readonly string[]).includes(method)) {
+    throw new Error('A stream route is registered for POST, PUT, PATCH or DELETE only.');
+  }
+  // Each value read once, into the copy, and the copy checked: what was checked is what is kept.
+  const copy: StreamBody = Object.freeze({
+    contentTypes: Object.freeze({
+      prefix,
+      exact: Object.freeze(Array.isArray(exact) ? [...exact] : []),
+    }),
+    maxBytes,
+  });
+  if (!isMediaTypePrefix(copy.contentTypes.prefix)) {
+    throw new Error('A stream route declares its prefix as a lower-case type and a slash.');
+  }
+  if (!Array.isArray(exact) || !copy.contentTypes.exact.every(isMediaType)) {
+    throw new Error(
+      'A stream route declares each exact content type as a lower-case type/subtype.',
+    );
+  }
+  if (formContentTypes.some((type) => acceptsContentType(copy.contentTypes, type))) {
+    throw new Error('A stream route accepts no content type a form can send.');
+  }
+  return copy;
+}
+
+/**
  * A set of routes, each recorded with the kind of session it accepts. `createApp` mounts the set
  * under `/api`; a route reaches the app no other way, and a route that is not public is answered
  * `not_signed_in` before its handler runs unless the request's session is of its kind.
@@ -165,7 +207,8 @@ const formContentTypes = ['application/x-www-form-urlencoded', 'multipart/form-d
  * A stream route (`fullStream`) is a route of a full session whose body is not held to the
  * 100-kilobyte limit nor to the JSON content type, but to the content types of its stream body;
  * its handler receives the body unread. It is refused, when it is registered, for GET, which the
- * cross-site request check does not hold, and for content types a form can send.
+ * cross-site request check does not hold, for content types of the wrong shape and for content
+ * types a form can send; the set keeps a frozen copy of its stream body (`checkedStreamBody`).
  */
 export function defineRoutes(): RouteSet {
   const routes: RouteDefinition[] = [];
@@ -219,13 +262,8 @@ export function defineRoutes(): RouteSet {
       return set;
     },
     fullStream(method, path, handler, streamBody) {
-      if (!changeMethods.includes(method)) {
-        throw new Error('A stream route is registered for POST, PUT, PATCH or DELETE only.');
-      }
-      if (formContentTypes.some((type) => acceptsContentType(streamBody.contentTypes, type))) {
-        throw new Error('A stream route accepts no content type a form can send.');
-      }
-      routes.push({ method, path, kind: 'full', streamBody, handler });
+      const checked = checkedStreamBody(method, 'full', streamBody);
+      routes.push({ method, path, kind: 'full', streamBody: checked, handler });
       return set;
     },
   };

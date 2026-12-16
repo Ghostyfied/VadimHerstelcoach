@@ -114,20 +114,96 @@ describe('defineRoutes', () => {
     maxBytes: 500 * 1024 * 1024,
   };
 
-  it('records a stream route as a full route with its stream body, and no owner mark', () => {
-    const handler = (): Response => new Response('');
+  it.each(['POST', 'PUT', 'PATCH', 'DELETE'] as const)(
+    'records a stream route for %s as a full route with its stream body, and no owner mark',
+    (method) => {
+      const handler = (): Response => new Response('');
 
-    const set = defineRoutes().fullStream('PUT', '/exercises/:exerciseId/video', handler, video);
+      const set = defineRoutes().fullStream(method, '/exercises/:exerciseId/video', handler, video);
 
-    expect(set.routes).toStrictEqual([
-      {
-        method: 'PUT',
-        path: '/exercises/:exerciseId/video',
-        kind: 'full',
-        streamBody: video,
-        handler,
-      },
-    ]);
+      expect(set.routes).toStrictEqual([
+        {
+          method,
+          path: '/exercises/:exerciseId/video',
+          kind: 'full',
+          streamBody: video,
+          handler,
+        },
+      ]);
+    },
+  );
+
+  it('keeps a frozen copy of the stream body, which a change to the object passed leaves alone', () => {
+    const passed = {
+      contentTypes: { prefix: 'video/', exact: ['application/octet-stream'] },
+      maxBytes: 1024,
+    };
+    const set = defineRoutes().fullStream('PUT', '/upload', (c) => c.json({}), passed);
+
+    passed.contentTypes.prefix = 'text/';
+    passed.contentTypes.exact.push('application/x-www-form-urlencoded');
+    passed.contentTypes = { prefix: 'multipart/', exact: [] };
+    passed.maxBytes = 1;
+
+    const [route] = set.routes;
+    const kept = route !== undefined && 'streamBody' in route ? route.streamBody : undefined;
+    expect(kept).toStrictEqual({
+      contentTypes: { prefix: 'video/', exact: ['application/octet-stream'] },
+      maxBytes: 1024,
+    });
+    expect(Object.isFrozen(kept)).toBe(true);
+    expect(Object.isFrozen(kept?.contentTypes)).toBe(true);
+    expect(Object.isFrozen(kept?.contentTypes.exact)).toBe(true);
+  });
+
+  // A prefix is a whole type and its slash, in lower case: one that is not would match more, or
+  // less, than it seems to.
+  it.each([
+    '',
+    'video',
+    'Video/',
+    'VIDEO/',
+    'video/mp4',
+    'video/mp4/',
+    'video/mp4/x',
+    '/',
+    ' video/',
+    'vi deo/',
+    'video//',
+  ])("refuses a stream route whose prefix is '%s', and records nothing", (prefix) => {
+    const set = defineRoutes();
+
+    expect(() =>
+      set.fullStream('PUT', '/upload', (c) => c.json({}), {
+        contentTypes: { prefix, exact: [] },
+        maxBytes: 1024,
+      }),
+    ).toThrow('A stream route declares its prefix as a lower-case type and a slash.');
+    expect(set.routes).toEqual([]);
+  });
+
+  // An exact value is a whole `type/subtype` in lower case, which is all a request's media type
+  // is compared with: one of another shape would never match, or match by accident.
+  it.each([
+    '',
+    'video',
+    'video/',
+    '/mp4',
+    'Video/mp4',
+    'application/OCTET-STREAM',
+    'video/mp4/x',
+    'video/mp4; codecs=avc1',
+    ' video/mp4',
+  ])("refuses a stream route with the exact type '%s', and records nothing", (type) => {
+    const set = defineRoutes();
+
+    expect(() =>
+      set.fullStream('PUT', '/upload', (c) => c.json({}), {
+        contentTypes: { prefix: 'video/', exact: ['application/octet-stream', type] },
+        maxBytes: 1024,
+      }),
+    ).toThrow('A stream route declares each exact content type as a lower-case type/subtype.');
+    expect(set.routes).toEqual([]);
   });
 
   it('gives no route of the other methods a stream body', () => {
@@ -164,7 +240,6 @@ describe('defineRoutes', () => {
   // The three content types a form on another site can send without asking first.
   it.each([
     ['a prefix that takes text/plain', { prefix: 'text/', exact: [] }],
-    ['an empty prefix', { prefix: '', exact: [] }],
     ['text/plain by name', { prefix: 'video/', exact: ['text/plain'] }],
     ['a form', { prefix: 'video/', exact: ['application/x-www-form-urlencoded'] }],
     ['a multipart form, by its prefix', { prefix: 'multipart/', exact: [] }],

@@ -591,6 +591,124 @@ describe('createApp — a stream route', () => {
     expect(await codeOf(tooLarge)).toBe('invalid_input');
     expect(await codeOf(notJson)).toBe('not_allowed');
   });
+
+  // What the route accepts was fixed when it was registered: a change to the object passed, made
+  // after, reaches neither the registry nor the check.
+  it('accepts what it was registered with after the object passed is changed', async () => {
+    const passed = {
+      contentTypes: { prefix: 'video/', exact: ['application/octet-stream'] },
+      maxBytes: 1024,
+    };
+    const set = defineRoutes().fullStream('PUT', '/exercises/:exerciseId/video', handler, passed);
+    passed.contentTypes.prefix = 'text/';
+    passed.contentTypes.exact.push('application/x-www-form-urlencoded');
+    passed.maxBytes = 1;
+    const { app, routes } = build([set]);
+    passed.contentTypes.exact.push('multipart/form-data');
+
+    expect(routes).toStrictEqual([
+      {
+        method: 'PUT',
+        path: '/api/exercises/:exerciseId/video',
+        kind: 'full',
+        streamBody: {
+          contentTypes: { prefix: 'video/', exact: ['application/octet-stream'] },
+          maxBytes: 1024,
+        },
+      },
+    ]);
+    for (const type of ['text/plain', 'application/x-www-form-urlencoded', 'multipart/form-data']) {
+      const response = await app.request(streamPath, { ...over('PUT', type), body: 'x' });
+      expect(response.status, type).toBe(403);
+      expect(await codeOf(response), type).toBe('not_allowed');
+    }
+    for (const type of ['video/mp4', 'application/octet-stream']) {
+      const response = await app.request(streamPath, { ...over('PUT', type), body: 'x' });
+      expect(response.status, type).toBe(401);
+      expect(await codeOf(response), type).toBe('not_signed_in');
+    }
+  });
+
+  // A route set built by hand, past `fullStream` and its checks, as a caller that went around the
+  // types would build one.
+  const byHand = (route: Record<string, unknown>) =>
+    ({ routes: [{ path: '/upload', handler, ...route }] }) as unknown as RouteSet;
+
+  it.each([
+    [
+      'a GET stream route',
+      { method: 'GET', kind: 'full', streamBody: video },
+      'A stream route is registered for POST, PUT, PATCH or DELETE only.',
+    ],
+    [
+      'a stream route that accepts text/plain',
+      {
+        method: 'PUT',
+        kind: 'full',
+        streamBody: { ...video, contentTypes: { prefix: 'video/', exact: ['text/plain'] } },
+      },
+      'A stream route accepts no content type a form can send.',
+    ],
+    [
+      'a stream route that accepts every multipart type',
+      {
+        method: 'PUT',
+        kind: 'full',
+        streamBody: { ...video, contentTypes: { prefix: 'multipart/', exact: [] } },
+      },
+      'A stream route accepts no content type a form can send.',
+    ],
+    [
+      'a stream route with an empty prefix',
+      {
+        method: 'PUT',
+        kind: 'full',
+        streamBody: { ...video, contentTypes: { prefix: '', exact: [] } },
+      },
+      'A stream route declares its prefix as a lower-case type and a slash.',
+    ],
+    [
+      'a stream route with an exact type of the wrong shape',
+      {
+        method: 'PUT',
+        kind: 'full',
+        streamBody: { ...video, contentTypes: { prefix: 'video/', exact: ['Video/mp4/x'] } },
+      },
+      'A stream route declares each exact content type as a lower-case type/subtype.',
+    ],
+    [
+      'a public stream route',
+      { method: 'PUT', kind: 'public', streamBody: video },
+      'A stream route is a route of a full session.',
+    ],
+  ])('refuses %s built by hand', (_what, route, message) => {
+    expect(() => build([byHand(route)])).toThrow(message);
+  });
+
+  it('takes a stream route built by hand that keeps the rules, and keeps a frozen copy', async () => {
+    const passed = {
+      contentTypes: { prefix: 'video/', exact: ['application/octet-stream'] },
+      maxBytes: 1024,
+    };
+    const { app, routes } = build([byHand({ method: 'PUT', kind: 'full', streamBody: passed })]);
+    passed.contentTypes.exact.push('text/plain');
+
+    expect(routes).toStrictEqual([
+      {
+        method: 'PUT',
+        path: '/api/upload',
+        kind: 'full',
+        streamBody: {
+          contentTypes: { prefix: 'video/', exact: ['application/octet-stream'] },
+          maxBytes: 1024,
+        },
+      },
+    ]);
+    const formLike = await app.request('/api/upload', { ...over('PUT', 'text/plain'), body: 'x' });
+    expect(await codeOf(formLike)).toBe('not_allowed');
+    const stream = await app.request('/api/upload', over('PUT', 'video/mp4'));
+    expect(await codeOf(stream)).toBe('not_signed_in');
+  });
 });
 
 describe('createApp — Cache-Control: no-store', () => {
