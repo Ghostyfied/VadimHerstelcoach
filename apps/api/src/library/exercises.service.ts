@@ -1,18 +1,21 @@
 import type { Measure } from '@herstelcoach/shared';
-import type { PractitionerScope } from '../access/authorise.ts';
+import type { ExerciseChangeScope, PractitionerScope } from '../access/authorise.ts';
 import type { Clock } from '../clock.ts';
 import type { OrganisationContext } from '../db/database.ts';
-import { NotFoundError } from '../errors.ts';
+import { ConflictError, NotFoundError } from '../errors.ts';
 import {
+  archiveExercise,
+  changeExercise,
   type ExerciseListQuery,
   type ExerciseRow,
   exerciseById,
   insertExercise,
   type ListedExercise,
   listExercises,
+  unarchiveExercise,
 } from './exercises.data.ts';
 
-/** A new exercise as the request gives it; `instructions` is absent for none. */
+/** An exercise's fields as a request gives them, new or changed; `instructions` is absent for none. */
 export type NewExercise = {
   readonly name: string;
   readonly measure: Measure;
@@ -60,4 +63,36 @@ export async function create(
     { name, measure, instructions: instructions ?? null },
     clock.now(),
   );
+}
+
+/** Changes the name, measure and instructions of the scope's exercise; `conflict` when it is archived. */
+export async function change(
+  ctx: OrganisationContext,
+  scope: ExerciseChangeScope,
+  { name, measure, instructions }: NewExercise,
+): Promise<void> {
+  if (!(await changeExercise(ctx, scope, { name, measure, instructions: instructions ?? null }))) {
+    throw new ConflictError('The exercise is archived.');
+  }
+}
+
+/** Archives the scope's exercise at the clock's time; `conflict` when it is archived already. */
+export async function archive(
+  ctx: OrganisationContext,
+  scope: ExerciseChangeScope,
+  clock: Clock,
+): Promise<void> {
+  if (!(await archiveExercise(ctx, scope, clock.now()))) {
+    throw new ConflictError('The exercise is archived already.');
+  }
+}
+
+/** Unarchives the scope's exercise; `conflict` when it is not archived. */
+export async function unarchive(
+  ctx: OrganisationContext,
+  scope: ExerciseChangeScope,
+): Promise<void> {
+  if (!(await unarchiveExercise(ctx, scope))) {
+    throw new ConflictError('The exercise is not archived.');
+  }
 }

@@ -2,17 +2,24 @@ import {
   type ExerciseCreateResponse,
   type ExerciseListResponse,
   type ExerciseResponse,
+  exerciseChangeRequestSchema,
   exerciseCreateRequestSchema,
   exerciseListQuerySchema,
 } from '@herstelcoach/shared';
 import type { Context } from 'hono';
+import { routePath } from 'hono/route';
 import type { Actor } from '../access/actor.ts';
-import { authorise } from '../access/authorise.ts';
+import {
+  authorise,
+  type ExerciseChangeScope,
+  type PractitionerScope,
+} from '../access/authorise.ts';
+import type { OrganisationContext } from '../db/database.ts';
 import { InvalidInputError, NotAllowedError } from '../errors.ts';
 import { requestBody } from '../http/request-body.ts';
-import { defineRoutes } from '../http/routes.ts';
+import { type AppEnv, defineRoutes, type SignedInDependencies } from '../http/routes.ts';
 import type { ExerciseListQuery, ExerciseRow } from './exercises.data.ts';
-import { create, list, open } from './exercises.service.ts';
+import { archive, change, create, list, open, unarchive } from './exercises.service.ts';
 
 /**
  * The list's query, parsed with its shared schema; `invalid_input` for one that does not fit it,
@@ -44,6 +51,38 @@ function mayChange(actor: Actor, exercise: ExerciseRow): boolean {
 }
 
 /**
+ * Reads the exercise of the path in the request's transaction, asks `authorise.exerciseChange` for
+ * the actor's scope on that row, and runs `work` with that scope; answers 204. An id the
+ * organisation has no exercise of is `not_found` before the check. A change made as the owner on
+ * another's exercise is logged once it has committed: the exercise's id, the route's pattern and
+ * the acting account's id.
+ */
+async function changeOfExercise(
+  c: Context<AppEnv>,
+  { db, log }: SignedInDependencies,
+  actor: Actor,
+  reader: PractitionerScope,
+  work: (ctx: OrganisationContext, scope: ExerciseChangeScope) => Promise<void>,
+): Promise<Response> {
+  const scope = await db.inOrganisation(actor, async (ctx) => {
+    const exercise = await open(ctx, reader, c.req.param('exerciseId') ?? '');
+    const changeScope = authorise.exerciseChange(actor, exercise);
+    await work(ctx, changeScope);
+    return changeScope;
+  });
+  if (scope.asOwner) {
+    log({
+      event: 'exercise changed by the owner',
+      requestId: c.get('requestId'),
+      route: routePath(c),
+      exerciseId: scope.exerciseId,
+      accountId: scope.practitionerId,
+    });
+  }
+  return c.body(null, 204);
+}
+
+/**
  * The exercise library's routes, for a practitioner with a full session, the owner included; a
  * client is not allowed, and the access check comes before the query or the body is read.
  * `GET /exercises?filter=all|mine|archived&search=`: the organisation's exercises of the filter,
@@ -53,6 +92,10 @@ function mayChange(actor: Actor, exercise: ExerciseRow): boolean {
  * `GET /exercises/:exerciseId`: one exercise, archived or not, with the caller's favourite mark and
  * whether the caller may change it. An id of another organisation, and a text that is no id, are
  * `not_found`.
+ * `PUT /exercises/:exerciseId`: a new name, measure and instructions for the exercise;
+ * `POST /exercises/:exerciseId/archive` and `…/unarchive`. Each for the exercise's creator, and for
+ * the owner on another's exercise; any other practitioner is not allowed. A change of an archived
+ * exercise, archiving one that is archived and unarchiving one that is not are `conflict`.
  */
 export const exercisesRoutes = defineRoutes()
   .full('GET', '/exercises', async (c, { db }, actor) => {
@@ -102,4 +145,17 @@ export const exercisesRoutes = defineRoutes()
       video: null,
     };
     return c.json(body);
-  });
+  })
+  .full('PUT', '/exercises/:exerciseId', async (c, deps, actor) => {
+    const reader = authorise.practitioner(actor);
+    const input = await requestBody(c, exerciseChangeRequestSchema);
+    return changeOfExercise(c, deps, actor, reader, (ctx, scope) => change(ctx, scope, input));
+  })
+  .full('POST', '/exercises/:exerciseId/archive', async (c, deps, actor) =>
+    changeOfExercise(c, deps, actor, authorise.practitioner(actor), (ctx, scope) =>
+      archive(ctx, scope, deps.clock),
+    ),
+  )
+  .full('POST', '/exercises/:exerciseId/unarchive', async (c, deps, actor) =>
+    changeOfExercise(c, deps, actor, authorise.practitioner(actor), unarchive),
+  );

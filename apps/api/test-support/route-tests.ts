@@ -86,17 +86,22 @@ export async function appWithRecordingMailer(
     outbox,
     sent,
     /**
-     * A request to the app. A POST carries a body: one that is a text is sent as it is, any other as
-     * JSON. A GET and a DELETE carry none.
+     * A request to the app. A POST and a PUT carry a body: one that is a text is sent as it is, any
+     * other as JSON. A GET and a DELETE carry none.
      */
-    call: (method: 'GET' | 'POST' | 'DELETE', path: string, cookie?: string, body: unknown = {}) =>
+    call: (
+      method: 'GET' | 'POST' | 'PUT' | 'DELETE',
+      path: string,
+      cookie?: string,
+      body: unknown = {},
+    ) =>
       app.request(path, {
         method,
         headers: {
           ...(method === 'GET' ? {} : fromOwnApp),
           ...(cookie === undefined ? {} : { Cookie: cookie }),
         },
-        ...(method === 'POST'
+        ...(method === 'POST' || method === 'PUT'
           ? { body: typeof body === 'string' ? body : JSON.stringify(body) }
           : {}),
       }),
