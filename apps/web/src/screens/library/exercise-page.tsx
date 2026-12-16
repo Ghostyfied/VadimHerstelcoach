@@ -7,6 +7,7 @@ import { useChange } from '../../session/use-change.ts';
 import { useLoaded } from '../../session/use-loaded.ts';
 import { Button, LinkButton } from '../../ui/button.tsx';
 import { ErrorNotice, Notice } from '../../ui/error-notice.tsx';
+import { LinkedVideoPlayer, linkIn } from '../../ui/linked-video-player.tsx';
 import { LoadFailed } from '../../ui/load-failed.tsx';
 import { PageHeading } from '../../ui/page-heading.tsx';
 import { Panel } from '../../ui/panel.tsx';
@@ -38,8 +39,9 @@ function savedIn(state: unknown): Required<Saved> {
 
 /**
  * One exercise of the library, opened: its name, whose it is, its measure, its instructions as
- * written, the practitioner's star, and the actions the server says they may take. An exercise the
- * practitioner does not reach is shown as the not-found text and nothing of it.
+ * written, the player of its linked video, the practitioner's star, and the actions the server
+ * says they may take. An exercise the practitioner does not reach is shown as the not-found text
+ * and nothing of it.
  */
 export function ExercisePage() {
   const { exerciseId = '' } = useParams();
@@ -119,6 +121,7 @@ function Exercise({
 }) {
   const { t } = useTranslation();
   const { canChange, archived } = exercise;
+  const link = linkIn(exercise.video);
 
   return (
     <>
@@ -127,6 +130,7 @@ function Exercise({
         <FavouriteStar exercise={exercise} onStar={onStar} />
       </div>
       {archived && <p className={styles.text}>{t('exercise.archived')}</p>}
+      {link !== null && <LinkedVideoPlayer link={link} load="open" />}
       <Panel>
         <div className={styles.details}>
           <p className={styles.text}>{t('library.by', { name: exercise.creatorName })}</p>

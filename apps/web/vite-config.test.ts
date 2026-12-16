@@ -102,11 +102,12 @@ describe('the web app build and server settings', () => {
     expect(config.preview?.strictPort).toBe(true);
   });
 
-  it('serves the preview, and only the preview, under the content security policy', () => {
+  it('serves the preview, and only the preview, under the content security policy, which allows frames from the two player hosts and nothing else from another website', () => {
     const config = webConfig({});
 
     expect(config.preview?.headers).toEqual({
-      'Content-Security-Policy': "default-src 'self'; frame-ancestors 'none'",
+      'Content-Security-Policy':
+        "default-src 'self'; frame-src https://www.youtube-nocookie.com https://player.vimeo.com; frame-ancestors 'none'",
     });
     expect(config.server?.headers).toBeUndefined();
   });

@@ -239,11 +239,22 @@
     "nameTooLong": "A name has at most {{max}} characters; this one has {{length}}.",
     "instructionsTooLong": "The instructions have at most {{max}} characters; these have {{length}}.",
     "unstorable": "This holds a character that cannot be saved. Remove it and save again.",
+    "video": {
+      "label": "Video link (YouTube or Vimeo)",
+      "remove": "Remove the link",
+      "notRecognised": "This link is not recognised. Paste the link of one video on YouTube or Vimeo.",
+      "notSaved": "The exercise is saved, but its video link is not. Save again to try once more.",
+      "conflict": "The exercise is saved, but its video was not changed: the exercise has been archived or given another video meanwhile."
+    },
     "archived": "This exercise is archived, so it cannot be edited.",
     "conflict": {
       "copy": "The copy was not saved: the exercise it copies has been archived meanwhile.",
       "edit": "The changes were not saved: the exercise has been archived meanwhile."
     }
+  },
+  "videoPlayer": {
+    "title": "Instruction video",
+    "play": "Play the video"
   },
   "reconfirm": {
     "heading": "Confirm with your code",

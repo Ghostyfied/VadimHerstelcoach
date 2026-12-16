@@ -239,11 +239,22 @@
     "nameTooLong": "Een naam heeft hoogstens {{max}} tekens; deze heeft er {{length}}.",
     "instructionsTooLong": "De uitleg heeft hoogstens {{max}} tekens; deze heeft er {{length}}.",
     "unstorable": "Hierin staat een teken dat niet kan worden opgeslagen. Haal het weg en sla opnieuw op.",
+    "video": {
+      "label": "Videolink (YouTube of Vimeo)",
+      "remove": "Link verwijderen",
+      "notRecognised": "Deze link wordt niet herkend. Plak de link van één video op YouTube of Vimeo.",
+      "notSaved": "De oefening is opgeslagen, maar de videolink niet. Sla opnieuw op om het nog eens te proberen.",
+      "conflict": "De oefening is opgeslagen, maar de video is niet gewijzigd: de oefening is intussen gearchiveerd of heeft een andere video gekregen."
+    },
     "archived": "Deze oefening is gearchiveerd en kan daarom niet worden bewerkt.",
     "conflict": {
       "copy": "De kopie is niet opgeslagen: de oefening waarvan ze een kopie is, is intussen gearchiveerd.",
       "edit": "De wijzigingen zijn niet opgeslagen: de oefening is intussen gearchiveerd."
     }
+  },
+  "videoPlayer": {
+    "title": "Instructievideo",
+    "play": "Video afspelen"
   },
   "reconfirm": {
     "heading": "Bevestig met je code",

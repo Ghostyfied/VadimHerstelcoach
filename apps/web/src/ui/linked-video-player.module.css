@@ -1,0 +1,9 @@
+/* The player: the column's width at 16 by 9, never smaller than the 200 by 200 pixels the sites require. */
+.frame {
+  display: block;
+  width: 100%;
+  min-width: 200px;
+  min-height: 200px;
+  aspect-ratio: 16 / 9;
+  border: none;
+}

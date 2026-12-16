@@ -6,6 +6,8 @@ import {
   type Language,
   type MeResponse,
   measures,
+  parseVideoAddress,
+  type VideoLink,
 } from '@herstelcoach/shared';
 import { screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
@@ -98,6 +100,10 @@ function instructionsField(main: HTMLElement, t: Translate) {
   return within(main).getByRole('textbox', { name: t('exerciseForm.instructions') });
 }
 
+function videoField(main: HTMLElement, t: Translate) {
+  return within(main).getByRole('textbox', { name: t('exerciseForm.video.label') });
+}
+
 function measureChoice(main: HTMLElement, t: Translate, measure: (typeof measures)[number]) {
   return within(main).getByRole('radio', { name: t(`measures.${measure}`) });
 }
@@ -112,6 +118,8 @@ async function fill(user: ReturnType<typeof userEvent.setup>, field: HTMLElement
 }
 
 const loadOriginal = { method: 'GET', path: `/api/exercises/${originalId}`, body: undefined };
+const youtubeLink = { site: 'youtube', ref: 'aqz-KE-bpKQ' } as const;
+const otherYoutube = 'https://youtu.be/dQw4w9WgXcQ';
 const loadSaved = { method: 'GET', path: `/api/exercises/${newId}`, body: undefined };
 
 beforeEach(() => {
@@ -274,6 +282,83 @@ describe('the form for a new exercise', () => {
     expect(afterSession(fake)).toEqual([sent, sent, loadSaved]);
     expect(router.state.location.state).toEqual({ library: filteredLibrary });
   });
+
+  it('has the video link as its last field, after the instructions, empty', async () => {
+    const { main, t } = await formAt({ pathname: '/library/new' }, 'en');
+
+    const field = await within(main).findByRole('textbox', { name: t('exerciseForm.video.label') });
+    expect(field).toHaveValue('');
+    expect(
+      instructionsField(main, t).compareDocumentPosition(field) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it('sends the link typed in the video field as `videoAddress`', async () => {
+    const { main, fake, t, user } = await formAt(
+      { pathname: '/library/new' },
+      'en',
+      exerciseCreateAnswer({ id: newId, videoCopied: false }),
+      exerciseAnswer(saved),
+    );
+
+    await user.type(nameField(main, t), 'Plank');
+    await fill(user, videoField(main, t), ` ${otherYoutube} `);
+    await user.click(within(main).getByRole('button', { name: t('exerciseForm.create') }));
+
+    expect(await within(main).findByRole('heading', { level: 1, name: 'Plank' })).toBeVisible();
+    expect(afterSession(fake)).toEqual([
+      {
+        method: 'POST',
+        path: '/api/exercises',
+        body: {
+          name: 'Plank',
+          measure: 'repetitions',
+          instructions: '',
+          videoAddress: otherYoutube,
+        },
+      },
+      loadSaved,
+    ]);
+  });
+
+  it('leaves `videoAddress` out for a video field of white space only', async () => {
+    const { main, fake, t, user } = await formAt(
+      { pathname: '/library/new' },
+      'en',
+      exerciseCreateAnswer({ id: newId, videoCopied: false }),
+      exerciseAnswer(saved),
+    );
+
+    await user.type(nameField(main, t), 'Plank');
+    await fill(user, videoField(main, t), '   ');
+    await user.click(within(main).getByRole('button', { name: t('exerciseForm.create') }));
+
+    await waitFor(() => expect(afterSession(fake)).toHaveLength(2));
+    expect(afterSession(fake)[0]?.body).toEqual({
+      name: 'Plank',
+      measure: 'repetitions',
+      instructions: '',
+    });
+  });
+
+  it('says at the field that a link is not recognised, keeps what was entered and sends nothing', async () => {
+    const { main, fake, t, user } = await formAt({ pathname: '/library/new' }, 'en');
+    const typed = 'https://youtube.com.elders.example/watch?v=aqz-KE-bpKQ';
+
+    await user.type(nameField(main, t), 'Plank');
+    await fill(user, videoField(main, t), typed);
+    await user.click(within(main).getByRole('button', { name: t('exerciseForm.create') }));
+
+    const notice = await within(main).findByText(t('exerciseForm.video.notRecognised'));
+    expect(notice).toHaveAttribute('role', 'alert');
+    expect(
+      videoField(main, t).compareDocumentPosition(notice) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(within(main).getAllByRole('alert')).toHaveLength(1);
+    expect(videoField(main, t)).toHaveValue(typed);
+    expect(nameField(main, t)).toHaveValue('Plank');
+    expect(afterSession(fake)).toEqual([]);
+  });
 });
 
 describe('the limits, checked with the shared schemas before anything is sent', () => {
@@ -410,9 +495,36 @@ describe('the form for a copy', () => {
     ).toHaveValue('');
   });
 
-  it('saves the copy with the original’s id as `videoOf` and opens it, handing on the library’s address', async () => {
+  it.each([
+    ['a YouTube link', youtubeLink],
+    ['a Vimeo link', { site: 'vimeo', ref: '76979871' }],
+    ['a Vimeo link with a key', { site: 'vimeo', ref: '76979871', key: '8272103f6e' }],
+  ] satisfies Array<[string, VideoLink]>)(
+    'opens with the original’s link in the video field, built from %s as stored and read back to it by `parseVideoAddress`',
+    async (_case, link) => {
+      const { main, fake, t } = await copyForm({ ...kneeBend, video: { kind: 'link', ...link } });
+
+      const field = await within(main).findByRole('textbox', {
+        name: t('exerciseForm.video.label'),
+      });
+      const shown = (field as HTMLInputElement).value;
+      expect(shown).not.toBe('');
+      expect(parseVideoAddress(shown)).toEqual(link);
+      expect(afterSession(fake)).toEqual([loadOriginal]);
+    },
+  );
+
+  it('opens with an empty video field for an original whose video is uploaded', async () => {
+    const { main, t } = await copyForm({ ...kneeBend, video: { kind: 'upload', state: 'ready' } });
+
+    expect(
+      await within(main).findByRole('textbox', { name: t('exerciseForm.video.label') }),
+    ).toHaveValue('');
+  });
+
+  it('saves the copy, its link left as it is, with the original’s id as `videoOf` and opens it, handing on the library’s address', async () => {
     const { main, fake, t, user, router } = await copyForm(
-      { ...kneeBend, video: { kind: 'link', site: 'youtube', ref: 'aqz-KE-bpKQ' } },
+      { ...kneeBend, video: { kind: 'link', ...youtubeLink } },
       exerciseCreateAnswer({ id: newId, videoCopied: true }),
       exerciseAnswer(saved),
     );
@@ -443,8 +555,8 @@ describe('the form for a copy', () => {
     expect(within(main).queryByText(t('exercise.videoNotCopied'))).toBeNull();
   });
 
-  it('says that the video was not copied when the answer says so of an original that had one', async () => {
-    const { main, t, user, router } = await copyForm(
+  it('sends `videoOf` for an original whose uploaded video the field leaves untouched, and says that the video was not copied when the answer says so', async () => {
+    const { main, fake, t, user, router } = await copyForm(
       { ...kneeBend, video: { kind: 'upload', state: 'being_prepared' } },
       exerciseCreateAnswer({ id: newId, videoCopied: false }),
       exerciseAnswer(saved),
@@ -453,6 +565,12 @@ describe('the form for a copy', () => {
     await user.click(await within(main).findByRole('button', { name: t('exerciseForm.create') }));
 
     expect(await within(main).findByText(t('exercise.videoNotCopied'))).toBeVisible();
+    expect(afterSession(fake)[1]?.body).toEqual({
+      name: kneeBend.name,
+      measure: kneeBend.measure,
+      instructions: kneeBend.instructions,
+      videoOf: originalId,
+    });
     expect(within(main).getByRole('heading', { level: 1, name: 'Plank' })).toBeVisible();
     // Said once: the page's history state keeps only the way back, so a reload does not say it again.
     await waitFor(() => expect(router.state.location.state).toEqual({ library: filteredLibrary }));
@@ -464,8 +582,8 @@ describe('the form for a copy', () => {
     );
   });
 
-  it('says nothing of a video when the original had none', async () => {
-    const { main, t, user } = await copyForm(
+  it('sends no `videoOf` and says nothing of a video when the original had none', async () => {
+    const { main, fake, t, user } = await copyForm(
       kneeBend,
       exerciseCreateAnswer({ id: newId, videoCopied: false }),
       exerciseAnswer(saved),
@@ -474,6 +592,69 @@ describe('the form for a copy', () => {
     await user.click(await within(main).findByRole('button', { name: t('exerciseForm.create') }));
 
     expect(await within(main).findByRole('heading', { level: 1, name: 'Plank' })).toBeVisible();
+    expect(within(main).queryByText(t('exercise.videoNotCopied'))).toBeNull();
+    expect(afterSession(fake)[1]?.body).toEqual({
+      name: kneeBend.name,
+      measure: kneeBend.measure,
+      instructions: kneeBend.instructions,
+    });
+  });
+
+  it.each([
+    ['the original’s link changed', otherYoutube, { videoAddress: otherYoutube }],
+    ['the original’s link emptied', '', {}],
+  ])(
+    'sends, with %s, no `videoOf`, and says nothing of a video not copied',
+    async (_case, typed, video) => {
+      const { main, fake, t, user } = await copyForm(
+        { ...kneeBend, video: { kind: 'link', ...youtubeLink } },
+        exerciseCreateAnswer({ id: newId, videoCopied: false }),
+        exerciseAnswer(saved),
+      );
+
+      await fill(
+        user,
+        await within(main).findByRole('textbox', { name: t('exerciseForm.video.label') }),
+        typed,
+      );
+      await user.click(within(main).getByRole('button', { name: t('exerciseForm.create') }));
+
+      expect(await within(main).findByRole('heading', { level: 1, name: 'Plank' })).toBeVisible();
+      expect(afterSession(fake)[1]).toEqual({
+        method: 'POST',
+        path: '/api/exercises',
+        body: {
+          name: kneeBend.name,
+          measure: kneeBend.measure,
+          instructions: kneeBend.instructions,
+          ...video,
+        },
+      });
+      expect(within(main).queryByText(t('exercise.videoNotCopied'))).toBeNull();
+    },
+  );
+
+  it('sends a link typed over an original’s uploaded video as `videoAddress`, with no `videoOf`', async () => {
+    const { main, fake, t, user } = await copyForm(
+      { ...kneeBend, video: { kind: 'upload', state: 'ready' } },
+      exerciseCreateAnswer({ id: newId, videoCopied: false }),
+      exerciseAnswer(saved),
+    );
+
+    await fill(
+      user,
+      await within(main).findByRole('textbox', { name: t('exerciseForm.video.label') }),
+      otherYoutube,
+    );
+    await user.click(within(main).getByRole('button', { name: t('exerciseForm.create') }));
+
+    expect(await within(main).findByRole('heading', { level: 1, name: 'Plank' })).toBeVisible();
+    expect(afterSession(fake)[1]?.body).toEqual({
+      name: kneeBend.name,
+      measure: kneeBend.measure,
+      instructions: kneeBend.instructions,
+      videoAddress: otherYoutube,
+    });
     expect(within(main).queryByText(t('exercise.videoNotCopied'))).toBeNull();
   });
 
@@ -651,6 +832,210 @@ describe('the form that changes an exercise', () => {
     expect(await within(main).findByText(t('exerciseForm.conflict.edit'))).toBeVisible();
     expect(nameField(main, t)).toHaveValue('Kniebuiging');
   });
+
+  const withLink: ExerciseResponse = { ...kneeBend, video: { kind: 'link', ...youtubeLink } };
+  const putExercise = {
+    method: 'PUT',
+    path: `/api/exercises/${originalId}`,
+    body: {
+      name: 'Kniebuiging',
+      measure: 'weighted_repetitions',
+      instructions: kneeBend.instructions,
+    },
+  };
+  const putLink = (address: string) => ({
+    method: 'PUT',
+    path: `/api/exercises/${originalId}/video-link`,
+    body: { address },
+  });
+  const deleteVideo = {
+    method: 'DELETE',
+    path: `/api/exercises/${originalId}/video`,
+    body: undefined,
+  };
+
+  it.each([
+    ['a new link on an exercise without one', kneeBend, otherYoutube, [putLink(otherYoutube)]],
+    ['a changed link', withLink, otherYoutube, [putLink(otherYoutube)]],
+    ['an emptied field on an exercise with a link', withLink, '', [deleteVideo]],
+    ['a field of white space only on an exercise with a link', withLink, '  ', [deleteVideo]],
+    ['the link left as it is', withLink, null, []],
+    ['an empty field on an exercise without a video', kneeBend, null, []],
+    [
+      'an empty field on an exercise with an uploaded video',
+      { ...kneeBend, video: { kind: 'upload', state: 'ready' } } satisfies ExerciseResponse,
+      null,
+      [],
+    ],
+  ] as const)(
+    'saves the exercise and then, for %s, sends the link’s own request as needed',
+    async (_case, exercise, typed, linkRequests) => {
+      const { main, fake, t, user, router } = await editForm(
+        exercise,
+        undefined,
+        noContentAnswer(204),
+        ...linkRequests.map(() => noContentAnswer(204)),
+        exerciseAnswer(exercise),
+      );
+      const field = await within(main).findByRole('textbox', {
+        name: t('exerciseForm.video.label'),
+      });
+      if (typed !== null) {
+        await fill(user, field, typed);
+      }
+      await user.click(within(main).getByRole('button', { name: t('exerciseForm.save') }));
+
+      await waitFor(() => expect(router.state.location.pathname).toBe(`/library/${originalId}`));
+      expect(afterSession(fake)).toEqual([
+        loadOriginal,
+        putExercise,
+        ...linkRequests,
+        loadOriginal,
+      ]);
+    },
+  );
+
+  it('opens with the exercise’s link in the video field', async () => {
+    const { main, t } = await editForm(withLink, undefined);
+
+    const field = await within(main).findByRole('textbox', { name: t('exerciseForm.video.label') });
+    expect(parseVideoAddress((field as HTMLInputElement).value)).toEqual(youtubeLink);
+  });
+
+  it('says at the field that a link is not recognised before sending anything', async () => {
+    const { main, fake, t, user } = await editForm(withLink, undefined);
+
+    await fill(
+      user,
+      await within(main).findByRole('textbox', { name: t('exerciseForm.video.label') }),
+      'https://vimeo.com/channels/staffpicks',
+    );
+    await user.click(within(main).getByRole('button', { name: t('exerciseForm.save') }));
+
+    expect(await within(main).findByText(t('exerciseForm.video.notRecognised'))).toBeVisible();
+    expect(videoField(main, t)).toHaveValue('https://vimeo.com/channels/staffpicks');
+    expect(afterSession(fake)).toEqual([loadOriginal]);
+  });
+
+  it('says at the field that the link is not recognised when the server refuses it, keeping the form open with every value', async () => {
+    const { main, fake, t, user, router } = await editForm(
+      kneeBend,
+      undefined,
+      noContentAnswer(204),
+      errorOf('invalid_input'),
+    );
+
+    await fill(
+      user,
+      await within(main).findByRole('textbox', { name: t('exerciseForm.name') }),
+      'Squat',
+    );
+    await fill(user, videoField(main, t), otherYoutube);
+    await user.click(within(main).getByRole('button', { name: t('exerciseForm.save') }));
+
+    expect(await within(main).findByText(t('exerciseForm.video.notRecognised'))).toBeVisible();
+    expect(within(main).queryByText(t('errors.invalid_input'))).toBeNull();
+    expect(videoField(main, t)).toHaveValue(otherYoutube);
+    expect(nameField(main, t)).toHaveValue('Squat');
+    expect(router.state.location.pathname).toBe(`/library/${originalId}/edit`);
+    expect(afterSession(fake)).toEqual([
+      loadOriginal,
+      { ...putExercise, body: { ...putExercise.body, name: 'Squat' } },
+      putLink(otherYoutube),
+    ]);
+  });
+
+  it.each([
+    ['the new link', kneeBend, otherYoutube, putLink(otherYoutube)],
+    ['the link’s removal', withLink, '', deleteVideo],
+  ] as const)(
+    'keeps the form open with the link’s own text and every value when %s fails after the exercise was saved, and the retry sends both again',
+    async (_case, exercise, typed, linkRequest) => {
+      const { main, fake, t, user, router } = await editForm(
+        exercise,
+        { library: filteredLibrary },
+        noContentAnswer(204),
+        noAnswer,
+        noContentAnswer(204),
+        noContentAnswer(204),
+        exerciseAnswer(exercise),
+      );
+
+      await fill(
+        user,
+        await within(main).findByRole('textbox', { name: t('exerciseForm.name') }),
+        'Squat',
+      );
+      await user.click(measureChoice(main, t, 'seconds'));
+      await fill(user, videoField(main, t), typed);
+      await user.click(within(main).getByRole('button', { name: t('exerciseForm.save') }));
+
+      const notice = await within(main).findByText(t('exerciseForm.video.notSaved'));
+      expect(
+        videoField(main, t).compareDocumentPosition(notice) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+      expect(within(main).getAllByRole('alert')).toHaveLength(1);
+      expect(nameField(main, t)).toHaveValue('Squat');
+      expect(measureChoice(main, t, 'seconds')).toBeChecked();
+      expect(instructionsField(main, t)).toHaveValue(kneeBend.instructions);
+      expect(videoField(main, t)).toHaveValue(typed);
+      expect(router.state.location.pathname).toBe(`/library/${originalId}/edit`);
+
+      await user.click(within(main).getByRole('button', { name: t('exerciseForm.save') }));
+
+      await waitFor(() => expect(router.state.location.pathname).toBe(`/library/${originalId}`));
+      const put = {
+        ...putExercise,
+        body: { ...putExercise.body, name: 'Squat', measure: 'seconds' },
+      };
+      expect(afterSession(fake)).toEqual([
+        loadOriginal,
+        put,
+        linkRequest,
+        put,
+        linkRequest,
+        loadOriginal,
+      ]);
+      expect(router.state.location.state).toEqual({ library: filteredLibrary });
+    },
+  );
+
+  it.each([
+    [
+      'the new link',
+      kneeBend,
+      otherYoutube,
+      putLink(otherYoutube),
+      { ...kneeBend, video: { kind: 'upload', state: 'ready' } } satisfies ExerciseResponse,
+    ],
+    ['the link’s removal', withLink, '', deleteVideo, withLink],
+  ] as const)(
+    'shows the link’s own text for a conflict on %s and loads the exercise again',
+    async (_case, exercise, typed, linkRequest, reloaded) => {
+      const { main, fake, t, user } = await editForm(
+        exercise,
+        undefined,
+        noContentAnswer(204),
+        errorOf('conflict'),
+        exerciseAnswer(reloaded),
+      );
+
+      await fill(
+        user,
+        await within(main).findByRole('textbox', { name: t('exerciseForm.video.label') }),
+        typed,
+      );
+      await user.click(within(main).getByRole('button', { name: t('exerciseForm.save') }));
+
+      expect(await within(main).findByText(t('exerciseForm.video.conflict'))).toBeVisible();
+      await waitFor(() =>
+        expect(afterSession(fake)).toEqual([loadOriginal, putExercise, linkRequest, loadOriginal]),
+      );
+      expect(within(main).queryByText(t('exerciseForm.conflict.edit'))).toBeNull();
+      expect(within(main).queryByText(t('errors.conflict'))).toBeNull();
+      expect(videoField(main, t)).toHaveValue(typed);
+    },
+  );
 
   it('leads its way back to the exercise’s page, handing on the library’s address', async () => {
     const { main, t, user, router } = await editForm(

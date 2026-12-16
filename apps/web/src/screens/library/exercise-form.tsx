@@ -25,6 +25,14 @@ import { TextArea, TextField } from '../../ui/text-field.tsx';
 import { exerciseAddress, libraryAddressIn, type OpenedFromLibrary } from './exercise-card.tsx';
 import styles from './exercise-form.module.css';
 import type { Saved } from './exercise-page.tsx';
+import {
+  linkProblemOf,
+  saveVideoLink,
+  shownAddressOf,
+  VideoField,
+  VideoNotSaved,
+  type VideoProblem,
+} from './video-field.tsx';
 
 type Fields = Required<ExerciseChangeRequest>;
 
@@ -71,7 +79,8 @@ const path = (exerciseId: string) => `/exercises/${encodeURIComponent(exerciseId
 
 /**
  * `/library/new`: a new exercise, empty, or with `?copy=<id>` filled with that exercise's fields.
- * A copy is stored only when it is saved, and then starts with the original's video.
+ * A copy opens with the original's link in its video field and is stored only when it is saved;
+ * the original's video comes along while that field is left as it was shown.
  */
 export function NewExercisePage() {
   const [params] = useSearchParams();
@@ -85,7 +94,7 @@ export function NewExercisePage() {
   );
 }
 
-/** `/library/:exerciseId/edit`: the exercise's name, measure and instructions, to change. */
+/** `/library/:exerciseId/edit`: the exercise's name, measure, instructions and link, to change. */
 export function EditExercisePage() {
   const { exerciseId = '' } = useParams();
   return <EditedExercise key={exerciseId} exerciseId={exerciseId} />;
@@ -100,9 +109,12 @@ function NewExercise() {
       heading={t('exerciseForm.newHeading')}
       submitLabel={t('exerciseForm.create')}
       initial={{ name: '', measure: 'repetitions', instructions: '' }}
+      initialVideo=""
       back={library}
-      save={async (fields) => {
-        const body: ExerciseCreateRequest = fields;
+      save={async (fields, video) => {
+        const videoAddress = video.trim();
+        const body: ExerciseCreateRequest =
+          videoAddress === '' ? fields : { ...fields, videoAddress };
         const { id } = await apiRequest(exerciseCreateResponseSchema, '/exercises', {
           method: 'POST',
           body,
@@ -130,16 +142,27 @@ function CopiedExercise({ originalId }: { originalId: string }) {
           help={t('exerciseForm.copyHelp', { name: original.name })}
           submitLabel={t('exerciseForm.create')}
           initial={fieldsOf(original)}
+          initialVideo={shownAddressOf(original.video)}
           back={exerciseAddress(original.id)}
           conflictText={t('exerciseForm.conflict.copy')}
-          save={async (fields) => {
-            const body: ExerciseCreateRequest = { ...fields, videoOf: original.id };
+          save={async (fields, video) => {
+            // The original's video comes along while the field is as it was shown — its link, or
+            // nothing for an uploaded video; a link typed in its place is the copy's own, and an
+            // emptied field leaves the copy without a video.
+            const videoAddress = video.trim();
+            const videoOf =
+              original.video !== null && videoAddress === shownAddressOf(original.video);
+            const body: ExerciseCreateRequest = videoOf
+              ? { ...fields, videoOf: original.id }
+              : videoAddress === ''
+                ? fields
+                : { ...fields, videoAddress };
             const { id, videoCopied } = await apiRequest(
               exerciseCreateResponseSchema,
               '/exercises',
               { method: 'POST', body },
             );
-            return { id, videoNotCopied: original.video !== null && !videoCopied };
+            return { id, videoNotCopied: videoOf && !videoCopied };
           }}
         />
       )}
@@ -154,7 +177,7 @@ function EditedExercise({ exerciseId }: { exerciseId: string }) {
 
   return (
     <WithExercise exerciseId={exerciseId} heading={heading} back={back}>
-      {(exercise) =>
+      {(exercise, reload) =>
         !exercise.canChange || exercise.archived ? (
           <Refused heading={heading} back={back}>
             {exercise.canChange ? (
@@ -168,10 +191,12 @@ function EditedExercise({ exerciseId }: { exerciseId: string }) {
             heading={heading}
             submitLabel={t('exerciseForm.save')}
             initial={fieldsOf(exercise)}
+            initialVideo={shownAddressOf(exercise.video)}
             back={back.to}
             conflictText={t('exerciseForm.conflict.edit')}
-            save={async (fields) => {
+            save={async (fields, video) => {
               await apiRequest(null, path(exercise.id), { method: 'PUT', body: fields });
+              await saveVideoLink(path(exercise.id), exercise.video, video, reload);
               return { id: exercise.id, videoNotCopied: false };
             }}
           />
@@ -205,7 +230,8 @@ function WithExercise({
   exerciseId: string;
   heading: string;
   back: WayBack;
-  children: (exercise: ExerciseResponse) => ReactNode;
+  /** Shows the exercise; `reload` asks for it again, keeping what is shown until it comes. */
+  children: (exercise: ExerciseResponse, reload: () => Promise<void>) => ReactNode;
 }) {
   const { t } = useTranslation();
   const { state: exercise, load } = useLoaded(() =>
@@ -213,7 +239,7 @@ function WithExercise({
   );
 
   if (exercise.status === 'loaded') {
-    return children(exercise.value);
+    return children(exercise.value, load);
   }
   if (exercise.status === 'failed' && exercise.code === 'not_found') {
     return (
@@ -268,25 +294,33 @@ interface ExerciseFormProps {
   help?: string;
   submitLabel: string;
   initial: Fields;
+  /** The video field's text as the form opens: the exercise's link, or nothing. */
+  initialVideo: string;
   /** The address the form's way back leads to, handed the library's address as the form was. */
   back: string;
   /** The form's own words for a `conflict`; one only the server's state can cause. */
   conflictText?: string;
-  /** Sends the fields; answers the exercise saved, and whether a copy's video was not copied. */
-  save: (fields: Fields) => Promise<{ id: string; videoNotCopied: boolean }>;
+  /**
+   * Sends the fields and the video field's text, in as many requests as that takes; answers the
+   * exercise saved, and whether a copy's video was not copied. A link's request that failed after
+   * the exercise was saved is thrown as `VideoNotSaved`.
+   */
+  save: (fields: Fields, video: string) => Promise<{ id: string; videoNotCopied: boolean }>;
 }
 
 /**
- * The fields of an exercise — its name, its measure and its instructions, in that order — checked
- * with the shared schema before anything is sent, each refusal at its own field. A save that
- * fails keeps what was entered, and the button saves again; one that succeeds opens the exercise's
- * page, handing on the library's address the form was opened with.
+ * The fields of an exercise — its name, its measure, its instructions and its video, in that
+ * order — checked with the shared schema and the shared address reader before anything is sent,
+ * each refusal at its own field. A save that fails, also one whose link failed after the exercise
+ * was saved, keeps what was entered, and the button saves again; one that succeeds opens the
+ * exercise's page, handing on the library's address the form was opened with.
  */
 function ExerciseForm({
   heading,
   help,
   submitLabel,
   initial,
+  initialVideo,
   back,
   conflictText,
   save,
@@ -296,6 +330,8 @@ function ExerciseForm({
   const library = useLibraryAddress();
   const [fields, setFields] = useState(initial);
   const [problems, setProblems] = useState<Partial<Record<WrittenField, Problem>>>({});
+  const [video, setVideo] = useState(initialVideo);
+  const [videoProblem, setVideoProblem] = useState<VideoProblem | null>(null);
   const { failure, submit } = useSubmit();
 
   function change(update: Partial<Fields>) {
@@ -305,14 +341,23 @@ function ExerciseForm({
   function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const found = problemsOf(fields);
+    const linkProblem = linkProblemOf(video);
     setProblems(found);
-    if (Object.keys(found).length > 0) {
+    setVideoProblem(linkProblem);
+    if (Object.keys(found).length > 0 || linkProblem !== null) {
       return;
     }
     void submit(async () => {
-      const { id, videoNotCopied } = await save(fields);
-      const state: Saved = videoNotCopied ? { library, videoNotCopied } : { library };
-      await navigate(exerciseAddress(id), { replace: true, state });
+      try {
+        const { id, videoNotCopied } = await save(fields, video);
+        const state: Saved = videoNotCopied ? { library, videoNotCopied } : { library };
+        await navigate(exerciseAddress(id), { replace: true, state });
+      } catch (error) {
+        if (!(error instanceof VideoNotSaved)) {
+          throw error;
+        }
+        setVideoProblem(error.problem);
+      }
     });
   }
 
@@ -369,6 +414,7 @@ function ExerciseForm({
               onChange={(instructions) => change({ instructions })}
             />
             {problemAt('instructions')}
+            <VideoField value={video} onChange={setVideo} problem={videoProblem} />
             {failure === 'conflict' && conflictText !== undefined ? (
               <Notice>{conflictText}</Notice>
             ) : (

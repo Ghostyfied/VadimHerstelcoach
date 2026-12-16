@@ -23,7 +23,10 @@ export function webConfig(env: Record<string, string | undefined>): UserConfig {
     preview: {
       proxy,
       strictPort: true,
-      headers: { 'Content-Security-Policy': "default-src 'self'; frame-ancestors 'none'" },
+      headers: {
+        'Content-Security-Policy':
+          "default-src 'self'; frame-src https://www.youtube-nocookie.com https://player.vimeo.com; frame-ancestors 'none'",
+      },
     },
   };
 }

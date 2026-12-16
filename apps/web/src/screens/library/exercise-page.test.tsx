@@ -158,14 +158,43 @@ describe('the exercise page', () => {
     expect(within(main).queryByText(t('exercise.instructions'))).toBeNull();
   });
 
-  it('holds no player and no frame', async () => {
-    const { main } = await opened(
-      'en',
-      exerciseAnswer({ ...kneeBend, video: { kind: 'link', site: 'youtube', ref: 'aqz-KE-bpKQ' } }),
-    );
+  it.each([
+    [
+      'a YouTube link',
+      { site: 'youtube', ref: 'aqz-KE-bpKQ' },
+      'https://www.youtube-nocookie.com/embed/aqz-KE-bpKQ',
+    ],
+    [
+      'a Vimeo link with a key',
+      { site: 'vimeo', ref: '76979871', key: '8272103f6e' },
+      'https://player.vimeo.com/video/76979871?dnt=1&h=8272103f6e',
+    ],
+  ] as const)(
+    'shows the player of %s at once, its frame built from the stored link the answer holds',
+    async (_case, link, address) => {
+      // The faked answer parses with the shared schema, `kind` and all, as the server's does.
+      const { main, t } = await opened(
+        'en',
+        exerciseAnswer({ ...kneeBend, video: { kind: 'link', ...link } }),
+      );
+
+      await within(main).findByRole('heading', { level: 1, name: 'Kniebuiging' });
+      const frames = main.querySelectorAll('iframe');
+      expect(frames).toHaveLength(1);
+      expect(frames[0]?.getAttribute('src')).toBe(address);
+      expect(frames[0]).toHaveAttribute('title', t('videoPlayer.title'));
+      expect(within(main).queryByRole('button', { name: t('videoPlayer.play') })).toBeNull();
+    },
+  );
+
+  it.each([
+    ['no video', null],
+    ['an uploaded video', { kind: 'upload', state: 'ready' } as const],
+  ])('holds no frame for an exercise with %s', async (_case, video) => {
+    const { main } = await opened('en', exerciseAnswer({ ...kneeBend, video }));
 
     await within(main).findByRole('heading', { level: 1, name: 'Kniebuiging' });
-    expect(document.querySelector('iframe, video')).toBeNull();
+    expect(document.querySelector('iframe')).toBeNull();
   });
 
   it('puts the exercise’s id in its request as one part of the path, whatever it holds', async () => {
