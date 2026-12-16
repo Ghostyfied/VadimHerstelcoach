@@ -5,6 +5,13 @@ the owner's standing instruction to make plan and execution decisions and write
 them down, chose itself. Each names the choice, why, and what changing it later
 takes. Newest first.
 
+## 5. The `favourites` filter stays Task 8's (2026-12-16, Task 6)
+
+**Where it would have stopped:** simplicity-challenger raised a TENSION — the filter is one more case in the data access, now that Task 6 reads the mark, against the plan that gives it to Task 8 with criteria of its own.
+**Chosen:** keep it in Task 8; Task 6's route refuses `filter=favourites` as `invalid_input` until then.
+**Why:** Task 8 carries the filter's own criteria (archived exercises left out, a mark kept through archiving); building it in Task 6 would ship it without them.
+**To change it later:** nothing to undo; Task 8 removes the refusal (its criterion).
+
 ## 4. Where a new exercise's organisation comes from (2026-12-16, Task 5)
 
 **Where it would have stopped:** simplicity-challenger raised a TENSION — the plan's rule that within `library` only `video-store.ts` imports `organisationIdOf` (`design.md`, Source rules; Task 20) against the simpler insert that rule forbids.

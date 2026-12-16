@@ -1,5 +1,19 @@
 <!-- Append new entries at top. Newest first. -->
 
+## [2026-12-16][f] — Task 6: the first routes as built, and what they answer for now
+
+**Author:** task-implementer and /implement (ghosty session)
+**Decision.** What `[exercise-library][task-6]` settled where the plan left the detail open.
+(1) `canChange` is whether `authorise.exerciseChange(actor, row)` gives a scope for the row `exerciseById` read in the request's transaction: a `NotAllowedError` is false, any other error is thrown on. The decision stays in `access`, which writes no log line for it.
+(2) For now, three answers stand in for later tasks, each refusing or showing less rather than taking input silently: `POST /exercises` refuses `videoAddress` and `videoOf` as `invalid_input` (Task 9 lifts it); `GET /exercises` refuses `filter=favourites` as `invalid_input` (Task 8 lifts it; `decided-without-owner.md`, entry 5); an opened exercise answers `video: null` for a link and an upload (Tasks 9 and 25 answer them). Each lifting task names `exercises.routes.int.test.ts` in its files and the change in its criteria; the refusals and the `null` for a link are pinned there, the `null` for an upload is not (Task 25 adds that test).
+(3) The list's `video` is `'none'`, `'link'` or `'upload'` as the data access reads it ([2026-12-16][e]); Task 6's criterion, which had `'none'`, is corrected.
+(4) The caller's favourite mark is read by a left join on `exercise_favourites` for the scope's practitioner, in the list and in the opened exercise. `authorise.practitioner` runs before the query or the body is read.
+**Rationale.** (1) One place decides who may change an exercise; a second rule in the routes could drift from it. (2) Ignoring a sent video address would lose what a practitioner typed; refusing it is honest until Task 9.
+**Alternatives considered.** (1) A function of `access` that answers creator, owner or neither without throwing (simplicity review, low). (2) The `favourites` filter built now (simplicity review, TENSION; entry 5). A limit on the list's length (security review, low): not taken — one organisation's exercises, a search of at most 100 characters, and no requirement for pages; to revisit if a library grows to thousands.
+**Review.** test-quality-gate and security-reviewer passed (security-reviewer's two lows answered by (2) and the alternative above). plan-guardian's three mediums and simplicity-challenger's medium — the stand-ins recorded only in comments, Task 6's criterion on the list's `video`, and Task 6's file list — are answered by this entry and the task entries it names. No code changed after the review. The low notes are in the task's reviewer-set log.
+**Impact.** `apps/api/src/library/exercises.service.ts`, `exercises.routes.ts`, `exercises.routes.int.test.ts`, `exercises.data.ts`, `exercises.data.int.test.ts`; `apps/api/test-support/route-tests.ts`, `databases.ts`; `apps/api/src/app.ts`, `app.int.test.ts`. Records: `tasks.md` Task 6 (files; the list's `video`), Task 8, Task 9 and Task 25 (files and a criterion each).
+**Open questions created.** none
+
 ## [2026-12-16][e] — Task 5: the exercises data access as built, and what the routes build on
 
 **Author:** task-implementer and /implement (ghosty session)

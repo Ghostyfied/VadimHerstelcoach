@@ -208,9 +208,10 @@ changes a screen or a browser test.
 
 ## Task 6: List, open and create
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
 **Class:** C3 +security
 **Reviewers (declared):** tqg, pg, sc, sr
+**Cost:** class=C3+security · reviewers=tqg,pg,sc,sr · promotions=0 · waivers=0 · dispatches=6 · runtime=n/a
 **Files affected:**
 - `apps/api/src/library/exercises.service.ts` (new)
 - `apps/api/src/library/exercises.routes.ts` (new)
@@ -218,11 +219,10 @@ changes a screen or a browser test.
 - `apps/api/src/library/exercises.data.ts`, `exercises.data.int.test.ts` (modified) — the list and the opened exercise read the caller's favourite mark
 - `apps/api/test-support/route-tests.ts` (modified) — `stateOf` reads `exercises` and `exercise_favourites`
 - `apps/api/test-support/databases.ts` (modified) — `ownerRows` reads `exercise_favourites`, ordered by its key, since it has no `id`
-- `apps/api/src/app.ts` (modified)
-- `apps/api/test-support/test-server.entry.ts` (modified)
+- `apps/api/src/app.ts`, `app.int.test.ts` (modified) — the route set, and the test's list of every registered route
 
 **Acceptance criteria:**
-- `GET /exercises`, `POST /exercises` (name, measure, instructions) and `GET /exercises/:exerciseId` answer as `design.md` (Routes) says, through `authorise.practitioner`; `canChange` is true for the creator and for the owner and false for any other practitioner; `video` is `'none'` in the list and `null` in an opened exercise.
+- `GET /exercises`, `POST /exercises` (name, measure, instructions) and `GET /exercises/:exerciseId` answer as `design.md` (Routes) says, through `authorise.practitioner`; `canChange` is true for the creator and for the owner and false for any other practitioner; `video` in the list is `'none'`, `'link'` or `'upload'` as the data access reads it (`decisions.md`, entry [2026-12-16][e]), and `null` in an opened exercise until Tasks 9 and 25 answer a link and an upload.
 - A created exercise stores the caller as its creator and the clock's time; an empty instructions text is stored as none.
 - `favourite` in the list and in an opened exercise is read from `exercise_favourites` for the caller — never a fixed value — by `listExercises` and `exerciseById` of `exercises.data.ts`, so a mark made with the factory shows, and a colleague's mark does not; Task 8 adds the routes that set it and the `favourites` filter (`decisions.md`, entry [2026-12-16][e]).
 - Kind C callers (`.ndf/project/testing.md`, Access matrix): a practitioner sees only their organisation's exercises; a client gets `not_allowed` on each route and nothing is created; nobody signed in gets `not_signed_in`; a practitioner of another organisation gets `not_found` for this organisation's id. A second-step and a setup session are refused on each route.
@@ -270,12 +270,13 @@ changes a screen or a browser test.
 - `apps/api/src/library/exercises.service.ts` (modified)
 - `apps/api/src/library/exercises.data.ts` (modified)
 - `apps/api/src/library/exercises.data.int.test.ts` (modified) — the `favourites` filter; its test of an unknown filter takes another value than `favourites`
+- `apps/api/src/library/exercises.routes.int.test.ts` (modified) — Task 6's refusal of `filter=favourites` becomes a list
 - `apps/api/src/library/exercises.routes.ts` (modified)
 - `apps/api/src/library/favourites.int.test.ts` (new)
 
 **Acceptance criteria:**
 - `PUT` and `DELETE /exercises/:exerciseId/favourite` mark and unmark an exercise for the calling practitioner; marking twice and unmarking an unmarked one both answer 204 and leave one row or none.
-- A mark made through these routes is seen by its practitioner — `favourite` in the list and in the opened exercise, which Task 6 reads, and the `favourites` filter, which this task adds to `listExercises` — and by no other practitioner, on an own exercise and on a colleague's.
+- A mark made through these routes is seen by its practitioner — `favourite` in the list and in the opened exercise, which Task 6 reads, and the `favourites` filter, which this task adds to `listExercises`, removing Task 6's route-level refusal of it (`decisions.md`, entry [2026-12-16][f]) — and by no other practitioner, on an own exercise and on a colleague's.
 - An archived exercise answers `conflict` to a new mark; a mark made before it was archived can still be removed, is kept through archiving, and the exercise is back under `favourites` after unarchiving. The `favourites` filter leaves archived exercises out.
 - A second organisation's favourites are neither read nor changed.
 - A mark is written and removed for the `practitionerId` of the caller's scope only: no route takes an account from the request, and marking or unmarking leaves another practitioner's mark on the same exercise as it was (`decisions.md`, entry [2026-12-16][c]).
@@ -295,9 +296,11 @@ changes a screen or a browser test.
 - `apps/api/src/library/exercises.data.ts` (modified)
 - `apps/api/src/library/exercises.routes.ts` (modified)
 - `apps/api/src/library/video-link.int.test.ts` (new)
+- `apps/api/src/library/exercises.routes.int.test.ts` (modified) — the refusal of `videoAddress` and `videoOf` and the opened exercise's `video: null` for a link, both Task 6's for now
 
 **Acceptance criteria:**
 - Each route of this task that changes a video hands `authorise.exerciseChange` the row the data access returned in its transaction, as Task 7's routes do (`decisions.md`, entry [2026-12-16][d]).
+- Task 6's route refuses `videoAddress` and `videoOf` on `POST /exercises` as `invalid_input`, and answers `video: null` in an opened exercise: this task lifts both — the two fields are taken as `design.md` (Routes) says, and an opened exercise with a link answers the link (`decisions.md`, entry [2026-12-16][f]).
 - `PUT /exercises/:exerciseId/video-link` parses `address` with `parseVideoAddress` and stores the site, the video and a Vimeo key; an address it does not recognise is `invalid_input` and the exercise's video stays as it was. The server contacts neither site.
 - `DELETE /exercises/:exerciseId/video` removes the link. Both routes use `authorise.exerciseChange`.
 - `POST /exercises` accepts `videoAddress` (parsed the same way) or `videoOf` (the id of a readable exercise that is not archived, whose link is copied), never both (`invalid_input`); `videoOf` naming an archived exercise is `conflict`, an unknown one `not_found`. `videoCopied` is true when a link was copied.
@@ -679,12 +682,13 @@ changes a screen or a browser test.
 - `apps/api/src/library/exercises.data.ts` (modified)
 - `apps/api/src/library/exercises.routes.ts` (modified)
 - `apps/api/src/library/video-state.int.test.ts` (new)
+- `apps/api/src/library/exercises.routes.int.test.ts` (modified) — a test that opening an exercise with an uploaded video answers its state; Task 6's route answers `video: null` for it, and no test pins that
 
 **Acceptance criteria:**
 - `acceptUpload(ctx, changeScope, { videoId, uploadedAt })` locks the exercise's row, answers `conflict` when it is archived, sets the video to `videoId`, *being prepared*, clears a link, and returns the id of the uploaded video it replaced, if any.
 - `finishUpload(ctx, { exerciseId, videoId, outcome, now })` is one conditional update — this exercise, still this video, still *being prepared*, uploaded no more than 15 minutes before `now` — and returns whether it changed a row; a late *ready*, and a finish for a replaced or removed video, change nothing.
 - `removeVideo` and `setVideoLink` return the id of an uploaded video they let go of, and their routes remove that file after the transaction; a removal that fails is logged and the request still answers. Each of these, and `acceptUpload`, made with `asOwner` true writes the log line of Task 7.
-- The list shows `video: 'upload'` in any state; an opened exercise shows `{ kind: 'upload', state }` from `stateOf`, so a video still *being prepared* after 15 minutes reads `failed` and stays so.
+- The list shows `video: 'upload'` in any state; an opened exercise shows `{ kind: 'upload', state }` from `stateOf` in place of the `video: null` Task 6 answers for now (`decisions.md`, entry [2026-12-16][f]), so a video still *being prepared* after 15 minutes reads `failed` and stays so.
 - While its video is *being prepared* an exercise can be read, changed, marked and archived; after a failed conversion the exercise is as it was but for the video's state.
 - Two `acceptUpload` calls for one exercise follow one another, and the second returns the first's video id.
 - A video id is always made by the server (`randomUUID`), never taken from a request; `video_id` is unique across organisations, so a clash on `exercises_video_id_unique` — which only a server fault could cause — answers as an unexpected error, with nothing of the constraint's detail in the answer or the captured log, which a test that forces the clash shows (`decisions.md`, entry [2026-12-16][c]).
