@@ -5,6 +5,13 @@ the owner's standing instruction to make plan and execution decisions and write
 them down, chose itself. Each names the choice, why, and what changing it later
 takes. Newest first.
 
+## 4. Where a new exercise's organisation comes from (2026-12-16, Task 5)
+
+**Where it would have stopped:** simplicity-challenger raised a TENSION — the plan's rule that within `library` only `video-store.ts` imports `organisationIdOf` (`design.md`, Source rules; Task 20) against the simpler insert that rule forbids.
+**Chosen:** keep the insert as built: the organisation is read from the creator's account in a subselect; a creator of another organisation gives none, which the isolation policy refuses (tested). The plan's rule stands.
+**Why:** it works and is tested, and the rule exists to keep every path to a video file in one module; loosening it for an insert would weaken the rule that guards the files, to save one subselect.
+**To change it later:** use `organisationIdOf(scope.organisation)` in `insertExercise` and narrow the rule in `design.md` (Source rules) and Task 20 to "within `library` only `video-store.ts` builds a path".
+
 ## 3. A copied video is written under a temporary name (2026-12-16, Task 1)
 
 **Where it would have stopped:** a design-shaped correction to the video store (`decisions.md`, entry [2026-12-16][a], item (3)).

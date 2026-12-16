@@ -181,14 +181,16 @@ changes a screen or a browser test.
 
 ## Task 5: Exercises data access
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
 **Class:** C3 +security
 **Reviewers (declared):** tqg, pg, sc, sr
+**Cost:** class=C3+security · reviewers=tqg,pg,sc,sr · promotions=0 · waivers=0 · dispatches=8 · runtime=n/a
 **Files affected:**
 - `apps/api/src/library/exercises.data.ts` (new)
 - `apps/api/src/library/exercises.data.int.test.ts` (new)
 - `apps/api/test-support/source-rules.ts` (modified)
 - `apps/api/src/source-rules.test.ts` (modified)
+- `apps/api/test-support/databases.ts` (modified) — `ownerRows` reads `exercises`
 
 **Acceptance criteria:**
 - `library` is in the source rules' table of import directions, importing `db`, `access`, `http` and the shared files (Task 28 adds `accounts`); `app.ts` and `server.ts` may import `library`.
@@ -213,13 +215,16 @@ changes a screen or a browser test.
 - `apps/api/src/library/exercises.service.ts` (new)
 - `apps/api/src/library/exercises.routes.ts` (new)
 - `apps/api/src/library/exercises.routes.int.test.ts` (new)
+- `apps/api/src/library/exercises.data.ts`, `exercises.data.int.test.ts` (modified) — the list and the opened exercise read the caller's favourite mark
 - `apps/api/test-support/route-tests.ts` (modified) — `stateOf` reads `exercises` and `exercise_favourites`
+- `apps/api/test-support/databases.ts` (modified) — `ownerRows` reads `exercise_favourites`, ordered by its key, since it has no `id`
 - `apps/api/src/app.ts` (modified)
 - `apps/api/test-support/test-server.entry.ts` (modified)
 
 **Acceptance criteria:**
 - `GET /exercises`, `POST /exercises` (name, measure, instructions) and `GET /exercises/:exerciseId` answer as `design.md` (Routes) says, through `authorise.practitioner`; `canChange` is true for the creator and for the owner and false for any other practitioner; `video` is `'none'` in the list and `null` in an opened exercise.
 - A created exercise stores the caller as its creator and the clock's time; an empty instructions text is stored as none.
+- `favourite` in the list and in an opened exercise is read from `exercise_favourites` for the caller — never a fixed value — by `listExercises` and `exerciseById` of `exercises.data.ts`, so a mark made with the factory shows, and a colleague's mark does not; Task 8 adds the routes that set it and the `favourites` filter (`decisions.md`, entry [2026-12-16][e]).
 - Kind C callers (`.ndf/project/testing.md`, Access matrix): a practitioner sees only their organisation's exercises; a client gets `not_allowed` on each route and nothing is created; nobody signed in gets `not_signed_in`; a practitioner of another organisation gets `not_found` for this organisation's id. A second-step and a setup session are refused on each route.
 - Each limit of the create body is refused as `invalid_input` with nothing stored.
 - Two practitioners of one organisation read the same exercises.
@@ -264,12 +269,13 @@ changes a screen or a browser test.
 - `apps/api/src/library/favourites.data.int.test.ts` (new)
 - `apps/api/src/library/exercises.service.ts` (modified)
 - `apps/api/src/library/exercises.data.ts` (modified)
+- `apps/api/src/library/exercises.data.int.test.ts` (modified) — the `favourites` filter; its test of an unknown filter takes another value than `favourites`
 - `apps/api/src/library/exercises.routes.ts` (modified)
 - `apps/api/src/library/favourites.int.test.ts` (new)
 
 **Acceptance criteria:**
 - `PUT` and `DELETE /exercises/:exerciseId/favourite` mark and unmark an exercise for the calling practitioner; marking twice and unmarking an unmarked one both answer 204 and leave one row or none.
-- A mark is seen by its practitioner — `favourite` in the list and in the opened exercise, and the `favourites` filter — and by no other practitioner, on an own exercise and on a colleague's.
+- A mark made through these routes is seen by its practitioner — `favourite` in the list and in the opened exercise, which Task 6 reads, and the `favourites` filter, which this task adds to `listExercises` — and by no other practitioner, on an own exercise and on a colleague's.
 - An archived exercise answers `conflict` to a new mark; a mark made before it was archived can still be removed, is kept through archiving, and the exercise is back under `favourites` after unarchiving. The `favourites` filter leaves archived exercises out.
 - A second organisation's favourites are neither read nor changed.
 - A mark is written and removed for the `practitionerId` of the caller's scope only: no route takes an account from the request, and marking or unmarking leaves another practitioner's mark on the same exercise as it was (`decisions.md`, entry [2026-12-16][c]).
@@ -695,6 +701,7 @@ changes a screen or a browser test.
 **Reviewers (declared):** tqg, pg, sr
 **Files affected:**
 - `apps/api/src/library/exercises.service.ts` (modified)
+- `apps/api/src/library/exercises.data.ts` (modified) — an insert that carries a copied video
 - `apps/api/src/library/exercises.routes.ts` (modified)
 - `apps/api/src/library/video-copy.int.test.ts` (new)
 
