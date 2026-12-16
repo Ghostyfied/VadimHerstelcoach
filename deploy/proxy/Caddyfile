@@ -12,7 +12,8 @@
 {$SITE_ADDRESS} {
 	header {
 		defer
-		Content-Security-Policy "default-src 'self'; frame-ancestors 'none'"
+		Content-Security-Policy "default-src 'self'; frame-src https://www.youtube-nocookie.com https://player.vimeo.com; frame-ancestors 'none'"
+		Permissions-Policy `camera=(), microphone=(), geolocation=(), payment=(), usb=(), fullscreen=(self "https://www.youtube-nocookie.com" "https://player.vimeo.com"), picture-in-picture=(self "https://www.youtube-nocookie.com" "https://player.vimeo.com"), encrypted-media=(self "https://www.youtube-nocookie.com" "https://player.vimeo.com")`
 		Strict-Transport-Security "max-age=31536000"
 		X-Content-Type-Options nosniff
 		Referrer-Policy no-referrer

@@ -22,6 +22,7 @@ const repositoryRoot = join(import.meta.dirname, '..');
 const serverDockerfile = join(import.meta.dirname, 'server.Dockerfile');
 const proxyDockerfile = join(import.meta.dirname, 'proxy.Dockerfile');
 const caddyfile = join(import.meta.dirname, 'proxy', 'Caddyfile');
+const viteConfig = join(repositoryRoot, 'apps', 'web', 'vite.config.ts');
 const runScript = join(import.meta.dirname, 'scripts', 'run.sh');
 const composeFile = join(import.meta.dirname, 'compose.yaml');
 const productionExample = join(import.meta.dirname, 'production.env.example');
@@ -134,6 +135,17 @@ function children(source: string, opener: string): string[] {
     depth += braces(line);
   }
   return direct;
+}
+
+/** The value the Caddyfile's header block gives `name`, quotes included; throws when the block sets it not exactly once. */
+async function headerValue(name: string): Promise<string> {
+  const values = block(await text(caddyfile), 'header {')
+    .filter((line) => line.startsWith(`${name} `))
+    .map((line) => line.slice(name.length + 1));
+  if (values.length !== 1) {
+    throw new Error(`the Caddyfile's header block sets ${name} ${values.length} times`);
+  }
+  return values[0] ?? '';
 }
 
 describe('the Dockerfiles', () => {
@@ -330,17 +342,54 @@ describe('the Caddyfile', () => {
     );
   });
 
-  it('sets the four headers and removes Server in one deferred header block', async () => {
+  it('sets the five headers and removes Server in one deferred header block', async () => {
     expect(block(await text(caddyfile), 'header {').sort()).toEqual(
       [
         'defer',
-        `Content-Security-Policy "default-src 'self'; frame-ancestors 'none'"`,
+        `Content-Security-Policy "default-src 'self'; frame-src https://www.youtube-nocookie.com https://player.vimeo.com; frame-ancestors 'none'"`,
+        `Permissions-Policy \`camera=(), microphone=(), geolocation=(), payment=(), usb=(), fullscreen=(self "https://www.youtube-nocookie.com" "https://player.vimeo.com"), picture-in-picture=(self "https://www.youtube-nocookie.com" "https://player.vimeo.com"), encrypted-media=(self "https://www.youtube-nocookie.com" "https://player.vimeo.com")\``,
         'Strict-Transport-Security "max-age=31536000"',
         'X-Content-Type-Options nosniff',
         'Referrer-Policy no-referrer',
         '-Server',
       ].sort(),
     );
+  });
+
+  it('sends the same content security policy as the web app’s preview', async () => {
+    const proxyPolicy = (await headerValue('Content-Security-Policy')).match(/^"([^"]+)"$/)?.[1];
+    const previewPolicy = (await text(viteConfig)).match(
+      /'Content-Security-Policy':\s*"([^"]+)"/,
+    )?.[1];
+
+    expect(proxyPolicy, 'no quoted policy in the Caddyfile').toBeDefined();
+    expect(previewPolicy, 'no policy in apps/web/vite.config.ts').toBeDefined();
+    expect(proxyPolicy).toBe(previewPolicy);
+  });
+
+  it('gives fullscreen, picture-in-picture and encrypted-media to the page and the two player hosts only, and every other feature it lists to nobody', async () => {
+    const quoted = (await headerValue('Permissions-Policy')).match(/^`([^`]+)`$/)?.[1];
+    expect(quoted, 'no backtick-quoted Permissions-Policy in the Caddyfile').toBeDefined();
+    const features = new Map<string, string[]>();
+    for (const member of (quoted ?? '').split(', ')) {
+      const parsed = member.match(/^([a-z-]+)=\(([^()]*)\)$/);
+      if (parsed?.[1] === undefined || parsed[2] === undefined) {
+        throw new Error(`not a feature and its allowlist: ${member}`);
+      }
+      expect(features.has(parsed[1]), `${parsed[1]} listed twice`).toBe(false);
+      features.set(parsed[1], parsed[2] === '' ? [] : parsed[2].split(' '));
+    }
+    const players = ['self', '"https://www.youtube-nocookie.com"', '"https://player.vimeo.com"'];
+    const playerFeatures = ['fullscreen', 'picture-in-picture', 'encrypted-media'];
+
+    for (const feature of playerFeatures) {
+      expect(features.get(feature), feature).toEqual(players);
+    }
+    const others = [...features].filter(([feature]) => !playerFeatures.includes(feature));
+    expect(others.length).toBeGreaterThan(0);
+    for (const [feature, allowlist] of others) {
+      expect(allowlist, feature).toEqual([]);
+    }
   });
 
   it('gives the site that header block and the two handles, in that order, and nothing else', async () => {

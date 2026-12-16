@@ -516,6 +516,16 @@ every 10 seconds it also writes a line about its own health check. Treat the
 database's and the proxy's logs as holding personal data: never paste them
 into an email or a ticket.
 
+**What the pages load from other websites.** An exercise in the library can
+have a YouTube or Vimeo video. Its page then loads that video's player from
+`https://www.youtube-nocookie.com` or `https://player.vimeo.com`, and the
+player may show the video full screen, in a small window of its own
+(picture-in-picture), and play protected videos. The app's pages load nothing
+else from another website: the proxy tells the browser to refuse anything else,
+and to let neither the pages nor a player use the camera, the microphone, the
+location, payments or USB devices. Opening such an exercise contacts YouTube
+or Vimeo, which then sees the visitor's internet address.
+
 **Run exactly one server.** Never start a second server container, for
 example with `--scale`. Everyone who uses the app shares one server's limits:
 ten database connections, 10 seconds for each database statement, and four
