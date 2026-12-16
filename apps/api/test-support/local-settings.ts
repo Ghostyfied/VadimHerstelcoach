@@ -1,11 +1,21 @@
+import { join } from 'node:path';
 import { z } from 'zod';
-import { LOCAL_DEVELOPMENT_PASSWORD } from '../src/config.ts';
+import {
+  DEVELOPMENT_ADDRESS_HASH_KEY,
+  DEVELOPMENT_SECOND_STEP_KEY,
+  LOCAL_DEVELOPMENT_PASSWORD,
+} from '../src/config.ts';
 import { applicationRole } from '../src/db/schema.ts';
 
 // The fixed names of a developer's machine. These passwords guard only local test data.
 export const LOCAL_HOST = '127.0.0.1';
 export const DEFAULT_LOCAL_PORT = 5432;
 export const DEFAULT_E2E_API_PORT = 3100;
+/**
+ * Where the browser tests open the web app, which their server and the setup command they run
+ * also build their links from.
+ */
+export const E2E_WEB_ORIGIN = 'http://localhost:4173';
 export const OWNER_ROLE = 'herstelcoach_owner';
 export const APPLICATION_ROLE = applicationRole.name;
 export const LOCAL_PASSWORD = LOCAL_DEVELOPMENT_PASSWORD;
@@ -17,6 +27,37 @@ export const WORKER_DATABASES: readonly string[] = [
 ];
 export const E2E_DATABASE = 'herstelcoach_e2e';
 export const DEV_DATABASE = 'herstelcoach_dev';
+/** The backup test's two databases: the one it backs up, and the one it restores into. */
+export const BACKUP_SOURCE_DATABASE = 'herstelcoach_backup_source';
+export const BACKUP_TARGET_DATABASE = 'herstelcoach_backup_target';
+/** Roles that cannot log in, each differing from the hosted roles in one way, for the restore's refusals. */
+export const CHECK_NOLOGIN_ROLE = 'herstelcoach_check_nologin';
+/** A member of `CHECK_NOLOGIN_ROLE`. */
+export const CHECK_MEMBER_ROLE = 'herstelcoach_check_member';
+/** A role with a role-level setting. */
+export const CHECK_SETTING_ROLE = 'herstelcoach_check_setting';
+
+// The keys of a developer's machine. Like the password, they guard only local test data.
+export const LOCAL_SECOND_STEP_KEY = DEVELOPMENT_SECOND_STEP_KEY;
+export const LOCAL_ADDRESS_HASH_KEY = DEVELOPMENT_ADDRESS_HASH_KEY;
+export const LOCAL_SECOND_STEP_KEY_ID = 'local-1';
+export const DEV_APP_ENV = 'development';
+export const E2E_APP_ENV = 'test';
+/** Where the development server writes its emails: relative to `apps/api`, where it runs. */
+export const DEV_OUTBOX = '.outbox';
+/** Where the server of the browser tests writes its emails. */
+export const E2E_OUTBOX = join(import.meta.dirname, '..', '..', '..', 'e2e', '.outbox');
+
+/** The settings every local server shares: the local keys, and emails written to `outbox`. */
+export function localServerSettings(outbox: string): Record<string, string> {
+  return {
+    SECOND_STEP_KEY: LOCAL_SECOND_STEP_KEY,
+    SECOND_STEP_KEY_ID: LOCAL_SECOND_STEP_KEY_ID,
+    ADDRESS_HASH_KEY: LOCAL_ADDRESS_HASH_KEY,
+    MAIL_TRANSPORT: 'file',
+    MAIL_OUTBOX: outbox,
+  };
+}
 
 export type Environment = Readonly<Record<string, string | undefined>>;
 

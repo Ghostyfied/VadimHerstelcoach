@@ -1,24 +1,81 @@
 import type { RouteObject } from 'react-router';
 import { PublicLayout } from './layouts/public-layout.tsx';
+import { SignedInLayout } from './layouts/signed-in-layout.tsx';
+import { ClientListPage } from './screens/clients/client-list-page.tsx';
+import { ClientSummaryPage } from './screens/clients/client-summary-page.tsx';
+import { InvitationPage } from './screens/invitation/invitation-page.tsx';
 import { NotFoundPage } from './screens/not-found/not-found-page.tsx';
-import { StartPage, StartPageChecking, startPageLoader } from './screens/start/start-page.tsx';
+import { ForgotPasswordPage } from './screens/password-reset/forgot-password-page.tsx';
+import { ResetPasswordPage } from './screens/password-reset/reset-password-page.tsx';
+import { PractitionersPage } from './screens/practitioners/practitioners-page.tsx';
+import { SecondStepPage } from './screens/second-step/second-step-page.tsx';
+import { SettingsPage } from './screens/settings/settings-page.tsx';
+import { SetupPage } from './screens/setup/setup-page.tsx';
+import { SetupLinkPage } from './screens/setup-link/setup-link-page.tsx';
+import { SignInPage } from './screens/sign-in/sign-in-page.tsx';
+import { TeamOverviewPage } from './screens/team-overview/team-overview-page.tsx';
+import { RequireRole, RequireSession, StartPage } from './session/guards.tsx';
 import { ErrorNotice } from './ui/error-notice.tsx';
 
+// Each layout holds a route without a path or element: an error in any of its pages is shown
+// inside it. The guards are layout routes too, inside the layout's main region. The pages an
+// email's link opens are under no guard: a guard would send a signed-in person elsewhere, and the
+// link in the address would be lost. Asking for a reset link is open to anyone.
 export const routes: RouteObject[] = [
   {
     element: <PublicLayout />,
     children: [
       {
-        // A route without a path or element: an error in any page is shown inside the layout.
         errorElement: <ErrorNotice code="unexpected" />,
         children: [
           {
-            index: true,
-            loader: startPageLoader,
-            element: <StartPage />,
-            hydrateFallbackElement: <StartPageChecking />,
+            element: <RequireSession status="signed-out" />,
+            children: [{ path: 'sign-in', element: <SignInPage /> }],
           },
+          {
+            element: <RequireSession status="second-step" />,
+            children: [{ path: 'sign-in/code', element: <SecondStepPage /> }],
+          },
+          {
+            element: <RequireSession status="setup" />,
+            children: [{ path: 'setup', element: <SetupPage /> }],
+          },
+          { path: 'invitation', element: <InvitationPage /> },
+          { path: 'setup-link', element: <SetupLinkPage /> },
+          { path: 'reset-password', element: <ResetPasswordPage /> },
+          { path: 'forgot-password', element: <ForgotPasswordPage /> },
           { path: '*', element: <NotFoundPage /> },
+        ],
+      },
+    ],
+  },
+  {
+    element: <SignedInLayout />,
+    children: [
+      {
+        errorElement: <ErrorNotice code="unexpected" />,
+        children: [
+          {
+            element: <RequireSession status="full" />,
+            children: [
+              { index: true, element: <StartPage /> },
+              { path: 'settings', element: <SettingsPage /> },
+              {
+                element: <RequireRole audience="practitioner" />,
+                children: [
+                  { path: 'clients', element: <ClientListPage /> },
+                  { path: 'clients/:clientId', element: <ClientSummaryPage /> },
+                  {
+                    element: <RequireRole audience="owner" />,
+                    children: [
+                      { path: 'practitioners', element: <PractitionersPage /> },
+                      { path: 'team-overview', element: <TeamOverviewPage /> },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
         ],
       },
     ],

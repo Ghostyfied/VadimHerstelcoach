@@ -1,0 +1,8 @@
+.page {
+  display: grid;
+  gap: 16px;
+}
+
+.text {
+  margin: 0;
+}

@@ -1,0 +1,11 @@
+/* What the action does, and its two buttons below it: under the person it is about, on a line of
+   its own — so the line is the row's whole width, and only the text keeps a form's width. */
+.ask {
+  display: grid;
+  flex-basis: 100%;
+  gap: 10px;
+}
+
+.question {
+  margin: 0;
+}

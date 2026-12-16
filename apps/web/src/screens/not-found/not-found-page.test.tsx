@@ -1,21 +1,13 @@
 import { createTranslator, type Language } from '@herstelcoach/shared';
-import { render, screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
-import { createMemoryRouter } from 'react-router';
-import { RouterProvider } from 'react-router/dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { LanguageProvider } from '../../language/language-provider.tsx';
-import { routes } from '../../router.tsx';
+import { fakeApi, signedOutAnswer } from '../../../test-support/fake-api.ts';
+import { renderApp } from '../../../test-support/render-app.tsx';
 
 function renderAddress(address: string, preferred: Language) {
-  vi.spyOn(window.navigator, 'languages', 'get').mockReturnValue([preferred]);
-  const router = createMemoryRouter(routes, { initialEntries: [address] });
-  render(
-    <LanguageProvider>
-      <RouterProvider router={router} />
-    </LanguageProvider>,
-  );
-  return router;
+  fakeApi(signedOutAnswer);
+  return renderApp(address, { preferred }).router;
 }
 
 beforeEach(() => {
@@ -29,13 +21,13 @@ afterEach(() => {
 describe('the not-found page', () => {
   it.each(['nl', 'en'] as const)(
     'shows a heading and a link to the start address for an unknown address, in %s',
-    (language) => {
+    async (language) => {
       const t = createTranslator(language).t;
       renderAddress('/no-such-page', language);
 
       const main = screen.getByRole('main');
       expect(
-        within(main).getByRole('heading', { level: 1, name: t('notFound.heading') }),
+        await within(main).findByRole('heading', { level: 1, name: t('notFound.heading') }),
       ).toBeVisible();
       expect(within(main).getByRole('link', { name: t('notFound.toStart') })).toHaveAttribute(
         'href',
@@ -44,33 +36,34 @@ describe('the not-found page', () => {
     },
   );
 
-  it('is shown inside the public layout, for an address at any depth', () => {
+  it('is shown inside the public layout, for an address at any depth', async () => {
     const t = createTranslator('nl').t;
     renderAddress('/a/b/c?d=e', 'nl');
 
     expect(screen.getByRole('banner')).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: t('notFound.heading') })).toBeVisible();
+    expect(await screen.findByRole('heading', { name: t('notFound.heading') })).toBeVisible();
   });
 
-  it('is not shown at the start address', () => {
+  it('is not shown at the start address, which sends a signed-out person to /sign-in', async () => {
     const t = createTranslator('nl').t;
-    renderAddress('/', 'nl');
+    const router = renderAddress('/', 'nl');
 
-    expect(screen.getByRole('banner')).toBeInTheDocument();
+    await waitFor(() => expect(router.state.location.pathname).toBe('/sign-in'));
+    expect(await screen.findByRole('heading', { name: t('signIn.heading') })).toBeVisible();
     expect(screen.queryByRole('heading', { name: t('notFound.heading') })).toBeNull();
   });
 
-  it('leads to the start address from the keyboard', async () => {
+  it('leads to the start address from the keyboard, and on to sign in', async () => {
     const t = createTranslator('nl').t;
     const user = userEvent.setup();
     const router = renderAddress('/no-such-page', 'nl');
-    const link = screen.getByRole('link', { name: t('notFound.toStart') });
+    const link = await screen.findByRole('link', { name: t('notFound.toStart') });
 
     link.focus();
     expect(link).toHaveFocus();
     await user.keyboard('{Enter}');
 
-    expect(router.state.location.pathname).toBe('/');
+    await waitFor(() => expect(router.state.location.pathname).toBe('/sign-in'));
     expect(screen.queryByRole('heading', { name: t('notFound.heading') })).toBeNull();
   });
 });

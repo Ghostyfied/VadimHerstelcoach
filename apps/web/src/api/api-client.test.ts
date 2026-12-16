@@ -1,13 +1,16 @@
 import { errorCodes, healthResponseSchema } from '@herstelcoach/shared';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   errorAnswer,
   fakeApi,
   healthAnswer,
   malformedAnswer,
   noAnswer,
+  noContentAnswer,
+  pendingAnswer,
+  stalledBodyAnswer,
 } from '../../test-support/fake-api.ts';
-import { ApiError, apiRequest } from './api-client.ts';
+import { ApiError, apiErrorCodeOf, apiRequest, requestTimeLimitMs } from './api-client.ts';
 
 async function failureOf(request: Promise<unknown>): Promise<ApiError> {
   try {
@@ -127,5 +130,131 @@ describe('apiRequest', () => {
     fakeApi(noAnswer);
 
     expect((await failureOf(apiRequest(healthResponseSchema, '/health'))).code).toBe('unreachable');
+  });
+
+  it.each([202, 204] as const)(
+    'takes null as the schema for a %s, and resolves with nothing',
+    async (status) => {
+      const fake = fakeApi(noContentAnswer(status));
+
+      await expect(apiRequest(null, '/auth/sign-out', { method: 'POST' })).resolves.toBeUndefined();
+
+      expect(requestOf(fake).input).toBe('/api/auth/sign-out');
+      expect(requestOf(fake).method).toBe('POST');
+    },
+  );
+
+  it('takes a 200 with a body as unexpected when the caller named no schema', async () => {
+    fakeApi(healthAnswer(200, { database: 'reachable' }));
+
+    expect((await failureOf(apiRequest(null, '/auth/sign-out', { method: 'POST' }))).code).toBe(
+      'unexpected',
+    );
+  });
+
+  it('throws the envelope’s code when the caller named no schema', async () => {
+    fakeApi(errorAnswer(401, { error: { code: 'not_signed_in', message: leakedMessage } }));
+
+    const failure = await failureOf(apiRequest(null, '/auth/sign-out', { method: 'POST' }));
+
+    expect(failure.code).toBe('not_signed_in');
+    expect(failure.message).not.toContain(leakedMessage);
+  });
+});
+
+describe('apiRequest, the time a request may take', () => {
+  // Only the two timers the limit is made of are faked; everything else runs as it does.
+  function fakeTimers() {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  }
+
+  /** What became of a request so far, without waiting for it. */
+  function outcomeOf(request: Promise<unknown>) {
+    const outcome: { settled: boolean; failure?: unknown } = { settled: false };
+    request.then(
+      () => {
+        outcome.settled = true;
+      },
+      (failure: unknown) => {
+        outcome.settled = true;
+        outcome.failure = failure;
+      },
+    );
+    return outcome;
+  }
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  // Longer than the server's slowest honest answer: a statement's limit and then the mailer's
+  // 30 seconds for a whole send (`apps/api/src/mail/mailer.ts`).
+  it('is 60 seconds', () => {
+    expect(requestTimeLimitMs).toBe(60_000);
+  });
+
+  it('fails as unreachable when no answer came within the limit, and not before', async () => {
+    fakeTimers();
+    const fake = fakeApi(pendingAnswer);
+    const outcome = outcomeOf(apiRequest(healthResponseSchema, '/health'));
+
+    await vi.advanceTimersByTimeAsync(requestTimeLimitMs - 1);
+    expect(outcome.settled).toBe(false);
+    expect(requestOf(fake).init?.signal?.aborted).toBe(false);
+
+    await vi.advanceTimersByTimeAsync(1);
+
+    expect(outcome.failure).toBeInstanceOf(ApiError);
+    expect(apiErrorCodeOf(outcome.failure)).toBe('unreachable');
+    expect(requestOf(fake).init?.signal?.aborted).toBe(true);
+  });
+
+  it('fails as unreachable when a body stopped arriving and the limit passed', async () => {
+    fakeTimers();
+    fakeApi(stalledBodyAnswer);
+    const outcome = outcomeOf(apiRequest(healthResponseSchema, '/health'));
+
+    await vi.advanceTimersByTimeAsync(requestTimeLimitMs - 1);
+    expect(outcome.settled).toBe(false);
+
+    await vi.advanceTimersByTimeAsync(1);
+
+    expect(apiErrorCodeOf(outcome.failure)).toBe('unreachable');
+  });
+
+  it.each([
+    ['a success', healthAnswer(200, { database: 'reachable' }), undefined],
+    [
+      'an error',
+      errorAnswer(409, { error: { code: 'conflict', message: leakedMessage } }),
+      'conflict',
+    ],
+    ['a request that itself fails', noAnswer, 'unreachable'],
+  ] as const)('leaves %s as it is, and gives the request up no later', async (_, answer, code) => {
+    fakeTimers();
+    const fake = fakeApi(answer);
+
+    const request = apiRequest(healthResponseSchema, '/health');
+    if (code === undefined) {
+      await expect(request).resolves.toEqual({ database: 'reachable' });
+    } else {
+      expect((await failureOf(request)).code).toBe(code);
+    }
+
+    // Its timer is gone with the answer: nothing is left to give the request up later.
+    expect(vi.getTimerCount()).toBe(0);
+    await vi.advanceTimersByTimeAsync(requestTimeLimitMs * 2);
+    expect(requestOf(fake).init?.signal?.aborted).toBe(false);
+  });
+});
+
+describe('apiErrorCodeOf', () => {
+  it('gives an ApiError’s code', () => {
+    expect(apiErrorCodeOf(new ApiError('too_many_attempts'))).toBe('too_many_attempts');
+  });
+
+  it('gives unexpected for anything else that was thrown', () => {
+    expect(apiErrorCodeOf(new Error(leakedMessage))).toBe('unexpected');
+    expect(apiErrorCodeOf('a string')).toBe('unexpected');
   });
 });

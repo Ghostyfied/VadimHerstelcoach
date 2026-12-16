@@ -7,6 +7,9 @@ import { isolationPolicy } from '../src/db/schema.ts';
 import type { ExpectedSchema } from '../src/db/schema-checks.expected.ts';
 import { APPLICATION_ROLE, OWNER_ROLE } from './local-settings.ts';
 
+// For tests outside `apps/api`, which reach the server's code only through the test support.
+export { expectedSchema } from '../src/db/schema-checks.expected.ts';
+
 export type CataloguePolicy = {
   name: string;
   permissive: boolean;
@@ -52,6 +55,8 @@ export type CatalogueFunction = {
   /** The settings the function runs with, each as `name=value`. */
   settings: string[];
   executableBy: string[];
+  /** The roles, other than its owner, that may pass the right to execute it on. */
+  grantableBy: string[];
 };
 
 export type IsolationCondition = { using: string | null; withCheck: string | null };
@@ -223,7 +228,12 @@ const queries = {
            array(select ${roleName('a.grantee')}
                    from aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
                   where a.privilege_type = 'EXECUTE' and a.grantee <> p.proowner
-                  order by 1) as "executableBy"
+                  order by 1) as "executableBy",
+           array(select ${roleName('a.grantee')}
+                   from aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
+                  where a.privilege_type = 'EXECUTE' and a.grantee <> p.proowner
+                    and a.is_grantable
+                  order by 1) as "grantableBy"
       from pg_proc p
      where p.pronamespace = 'public'::regnamespace
      order by 1`,
@@ -456,6 +466,14 @@ function definerViolations(name: string, actual: CatalogueFunction): string[] {
   if (!actual.settings.includes(`search_path=${fixedSearchPath}`)) {
     found.push(`${name} is SECURITY DEFINER without the fixed search path "${fixedSearchPath}"`);
   }
+  // Another setting, such as one that turns row-level security off, would run with the owner's
+  // rights too.
+  const others = actual.settings.filter((setting) => !setting.startsWith('search_path='));
+  if (others.length > 0) {
+    found.push(
+      `${name} is SECURITY DEFINER with a setting beyond its search path: ${others.join(', ')}`,
+    );
+  }
   return found;
 }
 
@@ -484,6 +502,11 @@ function functionViolations(catalogue: Catalogue, expected: ExpectedSchema): str
       found.push(
         `${name} may be executed by ${executors || 'its owner alone'}, where the list says ${listedExecutors || 'its owner alone'}`,
       );
+    }
+  }
+  for (const { signature, grantableBy } of catalogue.functions) {
+    if (grantableBy.length > 0) {
+      found.push(`${grantableBy.join(', ')} may pass on the right to execute public.${signature}`);
     }
   }
   for (const listed of expected.functions) {

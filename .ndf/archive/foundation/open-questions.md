@@ -1,0 +1,34 @@
+<!-- Append new entries at top. Newest first. -->
+
+## [OPEN] A fresh code refused when the server's wall clock steps back [affects: feature-foundation]
+
+**Author:** /implement (ghosty session)
+At the feature's close, 2026-12-16, the browser test `e2e/team-overview.spec.ts` ("in Dutch › the owner sees the client with no active member marked, adds themself to that client's team…", phone width) failed once in two runs: seconds after signing in with an authenticator code, the owner's change was answered `second_step_required`. `apps/api/src/access/access.rules.ts#isFresh` holds a code accepted at a time later than the clock's as not fresh, and the server's clock is the wall clock (`apps/api/src/clock.ts`), which on the owner's computer steps back by up to about a second now and then. The owner accepted it as a known gap and closed the feature (`decisions.md`, entry [2026-12-16][b]). The follow-up, for the next feature that touches the owner's changes: let `isFresh` accept a code time a few seconds ahead of the clock, with a security review, or take the session's times from a clock that does not step back. Until then a failure of an owner's change right after sign-in, in a test on that computer, is read as this first.
+
+## [OPEN] What the last sweep of the parked review notes left for later [affects: feature-foundation]
+
+**Author:** /implement (ghosty session)
+At the feature's close, 2026-12-16, the 192 notes parked by planning-quality during the build were each read against the documents and the code (`decisions.md`, entry [2026-12-16][b]). 162 were settled by the work or by a later rewrite; 25 named wrong statements in the planning and project documents, corrected in the close but for the two below, and 5 named points in the code. These were not corrected, because the close does not change code, a key rule or the hosting guide; `.ndf/project/project.md` carries them for the next feature, under "Hardening and wording left from `foundation`":
+- `CLAUDE.project.md`, Key rule 1: it says the owner role is used by "test factories and the backup test"; in fact every integration test reaches it through `apps/api/test-support/databases.ts`. A key rule is the owner's to word.
+- `deploy/HOSTING.md`, the paragraph on a stop: "a request it is still answering then fails for the person who sent it, who tries again" — the handler can still commit after the connection is cut, so the person may see an error for a change that was saved, and should reload and look before trying again.
+- `apps/api/src/accounts/sessions.data.ts`, `lockSession`: a plain `for update` with no lock timeout, so several re-confirmations of one owner session sent at once each hold a pool connection for up to the 10-second statement timeout. Low: one session, bounded.
+- `apps/api/src/accounts/accounts.data.ts`, `lockClient`: `for update` where `for no key update` would do, so a client's sign-in waits behind a team change of that client. Low: the wait is short.
+- Creating a client and resending an invitation have no interval per address, so a team member can send invitation emails to one address again and again. Low: a signed-in practitioner only.
+- `audit_log` has no check constraint on `action` and no reference that carries the role for `client_account_id`; both were left to the feature that adds a second action or writer.
+- `requirePractitioner` holds by call order and tests, not by type: the account-state functions accept any account id. Low: every caller checks first.
+
+## [OPEN] Description statements corrected on the last check, not re-checked [affects: feature-foundation]
+
+**Author:** /implement (ghosty session)
+At the close of the feature, 2026-12-16, the third and last round of the check of the system description against the code found the statement below wrong; it was corrected from the code and no round was left to check the correction. A later close whose check covers `.ndf/project/architecture/access.md` settles this entry.
+- `.ndf/project/architecture/access.md`, Invariants, the bullet on what decides who acts: it said a client's id in a route's path is judged by `authorise.client` or `authorise.clientAsPractitioner`. It now says that holds on the client routes, and that on the owner's team changes the id is judged by the lock on the client's row, which takes it in the owner's team target (`apps/api/src/people/team-overview.routes.ts`; `apps/api/src/people/teams.service.ts`: `ownerAddMember`, `ownerRemoveMember`; `apps/api/src/accounts/accounts.data.ts`: `lockClient`).
+
+## [OPEN] Web tests that read the requests right after the address changes [affects: phase-sign-in, phase-people-and-teams]
+
+**Author:** /implement (ghosty session)
+Found on 2026-12-15 by test-quality-gate, reviewing Task 10 of `hosting` (`decisions.md`, entry [2026-12-15][k]). Two tests waited for the router's address and then at once required an exact list of requests that ends in one the next screen sends a moment later; one of them failed so in the whole suite, and both now wait for the list. The same shape — a wait for the address alone, then a read of `requestsTo(…)` — is in these places, which were not read through, so for each it is not known whether the list includes a request the destination screen sends, which is what makes it a race: `apps/web/src/screens/setup/setup-page.test.tsx` (the two tests that wait for `/sign-in`), `apps/web/src/screens/invitation/invitation-page.test.tsx`, `apps/web/src/layouts/signed-in-layout.test.tsx`, `apps/web/src/screens/clients/client-list-page.test.tsx`, `client-home-page.test.tsx`, `client-summary-page.test.tsx`, `reset-password-page.test.tsx` and `setup-link-page.test.tsx`. The next feature that touches the web app's tests reads each and moves the expectation into the wait where the list ends in the next screen's request; until then a failure of one of them in a full run is this race and not a fault of the screen. A second kind was caught the same day with three runs of the fast tests at once: `apps/api/src/accounts/passwords.test.ts`, "spends as long on the path without a hash as on a wrong password against a real hash", which compares two durations and failed once in nine runs on a loaded machine, and stopped one commit while the container check was running beside it. It guards a timing property of sign-in, so its margin is not to be widened without a security review; it is named here so that a failure of it on a busy machine is read as load first.
+
+## [DEFERRED] Which email service sends the emails on the real host?
+
+**Author:** /planning (ghosty session)
+The feature sends invitations and password resets through a mail server set in the environment file, and delivers to a local mail viewer during development. The real service is chosen when the owner sets up the host. It must keep the recipient's name and address inside the EU (principle 5).

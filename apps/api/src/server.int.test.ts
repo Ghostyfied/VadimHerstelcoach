@@ -1,16 +1,35 @@
 import { type ChildProcess, spawn } from 'node:child_process';
-import { connect, createServer } from 'node:net';
+import { mkdtempSync, rmSync } from 'node:fs';
+import type { Server } from 'node:http';
+import { connect, createServer, Socket } from 'node:net';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { setTimeout as sleep } from 'node:timers/promises';
+import { setImmediate as settled, setTimeout as sleep } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { healthResponseSchema } from '@herstelcoach/shared';
-import { afterEach, describe, expect, it } from 'vitest';
-import { workerAppUrl } from '../test-support/databases.ts';
+import { Hono } from 'hono';
+import type { Pool } from 'pg';
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
+import { ownerRows, workerAppUrl } from '../test-support/databases.ts';
+import { makeAccount, twoOrganisations } from '../test-support/factories.ts';
+import {
+  E2E_APP_ENV,
+  LOCAL_ADDRESS_HASH_KEY,
+  LOCAL_SECOND_STEP_KEY,
+  localServerSettings,
+} from '../test-support/local-settings.ts';
+import { captureLog } from '../test-support/log-capture.ts';
+import { readOutbox } from '../test-support/outbox.ts';
 import {
   neverAnsweringListener,
   type TestServer,
   unusedPortUrl,
 } from '../test-support/test-servers.ts';
+import { systemClock } from './clock.ts';
+import type { Config, MailConfig } from './config.ts';
+import type { AppEnv } from './http/routes.ts';
+import type { EmailRequest } from './mail/mailer.ts';
+import { createDependencies, drainThenClose, startServer } from './server.ts';
 
 const publicBaseUrl = 'http://localhost:5173';
 const limit = 100 * 1024;
@@ -25,6 +44,13 @@ type Started = {
 
 const running: Started[] = [];
 const listeners: TestServer[] = [];
+const pools: Pool[] = [];
+// The file outbox of the started servers.
+const outbox = mkdtempSync(join(tmpdir(), 'server-test-outbox-'));
+
+afterAll(() => {
+  rmSync(outbox, { recursive: true, force: true });
+});
 
 afterEach(async () => {
   for (const started of running.splice(0)) {
@@ -34,6 +60,12 @@ afterEach(async () => {
     await started.exited;
   }
   await Promise.all(listeners.splice(0).map((listener) => listener.close()));
+  await Promise.all(
+    pools
+      .splice(0)
+      .filter((pool) => !pool.ending)
+      .map((pool) => pool.end()),
+  );
 });
 
 // The real entry file, and the two test-only files in test support that start or disturb it.
@@ -74,7 +106,14 @@ async function serverSettings(databaseUrl: string) {
   return {
     hostname,
     port: Number(port),
-    env: { DATABASE_URL: databaseUrl, PUBLIC_BASE_URL: publicBaseUrl, PORT: port, HOST: hostname },
+    env: {
+      APP_ENV: E2E_APP_ENV,
+      DATABASE_URL: databaseUrl,
+      PUBLIC_BASE_URL: publicBaseUrl,
+      PORT: port,
+      HOST: hostname,
+      ...localServerSettings(outbox),
+    },
   };
 }
 
@@ -122,6 +161,24 @@ function logLines(started: Started): unknown[] {
     .map((line) => JSON.parse(line));
 }
 
+/** The lines of the process's log that name an event, in the order written. */
+function events(started: Started): unknown[] {
+  return logLines(started).filter(
+    (line) => typeof line === 'object' && line !== null && 'event' in line,
+  );
+}
+
+/** Waits until the process has logged `event`; fails if it ends or takes 15 seconds. */
+async function untilLogged(started: Started, event: string): Promise<void> {
+  const deadline = Date.now() + 15_000;
+  while (!started.stdout().includes(`"event":"${event}"`)) {
+    if (started.child.exitCode !== null || Date.now() > deadline) {
+      throw new Error(`The server did not log ${event}. Its output: ${started.stdout()}`);
+    }
+    await sleep(20);
+  }
+}
+
 describe('server.ts, started with node', { timeout: 30_000 }, () => {
   it('answers the health check, and exits successfully on a stop signal', async () => {
     const server = await startServing(serverEntry, workerAppUrl());
@@ -162,15 +219,29 @@ describe('server.ts, started with node', { timeout: 30_000 }, () => {
     expect(performance.now() - answeredAt).toBeLessThan(1000);
   });
 
-  it('exits with a failure status and names the variable when PUBLIC_BASE_URL is missing', async () => {
-    const { env } = await serverSettings(workerAppUrl());
-    const { PUBLIC_BASE_URL: _left, ...withoutAddress } = env;
+  it.each(['PUBLIC_BASE_URL', 'APP_ENV'] as const)(
+    'exits with a failure status and names the variable when %s is missing',
+    async (name) => {
+      const { env } = await serverSettings(workerAppUrl());
+      const { [name]: _left, ...without } = env;
 
-    const started = startEntry(serverEntry, withoutAddress);
+      const started = startEntry(serverEntry, without);
+
+      expect(await started.exited).toBe(1);
+      expect(started.stderr()).toContain(name);
+      expect(started.stdout() + started.stderr()).not.toContain(new URL(workerAppUrl()).password);
+    },
+  );
+
+  it('exits with a failure status, naming the setting and not the value, when a key is malformed', async () => {
+    const marker = 'MARKER-SERVER-KEY-2a6f';
+    const { env } = await serverSettings(workerAppUrl());
+
+    const started = startEntry(serverEntry, { ...env, SECOND_STEP_KEY: marker });
 
     expect(await started.exited).toBe(1);
-    expect(started.stderr()).toContain('PUBLIC_BASE_URL');
-    expect(started.stdout() + started.stderr()).not.toContain(new URL(workerAppUrl()).password);
+    expect(started.stderr()).toContain('SECOND_STEP_KEY');
+    expect(started.stdout() + started.stderr()).not.toContain(marker);
   });
 
   it.each([
@@ -226,11 +297,533 @@ describe('a started server whose app fails to answer an error', { timeout: 30_00
 
     expect(response.status).toBe(500);
     expect(body).toBe('');
+    expect(response.headers.get('Cache-Control')).toBe('no-store');
     expect(logLines(server)).toContainEqual({
       event: 'unhandled fetch error',
       error: 'MarkerCarryingError',
     });
     expect(server.stdout() + server.stderr()).not.toContain(marker);
+  });
+});
+
+// What the cross-site request check asks of a POST.
+const fromOwnApp = { 'Content-Type': 'application/json', Origin: publicBaseUrl };
+
+/** Fails when `output` holds the database password or a key of the settings, in any form. */
+function expectNoSettingsSecretIn(output: string): void {
+  expect(output).not.toContain(new URL(workerAppUrl()).password);
+  for (const key of [LOCAL_SECOND_STEP_KEY, LOCAL_ADDRESS_HASH_KEY]) {
+    const bytes = Buffer.from(key, 'base64');
+    const hex = bytes.toString('hex');
+    for (const form of [
+      key,
+      bytes.toString('base64url'),
+      hex,
+      // As a Buffer is shown when it is inspected, and when it is written as JSON.
+      (hex.match(/../g) ?? []).join(' '),
+      JSON.stringify(bytes),
+    ]) {
+      expect(output).not.toContain(form);
+    }
+  }
+}
+
+describe('a started server stopped while its queue has work', { timeout: 30_000 }, () => {
+  // The test entry's routes queue a job that logs that it started, waits until the server has
+  // closed, and then queries the pool: on a pool already closed that query fails.
+  async function stopWhileQueued(server: Awaited<ReturnType<typeof startServing>>, path: string) {
+    const response = await fetch(`${server.base}${path}`, { method: 'POST', headers: fromOwnApp });
+    expect(response.status).toBe(202);
+    await untilLogged(server, 'test job started');
+    server.child.kill('SIGTERM');
+    return server.exited;
+  }
+
+  it('lets the running job finish, closes the pool after it, and exits successfully', async () => {
+    const server = await startServing(testServerEntry, workerAppUrl());
+
+    expect(await stopWhileQueued(server, '/api/queue-work')).toBe(0);
+
+    expect(events(server)).toEqual([
+      { event: 'test job started' },
+      { event: 'test job finished', answered: 1 },
+      { event: 'process exit', poolEnded: 'yes' },
+    ]);
+  });
+
+  it('closes the pool and exits as a clean stop does when a job fails during the drain, and writes neither its message nor a key or password of the settings', async () => {
+    const marker = 'MARKER-JOB-FAILS-6b2e';
+    const password = 'MARKER-SMTP-PASSWORD-1f7a';
+    const { port } = new URL(await unusedPortUrl());
+    const server = await startServing(testServerEntry, workerAppUrl(), {
+      env: {
+        MAIL_TRANSPORT: 'smtp',
+        SMTP_HOST: '127.0.0.1',
+        SMTP_PORT: port,
+        SMTP_SECURE: 'false',
+        MAIL_FROM: 'herstelcoach@localhost',
+        SMTP_USER: 'herstelcoach',
+        SMTP_PASSWORD: password,
+        JOB_FAILS_WITH: marker,
+      },
+    });
+
+    expect(await stopWhileQueued(server, '/api/queue-failing-work')).toBe(0);
+
+    expect(events(server)).toEqual([
+      { event: 'test job started' },
+      { event: 'background job failed', kind: 'password-reset', error: 'MarkerCarryingError' },
+      { event: 'process exit', poolEnded: 'yes' },
+    ]);
+    // The whole output of a start, a request, a failing job and a stop.
+    const output = server.stdout() + server.stderr();
+    expect(output).not.toContain(marker);
+    expect(output).not.toContain(password);
+    expectNoSettingsSecretIn(output);
+  });
+
+  it('sends a real reset email to a mail server that refuses it: the request is answered, the failed send is logged, the link stays stored, and the output holds neither the address, the name, nor a key or password of the settings', async () => {
+    const password = 'MARKER-SMTP-PASSWORD-8c3d';
+    const address = 'marker-address-5e9b@example.test';
+    const name = 'Marker Naam-2f6a';
+    const [organisation] = await twoOrganisations();
+    await makeAccount(organisation, { email: address, name });
+    const { port } = new URL(await unusedPortUrl());
+    const server = await startServing(serverEntry, workerAppUrl(), {
+      env: {
+        MAIL_TRANSPORT: 'smtp',
+        SMTP_HOST: '127.0.0.1',
+        SMTP_PORT: port,
+        SMTP_SECURE: 'false',
+        MAIL_FROM: 'herstelcoach@localhost',
+        SMTP_USER: 'herstelcoach',
+        SMTP_PASSWORD: password,
+      },
+    });
+
+    const response = await fetch(`${server.base}/api/password-resets`, {
+      method: 'POST',
+      headers: fromOwnApp,
+      body: JSON.stringify({ email: address }),
+    });
+    expect(response.status).toBe(202);
+    await untilLogged(server, 'email not sent');
+    server.child.kill('SIGTERM');
+    expect(await server.exited).toBe(0);
+
+    expect(events(server)).toContainEqual(
+      expect.objectContaining({ event: 'email not sent', template: 'password-reset' }),
+    );
+    expect(await ownerRows('password_resets', organisation)).toHaveLength(1);
+    // The whole output of a start, a request, a send that failed and a stop.
+    const output = server.stdout() + server.stderr();
+    for (const held of [address, name, password]) {
+      expect(output).not.toContain(held);
+    }
+    expectNoSettingsSecretIn(output);
+  });
+
+  it('stops once, and as cleanly, when the other stop signal follows the first', async () => {
+    const server = await startServing(testServerEntry, workerAppUrl());
+    const response = await fetch(`${server.base}/api/queue-work`, {
+      method: 'POST',
+      headers: fromOwnApp,
+    });
+    expect(response.status).toBe(202);
+    await untilLogged(server, 'test job started');
+
+    server.child.kill('SIGTERM');
+    server.child.kill('SIGINT');
+
+    expect(await server.exited).toBe(0);
+    expect(events(server)).toEqual([
+      { event: 'test job started' },
+      { event: 'test job finished', answered: 1 },
+      { event: 'process exit', poolEnded: 'yes' },
+    ]);
+  });
+
+  // The owner's ruling: a stop signal sent a second time is the way out of a stop that hangs.
+  it.each(['SIGTERM', 'SIGINT'] as const)(
+    'ends at once, its queued work unfinished, when %s is sent again while the stop is under way',
+    async (signal) => {
+      const server = await startServing(testServerEntry, workerAppUrl());
+      const response = await fetch(`${server.base}/api/queue-work`, {
+        method: 'POST',
+        headers: fromOwnApp,
+      });
+      expect(response.status).toBe(202);
+      await untilLogged(server, 'test job started');
+      // A request in flight, its body half sent: the stop waits for it, and so does the job.
+      const inFlight = connect(server.port, server.hostname);
+      try {
+        await new Promise<void>((resolve) => inFlight.once('connect', () => resolve()));
+        inFlight.write(
+          `POST /api/received HTTP/1.1\r\nHost: ${server.hostname}\r\nOrigin: ${publicBaseUrl}\r\n` +
+            'Content-Type: application/json\r\nContent-Length: 10\r\n\r\n12345',
+        );
+
+        server.child.kill(signal);
+        // The first signal has been taken once the server takes no new connection.
+        const deadline = Date.now() + 15_000;
+        while (await accepts(server.hostname, server.port)) {
+          if (Date.now() > deadline) {
+            throw new Error('The server went on accepting connections after the stop signal.');
+          }
+          await sleep(20);
+        }
+        expect(server.child.exitCode).toBeNull();
+        expect(server.child.signalCode).toBeNull();
+
+        server.child.kill(signal);
+
+        expect(await server.exited).toBeNull();
+        expect(server.child.signalCode).toBe(signal);
+        expect(events(server)).toEqual([{ event: 'test job started' }]);
+      } finally {
+        inFlight.destroy();
+      }
+    },
+  );
+});
+
+describe('a started server stopped while a client holds a request open', {
+  timeout: 30_000,
+}, () => {
+  const stopDeadlineMs = 1000;
+
+  it('closes the connection still open once the stop deadline passes, then drains the queue, closes the pool once and exits successfully', async () => {
+    const server = await startServing(testServerEntry, workerAppUrl(), {
+      env: { STOP_DEADLINE_MS: String(stopDeadlineMs) },
+    });
+    const response = await fetch(`${server.base}/api/queue-work`, {
+      method: 'POST',
+      headers: fromOwnApp,
+    });
+    expect(response.status).toBe(202);
+    await untilLogged(server, 'test job started');
+    // A request whose body is never finished. The server answers its headers with 100 Continue,
+    // so the request is known to be in the server's hands before the stop.
+    const stalled = connect(server.port, server.hostname);
+    stalled.on('error', () => {});
+    const stalledClosed = new Promise<true>((resolve) =>
+      stalled.once('close', () => resolve(true)),
+    );
+    try {
+      await new Promise<void>((resolve) => stalled.once('connect', () => resolve()));
+      const continued = new Promise<void>((resolve) => stalled.once('data', () => resolve()));
+      stalled.write(
+        `POST /api/received HTTP/1.1\r\nHost: ${server.hostname}\r\nOrigin: ${publicBaseUrl}\r\n` +
+          'Content-Type: application/json\r\nContent-Length: 10\r\nExpect: 100-continue\r\n\r\n',
+      );
+      await continued;
+      stalled.write('12345');
+
+      const signalledAt = performance.now();
+      server.child.kill('SIGTERM');
+      const exitCode = await Promise.race([server.exited, sleep(stopDeadlineMs + 8000, 'running')]);
+      const stoppedAfter = performance.now() - signalledAt;
+
+      expect(exitCode).toBe(0);
+      expect(await Promise.race([stalledClosed, sleep(1000, false)])).toBe(true);
+      // Held by the open connection until the deadline, and not past it by more than the stop's
+      // own steps.
+      expect(stoppedAfter).toBeGreaterThanOrEqual(stopDeadlineMs - 50);
+      expect(stoppedAfter).toBeLessThan(stopDeadlineMs + 5000);
+      // The cut-off request may leave a line of its own, in whatever form this entry's app log
+      // gives a failed body read; the stop's own events are these three.
+      const cutOffLine = (line: unknown) =>
+        (line as { event?: unknown }).event === 'unhandled fetch error';
+      expect(events(server).filter((line) => !cutOffLine(line))).toEqual([
+        { event: 'test job started' },
+        { event: 'test job finished', answered: 1 },
+        { event: 'process exit', poolEnded: 'yes' },
+      ]);
+    } finally {
+      stalled.destroy();
+    }
+  });
+
+  it('stops without waiting for the deadline, given none, when no connection is open', async () => {
+    const server = await startServing(testServerEntry, workerAppUrl());
+
+    const signalledAt = performance.now();
+    server.child.kill('SIGTERM');
+
+    expect(await server.exited).toBe(0);
+    // No deadline is given, so the server's own applies: a stop that waited for it would take
+    // four times this bound.
+    expect(performance.now() - signalledAt).toBeLessThan(5000);
+    expect(events(server)).toEqual([{ event: 'process exit', poolEnded: 'yes' }]);
+  });
+});
+
+describe('startServer, in this process, stopped while a request is still being answered', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('given no deadline, closes the connections left open 20 seconds after the stop signal, and calls onClosed once, after they have closed', async () => {
+    const signals = ['SIGTERM', 'SIGINT'] as const;
+    const before = signals.map((signal) => process.listeners(signal));
+    const capture = captureLog();
+    const app = new Hono<AppEnv>();
+    let entered = () => {};
+    const inFlight = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
+    app.post('/held', async (c) => {
+      entered();
+      await c.req.text();
+      return c.body(null, 204);
+    });
+    let openAtClose: number | undefined;
+    let closed = () => {};
+    const stopped = new Promise<void>((resolve) => {
+      closed = resolve;
+    });
+    let serving: Server | undefined;
+    const onClosed = vi.fn(async () => {
+      openAtClose = await new Promise<number>((resolve) => {
+        serving?.getConnections((_error, count) => resolve(count));
+      });
+      closed();
+    });
+    const server = startServer(app, { host: '127.0.0.1', port: 0 }, capture.log, onClosed);
+    serving = server;
+    // What startServer listens to: called here as the signal would call it, so that no other
+    // listener of this process hears a signal.
+    const added = signals.map((signal, index) =>
+      process.listeners(signal).filter((listener) => !before[index]?.includes(listener)),
+    );
+    const client = new Socket();
+    client.on('error', () => {});
+    try {
+      await new Promise<void>((resolve) => server.once('listening', () => resolve()));
+      const address = server.address();
+      const port = typeof address === 'object' && address !== null ? address.port : 0;
+      client.connect(port, '127.0.0.1');
+      await new Promise<void>((resolve) => client.once('connect', () => resolve()));
+      // A request whose body never ends: its handler waits for the rest.
+      client.write(
+        'POST /held HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: text/plain\r\n' +
+          'Content-Length: 10\r\n\r\n12345',
+      );
+      await inFlight;
+      const cut = vi.spyOn(server, 'closeAllConnections');
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+
+      const stop = added[0]?.[0] as (() => void) | undefined;
+      expect(added.map((listeners) => listeners.length)).toEqual([1, 1]);
+      stop?.();
+      await settled();
+      vi.advanceTimersByTime(19_999);
+      await settled();
+      expect(cut).not.toHaveBeenCalled();
+      expect(onClosed).not.toHaveBeenCalled();
+
+      vi.advanceTimersByTime(1);
+      expect(cut).toHaveBeenCalledTimes(1);
+      await stopped;
+
+      expect(onClosed).toHaveBeenCalledTimes(1);
+      expect(openAtClose).toBe(0);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      client.destroy();
+      server.closeAllConnections();
+      signals.forEach((signal, index) => {
+        for (const listener of added[index] ?? []) {
+          process.removeListener(signal, listener);
+        }
+      });
+    }
+  });
+});
+
+describe('the test server entry', { timeout: 30_000 }, () => {
+  it.each(['soon', '', '0', '-5', '1.5', '2147483648'])(
+    'does not start with the stop deadline "%s", which is no whole number of milliseconds a timer takes',
+    async (deadline) => {
+      const { env } = await serverSettings(workerAppUrl());
+
+      const started = startEntry(testServerEntry, { ...env, STOP_DEADLINE_MS: deadline });
+
+      expect(await started.exited).toBe(1);
+      expect(started.stderr()).toBe(
+        'STOP_DEADLINE_MS must be a whole number of milliseconds from 1 to 2147483647.\n',
+      );
+      expect(started.stdout()).toBe('');
+    },
+  );
+
+  it('does not start in production', async () => {
+    const { env } = await serverSettings(workerAppUrl());
+
+    const started = startEntry(testServerEntry, { ...env, APP_ENV: 'production' });
+
+    expect(await started.exited).toBe(1);
+    expect(started.stderr()).toBe('The test server does not start in production.\n');
+    expect(started.stdout()).toBe('');
+  });
+});
+
+describe('createDependencies and drainThenClose, in this process', () => {
+  const fileMail: MailConfig = { transport: 'file', outbox };
+
+  function configWith(mail: MailConfig): Config {
+    return {
+      appEnv: 'test',
+      databaseUrl: workerAppUrl(),
+      publicBaseUrl,
+      port: 1,
+      host: '127.0.0.1',
+      secondStepKey: { id: 'local-1', key: Buffer.alloc(32, 1) },
+      addressHashKey: Buffer.alloc(32, 2),
+      mail,
+    };
+  }
+
+  function made(mail: MailConfig = fileMail) {
+    const capture = captureLog();
+    const config = configWith(mail);
+    const { deps, pool } = createDependencies(config, capture.log);
+    pools.push(pool);
+    return { deps, pool, config, capture };
+  }
+
+  const email: EmailRequest = {
+    to: 'ana@example.test',
+    toName: 'Ana',
+    template: 'invitation',
+    language: 'en',
+    link: `${publicBaseUrl}/invitation#token`,
+  };
+
+  it('hands handlers the log, the system clock, and of the settings only what a rule or a link needs', () => {
+    const { deps, config, capture } = made({
+      transport: 'smtp',
+      host: '127.0.0.1',
+      port: 2525,
+      secure: false,
+      requireTls: false,
+      from: 'herstelcoach@localhost',
+      auth: { user: 'herstelcoach', password: 'MARKER-SMTP-PASSWORD-9c3d' },
+    });
+
+    expect(deps.config).toEqual({
+      appEnv: config.appEnv,
+      publicBaseUrl: config.publicBaseUrl,
+      secondStepKey: config.secondStepKey,
+      addressHashKey: config.addressHashKey,
+    });
+    // Neither the database's address, which holds its password, nor the mail server's.
+    expect(Object.keys(deps.config).sort()).toEqual([
+      'addressHashKey',
+      'appEnv',
+      'publicBaseUrl',
+      'secondStepKey',
+    ]);
+    expect(deps.log).toBe(capture.log);
+    expect(deps.clock).toBe(systemClock);
+  });
+
+  it('makes the queue with two workers and fifty places, on the log it was given', async () => {
+    const { deps, capture } = made();
+    let release = () => {};
+    const released = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let started = 0;
+    for (let job = 0; job < 53; job += 1) {
+      deps.background.run('password-reset', async () => {
+        started += 1;
+        await released;
+      });
+    }
+    for (let round = 0; round < 5; round += 1) {
+      await settled();
+    }
+
+    // Two running, fifty waiting, and the fifty-third dropped.
+    expect(started).toBe(2);
+    expect(capture.entries).toEqual([{ event: 'background job dropped', kind: 'password-reset' }]);
+
+    release();
+    await deps.background.drain();
+    expect(started).toBe(52);
+  });
+
+  it('makes the database, the identity lookups and the attempt store on the one pool it returns, which drainThenClose closes', async () => {
+    const { deps, pool } = made();
+    const addressHash = Buffer.alloc(32, 7);
+
+    expect(await deps.db.isReachable()).toBe(true);
+    expect(await deps.identity.accountByEmail('nobody@example.test')).toBeNull();
+    await deps.attempts.clear(addressHash);
+
+    await drainThenClose(deps.background, pool);
+
+    expect(pool.ended).toBe(true);
+    expect(await deps.db.isReachable()).toBe(false);
+    await expect(deps.identity.accountByEmail('nobody@example.test')).rejects.toThrow();
+    await expect(deps.attempts.clear(addressHash)).rejects.toThrow();
+  });
+
+  it('closes the pool only after the queued and running work has ended', async () => {
+    const { deps, pool } = made();
+    let release = () => {};
+    const released = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const answered: number[] = [];
+    for (let job = 0; job < 3; job += 1) {
+      deps.background.run('password-reset', async () => {
+        await released;
+        answered.push((await pool.query('select 1')).rowCount ?? 0);
+      });
+    }
+
+    const stopped = drainThenClose(deps.background, pool);
+    for (let round = 0; round < 5; round += 1) {
+      await settled();
+    }
+
+    expect(pool.ending).toBe(false);
+
+    release();
+    await stopped;
+
+    expect(answered).toEqual([1, 1, 1]);
+    expect(pool.ended).toBe(true);
+  });
+
+  it('writes emails to the outbox when the transport is file', async () => {
+    const dir = mkdtempSync(join(outbox, 'file-transport-'));
+    const { deps } = made({ transport: 'file', outbox: dir });
+
+    expect(await deps.mailer.send(email)).toBe(true);
+
+    expect(await readOutbox(dir)).toEqual([expect.objectContaining({ to: email.to })]);
+  });
+
+  it('sends emails over SMTP to the configured server when the transport is smtp', async () => {
+    const { port } = new URL(await unusedPortUrl());
+    const { deps, capture } = made({
+      transport: 'smtp',
+      host: '127.0.0.1',
+      port: Number(port),
+      secure: false,
+      requireTls: false,
+      from: 'herstelcoach@localhost',
+    });
+
+    // Nothing listens there: the SMTP mailer's connection is refused, which it logs by its code.
+    expect(await deps.mailer.send(email)).toBe(false);
+
+    expect(capture.entries).toEqual([
+      { event: 'email not sent', template: 'invitation', error: 'Error', code: 'ESOCKET' },
+    ]);
   });
 });
 

@@ -1,0 +1,10 @@
+[
+  "/",
+  "/settings",
+  "/setup",
+  "/sign-in/code",
+  "/clients",
+  "/clients/:clientId",
+  "/practitioners",
+  "/team-overview"
+]

@@ -1,12 +1,18 @@
 import type { Server } from 'node:http';
 import { serve } from '@hono/node-server';
 import type { Hono } from 'hono';
+import type { Pool } from 'pg';
 import { buildApp } from './app.ts';
+import { type Background, createBackground } from './background.ts';
+import { systemClock } from './clock.ts';
 import { type Config, loadConfig } from './config.ts';
+import { createAttemptStore } from './db/attempts.ts';
 import { createDatabase } from './db/database.ts';
-import { createAppPool } from './db/pool.ts';
-import type { AppEnv } from './http/routes.ts';
+import { createIdentity } from './db/identity.ts';
+import { type AppPool, createAppPool } from './db/pool.ts';
+import type { AppEnv, RouteDependencies } from './http/routes.ts';
 import { errorClass, errorCode, type Log, writeLog } from './log.ts';
+import { mailerFor } from './mail/mailer.ts';
 
 /**
  * Logs an error nothing caught, or a rejection nothing handled, by its class only, and ends the
@@ -26,14 +32,54 @@ export function exitOnUncaught(log: Log): void {
 }
 
 /**
+ * What every handler is given, each part made once: the application pool, the database context,
+ * the identity lookups and the attempt store on it, the clock, the mailer the settings choose and
+ * the queue. Nothing here touches the database; the pool connects on first use. Returns the pool
+ * too, for `drainThenClose`.
+ */
+export function createDependencies(
+  config: Config,
+  log: Log,
+): { deps: RouteDependencies; pool: AppPool } {
+  const pool = createAppPool(config.databaseUrl, log);
+  return {
+    pool,
+    deps: {
+      db: createDatabase(pool),
+      identity: createIdentity(pool),
+      attempts: createAttemptStore(pool),
+      clock: systemClock,
+      mailer: mailerFor(config.mail, log),
+      background: createBackground({ concurrency: 2, maxQueued: 50, log }),
+      // Named one by one: a handler is not given the database's address or the mail password.
+      config: {
+        appEnv: config.appEnv,
+        publicBaseUrl: config.publicBaseUrl,
+        secondStepKey: config.secondStepKey,
+        addressHashKey: config.addressHashKey,
+      },
+      log,
+    },
+  };
+}
+
+/** Waits for the queued and running work to end, then closes the pool: the server's last steps. */
+export async function drainThenClose(background: Background, pool: Pool): Promise<void> {
+  await background.drain();
+  await pool.end();
+}
+
+/**
  * Serves `app` at the configured host and port. On the first stop signal the server takes no new
- * connection, finishes the requests in flight, and then calls `onClosed`.
+ * connection, finishes the requests in flight, closes whatever connection is still open
+ * `stopDeadlineMs` after the signal, and then calls `onClosed`.
  */
 export function startServer(
   app: Hono<AppEnv>,
   config: Pick<Config, 'host' | 'port'>,
   log: Log,
   onClosed: () => Promise<void>,
+  stopDeadlineMs = 20_000,
 ): Server {
   // What the app itself failed to answer, such as an error thrown while answering an error:
   // left to the adapter it would be printed whole and its message sent to the caller.
@@ -42,7 +88,7 @@ export function startServer(
       return await app.fetch(request, env);
     } catch (error) {
       log({ event: 'unhandled fetch error', error: errorClass(error) });
-      return new Response(null, { status: 500 });
+      return new Response(null, { status: 500, headers: { 'Cache-Control': 'no-store' } });
     }
   };
   // `serve` makes an HTTP/1 server when it is given no server of another kind.
@@ -71,14 +117,50 @@ export function startServer(
     });
   });
   const stop = () => {
+    // The other stop signal changes nothing: the stop it asks for is under way. The same signal
+    // sent again does not come here: its listener has had its one turn, so it ends the process at
+    // once, queued work and all. That is the way out of a stop that hangs.
+    if (stopping) {
+      return;
+    }
     stopping = true;
+    // A client that stalls in the middle of a request would otherwise hold the stop until
+    // Node.js's own request limit. Unreferenced, the timer keeps no finished process alive.
+    const deadline = setTimeout(() => server.closeAllConnections(), stopDeadlineMs).unref();
     server.close(() => {
-      void onClosed();
+      clearTimeout(deadline);
+      onClosed().catch((error: unknown) => {
+        try {
+          log({ event: 'stop failed', error: errorClass(error) });
+        } finally {
+          process.exit(1);
+        }
+      });
     });
   };
   process.once('SIGTERM', stop);
   process.once('SIGINT', stop);
   return server;
+}
+
+/**
+ * Serves `app` with the dependencies made for it: on a stop, once the server has closed, the
+ * queued work is waited for and then the pool closed. `stopDeadlineMs` goes to `startServer`.
+ */
+export function serveApp(
+  app: Hono<AppEnv>,
+  config: Pick<Config, 'host' | 'port'>,
+  log: Log,
+  made: { readonly deps: Pick<RouteDependencies, 'background'>; readonly pool: Pool },
+  stopDeadlineMs?: number,
+): Server {
+  return startServer(
+    app,
+    config,
+    log,
+    () => drainThenClose(made.deps.background, made.pool),
+    stopDeadlineMs,
+  );
 }
 
 function main(env: NodeJS.ProcessEnv): void {
@@ -94,9 +176,8 @@ function main(env: NodeJS.ProcessEnv): void {
     process.exitCode = 1;
     return;
   }
-  const pool = createAppPool(config.databaseUrl, writeLog);
-  const { app } = buildApp({ config, db: createDatabase(pool), log: writeLog });
-  startServer(app, config, writeLog, () => pool.end());
+  const made = createDependencies(config, writeLog);
+  serveApp(buildApp(made.deps).app, config, writeLog, made);
 }
 
 if (import.meta.main) {

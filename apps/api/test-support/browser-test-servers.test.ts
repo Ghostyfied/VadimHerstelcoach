@@ -3,11 +3,16 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   APPLICATION_ROLE,
+  E2E_APP_ENV,
   E2E_DATABASE,
+  E2E_OUTBOX,
+  E2E_WEB_ORIGIN,
   e2eApiPort,
   LOCAL_HOST,
   localDatabasePort,
   localDatabaseUrl,
+  localServerSettings,
+  OWNER_ROLE,
 } from './local-settings.ts';
 
 // Settings a developer's shell may hold, none of which a server of the browser tests may receive.
@@ -16,14 +21,29 @@ const POISONED = {
   HOST: 'poisoned-host.invalid',
   PUBLIC_BASE_URL: 'https://poisoned-public-base-url.invalid',
   MIGRATION_DATABASE_URL: 'postgres://poisoned-owner:poisoned-password@poisoned-host.invalid:1/x',
+  APP_ENV: 'poisoned-app-env',
+  SECOND_STEP_KEY: 'poisoned-second-step-key',
+  ADDRESS_HASH_KEY: 'poisoned-address-hash-key',
+  MAIL_TRANSPORT: 'poisoned-mail-transport',
+  MAIL_OUTBOX: '/poisoned-outbox',
 } as const;
 
 type WebServer = { name?: string; command: string; reuseExistingServer?: boolean };
+type Project = {
+  name?: string;
+  testMatch?: unknown;
+  testIgnore?: unknown;
+  dependencies?: string[];
+  use?: Record<string, unknown>;
+};
 
 const e2eFolder = join(import.meta.dirname, '..', '..', '..', 'e2e');
 
 let webServers: WebServer[] = [];
+let projects: Project[] = [];
+let baseURL: unknown;
 let buildMarkers: Record<string, string> = {};
+let setupCommandSettings: (env: Record<string, string | undefined>) => Record<string, string>;
 
 beforeAll(async () => {
   for (const [name, value] of Object.entries(POISONED)) {
@@ -32,8 +52,16 @@ beforeAll(async () => {
   // Loaded by their paths: the configuration and the markers belong to the browser tests' package.
   const config = (await import(join(e2eFolder, 'playwright.config.ts'))).default as {
     webServer: WebServer[];
+    projects: Project[];
+    use: { baseURL?: unknown };
   };
   webServers = config.webServer;
+  projects = config.projects;
+  baseURL = config.use.baseURL;
+  const runner = (await import(join(e2eFolder, 'run-cli.ts'))) as {
+    setupCommandSettings: typeof setupCommandSettings;
+  };
+  setupCommandSettings = runner.setupCommandSettings;
   const markers = (await import(join(e2eFolder, 'build-markers.ts'))) as {
     BUILD_ENVIRONMENT_MARKERS: Record<string, string>;
   };
@@ -141,10 +169,12 @@ describe('the servers of the browser tests', () => {
     expectGiven(prepare, { LOCAL_DATABASE_PORT: String(localDatabasePort(process.env)) });
     expect(serve?.program).toEqual(['../apps/api/src/server.ts']);
     expectGiven(serve, {
+      APP_ENV: E2E_APP_ENV,
       DATABASE_URL: localDatabaseUrl(APPLICATION_ROLE, E2E_DATABASE, process.env),
-      PUBLIC_BASE_URL: 'http://localhost:4173',
+      PUBLIC_BASE_URL: E2E_WEB_ORIGIN,
       HOST: LOCAL_HOST,
       PORT: String(e2eApiPort(process.env)),
+      ...localServerSettings(E2E_OUTBOX),
     });
   });
 
@@ -154,5 +184,63 @@ describe('the servers of the browser tests', () => {
     expect(Object.keys(buildMarkers).length).toBeGreaterThan(0);
     expectGiven(build, buildMarkers);
     expectGiven(preview, { PORT: String(e2eApiPort(process.env)) });
+  });
+});
+
+function project(name: string): Project {
+  const found = projects.find((candidate) => candidate.name === name);
+  if (found === undefined) {
+    throw new Error(`No project named ${name}.`);
+  }
+  return found;
+}
+
+describe('the projects of the browser tests', () => {
+  it('are the first run, then the phone and the desktop', () => {
+    expect(projects.map((candidate) => candidate.name)).toEqual(['first-run', 'phone', 'desktop']);
+  });
+
+  it("run the first run's file alone, with the desktop's settings", () => {
+    const firstRun = project('first-run');
+
+    expect(firstRun.testMatch).toBe('first-run.spec.ts');
+    expect(firstRun.testIgnore).toBeUndefined();
+    expect(firstRun.dependencies ?? []).toEqual([]);
+    expect(firstRun.use).toEqual(project('desktop').use);
+  });
+
+  it.each(['phone', 'desktop'])(
+    "leave the first run's file out of %s, which runs only once the first run has passed",
+    (name) => {
+      expect(project(name).testIgnore).toBe('first-run.spec.ts');
+      expect(project(name).testMatch).toBeUndefined();
+      expect(project(name).dependencies).toEqual(['first-run']);
+    },
+  );
+});
+
+describe('the setup command the first run runs', () => {
+  it("is given the owner role's address of the browser-test database, the server's outbox and keys, and the address the tests open the web app at", () => {
+    const [, serve] = stepsOf('api');
+
+    expectGiven(
+      { named: {}, given: setupCommandSettings(process.env), program: [] },
+      {
+        APP_ENV: E2E_APP_ENV,
+        MIGRATION_DATABASE_URL: localDatabaseUrl(OWNER_ROLE, E2E_DATABASE, process.env),
+        PUBLIC_BASE_URL: E2E_WEB_ORIGIN,
+        ...localServerSettings(E2E_OUTBOX),
+      },
+    );
+    expect(setupCommandSettings(process.env).PUBLIC_BASE_URL).toBe(serve?.named.PUBLIC_BASE_URL);
+    expect(setupCommandSettings(process.env).PUBLIC_BASE_URL).toBe(baseURL);
+  });
+
+  it('takes nothing else from the shell', () => {
+    const given = Object.values(setupCommandSettings(process.env));
+
+    for (const value of Object.values(POISONED)) {
+      expect(given).not.toContain(value);
+    }
   });
 });

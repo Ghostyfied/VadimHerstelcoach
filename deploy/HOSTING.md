@@ -1,0 +1,1443 @@
+# Hosting Herstelcoach
+
+This guide takes you from renting a server to a running Herstelcoach on your
+own web address, and through the work that comes after: daily backups,
+restoring one, helping the owner back in, and installing a new version. You do
+not need to be a programmer. Follow the sections in order the first time.
+
+**How to read this guide.**
+
+- Every command is in a grey block of its own. Copy the whole block, paste it
+  into the terminal, and press Enter. The text before each block says what the
+  command does; the text after it says what you should see.
+- Text in capitals between angle brackets, such as `<YOUR-DOMAIN>`, is a
+  placeholder. Replace it, brackets included, with your own value before you
+  run the command. A command with a placeholder left in it does not work.
+- Unless a block says "on your own computer", run it on the host, logged in
+  over SSH.
+- Commands that begin with `sudo` need administrator rights; the host asks for
+  your password the first time.
+- Every `docker compose` command is run in the folder
+  `/opt/herstelcoach/deploy`. Each section that uses one starts by going there
+  with `cd /opt/herstelcoach/deploy`. If you opened a new terminal since, run
+  that `cd` command again first.
+- This guide holds no password, key or real address. The secrets are made on
+  the host itself and never written here.
+
+**What you need before you start.**
+
+- An account with a hosting provider inside the EU (section 1).
+- A domain name you control, such as one for your practice (section 3).
+- An account with an email service inside the EU, with its mail server's
+  address, port, user name and password (section 6). You need its password in
+  section 2, so choose the service first.
+- A password manager, for the three things this guide asks you to keep off the
+  host: the backup passphrase, the second-step key and its name.
+
+## 1. Rent a host and install what it needs
+
+**Choose the host.** Rent a virtual server (a "VPS" or "cloud server") with:
+
+- **Ubuntu 24.04** as its operating system;
+- its data centre **inside the EU**. Every client's data lives on this server
+  and in its backups, so the server, its disks and the place you keep backup
+  copies must all be inside the EU;
+- **disk encryption**, if the provider offers it: switch it on when you create
+  the server;
+- at least 2 GB of memory and 40 GB of disk.
+
+**Log in with a key, never a password.** On your own computer, make an SSH key
+if you do not have one yet. Press Enter at each question to accept the default,
+and choose a passphrase you keep in your password manager:
+
+```sh
+ssh-keygen -t ed25519
+```
+
+Give the provider the public half of the key when you create the server: the
+contents of the file `.ssh/id_ed25519.pub` in your home folder (the file that
+ends in `.pub`, never the other one). Then log in from your own computer, with
+the user name and address the provider shows:
+
+```sh
+ssh <USER-NAME>@<HOST-IP-ADDRESS>
+```
+
+If the provider only gives you the user `root`, make a user of your own and log
+in as that user from then on. As `root` on the host:
+
+```sh
+adduser <YOUR-USER-NAME>
+```
+
+```sh
+usermod -aG sudo <YOUR-USER-NAME>
+```
+
+```sh
+rsync --archive --chown=<YOUR-USER-NAME>:<YOUR-USER-NAME> /root/.ssh /home/<YOUR-USER-NAME>
+```
+
+Log out, and log in again as `<YOUR-USER-NAME>`. Every command below assumes you
+are logged in as your own user, not as `root`.
+
+Now switch off logging in with a password, and logging in as `root` at all, so
+the only way in is your own user with your key:
+
+```sh
+printf 'PasswordAuthentication no\nPermitRootLogin no\n' | sudo tee /etc/ssh/sshd_config.d/00-herstelcoach.conf
+```
+
+Check that both settings are taken. The command prints `passwordauthentication no`
+and `permitrootlogin no`:
+
+```sh
+sudo sshd -T | grep -i -E '^(passwordauthentication|permitrootlogin)'
+```
+
+**If either line says `yes`, stop here** and do not go on to the next command:
+another file of your provider's is overruling yours. Ask the provider how their
+image sets these two, and change it there.
+
+Apply it:
+
+```sh
+sudo systemctl reload ssh
+```
+
+Before you log out, open a second terminal on your own computer and log in
+again with `ssh` as `<YOUR-USER-NAME>`. If that works, your key works and you
+are safe to continue. If it does not, keep the first terminal open and put the
+setting back before you close it: remove the file with
+`sudo rm /etc/ssh/sshd_config.d/00-herstelcoach.conf` and run the `reload`
+command again.
+
+**Automatic security updates.** Install the package that installs Ubuntu's
+security updates by itself:
+
+```sh
+sudo apt-get update
+```
+
+```sh
+sudo apt-get install -y unattended-upgrades
+```
+
+Switch it on. Answer "Yes" to the question it asks:
+
+```sh
+sudo dpkg-reconfigure -plow unattended-upgrades
+```
+
+This covers Ubuntu's own packages only. Docker, and the software inside the
+app's containers, are updated by hand: section 11 says how, and asks you to do
+it once a month even when the app itself has no new version.
+
+**The firewall.** Allow only SSH (port 22) and the web (ports 80 and 443), then
+switch the firewall on. Answer `y` when it warns that SSH connections may be
+cut; the first command keeps yours open:
+
+```sh
+sudo ufw allow OpenSSH
+```
+
+```sh
+sudo ufw allow 80/tcp
+```
+
+```sh
+sudo ufw allow 443/tcp
+```
+
+```sh
+sudo ufw enable
+```
+
+Check it. The command lists `OpenSSH`, `80/tcp` and `443/tcp` as `ALLOW`:
+
+```sh
+sudo ufw status
+```
+
+A port that Docker publishes is reachable from the internet even when the
+firewall does not allow it: Docker sets its own rules, past the firewall. That
+is why only the proxy, the part that answers on ports 80 and 443, publishes any
+port; the database and the server publish none. Do not add a port to any other
+service.
+
+**Docker.** Install Docker Engine and its Compose plugin from Docker's own
+package repository. These are the steps of Docker's page "Install Docker Engine
+on Ubuntu"; if that page has changed, follow the page. First, the tools to add
+the repository, and three this guide uses later (`git` to download the app,
+`openssl` to make its secrets, `gnupg` to encrypt backup copies):
+
+```sh
+sudo apt-get install -y ca-certificates curl git openssl gnupg
+```
+
+```sh
+sudo install -m 0755 -d /etc/apt/keyrings
+```
+
+```sh
+sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+```
+
+```sh
+sudo chmod a+r /etc/apt/keyrings/docker.asc
+```
+
+Then the repository itself:
+
+```sh
+echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu $(. /etc/os-release && echo "$VERSION_CODENAME") stable" | sudo tee /etc/apt/sources.list.d/docker.list > /dev/null
+```
+
+```sh
+sudo apt-get update
+```
+
+And Docker:
+
+```sh
+sudo apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+```
+
+Let your own user run Docker without `sudo`:
+
+```sh
+sudo usermod -aG docker "$USER"
+```
+
+Log out and log in again, then check. The command prints a version number:
+
+```sh
+docker compose version
+```
+
+Being in the `docker` group is the same as being the host's administrator
+(`root`): anyone in it can read every file on the host through a container. Add
+no one but the host's administrator to it.
+
+**Never copy `local.env` to the host.** The repository holds a file
+`deploy/local.env`, for running the app on a developer's own computer. It
+switches the app to development settings, which are not safe on a host. The
+host uses its own file, made in section 2.
+
+## 2. Generate the secrets and fill in the environment file
+
+**Get the code.** Make the app's folder, give it to your own user, and download
+the code into it. `<REPOSITORY-ADDRESS>` is the address you clone the
+repository from. For a private repository, git asks you to sign in: use a
+deploy key or an access token that can only read, and never write a token into
+the address itself — it would stay in the host's command history and in the
+downloaded folder:
+
+```sh
+sudo mkdir -p /opt/herstelcoach
+```
+
+```sh
+sudo chown "$USER": /opt/herstelcoach
+```
+
+```sh
+git clone <REPOSITORY-ADDRESS> /opt/herstelcoach
+```
+
+**Generate the secrets.** The app needs six secrets: three database passwords,
+two keys, and your email service's password. One script makes them, each as a
+file in the folder `/etc/herstelcoach/secrets`, from random values nobody has
+seen. It asks for your email service's password and does not show what you
+type. Have that password ready (section 6). First make the folder, owned by
+`root` and closed to everyone else, so the secrets are never in a folder others
+can open:
+
+```sh
+sudo install -d -m 0700 -o root -g root /etc/herstelcoach/secrets
+```
+
+Then run the script:
+
+```sh
+cd /opt/herstelcoach
+```
+
+```sh
+sudo deploy/scripts/generate-secrets.sh /etc/herstelcoach/secrets
+```
+
+Type or paste the mail password without a space before or after it. The app
+reads the file with such spaces removed, so the script refuses a password that
+is empty or begins or ends with a space or a tab, and writes nothing. When it
+is done, it prints one line beginning `wrote` for each of the six files.
+
+The script refuses a folder that already holds secrets. That is on purpose:
+the database passwords are stored inside the database when it is first made,
+and new ones would no longer match. **Never delete this folder and run the
+script again** while the database exists. Nor does changing a database
+password's file by hand change the password: the database keeps the one it was
+given at its first start, and the app could no longer sign in to it.
+
+The one exception: you have not yet run `docker compose up` (section 4) even
+once, so nothing uses the secrets yet. If the script stopped with an error
+before it had printed all six `wrote` lines (a full disk, for example), it
+refuses to run again while those files are there. Remove them, then run the
+script again:
+
+```sh
+sudo find /etc/herstelcoach/secrets -mindepth 1 -delete
+```
+
+After the first `docker compose up`, never run this command: the database's
+passwords and the second-step key could not be made again. To change only the
+mail password later, see section 6.
+
+**Give the secrets their owner and rights.** The folder must be owned by `root`
+and opened by no one else; each file must be readable by the app's containers
+and writable by none. Set exactly that:
+
+```sh
+sudo chown root:root /etc/herstelcoach/secrets
+```
+
+```sh
+sudo chmod 0700 /etc/herstelcoach/secrets
+```
+
+```sh
+sudo sh -c 'chown root:root /etc/herstelcoach/secrets/*'
+```
+
+```sh
+sudo sh -c 'chmod 0444 /etc/herstelcoach/secrets/*'
+```
+
+Check them:
+
+```sh
+sudo ls -la /etc/herstelcoach/secrets
+```
+
+You should see the folder (`.`) as `drwx------` owned by `root root`, and six
+files, each `-r--r--r--` owned by `root root`: `address_hash_key`,
+`app_db_password`, `owner_db_password`, `postgres_password`,
+`second_step_key` and `smtp_password`.
+
+**Make the backup folder.** The daily backup (section 7) writes its files into
+`/var/backups/herstelcoach`. The container that writes them runs as user number
+1000, so that user owns the folder, and nobody else can open it:
+
+```sh
+sudo mkdir -p /var/backups/herstelcoach
+```
+
+```sh
+sudo chown 1000:1000 /var/backups/herstelcoach
+```
+
+```sh
+sudo chmod 0700 /var/backups/herstelcoach
+```
+
+Check it. The line shows `drwx------` and the owner `1000`, or the name of the
+host's user with number 1000 (on many hosts that is your own user):
+
+```sh
+sudo ls -ld /var/backups/herstelcoach
+```
+
+**Fill in the environment file.** The file `deploy/.env` holds the app's
+settings: addresses, ports and folder names, never a secret. Start from the
+example:
+
+```sh
+cd /opt/herstelcoach/deploy
+```
+
+```sh
+cp production.env.example .env
+```
+
+Open it in the text editor `nano`:
+
+```sh
+nano .env
+```
+
+Each line is `NAME=value`. The example's addresses end in `.invalid`; the app
+refuses to start while `PUBLIC_BASE_URL`, `SMTP_HOST` or `MAIL_FROM` still
+holds one, and names it. Change all of these:
+
+- `SITE_ADDRESS` — your domain name alone, without `https://` and without a
+  slash, for example `app.example.invalid` becomes the name you chose in
+  section 3.
+- `PUBLIC_BASE_URL` — `https://` followed by the same domain name, without a
+  slash at the end. Links in emails are made from it.
+- `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER` and `MAIL_FROM` — your
+  email service's settings; section 6 says what each is.
+- `SECOND_STEP_KEY_ID` — a name for the second-step key: 1 to 64 letters,
+  digits, `_` or `-`. The example gives `1`: keep it. Never change it once the
+  app is in use (section 8).
+
+Leave `SECRETS_DIR=/etc/herstelcoach/secrets`,
+`BACKUP_DIR_HOST=/var/backups/herstelcoach` and `DB_VOLUME=herstelcoach-db` as
+they are, and every other line too. Save with Ctrl-O and Enter, and close with
+Ctrl-X.
+
+If a value is missing when you start the app, Docker stops and names the
+variable; fill it in and start again.
+
+## 3. Point the domain name at the host
+
+At the company where your domain name is registered, open its DNS settings and
+add a record for the name the app will have (the whole domain, or a name under
+it such as `app.` followed by your domain):
+
+- type `A`, pointing at the host's IPv4 address;
+- and, if the provider gave the host an IPv6 address, type `AAAA`, pointing at
+  that address.
+
+A change can take from minutes to a few hours to reach everyone. Check it on
+the host. The command prints the host's address beside your domain name; if it
+prints nothing, wait and try again:
+
+```sh
+getent hosts <YOUR-DOMAIN>
+```
+
+Do not start the app before this works. On its first start the proxy asks a
+certificate authority for the HTTPS certificate of your domain, and that only
+succeeds when the name already points at the host.
+
+## 4. Start the app and check its health
+
+Go to the deploy folder:
+
+```sh
+cd /opt/herstelcoach/deploy
+```
+
+Build the app and start it. The first time this takes several minutes: it
+builds the app, starts the database, brings the database up to date, starts
+the server and then the proxy. It returns once every part reports healthy:
+
+```sh
+docker compose up -d --build --wait
+```
+
+**Check its health.** List the parts and their state:
+
+```sh
+docker compose ps
+```
+
+You should see `db`, `server` and `proxy` in the column `SERVICE`, each with
+`(healthy)` in its status; the column `NAME` shows them as
+`herstelcoach-db-1`, `herstelcoach-server-1` and `herstelcoach-proxy-1`. The
+`cli` part, which brought the database up to date, has finished and is not
+listed.
+
+Ask the app itself, through the internet and over HTTPS:
+
+```sh
+curl https://<YOUR-DOMAIN>/api/health
+```
+
+It prints `{"database":"reachable"}`. Then open `https://<YOUR-DOMAIN>` in a
+browser on your own computer: the sign-in page opens, and the browser shows the
+padlock of a secure connection.
+
+**When it does not start.** Read what the server wrote. The command shows its
+last 100 lines:
+
+```sh
+docker compose logs --tail 100 server
+```
+
+If it shows nothing, the step before the server failed, the one that brings
+the database's tables up to date. Read what it wrote:
+
+```sh
+docker compose logs cli
+```
+
+A setting that is wrong is named in a line that begins `Invalid server
+settings:`, which names the setting and never its value. Fix it in `.env` and
+run `docker compose up -d --build --wait` again. If the server cannot read a
+password file, its rights are wrong: run the four commands of "Give the
+secrets their owner and rights" in section 2 again.
+
+On the very first start, read the database's log as well:
+
+```sh
+docker compose logs db
+```
+
+A line that begins `10-roles-and-database.sh:` means the database's first
+start failed: a password file is missing, cannot be read, or is blank, and the
+line names which. The database then starts again by itself and even reports
+`(healthy)`, but without the app's own accounts, and it never makes them on
+that volume afterwards. Start over on an empty volume. Stop everything:
+
+```sh
+docker compose down
+```
+
+Remove the new volume. Do this only if you have not yet done section 5 and the
+app has never answered its health check: from then on the volume holds your
+practice. First check which volume it is:
+
+```sh
+grep '^DB_VOLUME=' .env
+```
+
+It prints `DB_VOLUME=herstelcoach-db`. If it prints another name, you are in a
+restore (section 9): remove that name, never `herstelcoach-db`, which is then
+the old database. Remove the volume by the name the line printed:
+
+```sh
+docker volume rm <DB-VOLUME-NAME>
+```
+
+Fix what the line named. Usually that is the files' rights: run the four
+commands of "Give the secrets their owner and rights" in section 2 again. Then
+start again with `docker compose up -d --build --wait`.
+
+**What the logs hold.** Each part keeps its own log, of at most three files of
+10 MB. The server writes one line per request: its method, the address within
+the app, the status and the time it took. The database writes its errors
+without their detail lines, so the value that caused an error is usually not
+there; an error's message can still quote what was sent. The proxy records no
+requests, but when it cannot reach the server it writes an error line of its
+own that holds the visitor's internet address, the address within the app and
+the request's headers, with the session cookie's value replaced by `REDACTED`;
+every 10 seconds it also writes a line about its own health check. Treat the
+database's and the proxy's logs as holding personal data: never paste them
+into an email or a ticket.
+
+**Run exactly one server.** Never start a second server container, for
+example with `--scale`. Everyone who uses the app shares one server's limits:
+ten database connections, 10 seconds for each database statement, and four
+password checks at a time. Some of the server's safeguards, such as allowing
+one password change per account at a time, are kept in that one server's
+memory and do not hold across two.
+
+**A known gap of this version.** Nothing in front of the app limits how many
+requests one visitor sends to sign-in, to the password reset and to the links
+in emails. Someone who floods those addresses can slow the app down or keep
+others from signing in, and can crowd out password-reset emails, until the
+flood stops. Someone who holds a valid password can pile up stored sign-in
+records by signing in over and over, which nothing removes. Guessing a
+password stays limited per email address by the app itself.
+
+## 5. Make the practice and its owner
+
+The setup command makes the practice and its owner, the first practitioner,
+and emails the owner an invitation. It works only once: when the database
+holds no practice yet. The email service must be set up (sections 2 and 6).
+
+Go to the deploy folder:
+
+```sh
+cd /opt/herstelcoach/deploy
+```
+
+Run the command with your practice's name, your own name, your email address,
+your profession, and the language of your account and of the invitation:
+
+```sh
+docker compose run --rm -T cli setup --org '<PRACTICE-NAME>' --name '<YOUR-NAME>' --email '<YOUR-EMAIL-ADDRESS>' --role physio --language nl
+```
+
+Each value stands between single quotes. If a value itself holds an apostrophe,
+as in `Jan's Fysio`, write the apostrophe as `'\''` — `'Jan'\''s Fysio'` — or
+the command line is cut in the wrong place.
+
+All five options are needed:
+
+- `--org`: the practice's name.
+- `--name`: the owner's name, as the app shows it.
+- `--email`: the owner's email address, one plain address.
+- `--role`: the owner's profession: `physio`, `strength_trainer` or
+  `technique_analyst`.
+- `--language`: `nl` for Dutch or `en` for English.
+
+Keep the single quotes around each value. Docker may first print a few lines
+about the parts it starts; the command's own lines follow them. When
+everything went well, it prints:
+
+```text
+Created the organisation and its owner, and sent the owner an invitation email.
+```
+
+**What the exit status means.** Right after the command, this shows its exit
+status, a number:
+
+```sh
+echo $?
+```
+
+- `0` — everything was done, the email sent included.
+- `1` — refused, failed, or done only in part. The command printed why: a line
+  that begins `Nothing changed:` says what was refused; a line that begins
+  `Invalid command settings:` names a setting in `.env` that is wrong; a line
+  that begins `Failed with` names the kind of error.
+- `2` — called wrongly: an option missing, unknown, given twice, or with a
+  value it does not take. Nothing was read or changed.
+
+**Status 1 can mean "made, but the email was not sent".** The command then
+prints `Created the organisation and its owner; the invitation is stored.` and
+a line that begins `Invitation email not sent`. The practice and its owner
+exist. Do not run `setup` again: it would refuse, because the practice exists.
+Check the email settings (section 6), then run `owner-recovery` (section 10),
+which sends a new invitation.
+
+**A usage line that says `pnpm cli`.** A host command called wrongly prints how
+to call it, in a line that begins `Usage: pnpm cli setup` or `Usage: pnpm cli
+owner-recovery`. Those lines are written for a developer's computer. On the
+host, the same command starts with `docker compose run --rm -T cli` where the
+line says `pnpm cli`. A word the container does not know, in place of `setup`,
+prints the list of commands it does know and exits with status 2:
+
+```text
+usage: run.sh migrate | setup <options> | owner-recovery <options> | backup | restore <file>
+```
+
+Of those, `migrate` runs by itself at every start, `backup` is section 7's
+and `restore` is run as section 9 says.
+
+**A command that does not finish.** The host commands take turns: a command
+that hangs keeps the next one waiting until it is stopped. If one has printed
+nothing for several minutes, open a second terminal on the host and list the
+running containers:
+
+```sh
+docker ps
+```
+
+Find the one whose name (last column) contains `cli-run`, such as
+`herstelcoach-cli-run-` followed by a code, and stop it:
+
+```sh
+docker stop <CONTAINER-NAME>
+```
+
+**Open the invitation.** The invitation arrives in your mailbox. Its link
+opens the invitation page. The names below are those of the English pages:
+
+1. The invitation page welcomes you by name. Choose a password of 12 to 128
+   characters and press "Save password".
+2. The page "Set up the second step" shows a code to scan. Scan it with an
+   authenticator app on your phone, or type the key the page shows into the
+   app. Enter the code the app then shows, and press "Confirm".
+3. The page shows ten recovery codes, once. Each works once, for when you
+   cannot use the authenticator app. Keep them in your password manager, then
+   press "I have saved them".
+4. The page "Clients" opens, with your name in the top bar: you are signed in
+   as the owner.
+
+The invitation's link works once, for 7 days. If it is lost or has expired, or
+went to a wrong address, see section 10.
+
+## 6. Choose the email service, inside the EU
+
+The app sends invitations, password resets and links to set up the second
+step. Each email holds the recipient's name and email address, so the service
+that sends them must keep that data inside the EU. Choose one that:
+
+- stores and processes your emails inside the EU, and signs a data processing
+  agreement with you;
+- lets you send through a mail server with a user name and password (SMTP);
+- lets you send from an address on your own domain;
+- answers within a few seconds. The app sends two emails at a time, and waits
+  up to 30 seconds for each: a service that is slow holds up every email
+  behind it, and when too many are waiting, new ones are dropped.
+
+The service gives you its settings. They go into `deploy/.env`:
+
+- `SMTP_HOST` — the mail server's address, such as `smtp.` followed by the
+  service's domain.
+- `SMTP_PORT` and `SMTP_SECURE` — the port and how the connection is
+  encrypted. For port `465` set `SMTP_SECURE=true`: the connection is encrypted
+  from the start. For port `587` set `SMTP_SECURE=false`: the connection starts
+  plain, and the app then requires the switch to encryption, refusing to send
+  otherwise.
+- `SMTP_USER` — the user name of the mail server's login.
+- `MAIL_FROM` — the address the emails come from, one plain address on your
+  own domain, such as `herstelcoach@` followed by your domain.
+
+The mail server's password is not in `.env`: it is the secret `smtp_password`,
+which the script of section 2 asked for.
+
+Your service also gives you DNS records that let it send for your domain
+(usually called SPF and DKIM). Add them at your domain's DNS settings, as in
+section 3, so the emails are not taken for spam.
+
+**Changing a setting later.** Change it in `.env`, then restart the parts that
+use it:
+
+```sh
+cd /opt/herstelcoach/deploy
+```
+
+```sh
+docker compose up -d --wait
+```
+
+**Changing the mail password later.** Write the new password into its secret
+file. The first command asks for it and does not show what you type. It drops
+any space or tab before or after what you type, as the app does when it reads
+the file, so type it without them; a password that really begins or ends with
+one cannot be used here, so choose another at your email service:
+
+```sh
+sudo bash -c 'umask 077 && read -r -s -p "New mail password: " p && echo && printf "%s" "$p" > /etc/herstelcoach/secrets/smtp_password.new'
+```
+
+```sh
+sudo chmod 0444 /etc/herstelcoach/secrets/smtp_password.new
+```
+
+```sh
+sudo mv /etc/herstelcoach/secrets/smtp_password.new /etc/herstelcoach/secrets/smtp_password
+```
+
+Then restart the server, so it reads the new file:
+
+```sh
+cd /opt/herstelcoach/deploy
+```
+
+```sh
+docker compose up -d --force-recreate --wait server
+```
+
+A plain `docker compose up -d` is not enough: the running server keeps the old
+password until it is made anew, which `--force-recreate` does.
+
+## 7. The daily backup, its encryption and its copies inside the EU
+
+**What a backup is.** The backup command writes one file holding the whole
+database into `/var/backups/herstelcoach`, named
+`herstelcoach-<YYYYMMDDTHHMMSSZ>.dump`: the date and time it was made, in UTC.
+Only its owner can read it. The folder keeps the newest 14 backups; each new
+one removes the oldest beyond those. A backup that fails leaves no file, so
+the newest file always shows when a backup last worked.
+
+**Make one now, by hand.** Go to the deploy folder:
+
+```sh
+cd /opt/herstelcoach/deploy
+```
+
+```sh
+docker compose run --rm -T cli backup
+```
+
+It prints the new file's name and size.
+
+**Every day, by itself.** First make the log file the nightly backup writes
+to, readable by `root` only:
+
+```sh
+sudo install -m 0600 /dev/null /var/log/herstelcoach-backup.log
+```
+
+Then open the administrator's (`root`'s) scheduled tasks.
+The first time, it asks which editor to use: choose `nano`:
+
+```sh
+sudo crontab -e
+```
+
+Add this line at the end, all on one line. It runs a backup every night at
+03:00 (the host's clock, usually UTC), and adds to the log file
+`/var/log/herstelcoach-backup.log` the date, Docker's own lines about the parts
+it starts (lines that begin `Container` and end in `Running`, `Waiting`,
+`Healthy`, `Creating` or `Created`), and the backup's line, which ends in
+`bytes`:
+
+```text
+0 3 * * * date -u >> /var/log/herstelcoach-backup.log; cd /opt/herstelcoach/deploy && docker compose run --rm -T cli backup >> /var/log/herstelcoach-backup.log 2>&1
+```
+
+Save with Ctrl-O and Enter, and close with Ctrl-X. Check that it is there:
+
+```sh
+sudo crontab -l
+```
+
+**The weekly check.** Nothing warns you when backups stop. Once a week, look:
+
+1. The newest backup. The command prints one file name; its date (the eight
+   digits after `herstelcoach-`) must be today's or yesterday's:
+
+   ```sh
+   sudo ls /var/backups/herstelcoach | tail -n 1
+   ```
+
+2. The end of the backup log. Each night adds a date, Docker's lines that
+   begin `Container`, and the backup's line with the file's name and size,
+   ending in `bytes`. A date with no line ending in `bytes` after it is a
+   night the backup failed: the lines under that date say why. After a restore,
+   Docker's warning about the old volume is there too, until you remove that
+   volume (section 9):
+
+   ```sh
+   sudo tail -n 20 /var/log/herstelcoach-backup.log
+   ```
+
+3. Emails that were not sent because too many were waiting. The server writes
+   `background job dropped` each time. In the deploy folder, this prints every
+   such line in the server's log, and nothing when there is none:
+
+   ```sh
+   cd /opt/herstelcoach/deploy
+   ```
+
+   ```sh
+   docker compose logs server | grep 'background job dropped'
+   ```
+
+   The server's log keeps about the last 30 MB, so this looks back only so far.
+   A line means someone did not get a password reset or a setup link; they
+   can ask again. If it happens often, your email service answers too slowly
+   (section 6).
+
+**Volumes you must never remove.** Docker keeps the database in the volume
+that `DB_VOLUME` in `.env` names (`herstelcoach-db` until a restore), and the
+proxy's HTTPS certificates in the volume `herstelcoach_caddy-data`. Never run a
+`docker compose down` with `-v` or `--volumes`, which can remove them, and
+never remove `herstelcoach_caddy-data`: the proxy would have to ask for new
+certificates, and the certificate authority allows only a few new ones per
+domain per week, so the site could be unreachable over HTTPS for days. A
+database volume is removed only where sections 4 and 9 say so.
+
+**Encrypt a copy before it leaves the host.** The backups on the host are lost
+with the host. Keep copies elsewhere too, encrypted, and only on storage inside
+the EU. Do this at least once a week, after the weekly check.
+
+The first time only, make the passphrase that encrypts the copies. It is kept
+in a file only `root` can read, so it never appears on a command line:
+
+```sh
+sudo sh -c 'umask 077 && set -C && openssl rand -base64 32 > /root/herstelcoach-backup-passphrase'
+```
+
+If the file is already there, this command refuses to write over it and says
+so. That is on purpose: a new passphrase would make every copy made so far
+unreadable. Never delete the file to make a new one.
+
+```sh
+sudo chown root:root /root/herstelcoach-backup-passphrase
+```
+
+```sh
+sudo chmod 0600 /root/herstelcoach-backup-passphrase
+```
+
+Show it once, and copy it into your password manager. Without it, no copy can
+ever be read again:
+
+```sh
+sudo cat /root/herstelcoach-backup-passphrase
+```
+
+When it is in your password manager, wipe it from the screen:
+
+```sh
+clear
+```
+
+Keep the passphrase only in your password manager: never in the place where
+you keep the encrypted copies.
+
+To make a copy, make a folder for copies in your own home folder (once):
+
+```sh
+mkdir -p ~/herstelcoach-copies
+```
+
+Find the newest backup's name:
+
+```sh
+sudo ls /var/backups/herstelcoach | tail -n 1
+```
+
+Encrypt it into your copies folder, with the name you found in place of
+`herstelcoach-<STAMP>.dump`, twice:
+
+```sh
+sudo gpg --symmetric --batch --passphrase-file /root/herstelcoach-backup-passphrase --pinentry-mode loopback --output ~/herstelcoach-copies/herstelcoach-<STAMP>.dump.gpg /var/backups/herstelcoach/herstelcoach-<STAMP>.dump
+```
+
+Make the encrypted copy yours, so you can download it:
+
+```sh
+sudo chown "$USER": ~/herstelcoach-copies/herstelcoach-<STAMP>.dump.gpg
+```
+
+On your own computer, download it into the current folder. Choose a folder
+that no cloud service copies for you (not iCloud, OneDrive, Dropbox or the
+like): such a service may keep the file outside the EU:
+
+```sh
+scp <YOUR-USER-NAME>@<YOUR-DOMAIN>:herstelcoach-copies/herstelcoach-<STAMP>.dump.gpg .
+```
+
+Upload it to your storage inside the EU, then delete it from your own computer.
+Back on the host, delete it from your copies folder:
+
+```sh
+rm ~/herstelcoach-copies/herstelcoach-<STAMP>.dump.gpg
+```
+
+**Delete copies after 30 days.** At your storage, delete every copy older than
+30 days, by hand, each time you add one: look through the list of copies there
+and remove what is older. Nothing does this for you, so make it part of the
+weekly check. Data the app has removed should not live on in old copies.
+
+## 8. Keep a copy of the second-step key off the host
+
+The secret `second_step_key` encrypts every practitioner's authenticator
+secret. The backups hold those secrets only encrypted, so a backup is of no use
+for signing in with an authenticator app without this exact key. Keep a copy
+of it, and of its name, in your password manager, and nowhere near the backup
+copies.
+
+Show the key and copy it into your password manager:
+
+```sh
+sudo cat /etc/herstelcoach/secrets/second_step_key
+```
+
+When it is in your password manager, wipe it from the screen:
+
+```sh
+clear
+```
+
+Show its name, and copy the value after `=` beside it:
+
+```sh
+grep SECOND_STEP_KEY_ID /opt/herstelcoach/deploy/.env
+```
+
+**Never change `second_step_key` or `SECOND_STEP_KEY_ID` once people have set
+up their authenticator apps.** The app would refuse every code their apps
+show, because it could no longer read their stored secrets. Recovery codes
+would still work.
+
+If the key is lost all the same — a new host without the copy from your
+password manager — every authenticator app has to be set up again. As the
+owner, get in with one of your recovery codes, or with the owner-recovery
+command of section 10, and set up your own second step again. Then, on the
+practitioners' screen, choose "Reset the second step" for each practitioner:
+their next sign-in emails them a link to set it up again.
+
+## 9. Restore a backup
+
+A restore puts the database back as it was when a backup was made. Use it when
+the database is lost or damaged, or on a new host after the old one is lost.
+Do not do it around 03:00, when the nightly backup of section 7 runs: a backup
+made halfway through a restore would be one of an empty database.
+
+**Restore only a backup you made and kept yourself.** A restore replays the
+file's contents as the database's owner, which can change anything in the
+database, including what keeps one practice's data from another's. A backup
+file from anywhere else is not to be trusted.
+
+**What a restore does.**
+
+- Everything entered after the backup was made is gone.
+- Data removed after the backup was made comes back. If something was removed
+  on purpose since then, remove it again.
+- Everyone is signed out. Every invitation, password-reset link and
+  second-step setup link sent before the restore stops working. Send
+  invitations again with "Send the invitation again" in the app, or, for the
+  owner's own invitation, with `owner-recovery` (section 10). Someone who had
+  asked for a password reset or a setup link asks again.
+- A recovery code that was used after the backup was made counts as unused
+  again. If a code was used because a phone was lost or stolen, reset that
+  person's second step after the restore: for a practitioner on the
+  practitioners page in the app, for the owner with `owner-recovery`
+  (section 10). They then set up again and get new codes.
+
+**On a new host**, first follow sections 1 to 3 and section 6, with all of
+section 2: the code, the secrets, the backup folder and `.env`. Then, before
+you start anything, put back the second-step key you kept (section 8) in place
+of the new one the script made. The second command asks for it and does not
+show what you type:
+
+```sh
+sudo rm /etc/herstelcoach/secrets/second_step_key
+```
+
+```sh
+sudo bash -c 'umask 077 && read -r -s -p "Second-step key: " k && echo && printf "%s" "$k" > /etc/herstelcoach/secrets/second_step_key'
+```
+
+```sh
+sudo chmod 0444 /etc/herstelcoach/secrets/second_step_key
+```
+
+And in `deploy/.env`, set `SECOND_STEP_KEY_ID` to the name you kept with it.
+On a new host, `docker compose down` in the steps below has nothing to stop,
+and that is fine.
+
+**If the backup is an encrypted copy**, bring it back into the backup folder
+first. On your own computer, upload the copy to your home folder on the host:
+
+```sh
+scp herstelcoach-<STAMP>.dump.gpg <YOUR-USER-NAME>@<YOUR-DOMAIN>:
+```
+
+On a new host, put the backup passphrase back first. The command asks for it
+and does not show what you type; paste it from your password manager:
+
+```sh
+sudo bash -c 'umask 077 && set -C && read -r -s -p "Backup passphrase: " p && echo && printf "%s\n" "$p" > /root/herstelcoach-backup-passphrase'
+```
+
+First look whether the backup folder still holds the backup this copy was
+made from, under the same name without `.gpg`:
+
+```sh
+sudo ls /var/backups/herstelcoach
+```
+
+**If `herstelcoach-<STAMP>.dump` is in that list, do not decrypt anything:**
+the original is still there. Delete the copy you uploaded
+(`rm ~/herstelcoach-<STAMP>.dump.gpg`) and go on to "The steps" with the file
+that is there.
+
+Otherwise, decrypt the copy straight into the backup folder, which only its
+owner can open. The command ends by printing `DECRYPTED-OK`, and only when the
+copy decrypted whole and unchanged:
+
+```sh
+sudo gpg --decrypt --batch --passphrase-file /root/herstelcoach-backup-passphrase --pinentry-mode loopback --output /var/backups/herstelcoach/herstelcoach-<STAMP>.dump ~/herstelcoach-<STAMP>.dump.gpg && echo DECRYPTED-OK
+```
+
+**If the last line is not `DECRYPTED-OK`, or gpg prints a line with `WARNING`,
+`failed` or `bad` in it, stop.** The copy is damaged, was changed, or the
+passphrase is not the one it was made with. Do not restore it. Remove what the
+command wrote, and take another copy. (You checked above that no file of this
+name was there before, so what is there now is only what this command wrote.)
+
+```sh
+sudo rm -f /var/backups/herstelcoach/herstelcoach-<STAMP>.dump
+```
+
+Only after `DECRYPTED-OK`, give the file to the backup's user:
+
+```sh
+sudo chown 1000:1000 /var/backups/herstelcoach/herstelcoach-<STAMP>.dump
+```
+
+```sh
+sudo chmod 0600 /var/backups/herstelcoach/herstelcoach-<STAMP>.dump
+```
+
+```sh
+rm ~/herstelcoach-<STAMP>.dump.gpg
+```
+
+**The steps.** Go to the deploy folder:
+
+```sh
+cd /opt/herstelcoach/deploy
+```
+
+Find the name of the backup to restore. The command lists the backups, newest
+last:
+
+```sh
+sudo ls /var/backups/herstelcoach
+```
+
+Stop the app:
+
+```sh
+docker compose down
+```
+
+Give the database a new, empty volume, so the restore never touches the old
+one. Open `.env`:
+
+```sh
+nano .env
+```
+
+and change the line `DB_VOLUME=herstelcoach-db` to a name not used before,
+such as `DB_VOLUME=herstelcoach-db-2` (and `-3` the next time). Save with
+Ctrl-O and Enter, and close with Ctrl-X.
+
+Start only the database. On the new volume it makes the two database roles and
+an empty database:
+
+```sh
+docker compose up -d db
+```
+
+The command returns as soon as the database has started, before it is ready;
+the restore below waits for it by itself. If this first start on the new volume
+fails, as "When it does not start" in section 4 describes, run
+`docker compose down`, remove the new volume with `docker volume rm` and the
+new name (never the old one), fix the file, and run `docker compose up -d db`
+again.
+
+Load the backup into it, with the name you found in place of
+`herstelcoach-<STAMP>.dump`. On a new host, this first builds the app, which
+takes several minutes:
+
+```sh
+docker compose run --rm -T restore /backups/herstelcoach-<STAMP>.dump
+```
+
+When it succeeds, its last line is `DO`, and `echo $?` right after it prints
+`0`. Its output can quote a row of the backup's data when a load fails: never
+paste it into an email or a ticket.
+
+The restore is all or nothing: it first checks that the database is empty and
+that its roles are as they should be, and stops at the first error. For a
+backup the backup command made, that leaves the database as it was. If it
+refuses, its message says why; a database that already holds tables means
+`DB_VOLUME` was not changed. **After any restore that refused or failed, do not
+restore into the same volume again.** Run `docker compose down`, change
+`DB_VOLUME` to the next new name (`-3`, say), start the database and restore
+again. The failed attempt's volume, under the name you had set for it, can
+then be removed with `docker volume rm` and that name — never the volume the
+app was running on before the restore (`herstelcoach-db` the first time).
+
+When it succeeds, start the rest of the app:
+
+```sh
+docker compose up -d --wait
+```
+
+Check its health as in section 4, then sign in.
+
+The old volume still holds the database as it was before (on a new host there
+is none). Until you remove it, every `docker compose` command prints a warning
+that the volume "carries the compose label" but "does not match the compose
+file". That is expected, and goes away with the volume. Keep the old volume
+until you are sure the restore is right, and no longer than a week: it holds
+everything the app has stored, also what was removed since. To remove it then,
+with the old name — the value `DB_VOLUME` had before you changed it,
+`herstelcoach-db` the first time — which is final:
+
+```sh
+docker volume rm <OLD-VOLUME-NAME>
+```
+
+If you decrypted a copy for this restore, remove the decrypted file from the
+backup folder as soon as the app works again; the nightly backup makes a new
+one of its own:
+
+```sh
+sudo rm /var/backups/herstelcoach/herstelcoach-<STAMP>.dump
+```
+
+## 10. Recover the owner's access
+
+The owner-recovery command helps the owner back in when they cannot get in
+alone. Go to the deploy folder:
+
+```sh
+cd /opt/herstelcoach/deploy
+```
+
+```sh
+docker compose run --rm -T cli owner-recovery
+```
+
+What it does depends on whether the owner has set a password yet.
+
+- **The owner has not set a password yet**: the invitation is lost, has
+  expired, was never sent, or went to a wrong address. The command makes a new
+  invitation and emails it; the earlier link stops working. It prints:
+
+  ```text
+  Made the owner a new invitation and sent it by email; the earlier link no longer works.
+  ```
+
+  If the invitation went to a wrong address, give the right one:
+
+  ```sh
+  docker compose run --rm -T cli owner-recovery --email '<RIGHT-EMAIL-ADDRESS>'
+  ```
+
+  It then prints `Corrected the owner's email address and made a new
+  invitation and sent it by email; the earlier link no longer works.`
+
+- **The owner has set a password**, and can no longer give a code from the
+  authenticator app. The command resets the owner's second step, ends all
+  their sessions, so they are signed out everywhere, and clears their failed
+  sign-in attempts. It prints:
+
+  ```text
+  Reset the owner's second step and ended their sessions. Their next sign-in sends a setup link by email; if none arrives, one was made in the last 5 minutes: sign in again after that.
+  Cleared the failed sign-in attempts for the owner's address.
+  ```
+
+  The owner then signs in with their password, and the sign-in page says that
+  an email with a link to set up the second step was sent. Opening the link
+  and pressing "Continue" leads through steps 2 to 4 of "Open the invitation"
+  in section 5.
+
+  The command never changes the address of an owner who has set a password.
+  With `--email`, it refuses: `Nothing changed: the owner has set a password,
+  so their email address cannot be corrected here.`
+
+A forgotten password needs no command: "Forgot your password?" on the sign-in
+page sends a link to choose a new one.
+
+**What the exit status means.** As for setup, `echo $?` right after the
+command shows it:
+
+- `0` — everything was done, the email sent included.
+- `1` — refused, failed, or done only in part; the command printed why. After
+  a new invitation, a line that begins `Invitation email not sent` means the
+  invitation was made but not sent: check the email settings (section 6) and
+  run `owner-recovery` again. After a reset, a line that begins `Failed sign-in
+  attempts not cleared` means the reset stands; the attempts lapse within 15
+  minutes. Run the command again only while the owner has not signed in since,
+  because it resets the second step again.
+- `2` — called wrongly; nothing was read or changed. The usage line it prints
+  says `pnpm cli owner-recovery`; on the host that is `docker compose run --rm
+  -T cli owner-recovery` (section 5).
+
+**When the owner's mailbox itself is lost.** No command can help then. Every
+way back into the owner's account passes through their mailbox: the recovery
+clears the second step, and the second step is set up again only through a
+link sent by email. For an owner who has not set a password yet, the command
+can send a new invitation to a corrected address; but an owner who has set a
+password keeps their address, and no command changes it. An owner who has lost
+their mailbox must first get it back from their email provider, and then run
+the recovery above.
+
+## 11. Install a new version
+
+Choose a quiet moment: for the short time it takes to stop the server and start
+the new one, the app answers with a general error.
+
+Go to the deploy folder, and make a backup first:
+
+```sh
+cd /opt/herstelcoach/deploy
+```
+
+```sh
+docker compose run --rm -T cli backup
+```
+
+Update the host itself. Ubuntu's automatic updates do not cover Docker, so
+this is where Docker gets its fixes:
+
+```sh
+sudo apt-get update
+```
+
+```sh
+sudo apt-get upgrade -y
+```
+
+If a screen asks which services to restart, press Enter to accept what it
+proposes. If Docker itself is updated, the app's containers restart with it and
+the app is away for a moment.
+
+Download the new version:
+
+```sh
+cd /opt/herstelcoach
+```
+
+```sh
+git pull
+```
+
+Fetch the newest database image, and build the app's own images on the newest
+base images, so the software inside the containers gets its fixes too.
+`--ignore-buildable` leaves out the two images the app builds itself, which a
+plain `pull` would complain it cannot find:
+
+```sh
+cd /opt/herstelcoach/deploy
+```
+
+```sh
+docker compose pull --ignore-buildable
+```
+
+```sh
+docker compose build --pull
+```
+
+Start it. It brings the database up to date before the new server starts, and
+returns once every part is healthy. Every `docker compose up` that starts the
+server runs that step first, also when nothing is new; it then changes
+nothing:
+
+```sh
+docker compose up -d --wait
+```
+
+If the file `/var/run/reboot-required` exists, an update needs the host to
+start again. This command restarts the host only when that file is there, and
+does nothing otherwise; after a restart your connection drops, and the app
+comes back by itself:
+
+```sh
+test -e /var/run/reboot-required && sudo reboot
+```
+
+**Do this once a month, also when the app has no new version.** `git pull`
+then says "Already up to date", and the other commands still bring in the
+fixes for Docker, for the database and for the web server in front of the app.
+
+Check its health as in section 4. If the command stops and names a variable,
+the new version needs a setting that `.env` does not have yet: find it in
+`production.env.example`, add it to `.env`, and run the command again.
+
+**What stopping the server does.** To replace the server, Docker tells it to
+stop and gives it 30 seconds.
+
+- The server finishes the requests it is answering. 20 seconds in, it closes
+  every connection still open: a request it is still answering then fails for
+  the person who sent it, who tries again. It can leave one error line in the
+  server's log.
+- It then sends the emails it still has queued. An email still queued when
+  Docker ends the server at 30 seconds — a password reset or a second-step
+  setup link — is not sent. The person asks again; for a password reset, after
+  5 minutes, because the link already stored holds a new one back that long.
+
+**A stop that hangs.** Docker ends the server by itself after 30 seconds. If
+you cannot wait, there are two ways out, both at the price of the emails still
+queued. In a second terminal on the host:
+
+```sh
+cd /opt/herstelcoach/deploy
+```
+
+The first sends the stop a second time. A server started by hand ends at once
+on a second stop; whether it does inside its container has not been tested,
+because the container check (section 12) could not make a stop hang:
+
+```sh
+docker compose kill --signal SIGTERM server
+```
+
+The second always works: it ends the server at once, whatever a second stop
+does.
+
+```sh
+docker compose kill server
+```
+
+After either of these, Docker does not start the server again by itself, and
+the app answers with a general error until you run
+`docker compose up -d --build --wait` again. That command builds the app and
+starts a new server each time, even when nothing has changed.
+
+## 12. The container check
+
+Before any host existed, the files this guide uses were run once on the
+owner's computer, with Docker Desktop, in what the project calls the container
+check. It ran on 2026-12-15, on the local version of the stack: the same files
+plus one that changes them for a developer's computer. There the server ran in
+development mode, over plain HTTP, at `http://localhost:8480` in place of your
+domain name, publishing its port on the computer itself only, with a mail
+viewer in place of an email service. It started from a fresh
+copy of the code, with nothing of the app left on Docker. All nine steps
+passed, and no file needed a change. Where a command did something this guide
+had not said, the section that gives the command now says it. What ran and
+what it showed, in this order:
+
+1. **The stack starts.** `pnpm stack:init`, then `pnpm stack:up`: the
+   database, the server, the proxy and the mail viewer came up healthy from
+   those two commands, and the `cli` part brought the database up to date and
+   finished with status 0. The database's first start made the app's two
+   database accounts and closed the database to everyone but those two and
+   the database's own administrator.
+2. **The images.** Neither image holds the project's tests, a settings file
+   (`.env`), a secrets file or the code's history (`.git`). The server runs as an
+   ordinary user, not as `root`, and its backup tools are of PostgreSQL 16.
+3. **The ports.** Only the two local ports were published, both bound to the
+   computer itself (`127.0.0.1`): 8480 for the app and 8425 for the mail
+   viewer. The database and the server publish none.
+4. **Through the proxy.** The health check answered 200 with the database
+   reachable. The pages and the health check carried each security header
+   once, and the health check was marked never to be stored. The app's files
+   came compressed, and a request with an oversized header was refused (431).
+   With the server stopped, the proxy answered `502 Bad Gateway` with an empty
+   body, without the security headers and with a line `Server: Caddy`; the
+   app's first page, reloaded, showed its general error message with a button
+   to try again; the proxy's log held the error line section 4 describes.
+   Started again, the server came back healthy.
+5. **The production refusal.** The server, started with production settings
+   and the example file's placeholder addresses, refused to start and named
+   `PUBLIC_BASE_URL`, `SMTP_HOST` and `MAIL_FROM`.
+6. **The setup command of section 5**, run as written, in development mode:
+   one invitation email
+   arrived in the mail viewer; its link opened the invitation page; after a
+   password was set, the second-step page showed its code; a code was
+   confirmed, the ten recovery codes were shown once and marked as saved, and
+   the owner landed on the client list. An address invited twice was refused
+   the second time, and the database's log then held the error without the
+   address.
+7. **Installable.** Chromium reported the app installable to a phone's home
+   screen, and no service worker was registered.
+8. **Backup and restore**, the commands of sections 7 and 9: a backup; the app
+   stopped; once, a first start of the database on a throwaway volume with a
+   blank password file, which failed, started again by itself and came up
+   healthy without the app's accounts, as section 4 describes; the database
+   started on a new volume; the backup restored into it, ending with `DO` and
+   status 0; the app started again. The session from before the backup was
+   refused; the owner signed in again with the password and a code and landed
+   on the client list. Docker warned about the old volume until it was
+   removed. One departure: the new volume's name was given to Docker Compose
+   in the shell that ran its commands, not written into `deploy/.env` by
+   hand. Docker Compose's own rule is that it reads the shell first; the run
+   showed the new volume in use, not the edit of the file.
+9. **The other commands of this guide** that can run without a host or a
+   domain name, each once as written: the health check and the logs
+   (section 4); the setup command's refusals and its usage lines (section 5);
+   the server's restart after a changed mail-password file (section 6), not
+   the `sudo` command that writes the file; the
+   nightly backup's two commands, by hand (section 7); `owner-recovery`, and
+   its refusal to change the address of an owner who has set a password
+   (section 10); the update commands and the two ways to end a server
+   (section 11). They did what this guide says.
+
+Not run, because they need a host, administrator rights or a domain name, or
+stop a container by its name on a computer with other software in Docker:
+sections 1 to 3 and 8, the scheduled backup, the commands that begin with
+`sudo`, the encrypted copies, and stopping a hanging host command (section 5).
+A stop of the server that hangs (section 11) could not be made to happen.
+
+What it cannot show, because it ran on a desktop computer and not on a host:
+
+- HTTPS on a real domain name: you see that in section 4, when `curl` answers
+  over HTTPS and the browser shows the padlock.
+- The owners and rights of files on a Linux host: Docker Desktop handles them
+  its own way. You see that in section 2, when `ls -la` shows the secrets'
+  rights, and in section 4: a server that cannot read its password file does
+  not start, and a database whose first start could not read one says so in
+  its log.
+- The app running in production mode with your real settings and a real email
+  service; only its refusal of the example's placeholders was seen. You see
+  that in section 4, when it starts and its health check answers, and in
+  section 5, when the invitation arrives in your own mailbox.
+- The ports 80 and 443, which the host's file opens to the internet, and the
+  firewall beside them: you see those in section 1, with `sudo ufw status` and
+  by opening the site from another computer.
+- The refusal to send email without encryption on port 587 (section 6): it is
+  a rule of production mode, and is first met on the host.
+- The copy of the backups you keep off the host (section 7), and a second
+  stop signal on a stop that hangs (section 11).
+
+The record of the run, step by step, is in the project's testing guide,
+`.ndf/project/testing.md`, under "Verification recipes", where the check is
+marked `proven` with its date.

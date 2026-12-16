@@ -39,6 +39,54 @@ export class ConflictError extends AppError {
   }
 }
 
+export class SignInFailedError extends AppError {
+  constructor(message: string) {
+    super('sign_in_failed', message);
+  }
+}
+
+export class TooManyAttemptsError extends AppError {
+  constructor(message: string) {
+    super('too_many_attempts', message);
+  }
+}
+
+export class LinkInvalidError extends AppError {
+  constructor(message: string) {
+    super('link_invalid', message);
+  }
+}
+
+export class EmailUnavailableError extends AppError {
+  constructor(message: string) {
+    super('email_unavailable', message);
+  }
+}
+
+export class SecondStepRequiredError extends AppError {
+  constructor(message: string) {
+    super('second_step_required', message);
+  }
+}
+
+export class CodeNotAcceptedError extends AppError {
+  constructor(message: string) {
+    super('code_not_accepted', message);
+  }
+}
+
+export class CurrentPasswordWrongError extends AppError {
+  constructor(message: string) {
+    super('current_password_wrong', message);
+  }
+}
+
+export class PasswordTooCommonError extends AppError {
+  constructor(message: string) {
+    super('password_too_common', message);
+  }
+}
+
 const statuses = {
   not_signed_in: 401,
   not_found: 404,
@@ -50,6 +98,9 @@ const statuses = {
   link_invalid: 400,
   email_unavailable: 409,
   second_step_required: 403,
+  code_not_accepted: 400,
+  current_password_wrong: 400,
+  password_too_common: 400,
   unexpected: 500,
 } as const satisfies Record<ErrorCode, number>;
 

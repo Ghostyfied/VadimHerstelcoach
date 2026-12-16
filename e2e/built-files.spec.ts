@@ -36,7 +36,25 @@ test.describe('the built files', () => {
   test('are the page, a script, a style sheet and the font files', () => {
     const extensions = new Set(builtFiles().map((file) => extname(file.path)));
 
-    expect([...extensions].sort()).toEqual(['.css', '.html', '.js', '.woff2']);
+    expect([...extensions].sort()).toEqual([
+      '.css',
+      '.html',
+      '.js',
+      '.png',
+      '.webmanifest',
+      '.woff2',
+    ]);
+    expect(
+      builtFiles()
+        .filter((file) => ['.png', '.webmanifest'].includes(extname(file.path)))
+        .map((file) => file.path)
+        .sort(),
+    ).toEqual([
+      join('icons', 'apple-touch-icon.png'),
+      join('icons', 'icon-192.png'),
+      join('icons', 'icon-512.png'),
+      'manifest.webmanifest',
+    ]);
   });
 
   test('the built page holds no inline script or style and no attribute value starting with data:', async ({
@@ -100,8 +118,10 @@ test.describe('the built files', () => {
 
   test("hold none of the server's settings the build was given", () => {
     const files = builtFiles();
-    // The search reads the built texts: the app's heading is in them.
-    expect(files.some((file) => file.text.includes(textIn('nl', 'start.heading')))).toBe(true);
+    // The search reads the built texts: a text of the sign-in screen is in them.
+    expect(files.some((file) => file.text.includes(textIn('nl', 'signIn.forgotPassword')))).toBe(
+      true,
+    );
 
     for (const [name, value] of Object.entries(BUILD_ENVIRONMENT_MARKERS)) {
       const holding = files.filter((file) => file.text.includes(value)).map((file) => file.path);
@@ -116,7 +136,7 @@ test.describe('the built app', () => {
     expect(registering.map((file) => file.path)).toEqual([]);
 
     await page.goto('/');
-    await expect(page.getByText(text('start.reachable'))).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(text('signIn.heading'));
     const registrations = await page.evaluate(async () => {
       return (await navigator.serviceWorker.getRegistrations()).length;
     });

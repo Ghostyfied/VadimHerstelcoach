@@ -1,0 +1,13 @@
+/* A panel above the page, less wide than a phone's window; its width is a form's. */
+.dialog {
+  width: calc(100% - 32px);
+  padding: var(--panel-padding-block) var(--panel-padding-inline);
+  border: var(--border-width) solid var(--colour-line);
+  border-radius: var(--radius-panel);
+  background: var(--colour-surface);
+  color: var(--colour-ink);
+}
+
+.text {
+  margin: 0;
+}

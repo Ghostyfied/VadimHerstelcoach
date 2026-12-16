@@ -1,11 +1,26 @@
 import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DrizzleQueryError } from 'drizzle-orm';
 import { DatabaseError } from 'pg';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { failureCode, runMigrationCommand } from './migrate.ts';
 
 const ownerUrl = 'postgres://herstelcoach_owner:marker-password@127.0.0.1:5432/herstelcoach_dev';
+
+const folder = mkdtempSync(join(tmpdir(), 'migrate-test-'));
+
+afterAll(() => {
+  rmSync(folder, { recursive: true, force: true });
+});
+
+/** The path of a new file in the test's folder that holds `text`. */
+function fileHolding(name: string, text: string): string {
+  const path = join(folder, name);
+  writeFileSync(path, text);
+  return path;
+}
 
 // node-postgres rejects a failed statement with its DatabaseError, whose `code` is PostgreSQL's
 // SQLSTATE (https://www.postgresql.org/docs/16/errcodes-appendix.html).
@@ -104,6 +119,55 @@ describe('runMigrationCommand', () => {
     const printed = [...errors, ...output].join('');
     expect(printed).toContain('42P07');
     for (const marker of ['marker_table', 'marker-value', 'marker-password', 'permission denied']) {
+      expect(printed).not.toContain(marker);
+    }
+  });
+});
+
+describe('runMigrationCommand, on MIGRATION_DATABASE_PASSWORD_FILE', () => {
+  const bareOwnerUrl = 'postgres://herstelcoach_owner@db:5432/herstelcoach';
+  const passwordMarker = 'MARKER-FILE-PASSWORD-90be';
+
+  it('applies the migrations to the address with the password from the file', async () => {
+    captureStandardOutput();
+    const apply = vi.fn(async (_url: string) => {});
+    const file = fileHolding('owner-password', `${passwordMarker}\n`);
+
+    const status = await runMigrationCommand(
+      { MIGRATION_DATABASE_URL: bareOwnerUrl, MIGRATION_DATABASE_PASSWORD_FILE: file },
+      apply,
+    );
+
+    expect(status).toBe(0);
+    expect(apply).toHaveBeenCalledExactlyOnceWith(
+      `postgres://herstelcoach_owner:${passwordMarker}@db:5432/herstelcoach`,
+    );
+  });
+
+  it.each([
+    ['an empty file', bareOwnerUrl, () => fileHolding('owner-password-empty', '\n')],
+    ['a file that cannot be read', bareOwnerUrl, () => join(folder, 'no-such-password-file')],
+    [
+      'an address that already carries a password',
+      ownerUrl,
+      () => fileHolding('owner-password-twice', passwordMarker),
+    ],
+  ])('refuses %s in one line naming the setting, and applies nothing', async (_what, url, file) => {
+    const errors = captureStandardError();
+    const output = captureStandardOutput();
+    const apply = vi.fn(async (_url: string) => {});
+
+    const status = await runMigrationCommand(
+      { MIGRATION_DATABASE_URL: url, MIGRATION_DATABASE_PASSWORD_FILE: file() },
+      apply,
+    );
+
+    expect(status).toBe(1);
+    expect(apply).not.toHaveBeenCalled();
+    expect(errors).toHaveLength(1);
+    expect(errors.join('')).toMatch(/(?<![A-Z_])MIGRATION_DATABASE_PASSWORD_FILE(?![A-Z_])/);
+    const printed = [...errors, ...output].join('');
+    for (const marker of [passwordMarker, 'marker-password', 'herstelcoach_owner', folder]) {
       expect(printed).not.toContain(marker);
     }
   });

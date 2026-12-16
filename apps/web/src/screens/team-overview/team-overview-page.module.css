@@ -1,0 +1,60 @@
+.page {
+  display: grid;
+  gap: 16px;
+}
+
+.text {
+  margin: 0;
+}
+
+/* How many clients have no active member, when there are any. */
+.attention {
+  margin: 0;
+  font-weight: var(--font-weight-strong);
+}
+
+/* The clients, a panel each, one below the other. */
+.clients {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.block {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+/* A client with no active member: a bar in the brand colour down the side of the block. */
+.marked {
+  padding-left: 12px;
+  border-left: 4px solid var(--colour-brand);
+}
+
+/* The client's name, and beside it the mark, below it where there is no room; a line under them heads the block. */
+.top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  padding-bottom: 10px;
+  border-bottom: var(--border-width) solid var(--colour-line);
+}
+
+.name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* The mark of a client with no active member: a pill drawn in the brand colour, unlike a button. */
+.mark {
+  padding: 1px 10px;
+  border: var(--border-width) solid var(--colour-brand);
+  border-radius: var(--radius-panel);
+  color: var(--colour-brand);
+  font-size: var(--font-size-button);
+  font-weight: var(--font-weight-strong);
+}

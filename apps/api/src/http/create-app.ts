@@ -1,21 +1,23 @@
 import type { ErrorEnvelope } from '@herstelcoach/shared';
-import { Hono, type MiddlewareHandler } from 'hono';
+import { type Context, Hono, type MiddlewareHandler } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
-import type { Config } from '../config.ts';
-import type { Database } from '../db/database.ts';
 import { AppError, InvalidInputError, statusOf } from '../errors.ts';
-import { errorClass, errorCode, type Log } from '../log.ts';
+import { errorClass, errorCode } from '../log.ts';
 import { crossSiteCheck } from './cross-site-check.ts';
 import { requestId } from './request-id.ts';
 import { requestLog } from './request-log.ts';
-import type { AppEnv, RegisteredRoute, RouteDefinition, RouteSet } from './routes.ts';
+import type {
+  AppEnv,
+  PendingDependencies,
+  RegisteredRoute,
+  RouteDefinition,
+  RouteDependencies,
+  RouteSet,
+  SignedInDependencies,
+} from './routes.ts';
+import { anySession, fullSession, pendingSession, sessionResolution } from './session.ts';
 
-export type AppDependencies = {
-  readonly config: Config;
-  readonly db: Database;
-  readonly log: Log;
-  readonly routeSets: readonly RouteSet[];
-};
+export type AppDependencies = RouteDependencies & { readonly routeSets: readonly RouteSet[] };
 
 const apiPrefix = '/api';
 
@@ -31,6 +33,17 @@ class NonErrorThrown extends Error {
   constructor() {
     super('A value that is not an error was thrown.');
   }
+}
+
+/**
+ * Marks every answer `Cache-Control: no-store` once there is one, whoever made it — a handler,
+ * `onError` or `notFound` — over any value a handler set: an answer may hold a person's data.
+ */
+function noStore(): MiddlewareHandler<AppEnv> {
+  return async (c, next) => {
+    await next();
+    c.header('Cache-Control', 'no-store');
+  };
 }
 
 /** Turns a value thrown further in that is not an `Error` into one, so that `onError` answers it. */
@@ -49,24 +62,65 @@ function envelope(code: ErrorEnvelope['error']['code'], message: string): ErrorE
 }
 
 /**
- * The Hono app with the request id, the request log, the body limit, the cross-site request
- * check, every route set mounted under `/api`, and the one place errors and unmatched requests
- * are answered; and the list of registered routes.
+ * The route's own handler behind its gate: a route that is not public runs only for a session of
+ * its kind, and is given the part of the dependencies its kind may hold, named one by one.
+ */
+function gated(
+  route: RouteDefinition,
+  deps: RouteDependencies,
+): (c: Context<AppEnv>) => Response | Promise<Response> {
+  const { db, identity, attempts, clock, mailer, background, log } = deps;
+  // Every request of a kind is handed the same object, so each is frozen, with the settings: a
+  // handler that wrote to one would change it for every later request.
+  const config = Object.freeze({ ...deps.config });
+  const signedIn: SignedInDependencies = Object.freeze({
+    db,
+    clock,
+    mailer,
+    background,
+    config,
+    log,
+  });
+  const pending: PendingDependencies = Object.freeze({ ...signedIn, attempts });
+  switch (route.kind) {
+    case 'public': {
+      const all: RouteDependencies = Object.freeze({ ...pending, identity });
+      return (c) => route.handler(c, all);
+    }
+    case 'full':
+      return (c) => route.handler(c, signedIn, fullSession(c));
+    case 'secondStep':
+      return (c) => route.handler(c, pending, pendingSession(c, 'second_step'));
+    case 'setup':
+      return (c) => route.handler(c, pending, pendingSession(c, 'setup'));
+    case 'anySession':
+      return (c) => route.handler(c, signedIn, anySession(c));
+  }
+}
+
+/**
+ * The Hono app with the request id, `no-store` on every answer, the request log, the body limit,
+ * the cross-site request check, session resolution, every route set mounted under `/api` behind
+ * its gate, and the one place errors and unmatched requests are answered; and the list of
+ * registered routes, an owner route marked with what it is for.
  */
 export function createApp(deps: AppDependencies): {
   app: Hono<AppEnv>;
   routes: readonly RegisteredRoute[];
 } {
-  const { config, db, log, routeSets } = deps;
+  const { routeSets, ...routeDeps } = deps;
+  const { config, log } = routeDeps;
   const definitions: RouteDefinition[] = routeSets.flatMap((set) => set.routes);
-  const routes: RegisteredRoute[] = definitions.map(({ method, path, kind }) => ({
-    method,
-    path: `${apiPrefix}${path}`,
-    kind,
+  const routes: RegisteredRoute[] = definitions.map((route) => ({
+    method: route.method,
+    path: `${apiPrefix}${route.path}`,
+    kind: route.kind,
+    ...('owner' in route ? { owner: route.owner } : {}),
   }));
 
   const app = new Hono<AppEnv>();
   app.use(requestId());
+  app.use(noStore());
   app.use(requestLog(log, routes));
   app.use(errorsOnly());
   // A declared length is compared with the limit; a body sent without one is counted as it arrives.
@@ -79,9 +133,10 @@ export function createApp(deps: AppDependencies): {
     }),
   );
   app.use(crossSiteCheck(config.publicBaseUrl));
+  app.use(sessionResolution(routeDeps.identity, routeDeps.clock));
 
-  for (const { method, path, handler } of definitions) {
-    app.on(method, `${apiPrefix}${path}`, (c) => handler(c, { db }));
+  for (const route of definitions) {
+    app.on(route.method, `${apiPrefix}${route.path}`, gated(route, routeDeps));
   }
 
   app.onError((error, c) => {
