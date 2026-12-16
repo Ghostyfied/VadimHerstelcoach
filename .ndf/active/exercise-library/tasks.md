@@ -293,15 +293,17 @@ changes a screen or a browser test.
 
 ## Task 9: A linked video on the server
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
 **Class:** C3 +security
 **Reviewers (declared):** tqg, pg, sc, sr
+**Cost:** class=C3+security · reviewers=tqg,pg,sc,sr · promotions=0 · waivers=0 · dispatches=9 · runtime=n/a
 **Files affected:**
 - `apps/api/src/library/exercises.service.ts` (modified)
 - `apps/api/src/library/exercises.data.ts` (modified)
 - `apps/api/src/library/exercises.routes.ts` (modified)
 - `apps/api/src/library/video-link.int.test.ts` (new)
 - `apps/api/src/library/exercises.routes.int.test.ts` (modified) — the refusal of `videoAddress` and `videoOf` and the opened exercise's `video: null` for a link, both Task 6's for now
+- `apps/api/src/library/exercises.data.int.test.ts`, `apps/api/src/app.int.test.ts` (modified) — `updateVideoLink` among the data file's writes; the list of every registered route
 
 **Acceptance criteria:**
 - Each route of this task that changes a video hands `authorise.exerciseChange` the row the data access returned in its transaction, as Task 7's routes do (`decisions.md`, entry [2026-12-16][d]).
@@ -417,6 +419,7 @@ changes a screen or a browser test.
 - `LinkedVideoPlayer` renders a frame whose `src` is `playerAddress(link)` and nothing a user typed, with `referrerpolicy="strict-origin-when-cross-origin"`, `allow="fullscreen; picture-in-picture; encrypted-media"`, the `sandbox` value of `design.md` (Web app), a translated `title`, and a size of at least 200 by 200 pixels. With `load="tap"` it renders a play control and no frame until that is activated.
 - The exercise page shows the player, with `load="open"`, for an exercise with a link; the list never does. The opened exercise's link carries `kind: 'link'`, which `videoLinkSchema` and so `playerAddress` refuse: the page hands the player the link without it (`decisions.md`, entry [2026-12-16][b]), and a component test with a faked answer that parses with the shared schema shows the frame.
 - The form's video field has a link input; saving a new or changed link calls `PUT …/video-link` (or sends `videoAddress` when creating), a refused link shows "the link is not recognised" at the field and keeps what was typed, and a link can be removed.
+- A blank or emptied field sends no address: creating leaves `videoAddress` out, and an emptied field on an exercise with a link calls `DELETE …/video`, never `PUT` with an empty address, which the server refuses. On a copy, a link typed in the field is sent as `videoAddress` and `videoOf` is dropped (the server refuses both together). A `conflict` from the two link routes shows a text of its own and loads the exercise again (`decisions.md`, entry [2026-12-16][i]).
 - The policy of the preview is exactly `default-src 'self'; frame-src https://www.youtube-nocookie.com https://player.vimeo.com; frame-ancestors 'none'`, and the test of the web app's settings pins that text.
 
 **Test plan:**
@@ -689,18 +692,20 @@ changes a screen or a browser test.
 - `apps/api/src/library/exercises.routes.ts` (modified)
 - `apps/api/src/library/video-state.int.test.ts` (new)
 - `apps/api/src/library/exercises.routes.int.test.ts` (modified) — a test that opening an exercise with an uploaded video answers its state; Task 6's route answers `video: null` for it, and no test pins that
+- `apps/api/src/library/video-link.int.test.ts` (modified) — Task 9's `conflict` on `PUT …/video-link` and `DELETE …/video` for an exercise with an uploaded video becomes a replacement and a removal
+- `apps/api/src/library/exercises.data.int.test.ts` (modified) — `updateVideoLink`'s test of an exercise with an uploaded video, which pins the same `conflict` at the data level
 
 **Acceptance criteria:**
 - `acceptUpload(ctx, changeScope, { videoId, uploadedAt })` locks the exercise's row, answers `conflict` when it is archived, sets the video to `videoId`, *being prepared*, clears a link, and returns the id of the uploaded video it replaced, if any.
 - `finishUpload(ctx, { exerciseId, videoId, outcome, now })` is one conditional update — this exercise, still this video, still *being prepared*, uploaded no more than 15 minutes before `now` — and returns whether it changed a row; a late *ready*, and a finish for a replaced or removed video, change nothing.
-- `removeVideo` and `setVideoLink` return the id of an uploaded video they let go of, and their routes remove that file after the transaction; a removal that fails is logged and the request still answers. Their routes, which now answer the replaced video and so leave `changeOfExercise`, write the owner's log line of Task 7 with `logOwnerChange` of `exercises.routes.ts` once the change has committed; the upload route of Task 28 writes it for `acceptUpload`.
+- `removeVideo` and `setVideoLink` return the id of an uploaded video they let go of, and their routes remove that file after the transaction; a removal that fails is logged and the request still answers. Until this task, `PUT …/video-link` and `DELETE …/video` answer `conflict` for an exercise with an uploaded video and change nothing (`decisions.md`, entry [2026-12-16][i]); here they replace or remove it: the update clears the upload columns with the link's, and takes the replaced video's id from the row locked `for update` in the same transaction, so a concurrent upload cannot make it remove the wrong file. Their routes, which now answer the replaced video and so leave `changeOfExercise`, write the owner's log line of Task 7 with `logOwnerChange` of `exercises.routes.ts` once the change has committed; the upload route of Task 28 writes it for `acceptUpload`.
 - The list shows `video: 'upload'` in any state; an opened exercise shows `{ kind: 'upload', state }` from `stateOf` in place of the `video: null` Task 6 answers for now (`decisions.md`, entry [2026-12-16][f]), so a video still *being prepared* after 15 minutes reads `failed` and stays so.
 - While its video is *being prepared* an exercise can be read, changed, marked and archived; after a failed conversion the exercise is as it was but for the video's state.
 - Two `acceptUpload` calls for one exercise follow one another, and the second returns the first's video id.
 - A video id is always made by the server (`randomUUID`), never taken from a request; `video_id` is unique across organisations, so a clash on `exercises_video_id_unique` — which only a server fault could cause — answers as an unexpected error, with nothing of the constraint's detail in the answer or the captured log, which a test that forces the clash shows (`decisions.md`, entry [2026-12-16][c]).
 
 **Test plan:**
-- Integration tests with the clock moved: each state; `finishUpload` on time, late, after a replacement and after a removal; the changes of an exercise while *being prepared*; two transactions at once on one exercise; the file removed after a link replaces an upload, on a temporary video directory; a forced clash on `exercises_video_id_unique`, with nothing of the constraint's detail in the answer or the captured log.
+- Integration tests with the clock moved: each state; `finishUpload` on time, late, after a replacement and after a removal; the changes of an exercise while *being prepared*; two transactions at once on one exercise; the file removed after a link replaces an upload, on a temporary video directory; a link set or a video removed while an `acceptUpload` holds the row, removing the right file; a forced clash on `exercises_video_id_unique`, with nothing of the constraint's detail in the answer or the captured log.
 
 ---
 
@@ -712,10 +717,12 @@ changes a screen or a browser test.
 **Files affected:**
 - `apps/api/src/library/exercises.service.ts` (modified)
 - `apps/api/src/library/exercises.data.ts` (modified) — an insert that carries a copied video
+- `apps/api/src/library/video-link.int.test.ts` (modified) — Task 9's `videoCopied: false` for an original with a *ready* upload becomes a copy
 - `apps/api/src/library/exercises.routes.ts` (modified)
 - `apps/api/src/library/video-copy.int.test.ts` (new)
 
 **Acceptance criteria:**
+- Until this task, such a `videoOf` gives a new exercise without a video and `videoCopied: false` (`decisions.md`, entry [2026-12-16][i]); this task lifts that.
 - `POST /exercises` with `videoOf` naming an exercise whose uploaded video is *ready*: the file is copied under a new video id first, then the exercise is inserted with that video, *ready*; `videoCopied` is true, and the two files are separate.
 - The exercise is created without a video and `videoCopied` is false when the named exercise's video is *being prepared* or failed, when the copy fails or the source's file has gone, and when the copy would leave less than 5 gigabytes free.
 - When the insert fails after a copy, the copy is removed.

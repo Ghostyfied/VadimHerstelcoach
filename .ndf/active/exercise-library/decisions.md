@@ -1,5 +1,20 @@
 <!-- Append new entries at top. Newest first. -->
 
+## [2026-12-16][i] — Task 9: a linked video as built, and what it answers until the upload tasks
+
+**Author:** task-implementer and /implement (ghosty session)
+**Decision.** What `[exercise-library][task-9]` settled where the plan left the detail open.
+(1) `updateVideoLink(ctx, changeScope, link | null)` serves both `PUT …/video-link` and `DELETE …/video`; it changes the row only while the exercise is not archived and has no uploaded video, and answers whether it did. `insertExercise` takes `{ name, measure, instructions, link }` with `link` required (`ExerciseToStore`), so no caller can leave it out by accident. Amends item (1) of [2026-12-16][e].
+(2) Until Task 25, both routes answer `conflict` for an exercise with an uploaded video and change nothing: the table never holds a link and an upload together, and removing the uploaded file needs the store Tasks 20 and 25 build. Until Task 26, `videoOf` naming an exercise with an uploaded video, even a *ready* one, gives a new exercise without a video and `videoCopied: false`. Tasks 25 and 26 name the test files that pin each and lift it (their files and criteria).
+(3) `DELETE …/video` on an exercise without a video answers 204, as removing a favourite mark that is not there does; for the owner on a colleague's exercise it still writes the owner's line, which records the owner's act, not a difference.
+(4) An address the server does not recognise, an empty one included, answers `invalid_input` with one fixed text that repeats nothing of it, on both routes that take one. The form leaves a blank field out (Task 13's criterion).
+(5) The test that makes the table refuse a key mounts a route of its own on `createApp`, in the test file only, and writes the key past the service; the answer is `unexpected` and the log holds only the error's class and code.
+**Rationale.** (2) Answering `conflict` is honest and safe until the store exists; a plain update would have been refused by the table as an unexpected error. (1) A required `link` keeps the insert's "only the fields it names" and gives Task 26 a field to add, not a sixth position.
+**Alternatives considered.** (2) Clearing an upload's columns without removing its file, which would have left the file behind. A wider guard against outbound requests than the test's watch over `fetch` (test-quality-gate): the test says it is a smoke guard; the routes make no outbound call.
+**Review.** security-reviewer passed (its two lows: the address is read before the row, which leaks nothing; any short lowercase word after a Vimeo id is taken as a key, which only ever reaches a player address of a fixed origin). test-quality-gate's two mediums (no Vimeo address without a key; the `fetch` watch), simplicity-challenger's two (the trailing `link` argument; `updateVideoLink` missing from the data file's writes) and plan-guardian's two in code (the same; no test of an empty address) were answered by `[exercise-library][task-9][fix] tqg, sc, pg: …`. plan-guardian's medium on the stand-ins recorded nowhere is answered by this entry and the criteria of Tasks 13, 25 and 26. The low notes are in the task's reviewer-set log.
+**Impact.** `apps/api/src/library/exercises.data.ts`, `exercises.service.ts`, `exercises.routes.ts`, `video-link.int.test.ts`, `exercises.routes.int.test.ts`, `exercises.data.int.test.ts`; `apps/api/src/app.int.test.ts`. Records: `tasks.md` Task 9 (files), Task 13 (the blank field, a copy's link, `conflict`), Task 25 (files and criterion), Task 26 (files).
+**Open questions created.** none
+
 ## [2026-12-16][h] — Task 8: favourites as built
 
 **Author:** task-implementer and /implement (ghosty session)
