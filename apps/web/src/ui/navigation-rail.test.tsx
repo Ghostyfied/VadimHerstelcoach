@@ -25,17 +25,21 @@ function entriesOf(rail: HTMLElement): Array<[string | null, string | null]> {
 }
 
 describe('NavigationRail', () => {
-  it('holds, for a practitioner, the client list alone', () => {
+  it('holds, for a practitioner, the client list and the library', () => {
     const { rail, t } = renderRail({ isOwner: false });
 
-    expect(entriesOf(rail)).toEqual([[t('rail.clients'), '/clients']]);
+    expect(entriesOf(rail)).toEqual([
+      [t('rail.clients'), '/clients'],
+      [t('rail.library'), '/library'],
+    ]);
   });
 
-  it('holds, for the owner, the client list, the practitioners and the team overview', () => {
+  it('holds, for the owner, the client list, the library, the practitioners and the team overview', () => {
     const { rail, t } = renderRail({ isOwner: true });
 
     expect(entriesOf(rail)).toEqual([
       [t('rail.clients'), '/clients'],
+      [t('rail.library'), '/library'],
       [t('rail.practitioners'), '/practitioners'],
       [t('rail.teamOverview'), '/team-overview'],
     ]);
@@ -44,6 +48,8 @@ describe('NavigationRail', () => {
   it.each([
     ['/clients', 'rail.clients'],
     ['/clients/3c5e0a7d-2b1f-4e8a-9d6c-7f0b1a2c3d4e', 'rail.clients'],
+    ['/library', 'rail.library'],
+    ['/library/3c5e0a7d-2b1f-4e8a-9d6c-7f0b1a2c3d4e', 'rail.library'],
     ['/practitioners', 'rail.practitioners'],
     ['/team-overview', 'rail.teamOverview'],
   ])('marks, at %s, the entry %s as the current page, and no other', (at, key) => {
@@ -58,7 +64,13 @@ describe('NavigationRail', () => {
   it.each(languages)('has a text for each entry in %s', (language) => {
     const { t } = createTranslator(language);
 
-    for (const key of ['rail.label', 'rail.clients', 'rail.practitioners', 'rail.teamOverview']) {
+    for (const key of [
+      'rail.label',
+      'rail.clients',
+      'rail.library',
+      'rail.practitioners',
+      'rail.teamOverview',
+    ]) {
       expect(t(key)).not.toBe(key);
     }
   });

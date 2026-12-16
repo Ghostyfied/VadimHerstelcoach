@@ -5,6 +5,7 @@
   "/sign-in/code",
   "/clients",
   "/clients/:clientId",
+  "/library",
   "/practitioners",
   "/team-overview"
 ]

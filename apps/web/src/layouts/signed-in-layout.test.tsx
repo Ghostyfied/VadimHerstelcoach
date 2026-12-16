@@ -83,8 +83,12 @@ describe('SignedInLayout', () => {
   });
 
   it.each([
-    ['the owner', true, ['rail.clients', 'rail.practitioners', 'rail.teamOverview']],
-    ['a practitioner', false, ['rail.clients']],
+    [
+      'the owner',
+      true,
+      ['rail.clients', 'rail.library', 'rail.practitioners', 'rail.teamOverview'],
+    ],
+    ['a practitioner', false, ['rail.clients', 'rail.library']],
   ] as const)(
     'shows %s the navigation rail beside the page, with its entries',
     async (_, isOwner, keys) => {

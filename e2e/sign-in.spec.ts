@@ -32,7 +32,7 @@ test.describe('signing in', () => {
     await expect(page.getByRole('main').getByText(text('clients.empty'))).toBeVisible();
     await expect(
       page.getByRole('navigation', { name: text('rail.label') }).getByRole('link'),
-    ).toHaveText([text('rail.clients')]);
+    ).toHaveText([text('rail.clients'), text('rail.library')]);
     const banner = page.getByRole('banner');
     await expect(banner.getByText(practitioner.name)).toBeVisible();
     await expect(banner.getByRole('link', { name: text('signedIn.settings') })).toBeVisible();

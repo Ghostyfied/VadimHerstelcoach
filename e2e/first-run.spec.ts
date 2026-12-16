@@ -58,7 +58,12 @@ test('the owner the setup command makes follows the invitation from the email, s
   await expect(page.getByRole('main').getByText(text('clients.empty'))).toBeVisible();
   await expect(
     page.getByRole('navigation', { name: text('rail.label') }).getByRole('link'),
-  ).toHaveText([text('rail.clients'), text('rail.practitioners'), text('rail.teamOverview')]);
+  ).toHaveText([
+    text('rail.clients'),
+    text('rail.library'),
+    text('rail.practitioners'),
+    text('rail.teamOverview'),
+  ]);
 
   // Shown once: the setup is over, and its address sends the owner to their start page.
   await page.goto('/setup');

@@ -44,6 +44,7 @@
   "rail": {
     "label": "Hoofdmenu",
     "clients": "Cliënten",
+    "library": "Bi\u00adblio\u00adtheek",
     "practitioners": "Be\u00adhan\u00adde\u00adlaars",
     "teamOverview": "Team\u00adover\u00adzicht"
   },
@@ -182,6 +183,27 @@
       "remove": "{{name}} is uit het team gehaald."
     }
   },
+  "library": {
+    "heading": "Oefenbibliotheek",
+    "loading": "De oefeningen worden geladen…",
+    "retry": "Opnieuw proberen",
+    "new": "Nieuwe oefening",
+    "filters": "Toon",
+    "filter": {
+      "all": "Alles",
+      "mine": "Zelf gemaakt",
+      "favourites": "Favorieten",
+      "archived": "Gearchiveerd"
+    },
+    "search": "Zoek in de bibliotheek",
+    "searchHint": "Zoek op naam of uitleg",
+    "empty": "Geen oefeningen gevonden.",
+    "emptyFavourites": "Je hebt nog geen favorieten. Klik op het sterretje bij een oefening om die bij je favorieten te zetten.",
+    "by": "Van {{name}}",
+    "hasVideo": "Met video",
+    "favourite": "{{name}} als favoriet",
+    "conflict": "De oefening is niet als favoriet gemarkeerd: ze is intussen gearchiveerd. De lijst toont haar nu zoals ze is."
+  },
   "reconfirm": {
     "heading": "Bevestig met je code",
     "ask": "Voor deze wijziging is een verse code uit je authenticator-app nodig: vul de zes cijfers in die de app nu laat zien.",
@@ -198,6 +220,11 @@
     "active": "Actief",
     "withdrawn": "Ingetrokken",
     "deactivated": "Gedeactiveerd"
+  },
+  "measures": {
+    "repetitions": "Herhalingen",
+    "weighted_repetitions": "Herhalingen met gewicht",
+    "seconds": "Seconden"
   },
   "roleLabels": {
     "physio": "Fysiotherapeut",

@@ -44,6 +44,7 @@
   "rail": {
     "label": "Main menu",
     "clients": "Clients",
+    "library": "Library",
     "practitioners": "Prac\u00adti\u00adtion\u00aders",
     "teamOverview": "Team over\u00adview"
   },
@@ -182,6 +183,27 @@
       "remove": "{{name}} has been removed from the team."
     }
   },
+  "library": {
+    "heading": "Exercise library",
+    "loading": "Loading the exercises…",
+    "retry": "Try again",
+    "new": "New exercise",
+    "filters": "Show",
+    "filter": {
+      "all": "All",
+      "mine": "Mine",
+      "favourites": "Favourites",
+      "archived": "Archived"
+    },
+    "search": "Search the library",
+    "searchHint": "Search by name or instructions",
+    "empty": "No exercises found.",
+    "emptyFavourites": "You have no favourites yet. Click the star on an exercise to add it to your favourites.",
+    "by": "By {{name}}",
+    "hasVideo": "With video",
+    "favourite": "{{name}} as a favourite",
+    "conflict": "The exercise was not marked as a favourite: it has been archived meanwhile. The list now shows it as it is."
+  },
   "reconfirm": {
     "heading": "Confirm with your code",
     "ask": "This change needs a fresh code from your authenticator app: enter the six digits the app shows now.",
@@ -198,6 +220,11 @@
     "active": "Active",
     "withdrawn": "Withdrawn",
     "deactivated": "Deactivated"
+  },
+  "measures": {
+    "repetitions": "Repetitions",
+    "weighted_repetitions": "Repetitions with weight",
+    "seconds": "Seconds"
   },
   "roleLabels": {
     "physio": "Physiotherapist",

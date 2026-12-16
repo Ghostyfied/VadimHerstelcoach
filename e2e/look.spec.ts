@@ -1,4 +1,8 @@
-import { makeAccount } from '@herstelcoach/api/test-support/factories.ts';
+import {
+  makeAccount,
+  makeExercise,
+  makeFavourite,
+} from '@herstelcoach/api/test-support/factories.ts';
 import type { Language } from '@herstelcoach/shared';
 import type { Locator, Page } from '@playwright/test';
 import { expect, giveCode, makePerson, makePractice, signIn, test, textIn } from './fixtures.ts';
@@ -278,6 +282,50 @@ async function openTeamOverview(page: Page, browser: Language, language = browse
   await expect(page.getByRole('main').getByRole('region')).toHaveCount(2);
 }
 
+/**
+ * A practitioner, signed in through both steps, on the exercise library reached from the rail: four
+ * exercises, theirs and a colleague's, one with a linked video and one marked a favourite. The
+ * sign-in screens are in the browser's language, `browser`; what follows is in the account's,
+ * `language`, the browser's unless given.
+ */
+async function openLibrary(page: Page, browser: Language, language = browser): Promise<void> {
+  const {
+    practitioner,
+    colleagues: [colleague],
+  } = await makePractice(language, { practitioner: 'Pim Fysio', colleagues: ['Kees Kracht'] });
+  if (colleague === undefined) {
+    throw new Error('The practice has no colleague.');
+  }
+  await makeExercise(practitioner, { name: 'Plank', measure: 'seconds' });
+  const squat = await makeExercise(colleague, {
+    name: 'Squat met halter',
+    measure: 'weighted_repetitions',
+    videoSite: 'youtube',
+    videoRef: 'aqz-KE-bpKQ',
+  });
+  await makeFavourite(squat, practitioner);
+  await makeExercise(colleague, { name: 'Kniebuiging' });
+  await makeExercise(practitioner, { name: 'Zijwaartse uitvalspas met een draai van de romp' });
+  await page.goto('/sign-in');
+  await signIn(page, practitioner, browser);
+  await giveCode(page, browser);
+  await expect(page).toHaveURL('/clients');
+  await page
+    .getByRole('navigation', { name: textIn(language, 'rail.label') })
+    .getByRole('link', { name: textIn(language, 'rail.library') })
+    .click();
+  await expect(page).toHaveURL('/library');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(
+    textIn(language, 'library.heading'),
+  );
+  await expect(page.getByRole('main').getByRole('listitem')).toHaveCount(4);
+}
+
+/** The library's cards, in the order of the list, and the box of each. */
+async function cardBoxes(page: Page) {
+  return Promise.all((await page.getByRole('main').getByRole('listitem').all()).map(boxOf));
+}
+
 /** The sign-in screen, once the session check has answered and the form is shown. */
 async function openSignIn(page: Page, text: (key: string) => string): Promise<void> {
   await page.goto('/sign-in');
@@ -432,7 +480,7 @@ test.describe('the client list, at both widths', () => {
     );
   });
 
-  test('the navigation rail is white, and holds the owner’s three entries', async ({
+  test('the navigation rail is white, and holds the owner’s four entries', async ({
     page,
     text,
   }) => {
@@ -441,6 +489,7 @@ test.describe('the client list, at both widths', () => {
     await expectStyle(rail, { 'background-color': WHITE });
     await expect(rail.getByRole('link')).toHaveText([
       text('rail.clients'),
+      text('rail.library'),
       text('rail.practitioners'),
       text('rail.teamOverview'),
     ]);
@@ -476,7 +525,7 @@ test.describe('the client list at 1280 pixels wide', () => {
       // link: the link's box is as wide as the rail whatever its text does, and a word that
       // could not break would run out of it.
       const entries = await rail.getByRole('link').all();
-      expect(entries).toHaveLength(3);
+      expect(entries).toHaveLength(4);
       for (const entry of entries) {
         const written = await entry.evaluate((link) => {
           const range = document.createRange();
@@ -583,7 +632,7 @@ test.describe('the client list at 390 pixels wide', () => {
       expect(main.x).toBe(0);
       expect(main.width).toBe(390);
       const entries = await Promise.all((await rail.getByRole('link').all()).map(boxOf));
-      expect(entries).toHaveLength(3);
+      expect(entries).toHaveLength(4);
       for (const entry of entries) {
         expect(entry.y).toBe(entries[0]?.y);
         expect(entry.x + entry.width).toBeLessThanOrEqual(390);
@@ -782,6 +831,180 @@ test.describe('the team overview at 390 pixels wide', () => {
           const { x, width } = await boxOf(part);
           expect(x + width).toBeLessThanOrEqual(box.x + box.width);
         }
+      }
+      await expectNoSidewaysScrolling(page, 390);
+    });
+  }
+});
+
+test.describe('the look of the library page, at both widths', () => {
+  test.beforeEach(async ({ page, language }) => {
+    await openLibrary(page, language);
+  });
+
+  test('the text is Figtree, served by the app, 15px on a 22.5px line, in ink on a white page', async ({
+    page,
+  }) => {
+    await expectTheText(page);
+  });
+
+  test('the top bar is in the brand colour, and sign-out in it is the secondary button', async ({
+    page,
+    text,
+  }) => {
+    await expectStyle(page.getByRole('banner'), { 'background-color': await brandColour(page) });
+    await expectSecondaryButton(
+      page.getByRole('banner').getByRole('button', { name: text('signedIn.signOut') }),
+    );
+  });
+
+  test('the page heading: 22px, weight 600', async ({ page }) => {
+    await expectPageHeading(page);
+  });
+
+  test('the new exercise is the primary button: brand background and border, white text, weight 600, 13px, radius 9px', async ({
+    page,
+    text,
+  }) => {
+    await expectPrimaryButton(
+      page,
+      page.getByRole('main').getByRole('link', { name: text('library.new') }),
+    );
+  });
+
+  test('the filters are one segmented control: four buttons on a band in the line colour, the chosen one white and strong, 13px', async ({
+    page,
+    text,
+  }) => {
+    const group = page.getByRole('main').getByRole('group', { name: text('library.filters') });
+    const buttons = group.getByRole('button');
+
+    await expect(buttons).toHaveCount(4);
+    await expectStyle(group, { 'background-color': LINE });
+    await expectStyle(buttons.first(), {
+      'background-color': WHITE,
+      'font-weight': '600',
+      'font-size': '13px',
+    });
+    await expectStyle(buttons.nth(1), {
+      'background-color': 'rgba(0, 0, 0, 0)',
+      'font-weight': '400',
+      'font-size': '13px',
+    });
+  });
+
+  test('the filters, the search field and the new exercise’s button are above the cards', async ({
+    page,
+    text,
+  }) => {
+    const main = page.getByRole('main');
+    const [first] = await cardBoxes(page);
+    const parts = [
+      main.getByRole('group', { name: text('library.filters') }),
+      main.getByRole('searchbox', { name: text('library.search') }),
+      main.getByRole('link', { name: text('library.new') }),
+    ];
+
+    for (const part of parts) {
+      const box = await boxOf(part);
+      expect(box.y + box.height).toBeLessThanOrEqual(first?.y ?? 0);
+    }
+  });
+
+  test('a card: a 1px line border and radius 16px, the star at its top right, then the name, whose it is, the measure and the video’s mark', async ({
+    page,
+    language,
+    text,
+  }) => {
+    const card = page
+      .getByRole('main')
+      .getByRole('listitem')
+      .filter({ has: page.getByRole('link', { name: 'Squat met halter' }) });
+    const star = card.getByRole('button', {
+      name: textIn(language, 'library.favourite', { name: 'Squat met halter' }),
+    });
+
+    await expectStyle(card, { ...radiusOf('16px'), ...borderOf('1px', 'solid', LINE) });
+    await expect(star).toHaveAttribute('aria-pressed', 'true');
+    await expect(
+      card.getByText(textIn(language, 'library.by', { name: 'Kees Kracht' })),
+    ).toBeVisible();
+    await expect(card.getByText(text('measures.weighted_repetitions'))).toBeVisible();
+    await expect(card.getByText(text('library.hasVideo'))).toBeVisible();
+    const box = await boxOf(card);
+    const starBox = await boxOf(star);
+    const name = await boxOf(card.getByRole('link', { name: 'Squat met halter' }));
+    // Inside the card's 12px of padding and 1px of border, at its top and its right.
+    expect(starBox.y).toBeCloseTo(box.y + 13, 0);
+    expect(starBox.x + starBox.width).toBeCloseTo(box.x + box.width - 13, 0);
+    expect(name.x + name.width).toBeLessThanOrEqual(starBox.x);
+    await expect(page.locator('iframe, video')).toHaveCount(0);
+  });
+});
+
+test.describe('the library page at 1280 pixels wide', () => {
+  test.skip(({ viewport }) => viewport?.width !== 1280, 'This is the desktop width.');
+
+  for (const words of bothLanguages) {
+    test(`the filters, the search field and the button are one row, above cards in a grid of three columns, for an account in ${words}`, async ({
+      page,
+      language,
+    }) => {
+      await openLibrary(page, language, words);
+      const main = page.getByRole('main');
+      const middles = await Promise.all(
+        [
+          main.getByRole('group', { name: textIn(words, 'library.filters') }),
+          main.getByRole('searchbox', { name: textIn(words, 'library.search') }),
+          main.getByRole('link', { name: textIn(words, 'library.new') }),
+        ].map(async (part) => {
+          const { y, height } = await boxOf(part);
+          return y + height / 2;
+        }),
+      );
+      for (const middle of middles) {
+        expect(Math.abs(middle - (middles[0] ?? 0))).toBeLessThanOrEqual(1);
+      }
+
+      const [first, second, third, fourth] = await cardBoxes(page);
+      expect(second?.y).toBe(first?.y);
+      expect(third?.y).toBe(first?.y);
+      expect(second?.x ?? 0).toBeGreaterThan((first?.x ?? 0) + (first?.width ?? 0));
+      expect(third?.x ?? 0).toBeGreaterThan((second?.x ?? 0) + (second?.width ?? 0));
+      expect(fourth?.x).toBe(first?.x);
+      expect(fourth?.y ?? 0).toBeGreaterThan((first?.y ?? 0) + (first?.height ?? 0));
+      expect((await boxOf(main)).width).toBe(MAIN_WIDTH);
+      await expectNoSidewaysScrolling(page, 1280);
+    });
+  }
+});
+
+test.describe('the library page at 390 pixels wide', () => {
+  test.skip(({ viewport }) => viewport?.width !== 390, 'This is the phone width.');
+
+  for (const words of bothLanguages) {
+    test(`the cards are one column, and the filters, the search field and the button fit, with nothing scrolling sideways, for an account in ${words}`, async ({
+      page,
+      language,
+    }) => {
+      await openLibrary(page, language, words);
+      const main = page.getByRole('main');
+      const window = await boxOf(main);
+
+      const cards = await cardBoxes(page);
+      for (const [index, card] of cards.entries()) {
+        expect(card.x).toBe(window.x + 20);
+        expect(card.width).toBe(window.width - 40);
+        expect(card.y).toBeGreaterThan(index === 0 ? 0 : (cards[index - 1]?.y ?? 0));
+      }
+      for (const part of [
+        main.getByRole('group', { name: textIn(words, 'library.filters') }),
+        main.getByRole('searchbox', { name: textIn(words, 'library.search') }),
+        main.getByRole('link', { name: textIn(words, 'library.new') }),
+      ]) {
+        const { x, width } = await boxOf(part);
+        expect(x).toBeGreaterThanOrEqual(window.x);
+        expect(x + width).toBeLessThanOrEqual(window.x + window.width);
       }
       await expectNoSidewaysScrolling(page, 390);
     });

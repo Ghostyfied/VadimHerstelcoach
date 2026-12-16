@@ -15,7 +15,9 @@ import {
   clientSummaryResponseSchema,
   type ErrorCode,
   type ErrorEnvelope,
+  type ExerciseListResponse,
   errorEnvelopeSchema,
+  exerciseListResponseSchema,
   type HealthResponse,
   healthResponseSchema,
   type InvitationAcceptResponse,
@@ -176,10 +178,15 @@ export function teamOverviewAnswer(body: TeamOverviewResponse): Answer {
   return jsonAnswer(200, teamOverviewResponseSchema.parse(body));
 }
 
+/** `GET /api/exercises`, parsed with `exerciseListResponseSchema`. */
+export function exerciseListAnswer(body: ExerciseListResponse): Answer {
+  return jsonAnswer(200, exerciseListResponseSchema.parse(body));
+}
+
 /**
  * A success without a body — `POST /api/auth/sign-out`, a team change, the owner's included, an
- * owner's change of a practitioner's state and `POST /api/me/reconfirm` answer 204, a reset
- * request 202.
+ * owner's change of a practitioner's state, `POST /api/me/reconfirm` and the marking and unmarking
+ * of a favourite exercise answer 204, a reset request 202.
  */
 export function noContentAnswer(status: 202 | 204): Answer {
   return async () => new Response(null, { status });

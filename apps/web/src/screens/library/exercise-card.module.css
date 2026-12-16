@@ -1,0 +1,70 @@
+/* The name, with the star at the top right beside it; below them whose it is, then its measure and video mark. */
+.card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-content: start;
+  gap: 4px 8px;
+  min-width: 0;
+  padding: 12px;
+  border: var(--border-width) solid var(--colour-line);
+  border-radius: var(--radius-panel);
+  background: var(--colour-surface);
+}
+
+.name {
+  align-self: center;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-weight: var(--font-weight-strong);
+}
+
+.star {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: var(--border-width) solid var(--colour-line);
+  border-radius: var(--radius-panel);
+  background: var(--colour-surface);
+  color: var(--colour-ink);
+  cursor: pointer;
+}
+
+.star[aria-pressed="true"] {
+  color: var(--colour-brand);
+}
+
+.star:disabled {
+  cursor: default;
+  opacity: 0.4;
+}
+
+.creator {
+  grid-column: 1 / -1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: var(--font-size-button);
+}
+
+.details {
+  display: flex;
+  flex-wrap: wrap;
+  grid-column: 1 / -1;
+  align-items: center;
+  gap: 4px 12px;
+  font-size: var(--font-size-button);
+}
+
+.video {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: var(--font-weight-strong);
+}
+
+.icon {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
