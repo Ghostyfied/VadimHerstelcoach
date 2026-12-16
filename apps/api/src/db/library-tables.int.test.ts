@@ -369,6 +369,15 @@ describe('exercises, written by the application role', () => {
     ['an empty Vimeo key', 'vimeo', '76979871', '', false],
     ['a Vimeo key with a capital', 'vimeo', '76979871', '8272103F6e', false],
     ['a Vimeo key with a trailing newline', 'vimeo', '76979871', '8272103f6e\n', false],
+    // Each site has its own pattern: an id the other site's pattern takes is refused.
+    ['a YouTube id on a Vimeo video', 'vimeo', 'dQw4w9WgXcQ', undefined, false],
+    ['an 11-digit Vimeo id on a YouTube video', 'youtube', '12345678901', undefined, true],
+    ['a YouTube id with an ampersand', 'youtube', 'dQw4w9W&XcQ', undefined, false],
+    ['a YouTube id with a space', 'youtube', 'dQw4w9W XcQ', undefined, false],
+    ['a Vimeo key with a hyphen', 'vimeo', '76979871', 'abc-def', false],
+    ['a Vimeo key with an ampersand and an equals sign', 'vimeo', '76979871', 'ab&c=1', false],
+    ['a Vimeo key with a dot', 'vimeo', '76979871', 'ab.c', false],
+    ['a Vimeo key with a space', 'vimeo', '76979871', 'ab c', false],
   ] as const)('judges %s as videoLinkSchema does', async (_what, site, ref, key, accepted) => {
     const [first] = await twoOrganisations();
     const { practitioner } = await people(first);
