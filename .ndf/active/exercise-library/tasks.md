@@ -439,7 +439,7 @@ changes a screen or a browser test.
 - A blank or emptied field sends no address: creating leaves `videoAddress` out, and an emptied field on an exercise with a link calls `DELETE …/video`, never `PUT` with an empty address, which the server refuses. On a copy, a link typed in the field is sent as `videoAddress` and `videoOf` is dropped (the server refuses both together). A `conflict` from the two link routes shows a text of its own and loads the exercise again (`decisions.md`, entry [2026-12-16][i]).
 - The copy form opens with the original's link in the field (`spec.md`, Success criteria, Copy): left as it is, the save sends `videoOf`; changed, it sends `videoAddress` and no `videoOf`; emptied, it sends neither, and the copy has no video. The link shown is built from the stored link (the opened exercise holds no typed address) and parses back to it with `parseVideoAddress`, which a test pins; an original whose video is uploaded shows an empty field, and left untouched the save still sends `videoOf` (Task 32 names that video in the field). The "video was not copied" notice of Task 12 shows only when `videoOf` was sent (`decided-without-owner.md`, entry 8).
 - A save of the exercise that succeeds while the link's request after it fails keeps the form open, with the link's own text at the field and everything entered kept; a retry sends both again, which is harmless.
-- The policy of the preview is exactly `default-src 'self'; frame-src https://www.youtube-nocookie.com https://player.vimeo.com; frame-ancestors 'none'`, and the test of the web app's settings pins that text.
+- The policy of the preview is exactly `default-src 'self'; frame-src https://www.youtube-nocookie.com https://player.vimeo.com; frame-ancestors 'none'`, and the test of the web app's settings pins that text. (Task 15 adds `base-uri 'self'; form-action 'self'` to it — `decisions.md`, entry [2026-12-16][o].)
 
 **Test plan:**
 - Component tests: the frame's attributes for a YouTube link, a Vimeo link and one with a key; a link object with a forged `ref` rendering no frame; `load="tap"` before and after the tap; the field's save, refusal and removal. The settings test with the new policy text.
@@ -474,22 +474,27 @@ changes a screen or a browser test.
 
 ## Task 15: The proxy's policy for the players
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
 **Class:** C1 +security
 **Reviewers (declared):** tqg, sr
+**Cost:** class=C1+security · reviewers=tqg,sr,sc,pg,pq · promotions=0 · waivers=0 · dispatches=12 · runtime=n/a
 **Files affected:**
 - `deploy/proxy/Caddyfile` (modified)
 - `deploy/compose.test.ts` (modified) — its tests of the Caddyfile
 - `deploy/HOSTING.md` (modified)
+- `apps/web/vite.config.ts`, `apps/web/vite-config.test.ts` (modified) — `base-uri` and `form-action` in the preview's policy
 
 **Acceptance criteria:**
 - The proxy's content security policy is the same text as the preview's (Task 13); a test reads both files and fails when they differ.
-- The proxy sends a `Permissions-Policy` that names `https://www.youtube-nocookie.com` and `https://player.vimeo.com` for `fullscreen`, `picture-in-picture` and `encrypted-media`, and nobody for the other features it lists.
+- Both policies are the text of `design.md` (Web app), which adds `base-uri 'self'; form-action 'self'` to Task 13's (`decisions.md`, entry [2026-12-16][o]); the test of the web app's settings is the one pin of the text, and the proxy's tests compare with it.
+- The proxy sends a `Permissions-Policy` that names `https://www.youtube-nocookie.com` and `https://player.vimeo.com` for `fullscreen`, `picture-in-picture` and `encrypted-media`, and nobody for the other features it lists — among them the camera, the microphone, location, payments, USB devices and the browser's advertising topics (`browsing-topics`). `attribution-reporting`, `join-ad-interest-group` and `run-ad-auction` were probed and left out: Chromium 153 does not know them, and a name it does not know writes an error to the console on every page (`decisions.md`, entry [2026-12-16][o]).
 - `caddy validate` accepts the configuration in the image's build.
-- The hosting guide says that the app's pages load a player from those two sites and nothing else from another website.
+- The hosting guide says that the app's pages load a player from those two sites and nothing else from another website, and what opening a video tells those sites: the visitor's internet address and the app's origin; that the player may set cookies and loads from further hosts of its own; and that whether that needs the visitor's consent was not established.
 
 **Test plan:**
-- The text tests of the proxy configuration, extended; the comparison with `apps/web/vite.config.ts`.
+- The text tests of the proxy configuration, extended: the header block pins the `Permissions-Policy`, every feature but the player's three with nobody allowed; the comparison with `apps/web/vite.config.ts`; `apps/web/vite-config.test.ts` pinning the new policy text; a test that the hosting guide names both player sites, taken from the Caddyfile's `frame-src` (the guide's other statements are checked by review against `docs/references/video-embeds.md`, not pinned as prose).
+- A probe of the installed Chromium for each feature name, its result in `decisions.md`.
+- The browser tests run under the new policy and fail on any violation, which shows that no page sets a `<base>` or posts a form to another address.
 
 ---
 
@@ -1032,7 +1037,7 @@ changes a screen or a browser test.
 
 **Acceptance criteria:**
 - The guide says: that the video directory shares the host's disk with the database, and what the 5-gigabyte floor is for; how much memory the server's container needs for a conversion; that a backup kept elsewhere must be copied in a way that keeps hard links, and that the rules for keeping a backup cover the video folders; and the owner's check of `spec.md` (the Verification line) as steps, to be done once more behind the proxy.
-- The container check passes with these additions: through the proxy, a practitioner's upload of a sample video answers 202 and becomes *ready*; a request for a part of the file answers 206 with `Cache-Control: no-store`; a JSON body over 100 kilobytes is refused by the proxy; a page's answer carries the policy with the two player hosts and the `Permissions-Policy`.
+- The container check passes with these additions: through the proxy, a practitioner's upload of a sample video answers 202 and becomes *ready*; a request for a part of the file answers 206 with `Cache-Control: no-store`; a JSON body over 100 kilobytes is refused by the proxy; a page's answer carries the policy with the two player hosts and the `Permissions-Policy`. The proxy's image build in this check is the first run of `caddy validate` on Task 15's Caddyfile (`decisions.md`, entry [2026-12-16][p]).
   - Verification: real-system exercise — the Compose stack on a machine with a Docker daemon (`.ndf/project/testing.md`, Verification recipes, container check); the observable behaviour is the four results above.
 - `.ndf/project/testing.md` records the run of the container check.
 

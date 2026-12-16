@@ -5,6 +5,13 @@ the owner's standing instruction to make plan and execution decisions and write
 them down, chose itself. Each names the choice, why, and what changing it later
 takes. Newest first.
 
+## 9. The page's policy gains `base-uri` and `form-action`, and the proxy turns off the browser's advertising features (2026-12-16, Task 15)
+
+**Where it would have stopped:** security-reviewer's notes on Task 15 change a policy text the design pins exactly (`design.md`, Web app; Task 13's criterion), a design-shaped correction of the plan.
+**Chosen:** both policies — the preview's and the proxy's — gain `base-uri 'self'; form-action 'self'`, which `default-src` does not cover; the proxy's `Permissions-Policy` also turns off, for the page and the players, those of `browsing-topics`, `attribution-reporting`, `join-ad-interest-group` and `run-ad-auction` the installed Chromium still recognises — `browsing-topics` alone, by Task 15's probe (`decisions.md`, entry [2026-12-16][o]). The hosting guide says what opening a video tells YouTube or Vimeo.
+**Why:** the two directives are defence in depth against markup injected into the page, now that a frame of another site is on it, and cost nothing, since no page sets a `<base>` or posts a form to another address. A player has no need of the advertising features, and the owner should read in the guide what the players learn before relying on it.
+**To change it later:** drop the two directives from `apps/web/vite.config.ts`, the Caddyfile and their tests, and from `design.md`; drop `browsing-topics` from the Caddyfile and its test.
+
 ## 8. The copy form shows the original's video and lets it be left out (2026-12-16, Task 12)
 
 **Where it would have stopped:** plan-guardian raised a TENSION — Task 12's copy form shows nothing of the original's video and always sends `videoOf`, so a practitioner cannot see that a video comes along or decline it, while `spec.md` (Success criteria, Copy) has the copy form open "filled with the original's name, measure, instructions and video", and Task 13's rule that a blank field sends no address does not say what a copy's field holds.
