@@ -228,7 +228,8 @@ Not run, because they need a host, root or a domain name, or stop a container by
   4. a chat message from client to team and back, and "handled" clearing the open items for a second practitioner;
   5. a practitioner who is not on the team cannot reach the client;
   6. an intake submission from the public page reaching the submissions list, and its conversion into a client;
-  7. a payment request paid and shown as paid. In the suite the payment provider adapter is replaced by its fake, including a fake hosted payment page, so no key and no network are needed. Paying through the provider's real test page is the real-system exercise recipe, run with the owner's test key. The details of this path are settled when the provider is chosen.
+  7. a payment request paid and shown as paid. In the suite the payment provider adapter is replaced by its fake, including a fake hosted payment page, so no key and no network are needed. Paying through the provider's real test page is the real-system exercise recipe, run with the owner's test key. The details of this path are settled when the provider is chosen;
+  8. a practitioner reaches the exercise library from the navigation, creates an exercise with a YouTube link, finds it under *Mine*, marks it and finds it under *Favourites*, and opens it with its player under the web app's policy. The test names the player's host to the page watch and answers the player's address itself with an empty page, so no test reaches YouTube or Vimeo; that a real player plays is the owner's check.
 
 ## Known testing gaps
 

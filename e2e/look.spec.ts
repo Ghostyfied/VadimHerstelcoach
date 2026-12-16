@@ -5,7 +5,16 @@ import {
 } from '@herstelcoach/api/test-support/factories.ts';
 import type { Language } from '@herstelcoach/shared';
 import type { Locator, Page } from '@playwright/test';
-import { expect, giveCode, makePerson, makePractice, signIn, test, textIn } from './fixtures.ts';
+import {
+  answerWithEmptyPage,
+  expect,
+  giveCode,
+  makePerson,
+  makePractice,
+  signIn,
+  test,
+  textIn,
+} from './fixtures.ts';
 
 // The readings of the concept that are binding on the sign-in screen, the client list, the client
 // summary and the client home screen (`cross-phase.md`, Design, Verification ground truth); the
@@ -1116,6 +1125,41 @@ test.describe('the exercise page at 390 pixels wide', () => {
       ]);
     });
   }
+
+  test('an exercise with a linked video fits, its player inside the main area and at least 200 by 200 pixels', async ({
+    page,
+    pageWatch,
+    language,
+    text,
+  }) => {
+    const name = 'Zijwaartse uitvalspas met een draai van de romp en de armen gestrekt';
+    const { practitioner } = await makePractice(language);
+    const exercise = await makeExercise(practitioner, {
+      name,
+      videoSite: 'youtube',
+      videoRef: 'aqz-KE-bpKQ',
+    });
+    // The player's address is answered by the test with an empty page: nothing reaches YouTube.
+    pageWatch.answersItself('https://www.youtube-nocookie.com');
+    const answered = await answerWithEmptyPage(
+      page,
+      'https://www.youtube-nocookie.com/embed/aqz-KE-bpKQ',
+    );
+    await page.goto('/sign-in');
+    await signIn(page, practitioner, language);
+    await giveCode(page, language);
+    await expect(page).toHaveURL('/clients');
+
+    await page.goto(`/library/${exercise.id}`);
+
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(name);
+    const player = page.getByRole('main').getByTitle(text('videoPlayer.title'));
+    await expect.poll(() => answered.length).toBe(1);
+    await expectInsideMain(page, [page.getByRole('heading', { level: 1 }), player]);
+    const { width, height } = await boxOf(player);
+    expect(width).toBeGreaterThanOrEqual(200);
+    expect(height).toBeGreaterThanOrEqual(200);
+  });
 });
 
 test.describe('the exercise form at 390 pixels wide', () => {
@@ -1170,9 +1214,8 @@ test.describe('the exercise form at 390 pixels wide', () => {
       await main
         .getByRole('textbox', { name: textIn(words, 'exerciseForm.instructions') })
         .fill('Sta rechtop.\nStap opzij en draai.');
-      // A link, and its remove control, fit too. It is removed again before the save: the page of
-      // an exercise with a link loads the player from another host, which the page watch refuses
-      // until a test can name that host and answer it itself.
+      // A link, and its remove control, fit too. It is removed again before the save: the opened
+      // exercise with its player has a test of its own, in the exercise page's tests above.
       const videoField = main.getByRole('textbox', {
         name: textIn(words, 'exerciseForm.video.label'),
       });

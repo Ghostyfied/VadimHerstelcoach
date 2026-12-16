@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { expect, test } from './fixtures.ts';
+import { answerWithEmptyPage, expect, test } from './fixtures.ts';
 
 /** Opens the sign-in screen, whose first request — the session — is answered 401. */
 async function openSignIn(page: Page, text: (key: string) => string): Promise<void> {
@@ -17,6 +17,21 @@ test.describe('the shared fixture', () => {
     await page.reload();
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(text('signIn.heading'));
 
+    expect(pageWatch.problems()).toEqual([]);
+  });
+
+  test('lets a request pass to a host the test named and answers itself', async ({
+    page,
+    pageWatch,
+    text,
+  }) => {
+    pageWatch.answersItself('http://elsewhere.test');
+    await openSignIn(page, text);
+    const answered = await answerWithEmptyPage(page, 'http://elsewhere.test/a-page');
+
+    await page.goto('http://elsewhere.test/a-page');
+
+    expect(answered.map((request) => request.url())).toEqual(['http://elsewhere.test/a-page']);
     expect(pageWatch.problems()).toEqual([]);
   });
 });
@@ -41,6 +56,39 @@ test.describe('the shared fixture fails a test', () => {
     await expect
       .poll(() => pageWatch.problems())
       .toEqual(["a request to another host than the app's own: http://elsewhere.test"]);
+    test.fail();
+  });
+
+  // The test names one host and answers both; the request to the other is still refused.
+  test('in which a request goes to another host than the one it named', async ({
+    page,
+    pageWatch,
+    text,
+  }) => {
+    pageWatch.answersItself('http://named.test');
+    await openSignIn(page, text);
+    await answerWithEmptyPage(page, 'http://named.test/');
+    await answerWithEmptyPage(page, 'http://elsewhere.test/');
+
+    await page.goto('http://named.test/');
+    await page.goto('http://elsewhere.test/');
+
+    expect(pageWatch.problems()).toEqual([
+      "a request to another host than the app's own: http://elsewhere.test",
+    ]);
+    test.fail();
+  });
+
+  test('in which a host it named as answered by itself receives no request', async ({
+    page,
+    pageWatch,
+    text,
+  }) => {
+    pageWatch.answersItself('http://elsewhere.test');
+    await openSignIn(page, text);
+    await answerWithEmptyPage(page, 'http://elsewhere.test/');
+
+    expect(pageWatch.problems()).toEqual([]);
     test.fail();
   });
 

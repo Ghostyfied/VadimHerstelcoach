@@ -12,7 +12,13 @@ import {
 import { E2E_OUTBOX } from '@herstelcoach/api/test-support/local-settings.ts';
 import { readOutbox } from '@herstelcoach/api/test-support/outbox.ts';
 import { createTranslator, type Language } from '@herstelcoach/shared';
-import { test as base, expect, type Page } from '@playwright/test';
+import {
+  type BrowserContext,
+  test as base,
+  expect,
+  type Page,
+  type Request,
+} from '@playwright/test';
 
 export { expect };
 
@@ -24,6 +30,12 @@ export type PageWatch = {
    * a line about a request to that address of the app is the expected one.
    */
   expectConsoleError(line: RegExp, path?: string): void;
+  /**
+   * Names another host — its scheme and host, as `https://player.example` — whose requests the
+   * test answers itself, with `answerWithEmptyPage`: a request to it then passes, and the test
+   * fails when none came. A request to any host the test did not name still fails it.
+   */
+  answersItself(host: string): void;
   /** What fails the test, as far as it has been seen. */
   problems(): string[];
 };
@@ -318,6 +330,27 @@ export async function newestEmailTo(address: string): Promise<OutboxEmail> {
   return newest;
 }
 
+/**
+ * Answers a request for `address` in `where` — a page, or every page of a browser context — with
+ * an empty page, so that nothing reaches its host; a request for any other address on that host is
+ * refused. Returns the requests for `address`, which grows as they come.
+ */
+export async function answerWithEmptyPage(
+  where: Page | BrowserContext,
+  address: string,
+): Promise<Request[]> {
+  const answered: Request[] = [];
+  await where.route(`${new URL(address).origin}/**`, async (route) => {
+    if (route.request().url() !== address) {
+      await route.abort();
+      return;
+    }
+    answered.push(route.request());
+    await route.fulfill({ status: 200, contentType: 'text/html', body: '' });
+  });
+  return answered;
+}
+
 type ViolationReport = (directive: string, blocked: string) => void;
 
 /** A console error: its text, and the address the browser gives as where it arose. */
@@ -348,6 +381,7 @@ export const test = base.extend<Fixtures, WorkerFixtures>({
       const appHost = new URL(baseURL).host;
       const sessionAddress = new URL(SESSION_PATH, baseURL).href;
       const otherHosts: string[] = [];
+      const answeredHosts = new Set<string>();
       const consoleErrors: ConsoleError[] = [];
       const pageErrors: string[] = [];
       const violations: string[] = [];
@@ -386,7 +420,9 @@ export const test = base.extend<Fixtures, WorkerFixtures>({
       });
 
       const problems = (): string[] => [
-        ...otherHosts.map((host) => `a request to another host than the app's own: ${host}`),
+        ...otherHosts
+          .filter((host) => !answeredHosts.has(host))
+          .map((host) => `a request to another host than the app's own: ${host}`),
         ...consoleErrors
           .filter((found) => !expected.some((named) => isExpected(found, named)))
           .map(({ line }) => `a console error the test did not expect: ${line}`),
@@ -401,13 +437,20 @@ export const test = base.extend<Fixtures, WorkerFixtures>({
             address: path === undefined ? undefined : new URL(path, baseURL).href,
           });
         },
+        answersItself: (host) => {
+          const url = new URL(host);
+          answeredHosts.add(`${url.protocol}//${url.host}`);
+        },
         problems,
       });
 
       const missing = expected
         .filter((named) => !consoleErrors.some((found) => isExpected(found, named)))
         .map(({ line }) => `an expected console error that did not appear: ${line}`);
-      const found = [...problems(), ...missing];
+      const unasked = [...answeredHosts]
+        .filter((host) => !otherHosts.includes(host))
+        .map((host) => `a host the test answers itself that received no request: ${host}`);
+      const found = [...problems(), ...missing, ...unasked];
       if (found.length > 0) {
         throw new Error(`The page watch found:\n${found.join('\n')}`);
       }
