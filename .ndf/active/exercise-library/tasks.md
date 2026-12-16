@@ -80,19 +80,23 @@ changes a screen or a browser test.
 
 ## Task 1: Check the plan against what `foundation` built
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
 **Class:** C1
 **Reviewers (declared):**
+**Cost:** class=C3 · reviewers=pq,pg,sc · promotions=0 · waivers=0 · dispatches=7 · runtime=n/a
 **Files affected:**
 - `.ndf/active/exercise-library/design.md` (modified)
 - `.ndf/active/exercise-library/tasks.md` (modified)
 - `.ndf/active/exercise-library/open-questions.md` (modified)
+- `.ndf/active/exercise-library/open-questions-resolved.md` (new)
 - `.ndf/active/exercise-library/decisions.md` (modified)
+- `.ndf/active/exercise-library/decided-without-owner.md` (new)
+- `.ndf/active/exercise-library/feature.md`, `spec.md` (modified)
 
 `VERIFY-AT-IMPLEMENT` (`design.md`, #unbuilt-contracts): every contract of `foundation` this plan uses.
 
 **Acceptance criteria:**
-- `feature/foundation/integration` is merged into this branch, and foundation's four phases read `shipped` in its `meta.yml`.
+- `main`, into which `feature/foundation/integration` was merged when `foundation` shipped on 2026-12-16 and which no longer has that branch, is merged into this branch, and foundation's four phases read `shipped` in its `meta.yml` (`.ndf/archive/foundation/meta.yml`).
 - Each bullet of `design.md` (#unbuilt-contracts) is compared with the built code — the route kinds and `Actor`, a way to read a session again inside a handler, `authorise.practitioner` and how a scope is made, the clock, `SignedInLayout`, the navigation rail and the guards, `makeAccount` and `signInAs`, the deployment files, the proxy's headers, the backup and restore scripts and their tests — and where they differ, `design.md` and the task entries that name the contract are corrected.
 - The open question "The plan is written against three phases of `foundation` that are not built yet" is resolved with a `decisions.md` entry saying what was corrected, or that nothing was.
 - Any entry tagged `[affects: feature-exercise-library]` in foundation's `decisions.md` or `open-questions.md` is answered in this plan.
@@ -163,11 +167,11 @@ changes a screen or a browser test.
 
 **Acceptance criteria:**
 - `authorise.exerciseChange(actor, exercise)` returns an `ExerciseChangeScope { exerciseId, practitionerId, asOwner }` for the creator (`asOwner` false) and for the owner on another's exercise (`asOwner` true, whatever the age of the owner's last authenticator code), and throws `NotAllowedError` for a client and for any other practitioner.
-- The scope cannot be made outside `access`: its constructor needs the value the file keeps to itself, as foundation's scopes do, and the source rule against a cast to a scope class covers it.
-- A source rule fails when `authorise.exerciseChange` is named outside `apps/api/src/access/` and `apps/api/src/library/`.
+- The scope cannot be made outside `access`: its constructor needs the value the file keeps to itself, as foundation's scopes do, and `ExerciseChangeScope` joins the source rules' `scopeClasses`, so the rules against making or casting a scope cover it.
+- A source rule fails when `authorise.exerciseChange` is named outside `apps/api/src/access/` and `apps/api/src/library/`. Rule 19 (`ownerCheckPattern` with the paths of `mayNameOwnerChecks`) is extended so that `library/` may name `authorise.exerciseChange` and no other owner check: `library/` is not added to `mayNameOwnerChecks`, and `authorise.owner` named in a `library/` file still fails.
 
 **Test plan:**
-- Unit tests: one per caller above, the owner with a stale code and with none, the owner on their own exercise; the source rules shown failing on a planted call and a planted cast.
+- Unit tests: one per caller above, the owner with a stale code and with none, the owner on their own exercise; the source rules shown failing on a planted call outside `library/`, on a planted `authorise.owner` inside `library/`, and on a planted cast.
 
 ---
 
@@ -183,7 +187,7 @@ changes a screen or a browser test.
 - `apps/api/src/source-rules.test.ts` (modified)
 
 **Acceptance criteria:**
-- `library` is in the source rules' table of import directions, importing `db`, `access`, `http` and the shared files.
+- `library` is in the source rules' table of import directions, importing `db`, `access`, `http` and the shared files (Task 28 adds `accounts`); `app.ts` and `server.ts` may import `library`.
 - Reads: a list by filter (`all`, `mine`, `archived`) and search, and one exercise by id, each with the creator's name read from `accounts`, also for a deactivated account. `all` and `mine` leave archived exercises out.
 - The list is ordered by the name without regard to capitals, then by `id`; two exercises of one name come in the same order on every read.
 - Search matches text in the name or the instructions without regard to capitals, and treats `%` and `_` as plain characters.
@@ -301,7 +305,9 @@ changes a screen or a browser test.
 - `apps/web/src/screens/library/library-page.test.tsx` (new)
 - `apps/web/src/router.tsx` (modified)
 - `apps/web/src/ui/navigation-rail.tsx` (modified)
+- `apps/web/src/ui/navigation-rail.test.tsx` (modified)
 - `apps/web/src/layouts/signed-in-layout.test.tsx` (modified)
+- `apps/web/src/router.test.tsx`, `e2e/protected-addresses.json` (modified)
 - `packages/shared/src/translations/en.json`, `nl.json` (modified)
 - `e2e/look.spec.ts` (modified)
 
@@ -309,7 +315,7 @@ changes a screen or a browser test.
 - `/library` lists the exercises `GET /exercises` returns, with the four filters as one segmented control, a search field and the primary button for a new exercise; choosing a filter or typing a search asks the server again.
 - A card shows the name, the creator's name, the measure, a mark when the exercise has a video and a star that shows and toggles the favourite; it holds no player and no frame.
 - An empty list says so, with its own text under *Favourites*; a failed load shows the shared error notice.
-- Every practitioner's navigation has the library entry ("Bibliotheek", "Library"); a client's has none, and the guard does not show a client the library's pages.
+- Every practitioner's navigation has the library entry ("Bibliotheek", "Library") — `{ to: '/library', label: 'rail.library' }` in the rail's `practitionerEntries` — and the library's addresses sit in `router.tsx`'s `RequireRole audience="practitioner"` group; a client's navigation has none, and the guard does not show a client the library's pages. The rail test in `e2e/look.spec.ts` that counts the owner's entries counts the new one. `/library` joins `e2e/protected-addresses.json`, so the router's test of the guarded pages and the browser test that opens each listed address signed out cover it.
 - The look follows the concept on the binding elements of `design.md` (Verification ground truth, "The look of the library screens").
   - Verification: rendered-output check — `Herstelcoach-concept-v0.2.html`, its library page, at 1280 and 390 pixels wide, on the binding elements of `design.md`.
 
@@ -327,9 +333,11 @@ changes a screen or a browser test.
 - `apps/web/src/screens/library/exercise-page.tsx` and its style sheet (new)
 - `apps/web/src/screens/library/exercise-page.test.tsx` (new)
 - `apps/web/src/router.tsx` (modified)
+- `e2e/protected-addresses.json` (modified)
 - `packages/shared/src/translations/en.json`, `nl.json` (modified)
 
 **Acceptance criteria:**
+- `/library/:exerciseId` joins `e2e/protected-addresses.json`.
 - `/library/:exerciseId` shows the name, the measure, the creator's name, the instructions as text with their line breaks — never as markup — and the favourite star.
 - With `canChange` true it offers edit, archive or unarchive, and "copy and adapt"; with `canChange` false it offers "copy and adapt" and the star only. An archived exercise says that it is archived and offers unarchive to who may change it, and no edit, star or copy.
 - Archiving and unarchiving ask the server and show the result; a `conflict` answer shows the action's own text and loads the exercise again.
@@ -349,9 +357,11 @@ changes a screen or a browser test.
 - `apps/web/src/screens/library/exercise-form.tsx` and its style sheet (new)
 - `apps/web/src/screens/library/exercise-form.test.tsx` (new)
 - `apps/web/src/router.tsx` (modified)
+- `e2e/protected-addresses.json` (modified)
 - `packages/shared/src/translations/en.json`, `nl.json` (modified)
 
 **Acceptance criteria:**
+- `/library/new` and `/library/:exerciseId/edit` join `e2e/protected-addresses.json`.
 - `/library/new` creates and `/library/:exerciseId/edit` changes an exercise: name, measure (three choices), instructions, in that order; the limits are checked before sending with the shared schemas, and each has its own text.
 - `/library/new?copy=<id>` opens filled with that exercise's name, measure and instructions and stores nothing until saved; saving sends `videoOf` with that id. A copy whose answer has `videoCopied` false although the original had a video says that the video was not copied.
 - A failed save keeps what was entered and offers a retry; a successful one opens the exercise's page.
@@ -397,7 +407,7 @@ changes a screen or a browser test.
 **Files affected:**
 - `e2e/fixtures.ts` (modified)
 - `e2e/library.spec.ts` (new)
-- `e2e/start-page.spec.ts` (modified)
+- `e2e/fixtures.spec.ts` (modified)
 - `.ndf/project/testing.md` (modified)
 
 **Acceptance criteria:**
@@ -418,8 +428,8 @@ changes a screen or a browser test.
 **Reviewers (declared):** tqg, sr
 **Files affected:**
 - `deploy/proxy/Caddyfile` (modified)
-- the test of the proxy configuration under `deploy/` (modified)
-- the hosting guide under `deploy/` (modified)
+- `deploy/compose.test.ts` (modified) — its tests of the Caddyfile
+- `deploy/HOSTING.md` (modified)
 
 **Acceptance criteria:**
 - The proxy's content security policy is the same text as the preview's (Task 13); a test reads both files and fails when they differ.
@@ -443,8 +453,10 @@ changes a screen or a browser test.
 - `apps/api/src/http/cross-site-check.ts` (modified)
 - `apps/api/src/http/create-app.test.ts`, `cross-site-check.test.ts`, `routes.test.ts` (modified)
 - `apps/api/src/server.int.test.ts` (modified)
+- `apps/api/test-support/source-rules.ts`, `apps/api/src/source-rules.test.ts` (modified)
 
 **Acceptance criteria:**
+- The option is set by a route set method of its own, `fullStream(method, path, handler, streamBody)`, a full-session route; it joins the source rules' `routeSetMethods`, so the rules on where routes are registered cover it.
 - Before the helper is changed, tests show that every registered route refuses a body over 100 kilobytes and a body that is not JSON; they stay green through the task.
 - A route can be registered with `{ contentTypes: { prefix: 'video/', exact: ['application/octet-stream'] }, maxBytes }`; the registry records it.
 - For a request whose method and path pattern match such a route: the 100-kilobyte limit does not apply; a content type with the prefix or the exact value is accepted and any other, or none, is `not_allowed`; a request without the app's own origin is `not_allowed` exactly as on every route; the handler receives the body unread.
@@ -472,7 +484,7 @@ changes a screen or a browser test.
 - The time runs to the end of the body, not of the handler: a request whose body arrived in time and whose handler then works longer than the limit is answered normally.
 - A request on a stream route is not timed by it. A request without a body is not delayed.
 - The check runs before the body limit. Under an in-process test request, which has no incoming request to time, it does nothing.
-- `server.ts` starts the server with a limit of 30 minutes on a whole request.
+- `server.ts` sets the limit on a whole request (`requestTimeout` on the server `serve` returns, today Node's default of 300 seconds) to 30 minutes.
 
 **Test plan:**
 - Integration tests on the started server with a body sent in two parts around a short limit; a slow handler after a fast body; a stream route unaffected. Durations asserted are measured with `performance.now()`.
@@ -514,7 +526,7 @@ changes a screen or a browser test.
 **Acceptance criteria:**
 - `VIDEO_DIR`, `FFMPEG_PATH` and `FFPROBE_PATH` are required settings, each an absolute path; a missing or relative one stops the start with a message that names the setting and no value.
 - At its start the server checks that `VIDEO_DIR` exists and can be written, and that both programs answer their version; it stops with the setting's name otherwise.
-- Every test that starts the server, the browser tests and `pnpm dev` give it a video directory of their own — a temporary one for tests — and the programs' paths; a test server's directory is removed when it stops.
+- Every test that starts the server (`test-servers.ts`, which `server.int.test.ts` uses), the browser tests (`e2e/playwright.config.ts`, through `localServerSettings` of `local-settings.ts`) and `pnpm dev` (which reads the root `.env`; `.env.example` and the README carry the three settings, and each developer adds them to their own `.env`) give it a video directory of their own — a temporary one for tests — and the programs' paths; a test server's directory is removed when it stops.
 - The README says how to install ffmpeg and what the three settings are; `CLAUDE.project.md` (Required tooling) names ffmpeg and ffprobe.
 
 **Test plan:**
@@ -536,12 +548,13 @@ changes a screen or a browser test.
 **Acceptance criteria:**
 - `receive(stream, maxBytes, signal)` writes a stream into `incoming/<random uuid>/`, counting; at `maxBytes` plus one byte it stops and reports `video_too_large`; on that, on a stream error, on an abort and when no byte has arrived for 60 seconds it removes the folder it made; the 60 seconds is a parameter, so a test uses a short one. A folder name that exists is an error, never reused.
 - `place`, `copy`, `remove`, `discard`, `open(…, range?)`, `freeBytes()` and `clearIncoming()` behave as `design.md` (Library, `video-store.ts`) says; `open` returns the size and a stream of the whole file or of the asked part, and refuses anything that is not a regular file, a symbolic link included.
-- A file's path is `<VIDEO_DIR>/<organisation id in lower case>/<video id>.mp4`, built from an `OrganisationRef` and a video id; a video id that is not a UUID is refused before any path is made. Two organisations' files are in two folders, and no function reaches one organisation's file with the other's reference.
-- Source rules: within `library` only `video-store.ts` imports `node:fs`, and outside `db` only it imports `organisationIdOf`.
+- A file's path is `<VIDEO_DIR>/<organisation id in lower case>/<video id>.mp4`, built from an `OrganisationRef` and a video id — the store lower-cases the id `organisationIdOf` returns, which keeps the case it was made with; a video id that is not a UUID is refused before any path is made. Two organisations' files are in two folders, and no function reaches one organisation's file with the other's reference.
+- `copy` writes the copy in an upload folder of its own and renames it into place; a copy that fails or is cut off leaves nothing in the organisation's folder.
+- Source rules: within `library` only `video-store.ts` imports `node:fs` and `organisationIdOf`.
 - `.ndf/project/testing.md` (Mocking conventions) says that the video store is tested on a temporary directory.
 
 **Test plan:**
-- Unit tests on a temporary directory: each function; the limit at its boundary; an aborted stream; a stream that stalls; a symbolic link planted in the organisation's folder; an upper-case organisation id; the isolation between two organisations; the source rules on planted imports.
+- Unit tests on a temporary directory: each function; the limit at its boundary; an aborted stream; a copy that fails part-way, leaving the organisation's folder without it and no upload folder behind; a stream that stalls; a symbolic link planted in the organisation's folder; an upper-case organisation id; the isolation between two organisations; the source rules on planted imports.
 
 ---
 
@@ -590,7 +603,7 @@ changes a screen or a browser test.
 - With `checkProbe`, the 61-second sample is `video_too_long`, and the cut file, the JPEG, the text file, the sound-only file and the playlist are `not_a_video`; the playlist's local file is not read.
 - A run past its limit is killed and reported as a failure; a program that cannot be started is a failure, not an exception that reaches a route.
 - Without ffmpeg the tests fail with a message that names it; they are never skipped.
-- Only `video-converter.ts` imports `node:child_process` in `apps/api/src` (source rule). The stand-in converter answers from a table the test gives it and starts nothing.
+- Only `video-converter.ts` imports `node:child_process` among the files of `apps/api/src` that are not tests — a new source rule in the shape of the rule on database libraries (`databaseLibraries`), since no rule covers a `node:` import today. The stand-in converter answers from a table the test gives it and starts nothing.
 - `docs/references/ffmpeg.md` records the version these tests ran on and that `-format_whitelist mov` alone was run.
 
 **Test plan:**
@@ -624,15 +637,16 @@ changes a screen or a browser test.
 **Class:** C3 +security
 **Reviewers (declared):** tqg, pg, sc, sr
 **Files affected:**
-- `apps/api/src/http/routes.ts` (modified)
+- `apps/api/src/library/exercises.routes.ts` (modified)
 - `apps/api/src/app.ts` (modified)
 - `apps/api/src/server.ts`, `server.int.test.ts` (modified)
-- `apps/api/test-support/test-server.entry.ts`, `test-servers.ts` (modified)
+- `apps/api/test-support/test-server.entry.ts`, `test-servers.ts`, `dependencies.ts` (modified)
+- `apps/api/src/http/owner-routes.int.test.ts`, `apps/api/src/http/session-kinds.int.test.ts` (modified) — `appRouteSets(videoParts)`
 
 **Acceptance criteria:**
-- A signed-in route's handler is given the video store, the converter and the queue beside what it is given today; tests can give a stand-in converter.
+- The library's route set is made by `exercisesRoutes(videoParts)`, where `videoParts` holds the video store, the converter and the queue. `app.ts` owns `ServerDependencies = RouteDependencies & { videoParts }`; `buildApp(deps: ServerDependencies)` keeps one argument and hands `createApp` the rest; `appRouteSets` becomes `appRouteSets(videoParts)`, so the tests that read every registered route still see the library's. `testDependencies` gives `videoParts` a value whose functions fail when called, so the tests that never touch the library are unchanged; `server.ts` and the test servers make real parts, and tests can give a stand-in converter. `http`'s dependencies and `gated()` are unchanged, and `http` imports nothing of `library` (`design.md`, Library, "How the video parts reach the handlers").
 - At its start the server empties `incoming/`, after its checks of Task 19.
-- At a stop the server stops the queue before the pool closes; a stop during a conversion ends within the stop's grace period and leaves no running program.
+- At a stop the server stops the queue before the pool closes, in the stop path `serveApp` hands `startServer`; a stop during a conversion ends within the 20 seconds `startServer` gives a stop and leaves no running program.
 
 **Test plan:**
 - Started-server tests: a file planted in `incoming/` gone after a start; a stop while the stand-in converter is held open; a stop while the real converter runs on a sample, with no ffmpeg process left.
@@ -715,18 +729,22 @@ changes a screen or a browser test.
 - `apps/api/src/library/upload.ts` (new)
 - `apps/api/src/library/upload.int.test.ts` (new)
 - `apps/api/src/http/routes.test.ts` (modified)
+- `apps/api/src/accounts/sessions.service.ts`, `sessions.data.ts` (modified)
+- `apps/api/src/accounts/sessions.service.int.test.ts`, `sessions.data.int.test.ts` (modified)
+- `apps/api/test-support/source-rules.ts`, `apps/api/src/source-rules.test.ts` (modified)
 
 **Acceptance criteria:**
 - `PUT /exercises/:exerciseId/video-upload` is registered with the stream option and 524,288,000 bytes; the registry holds exactly one route with the option.
 - Before it reads the body the route requires a declared length (`invalid_input` without one) and makes the decisions of Task 27's function with it, taking a place; every refusal is answered with `Connection: close` and leaves `incoming/` empty.
 - Then it receives the body through the store; a body longer than it declared is `video_too_large`; an abort removes the upload's folder.
 - Then it probes: `checkProbe`'s `not_a_video`, `video_too_long` and `video_too_large` are answered with their codes and the folder removed.
-- Then it reads the session again and discards the upload when it is no longer usable; reserves a place in the queue, answering `conflict` and discarding when there is none; calls `acceptUpload` with the scope made before the body was read; removes the replaced video's file; gives the place its job; and answers 202. Until `acceptUpload` succeeds, a refusal leaves the exercise's earlier video in place.
+- `sessionStillUsable(ctx, actor, now)` in `apps/api/src/accounts/sessions.service.ts` reads, inside the organisation context and through a new function of `sessions.data.ts` that takes no lock (`lockSession` locks and returns neither the expiry nor the account's state), the actor's session's end and expiry and the account's state, and applies `isUsable` (`access/session.rules.ts`); it answers false for a session ended or expired and for an account no longer active. `library` may import `accounts`, and a source rule in the shape of rule 22 holds that `sessionStillUsable` is all it takes from it.
+- Then the route reads the session again with `sessionStillUsable` and discards the upload when it is no longer usable; reserves a place in the queue, answering `conflict` and discarding when there is none; calls `acceptUpload` with the scope made before the body was read; removes the replaced video's file; gives the place its job; and answers 202. Until `acceptUpload` succeeds, a refusal leaves the exercise's earlier video in place.
 - The job converts inside the upload's folder, with `hdr` as `needsToneMapping` gives it for the upload's probe, places the result, calls `finishUpload` with the `OrganisationRef` of the request, removes the placed file when that changed no row, marks a failed conversion, and removes the upload's folder in every case. The log gets the exercise's id and a reason code, never a program's output.
 - The place for receiving is handed back however the request ends.
 
 **Test plan:**
-- Integration tests on the started server with the stand-in converter and a temporary video directory: the success path to *ready*; each refusal before the body with no byte written (the test's body is a stream that records whether it was read); a client and a signed-out caller; the body-length, abort and probe refusals; the session ended during the upload; a full queue after the body; the `hdr` the stand-in converter was given for an HDR-tagged probe and for a plain one; a conversion that fails; one finishing after 15 minutes; a video replaced during its conversion; two uploads to one exercise.
+- Integration tests on the started server with the stand-in converter and a temporary video directory: the success path to *ready*; each refusal before the body with no byte written (the test's body is a stream that records whether it was read); a client and a signed-out caller; the body-length, abort and probe refusals; the session ended during the upload; a full queue after the body; the `hdr` the stand-in converter was given for an HDR-tagged probe and for a plain one; a conversion that fails; one finishing after 15 minutes; a video replaced during its conversion; two uploads to one exercise. `sessionStillUsable` for an ended, an expired and a deactivated caller. The source rule on what `library` takes from `accounts`, failing on a planted import of `sessions.data.ts`, a planted `import * as` of the sessions service and a planted re-export.
 
 ---
 
@@ -743,6 +761,7 @@ changes a screen or a browser test.
 - `apps/api/src/app.ts` (modified)
 
 **Acceptance criteria:**
+- The route's set is made by `videoFileRoutes(videoParts)` and joins `appRouteSets(videoParts)` (Task 24).
 - `GET /exercises/:exerciseId/video-file` answers for a practitioner of the exercise's organisation when its video is *ready*; otherwise `not_found` — for an exercise without an uploaded video, one *being prepared* or failed, and one of another organisation; a client gets `not_allowed`, nobody signed in `not_signed_in`.
 - Every answer with a body has `Content-Type: video/mp4`, `Content-Length`, `Accept-Ranges: bytes`, `X-Content-Type-Options: nosniff`, `Content-Disposition: inline`, `Cross-Origin-Resource-Policy: same-origin` and `Cache-Control: no-store`.
 - `Range: bytes=a-b`, `bytes=a-` and `bytes=-n` inside the file: 206, `Content-Range`, exactly those bytes. A range that starts beyond the file: 416 with `Content-Range: bytes */<size>`. Several ranges, `bytes=5-2`, `bytes=-`, another unit, or numbers too large to read: the whole file with 200.
@@ -782,7 +801,7 @@ changes a screen or a browser test.
 
 **Acceptance criteria:**
 - `apiUpload(path, file, onProgress)` sends the file as the body of a `PUT` with `XMLHttpRequest`, with the file's own type as the content type when it starts with `video/` and `application/octet-stream` otherwise, and reports progress.
-- `apiRequest` and `apiUpload` read an answer and map its error code through one shared function; `apiRequest`'s behaviour and signature are unchanged, which its existing tests show.
+- `apiRequest` and `apiUpload` read an answer and map its error code through one shared function, taken out of `apiRequest`, which maps it inline today; `apiRequest`'s behaviour and signature are unchanged, which its existing tests show. An upload is not given up after `apiRequest`'s 60 seconds (`requestTimeLimitMs`).
 - An upload that ends without an answer throws `ApiError('unreachable')`; an answer with an error code throws that code.
 
 **Test plan:**
@@ -862,15 +881,15 @@ changes a screen or a browser test.
 **Reviewers (declared):** tqg, pg, sc, sr
 **Files affected:**
 - `deploy/server.Dockerfile` (modified)
-- the Compose files and the environment examples under `deploy/` (modified)
-- the tests of those files under `deploy/` (modified)
+- `deploy/compose.yaml`, `deploy/compose.local.yaml`, `deploy/production.env.example`, `deploy/local.env` (modified)
+- `deploy/compose.test.ts` (modified)
 - `docs/references/ffmpeg.md` (modified)
 
 `VERIFY-AT-IMPLEMENT` (`design.md`, #verify): the argument lists behave on the image's ffmpeg as measured. The converter's tests are run once inside the built image.
 
 **Acceptance criteria:**
-- The image's base names its Debian release, and the image installs that release's `ffmpeg` package; `FFMPEG_PATH` and `FFPROBE_PATH` are set to where it puts the programs.
-- One volume holds `VIDEO_DIR`: writable in the server, read-only where the backup runs, writable where the restore runs; the service that runs commands has it as the backup needs.
+- The image's base names its Debian release (`node:24.23.0-slim` is bookworm without saying so; the test that pins the base as `node:<.nvmrc>-slim` changes with it), and the image installs that release's `ffmpeg` package; `FFMPEG_PATH` and `FFPROBE_PATH` are set to where it puts the programs.
+- One volume holds `VIDEO_DIR`: writable in `server`, read-only in `cli`, which runs the backup (`docker compose run --rm -T cli backup`), writable in `restore`.
 - The server's container has a memory limit; the environment examples carry the three settings.
 - The converter's tests of Task 22 pass inside the built image, and `docs/references/ffmpeg.md` records that version.
   - Verification: real-system exercise — the built server image; the reference is the converter tests' own assertions (`docs/references/ffmpeg.md`).
@@ -887,7 +906,7 @@ changes a screen or a browser test.
 **Reviewers (declared):** tqg, sr
 **Files affected:**
 - `deploy/proxy/Caddyfile` (modified)
-- the test of the proxy configuration under `deploy/` (modified)
+- `deploy/compose.test.ts` (modified) — its tests of the Caddyfile
 
 `VERIFY-AT-IMPLEMENT` (`design.md`, #verify): Caddy accepts the limits as its documentation describes them (`docs/references/caddy-request-limits.md`). `caddy validate` in the image's build and the container check of Task 39 are the probe; if `read_body_idle` cannot be used, the whole-body limit of 30 minutes stands alone and `decisions.md` says so.
 
@@ -908,13 +927,13 @@ changes a screen or a browser test.
 **Class:** C1 +security
 **Reviewers (declared):** tqg, sr
 **Files affected:**
-- the backup script under `deploy/` (modified)
-- its tests under `deploy/` (modified)
+- `deploy/scripts/backup.sh` (modified)
+- `deploy/backup-restore.test.ts` (modified)
 
 **Acceptance criteria:**
 - Each backup run writes, beside its dump and named after the same run, a folder with every organisation's video files as `<organisation id>/<video id>.mp4`, never anything from `incoming/`.
 - Files are copied before the dump is taken and once more after it; a file already in the previous completed run's folder is a hard link to it, made with `cp`; a run that failed is not linked from.
-- A run's folder is written under a name that marks it unfinished and renamed when complete, has the dumps' own permissions, and is removed when its dump is rotated out; a file two runs share survives the older run's removal.
+- A run's folder is written under a name that marks it unfinished and renamed when complete, has the dumps' own permissions, and is removed when its dump is rotated out — the script keeps the newest 14 dumps by their stamped names and writes each through a `.partial` name and a link; a file two runs share survives the older run's removal.
 
 **Test plan:**
 - Tests of the script on temporary folders: a first run; a second run sharing a file (same inode); rotation keeping a shared file; a file that appears between the two copies; `incoming/` left out; a failed run leaving nothing a later run links from.
@@ -927,8 +946,8 @@ changes a screen or a browser test.
 **Class:** C1 +security
 **Reviewers (declared):** tqg, sr
 **Files affected:**
-- the restore script under `deploy/` (modified)
-- the backup round-trip test under `deploy/` (modified)
+- `deploy/scripts/restore.sh` (modified)
+- `deploy/backup-restore.test.ts` (modified) — its round-trip case, "restores every row of every table into the emptied target…"
 
 **Acceptance criteria:**
 - The restore copies a run's video folder into the video directory: regular files named `<organisation id>/<video id>.mp4` only, following no link, readable by the server's user afterwards.
@@ -946,7 +965,7 @@ changes a screen or a browser test.
 **Class:** C1
 **Reviewers (declared):**
 **Files affected:**
-- the hosting guide under `deploy/` (modified)
+- `deploy/HOSTING.md` (modified)
 - `.ndf/project/testing.md` (modified)
 
 **Acceptance criteria:**

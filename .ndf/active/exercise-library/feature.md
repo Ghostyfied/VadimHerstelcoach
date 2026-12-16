@@ -3,13 +3,13 @@
 **Status:** IN PROGRESS
 **Slug:** exercise-library
 **Owner:** ghosty
-**Depends on:** foundation (in progress when this was planned: its `skeleton` phase had shipped; this feature is planned against the plans of its `sign-in`, `people-and-teams` and `hosting` phases, and is built after all of them)
+**Depends on:** foundation (in progress when this was planned: its `skeleton` phase had shipped; this feature was planned against the plans of its `sign-in`, `people-and-teams` and `hosting` phases, and is built after all of them; `foundation` shipped on 2026-12-16 and its plan is archived under `.ndf/archive/foundation/`)
 
 **What this feature is:** One library of exercises per organisation that every practitioner can read, search, mark as favourite and copy, that only an exercise's creator and the owner can change or archive, and in which an exercise can carry an instruction video: a YouTube or Vimeo link, or a file uploaded from a phone or a PC, both played inside the app.
 
 **Entry criteria:**
 - The plan is approved by the owner.
-- Before any task is built: the `foundation` feature is complete — all four phases — and merged into this feature's branch, and the plan has been checked against what it built (`open-questions.md`, "The plan is written against three phases of `foundation` that are not built yet").
+- Before any task is built: the `foundation` feature is complete — all four phases — and merged into this feature's branch, and the plan has been checked against what it built (`open-questions-resolved.md`, "The plan is written against three phases of `foundation` that are not built yet"; done by Task 1 on 2026-12-16).
 - Before a task that converts a video is built: ffmpeg and ffprobe are installed on the machine that runs the tests, which the owner does.
 
 **Exit criteria:**

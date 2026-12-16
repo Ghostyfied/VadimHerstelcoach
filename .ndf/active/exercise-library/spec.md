@@ -106,7 +106,8 @@ Out of scope for this feature:
 
 ## Open questions (linked from open-questions.md)
 
-- `.ndf/active/exercise-library/open-questions.md`: "Should the converter move into a sealed container of its own?"; "The plan is written against three phases of `foundation` that are not built yet"; "May a client's browser fetch an instruction video?"; "May the measure of an exercise change once a schema uses it?"; "Is 60 seconds still the right length for an uploaded instruction video after the pilot's first round?"; "Does a client have to agree before a YouTube or Vimeo player loads?"; "Three settings of the planned hosting that an upload or a player cannot live with".
+- `.ndf/active/exercise-library/open-questions.md`: "Should the converter move into a sealed container of its own?"; "May a client's browser fetch an instruction video?"; "May the measure of an exercise change once a schema uses it?"; "Is 60 seconds still the right length for an uploaded instruction video after the pilot's first round?"; "Does a client have to agree before a YouTube or Vimeo player loads?".
+- Resolved on 2026-12-16 (`open-questions-resolved.md`): "The plan is written against three phases of `foundation` that are not built yet"; "Three settings of the planned hosting that an upload or a player cannot live with".
 
 ## Assumptions (M+ only)
 

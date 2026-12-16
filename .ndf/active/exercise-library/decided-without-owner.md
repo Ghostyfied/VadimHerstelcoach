@@ -1,0 +1,27 @@
+# Decided without the owner — exercise-library
+
+Places where `/implement` would have stopped for the owner's choice and, under
+the owner's standing instruction to make plan and execution decisions and write
+them down, chose itself. Each names the choice, why, and what changing it later
+takes. Newest first.
+
+## 3. A copied video is written under a temporary name (2026-12-16, Task 1)
+
+**Where it would have stopped:** a design-shaped correction to the video store (`decisions.md`, entry [2026-12-16][a], item (3)).
+**Chosen:** `copy` writes into an upload folder of its own and renames the file into place.
+**Why:** foundation's note for this feature ([2026-12-14][r]) asks it; a stop cuts connections at 20 seconds.
+**To change it later:** let `copy` write straight to the target name; a cut copy then leaves an unserved file (#fm-orphan).
+
+## 2. The video parts reach the handlers through the library's route set (2026-12-16, Task 1)
+
+**Where it would have stopped:** a design-shaped correction (entry [2026-12-16][a], item (2)).
+**Chosen:** `exercisesRoutes(videoParts)` (and `videoFileRoutes(videoParts)`), `appRouteSets(videoParts)`, and `buildApp(deps: ServerDependencies)` with the parts on its one argument; `testDependencies` gives parts that fail when called; `http`'s dependencies are unchanged.
+**Why:** giving the shared handler dependencies the parts' types would make `http` import `library`, which the source rules count even for a type-only import, and would hand the store and the converter to every route; one argument with a failing default keeps every test that never touches the library unchanged (simplicity review of the correction).
+**To change it later:** before Task 24 is built, change Task 24's criteria and `design.md`; afterwards, move the parts into `SignedInDependencies` with types declared in `http`.
+
+## 1. A new function reads the session again before an upload is stored (2026-12-16, Task 1)
+
+**Where it would have stopped:** a design-shaped correction (entry [2026-12-16][a], item (1)).
+**Chosen:** `sessionStillUsable(ctx, actor, now)` in `apps/api/src/accounts/sessions.service.ts`, applying the gate's own `isUsable` to a read that takes no lock; a source rule lets `library` take only that from `accounts`.
+**Why:** nothing a handler could call existed; the sessions service is where other parts read sessions; no lock keeps clear of the accounts module's lock order.
+**To change it later:** before Task 28 is built, name another module in Task 28 and `design.md`.
