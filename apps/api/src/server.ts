@@ -69,10 +69,14 @@ export async function drainThenClose(background: Background, pool: Pool): Promis
   await pool.end();
 }
 
+/** Node.js's limit on a whole request, head and body: 30 minutes. */
+const requestTimeoutMs = 30 * 60 * 1000;
+
 /**
- * Serves `app` at the configured host and port. On the first stop signal the server takes no new
- * connection, finishes the requests in flight, closes whatever connection is still open
- * `stopDeadlineMs` after the signal, and then calls `onClosed`.
+ * Serves `app` at the configured host and port, with Node.js's limit on a whole request at 30
+ * minutes. On the first stop signal the server takes no new connection, finishes the requests in
+ * flight, closes whatever connection is still open `stopDeadlineMs` after the signal, and then
+ * calls `onClosed`.
  */
 export function startServer(
   app: Hono<AppEnv>,
@@ -93,6 +97,10 @@ export function startServer(
   };
   // `serve` makes an HTTP/1 server when it is given no server of another kind.
   const server = serve({ fetch: answer, port: config.port, hostname: config.host }) as Server;
+  // Node.js's limit on a whole request, 5 minutes by default, would end a large upload on a slow
+  // line; a small body has its own limit in the app. The limit on a request's head stays Node.js's
+  // 60 seconds, within this one as Node.js requires.
+  server.requestTimeout = requestTimeoutMs;
   // A server that cannot listen, on a port that is taken for one, says why by class and code.
   server.on('error', (error) => {
     const code = errorCode(error);

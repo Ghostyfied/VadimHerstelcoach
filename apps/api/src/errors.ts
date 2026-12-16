@@ -33,6 +33,12 @@ export class InvalidInputError extends AppError {
   }
 }
 
+/**
+ * A request body that had not all arrived in the time a request has for it: answered as invalid
+ * input, and the connection closed with the answer, so that no more of the body is read.
+ */
+export class BodyTooSlowError extends InvalidInputError {}
+
 export class ConflictError extends AppError {
   constructor(message: string) {
     super('conflict', message);

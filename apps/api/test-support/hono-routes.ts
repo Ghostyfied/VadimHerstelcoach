@@ -1,9 +1,10 @@
 /**
  * How many handlers `createApp` puts on every path before any route: the request id, the
  * `no-store` header, the request log, the guard that turns a thrown value that is not an error
- * into one, the body limit, the cross-site request check and session resolution.
+ * into one, the time limit on a body, the body limit, the cross-site request check and session
+ * resolution.
  */
-const createAppMiddleware = 7;
+const createAppMiddleware = 8;
 
 type ReportedRoute = { method: string; path: string };
 

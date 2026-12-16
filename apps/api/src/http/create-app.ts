@@ -2,8 +2,9 @@ import type { ErrorEnvelope } from '@herstelcoach/shared';
 import { type Context, Hono, type MiddlewareHandler } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { matchedRoutes } from 'hono/route';
-import { AppError, InvalidInputError, statusOf } from '../errors.ts';
+import { AppError, BodyTooSlowError, InvalidInputError, statusOf } from '../errors.ts';
 import { errorClass, errorCode } from '../log.ts';
+import { bodyDeadline, defaultBodyDeadlineMs } from './body-deadline.ts';
 import { crossSiteCheck } from './cross-site-check.ts';
 import { requestId } from './request-id.ts';
 import { requestLog } from './request-log.ts';
@@ -20,7 +21,11 @@ import {
 } from './routes.ts';
 import { anySession, fullSession, pendingSession, sessionResolution } from './session.ts';
 
-export type AppDependencies = RouteDependencies & { readonly routeSets: readonly RouteSet[] };
+export type AppDependencies = RouteDependencies & {
+  readonly routeSets: readonly RouteSet[];
+  /** The time a request has for its whole body; 30 seconds unless a test gives a shorter one. */
+  readonly bodyDeadlineMs?: number;
+};
 
 const apiPrefix = '/api';
 
@@ -102,23 +107,23 @@ function gated(
 }
 
 /**
- * The Hono app with the request id, `no-store` on every answer, the request log, the body limit,
- * the cross-site request check, session resolution, every route set mounted under `/api` behind
- * its gate, and the one place errors and unmatched requests are answered; and the list of
- * registered routes, an owner route marked with what it is for, a stream route with its stream
- * body.
+ * The Hono app with the request id, `no-store` on every answer, the request log, the time limit
+ * on a body (`bodyDeadlineMs`, 30 seconds unless given), the body limit, the cross-site request
+ * check, session resolution, every route set mounted under `/api` behind its gate, and the one
+ * place errors and unmatched requests are answered; and the list of registered routes, an owner
+ * route marked with what it is for, a stream route with its stream body.
  *
- * A request Hono answers with a stream route is not held to the body limit, and is held by the
- * cross-site request check to the route's content types in place of JSON; its body is left unread
- * for the handler. Every other request, the same path with another method included, is held to
- * both. A stream route is held again to the rules `fullStream` holds it to (`checkedStreamBody`),
+ * A request Hono answers with a stream route is held neither to the time limit on a body nor to
+ * the body limit, and is held by the cross-site request check to the route's content types in
+ * place of JSON; its body is left unread for the handler. Every other request, the same path with
+ * another method included, is held to the time limit, the body limit and JSON. A stream route is held again to the rules `fullStream` holds it to (`checkedStreamBody`),
  * and `createApp` throws for one that breaks them, so a route set built by hand gets no further.
  */
 export function createApp(deps: AppDependencies): {
   app: Hono<AppEnv>;
   routes: readonly RegisteredRoute[];
 } {
-  const { routeSets, ...routeDeps } = deps;
+  const { routeSets, bodyDeadlineMs = defaultBodyDeadlineMs, ...routeDeps } = deps;
   const { config, log } = routeDeps;
   // A route set may be built by hand, past `fullStream`: each stream route is held again to its
   // rules, and its stream body replaced with the checked, frozen copy.
@@ -152,6 +157,7 @@ export function createApp(deps: AppDependencies): {
   app.use(noStore());
   app.use(requestLog(log, routes));
   app.use(errorsOnly());
+  app.use(bodyDeadline(bodyDeadlineMs, (c) => streamBodyOf(c) !== undefined));
   // A declared length is compared with the limit; a body sent without one is counted as it arrives.
   const limitBody = bodyLimit({
     maxSize: maxBodyBytes,
@@ -174,6 +180,10 @@ export function createApp(deps: AppDependencies): {
 
   app.onError((error, c) => {
     if (error instanceof AppError) {
+      // The rest of a body that came too slowly is not waited for: the connection ends here.
+      if (error instanceof BodyTooSlowError) {
+        c.header('Connection', 'close');
+      }
       return c.json(envelope(error.code, error.message), statusOf(error.code));
     }
     // The class and a short code, its own or that of the error it wraps; never the message: a
