@@ -41,7 +41,7 @@ changes a screen or a browser test.
 | 20 An upload that does not arrive | 28, 31, 32 |
 | 21 Navigation | 10 |
 | 22 Two languages | 2, 10, 11, 12, 13, 18, 32, 33 |
-| 23 Phone and PC | 10, 11, 12, 13, 32, 34 |
+| 23 Phone and PC | 10, 11, 12, 13, 14, 32, 34 |
 | 24 Isolation | 3, 5, 8, 20, 29 |
 
 **Design-stage verification map: V-fixtures → tasks**
@@ -413,9 +413,10 @@ changes a screen or a browser test.
 
 ## Task 13: The linked player, the link field and the preview's policy
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
 **Class:** C3 +security
 **Reviewers (declared):** tqg, pg, sc, sr
+**Cost:** class=C3+security · reviewers=tqg,pg,sc,sr · promotions=0 · waivers=0 · dispatches=9 · runtime=n/a
 **Files affected:**
 - `apps/web/src/ui/linked-video-player.tsx` and its style sheet (new)
 - `apps/web/src/ui/linked-video-player.test.tsx` (new)
@@ -426,6 +427,8 @@ changes a screen or a browser test.
 - `apps/web/src/screens/library/exercise-page.test.tsx` (modified) — Task 11's test "holds no player and no frame" for an exercise with a link becomes the test that the page shows the player
 - `apps/web/vite.config.ts`, `apps/web/vite-config.test.ts` (modified)
 - `packages/shared/src/translations/en.json`, `nl.json` (modified)
+- `packages/shared/src/library.ts`, `index.ts`, `library.test.ts` (modified) — `watchAddress`, the address shown for a stored link, beside `playerAddress`
+- `e2e/look.spec.ts` (modified) — the video field in the form's 390-pixel test
 
 `VERIFY-AT-IMPLEMENT` (`design.md`, #verify): both real players work inside the frame's `sandbox` value. The tests never contact the sites; the owner's check at the feature's close is the test. If a player does not work in it, the value is dropped for both and the reason recorded in `decisions.md`.
 
@@ -453,6 +456,7 @@ changes a screen or a browser test.
 - `e2e/fixtures.ts` (modified)
 - `e2e/library.spec.ts` (new)
 - `e2e/fixtures.spec.ts` (modified)
+- `e2e/look.spec.ts` (modified) — the opened exercise with its player at 390 pixels
 - `.ndf/project/testing.md` (modified)
 
 **Acceptance criteria:**
@@ -460,9 +464,10 @@ changes a screen or a browser test.
 - A browser test, at the phone's and the desktop's width, has a practitioner reach the library from the navigation, create an exercise with a YouTube link, find it under *Mine*, mark it and find it under *Favourites*, and open it.
 - On the opened exercise the test answers the player's address itself with a stand-in page: the frame's document loads, no policy violation is reported, the request's `referer` — read with `request.headerValue('referer')` — is the app's origin and nothing more of the page's address, and a frame from a host the policy does not name is refused and reported.
 - `.ndf/project/testing.md` (Suite execution) lists the library path among the browser tests' critical paths.
+- At 390 pixels wide the opened exercise with a link fits: the player's frame lies inside the main area, measures at least 200 by 200 pixels, and the page does not scroll sideways (`e2e/look.spec.ts`, with the player's host named to the page watch; left by Task 13, whose look test could not name it — `decisions.md`, entry [2026-12-16][m]).
 
 **Test plan:**
-- The browser tests above. The stand-in answer mocks no response of YouTube's: it is an empty page; only the player's address form is taken from `docs/references/video-embeds.md` — no source for a body, implementation-derived. A test of the fixture itself for each of its three outcomes.
+- The browser tests above, and the exercise page with its player in the 390-pixel look test. The stand-in answer mocks no response of YouTube's: it is an empty page; only the player's address form is taken from `docs/references/video-embeds.md` — no source for a body, implementation-derived. A test of the fixture itself for each of its three outcomes.
 
 ---
 
@@ -872,19 +877,20 @@ changes a screen or a browser test.
 - `apps/web/src/screens/library/video-field.tsx`, `video-field.test.tsx` (modified)
 - `apps/web/src/screens/library/exercise-form.tsx`, `exercise-form.test.tsx` (modified)
 - `packages/shared/src/translations/en.json`, `nl.json` (modified)
+- `e2e/look.spec.ts` (modified) — the upload controls in the form's 390-pixel test
 
 `VERIFY-AT-IMPLEMENT` (`design.md`, #verify): what an iPhone's and an Android phone's browser hand the two controls is what Research read in documentation. Not testable here; the owner's check at the feature's close is the test.
 
 **Acceptance criteria:**
 - The field has two upload controls, both limited to videos: one that films (`accept="video/*"` with `capture`) and one that chooses an existing video.
-- For a chosen file the form saves the exercise first, then refuses a file over 524,288,000 bytes itself, then calls the check route, and only after a 204 sends the file with `apiUpload`; a refusal by the check route sends no file.
+- For a chosen file the form saves the exercise first, then refuses a file over 524,288,000 bytes itself, then calls the check route, and only after a 204 sends the file with `apiUpload`; a refusal by the check route sends no file. A retry after the exercise was saved changes that exercise and never creates a second one: the new form holds the created exercise's id from its first save on.
 - It shows the upload's progress; on a refusal the reason — too long, too large, not a video, no room right now — and on an upload that did not arrive that text; in each case the entered values stay, the exercise is saved, and a retry is offered.
 - After a successful upload the exercise's page opens. A link and an upload are never both sent: choosing one clears the other.
 - On a copy of an exercise with an uploaded video, the field says that the original's video will be copied and offers to leave it out; left in, the save sends `videoOf`; left out, or replaced by a link or a chosen file, it does not (`decided-without-owner.md`, entry 8).
 - The field works at 390 pixels wide.
 
 **Test plan:**
-- Component tests with the fake API and a fake upload: the order save, check, upload; each refusal's text; progress; no upload after a refused check; retry; the two controls' attributes. On a copy of an exercise with an uploaded video: the field names the video; left in, the save sends `videoOf`; left out, or replaced by a link or a chosen file, it sends no `videoOf`, and no "not copied" notice shows.
+- Component tests with the fake API and a fake upload: the order save, check, upload; each refusal's text; progress; no upload after a refused check; retry, which on a new exercise sends no second `POST /exercises`; the two controls' attributes. The upload controls in the form's 390-pixel look test. On a copy of an exercise with an uploaded video: the field names the video; left in, the save sends `videoOf`; left out, or replaced by a link or a chosen file, it sends no `videoOf`, and no "not copied" notice shows.
 
 ---
 
