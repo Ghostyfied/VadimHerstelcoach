@@ -104,7 +104,10 @@ export class VideoTooLongError extends AppError {
 
 export class VideoTooLargeError extends AppError {
   constructor() {
-    super('video_too_large', 'The video is larger than 500 megabytes or its picture beyond 4K.');
+    super(
+      'video_too_large',
+      'The video is larger than 500 megabytes, its picture beyond 4K or its frame rate beyond 240 frames a second.',
+    );
   }
 }
 

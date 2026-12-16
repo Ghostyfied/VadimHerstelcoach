@@ -35,3 +35,22 @@ describe('the translation files', () => {
     expect(keyPaths(file)).toContain(`errors.${code}`);
   });
 });
+
+describe('the upload refusal texts', () => {
+  // A refusal says which limit was passed, so each text names its limits.
+  const limits = [
+    ['video_too_long', ['60']],
+    ['video_too_large', ['500', '4K', '240']],
+    ['not_a_video', ['MP4', 'MOV']],
+  ] as const;
+
+  it.each(
+    files.flatMap(([language, file]) =>
+      limits.map(([code, named]) => [language, code, named, file.errors[code]] as const),
+    ),
+  )('%s errors.%s names %j', (_language, _code, named, text) => {
+    expect(typeof text).toBe('string');
+    expect(text.trim()).not.toBe('');
+    for (const limit of named) expect(text).toContain(limit);
+  });
+});

@@ -368,7 +368,7 @@
     "current_password_wrong": "Your current password is incorrect.",
     "password_too_common": "This password is used too often. Choose a different password.",
     "video_too_long": "This video is longer than 60 seconds. Choose a shorter video.",
-    "video_too_large": "This video is too large: at most 500 megabytes, with a picture no larger than 4K. Choose a smaller video.",
+    "video_too_large": "This video is too large: at most 500 megabytes, with a picture no larger than 4K and at most 240 frames a second. Choose a smaller video.",
     "not_a_video": "This file cannot be used. Choose an MP4 or MOV video.",
     "unexpected": "Something went wrong. Please try again.",
     "unreachable": "The server cannot be reached. Check your connection and try again."
