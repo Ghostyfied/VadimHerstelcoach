@@ -44,6 +44,8 @@ export const expectedSchema: ExpectedSchema = {
     sign_in_attempts: ['SELECT', 'INSERT', 'DELETE'],
     team_memberships: ['SELECT', 'INSERT'],
     audit_log: ['SELECT', 'INSERT'],
+    exercises: ['SELECT', 'INSERT'],
+    exercise_favourites: ['SELECT', 'INSERT', 'DELETE'],
   },
   columnGrants: {
     accounts: updatable(
@@ -64,6 +66,18 @@ export const expectedSchema: ExpectedSchema = {
     sessions: updatable('ended_at', 'second_step_at', 'failed_checks'),
     recovery_codes: updatable('used_at'),
     team_memberships: updatable('ended_at', 'ended_by'),
+    exercises: updatable(
+      'name',
+      'measure',
+      'instructions',
+      'archived_at',
+      'video_site',
+      'video_ref',
+      'video_key',
+      'video_id',
+      'video_state',
+      'video_uploaded_at',
+    ),
   },
   functions: [
     // The function of the trigger that refuses any update of an ended membership. A trigger runs

@@ -208,6 +208,42 @@ describe('the migration of the sign-in attempt indexes', () => {
   });
 });
 
+const libraryTables = ['exercises', 'exercise_favourites'];
+
+describe('the library migrations', () => {
+  it('create the two library tables, each with row-level security and one policy, for the application role, with the same reading and writing condition on organisation_id', () => {
+    const { generated } = pairAt(8);
+    const statements = statementsOf(generated);
+    const created = statements
+      .map((statement) => statement.match(/^CREATE TABLE "([a-z_]+)" \(/)?.[1])
+      .filter((table) => table !== undefined);
+    const policies = statements.filter((statement) => statement.startsWith('CREATE POLICY'));
+
+    expect(created.sort()).toEqual([...libraryTables].sort());
+    expect(policies).toHaveLength(libraryTables.length);
+    for (const table of libraryTables) {
+      expect(statements).toContain(`ALTER TABLE "${table}" ENABLE ROW LEVEL SECURITY;`);
+      const policy = policies.find((statement) => statement.includes(` ON "${table}" `));
+      const match = policy?.match(
+        /^CREATE POLICY "[a-z_]+" ON "[a-z_]+" AS PERMISSIVE FOR ALL TO "herstelcoach_app" USING \((.+)\) WITH CHECK \((.+)\);$/,
+      );
+      expect(match, `${table}: ${policy}`).not.toBeNull();
+      const [, using, withCheck] = match ?? [];
+      expect(using).toBe(`"${table}"."organisation_id" = ${isolationCondition}`);
+      expect(withCheck).toBe(using);
+    }
+    expect(generated).not.toMatch(/\bGRANT\b|\bCREATE ROLE\b/i);
+  });
+
+  it('grant the application role exactly its rights on the library tables, no DELETE on exercises and every UPDATE per column', () => {
+    expect(statementsOf(pairAt(8).grants)).toEqual([
+      'GRANT SELECT, INSERT ON "exercises" TO "herstelcoach_app";',
+      'GRANT UPDATE ("name", "measure", "instructions", "archived_at", "video_site", "video_ref", "video_key", "video_id", "video_state", "video_uploaded_at") ON "exercises" TO "herstelcoach_app";',
+      'GRANT SELECT, INSERT, DELETE ON "exercise_favourites" TO "herstelcoach_app";',
+    ]);
+  });
+});
+
 describe('drizzle-kit generate, run after the last migration', () => {
   function snapshotOf(tag: string): DrizzleSnapshotJSON {
     const number = tag.split('_')[0] ?? '';

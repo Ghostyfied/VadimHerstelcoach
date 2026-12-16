@@ -26,6 +26,8 @@ import {
 import {
   makeAccount,
   makeAuditEntry,
+  makeExercise,
+  makeFavourite,
   makeInvitation,
   makeMembership,
   makePasswordReset,
@@ -325,6 +327,7 @@ async function fillSource(): Promise<FilledSource> {
     await makeMembership(client, practitioner);
     await makeAuditEntry(practitioner, { clientAccountId: client.id, createdAt: at });
     await makeRecoveryCode(practitioner);
+    await makeFavourite(await makeExercise(practitioner), practitioner);
     for (const account of [practitioner, client]) {
       filled.openTokens.push((await makeSession(account, { expiresAt: later })).token);
     }

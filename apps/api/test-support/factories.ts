@@ -8,6 +8,8 @@ import { encryptSecret } from '../src/accounts/second-step-secret.ts';
 import {
   accounts,
   auditLog,
+  exerciseFavourites,
+  exercises,
   invitations,
   organisations,
   passwordResets,
@@ -28,6 +30,8 @@ export type Session = typeof sessions.$inferSelect;
 export type RecoveryCode = typeof recoveryCodes.$inferSelect;
 export type TeamMembership = typeof teamMemberships.$inferSelect;
 export type AuditEntry = typeof auditLog.$inferSelect;
+export type Exercise = typeof exercises.$inferSelect;
+export type Favourite = typeof exerciseFavourites.$inferSelect;
 
 /** The owner pool every factory inserts through. */
 function factoryPool(): Pool {
@@ -265,4 +269,48 @@ export async function makeAuditEntry(
     })
     .returning();
   return inserted(rows, 'audit-log entry');
+}
+
+type ExerciseFields = Partial<
+  Omit<typeof exercises.$inferInsert, 'id' | 'organisationId' | 'createdBy'>
+>;
+
+const exerciseCreated = new Date('2026-01-01T09:00:00.000Z');
+
+/**
+ * Inserts an exercise made by `creator`, in the creator's organisation: a named exercise counted
+ * in repetitions, made at a fixed time early in 2026, with no instructions and no video unless
+ * told otherwise.
+ */
+export async function makeExercise(creator: Owner, fields: ExerciseFields = {}): Promise<Exercise> {
+  const rows = await factoryDb()
+    .insert(exercises)
+    .values({
+      organisationId: creator.organisationId,
+      createdBy: creator.id,
+      name: 'Kniebuiging',
+      measure: 'repetitions',
+      createdAt: exerciseCreated,
+      ...fields,
+    })
+    .returning();
+  return inserted(rows, 'exercise');
+}
+
+/** Inserts `practitioner`'s favourite mark on `exercise`, made at a fixed time unless given. */
+export async function makeFavourite(
+  exercise: Pick<Exercise, 'id' | 'organisationId'>,
+  practitioner: { readonly id: string },
+  { createdAt = exerciseCreated }: { createdAt?: Date } = {},
+): Promise<Favourite> {
+  const rows = await factoryDb()
+    .insert(exerciseFavourites)
+    .values({
+      organisationId: exercise.organisationId,
+      exerciseId: exercise.id,
+      practitionerAccountId: practitioner.id,
+      createdAt,
+    })
+    .returning();
+  return inserted(rows, 'favourite');
 }

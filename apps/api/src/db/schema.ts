@@ -11,6 +11,7 @@ import {
   pgPolicy,
   pgRole,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   unique,
@@ -325,6 +326,96 @@ export const auditLog = pgTable(
       foreignColumns: [accounts.organisationId, accounts.id],
     }),
     isolationPolicy('audit_log_isolation', table.organisationId),
+  ],
+).enableRLS();
+
+// An exercise of the organisation's library. Its video is a link (site, video and, for an
+// unlisted Vimeo video, a key) or an uploaded file named by `video_id`, never both. The link
+// patterns are the shared `videoLinkSchema`'s; PostgreSQL's `$` matches only at the end of the
+// text, so a trailing newline is refused as the schema refuses it.
+export const exercises = pgTable(
+  'exercises',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organisationId: uuid('organisation_id').notNull(),
+    name: text('name').notNull(),
+    measure: text('measure').$type<'repetitions' | 'weighted_repetitions' | 'seconds'>().notNull(),
+    instructions: text('instructions'),
+    createdBy: uuid('created_by').notNull(),
+    createdAt: time('created_at').notNull(),
+    archivedAt: time('archived_at'),
+    videoSite: text('video_site').$type<'youtube' | 'vimeo'>(),
+    videoRef: text('video_ref'),
+    videoKey: text('video_key'),
+    videoId: uuid('video_id').unique(),
+    videoState: text('video_state').$type<'being_prepared' | 'ready' | 'failed'>(),
+    videoUploadedAt: time('video_uploaded_at'),
+  },
+  (table) => [
+    unique('exercises_organisation_id_id_unique').on(table.organisationId, table.id),
+    foreignKey({
+      name: 'exercises_created_by_fk',
+      columns: [table.organisationId, table.createdBy],
+      foreignColumns: [accounts.organisationId, accounts.id],
+    }),
+    check('exercises_name_length', sql`char_length(${table.name}) between 1 and 100`),
+    check(
+      'exercises_measure_values',
+      sql`${table.measure} in ('repetitions', 'weighted_repetitions', 'seconds')`,
+    ),
+    check(
+      'exercises_instructions_length',
+      sql`char_length(${table.instructions}) between 1 and 2000`,
+    ),
+    // `coalesce`: a key beside no site must be refused, not let through as unknown.
+    check(
+      'exercises_video_link_complete',
+      sql`(${table.videoSite} is null) = (${table.videoRef} is null) and (${table.videoKey} is null or coalesce(${table.videoSite} = 'vimeo', false))`,
+    ),
+    // Also the check on the site: with a video, any site but the two matches no pattern.
+    check(
+      'exercises_video_ref_pattern',
+      sql`${table.videoRef} is null or (${table.videoSite} = 'youtube' and ${table.videoRef} ~ '^[A-Za-z0-9_-]{11}$') or (${table.videoSite} = 'vimeo' and ${table.videoRef} ~ '^[0-9]{1,12}$')`,
+    ),
+    check('exercises_video_key_pattern', sql`${table.videoKey} ~ '^[a-z0-9]{1,32}$'`),
+    check(
+      'exercises_video_state_values',
+      sql`${table.videoState} in ('being_prepared', 'ready', 'failed')`,
+    ),
+    check(
+      'exercises_video_upload_complete',
+      sql`(${table.videoId} is null) = (${table.videoState} is null) and (${table.videoId} is null) = (${table.videoUploadedAt} is null)`,
+    ),
+    check('exercises_one_video', sql`${table.videoSite} is null or ${table.videoId} is null`),
+    isolationPolicy('exercises_isolation', table.organisationId),
+  ],
+).enableRLS();
+
+// A practitioner's mark on an exercise: one per practitioner and exercise.
+export const exerciseFavourites = pgTable(
+  'exercise_favourites',
+  {
+    organisationId: uuid('organisation_id').notNull(),
+    exerciseId: uuid('exercise_id').notNull(),
+    practitionerAccountId: uuid('practitioner_account_id').notNull(),
+    createdAt: time('created_at').notNull(),
+  },
+  (table) => [
+    primaryKey({
+      name: 'exercise_favourites_pk',
+      columns: [table.exerciseId, table.practitionerAccountId],
+    }),
+    foreignKey({
+      name: 'exercise_favourites_exercise_fk',
+      columns: [table.organisationId, table.exerciseId],
+      foreignColumns: [exercises.organisationId, exercises.id],
+    }),
+    foreignKey({
+      name: 'exercise_favourites_practitioner_fk',
+      columns: [table.organisationId, table.practitionerAccountId],
+      foreignColumns: [accounts.organisationId, accounts.id],
+    }),
+    isolationPolicy('exercise_favourites_isolation', table.organisationId),
   ],
 ).enableRLS();
 
