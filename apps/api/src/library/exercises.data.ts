@@ -19,12 +19,18 @@ import {
   type PractitionerScope,
 } from '../access/authorise.ts';
 import type { OrganisationContext } from '../db/database.ts';
-import { accounts, exercises } from '../db/schema.ts';
+import { accounts, exerciseFavourites, exercises } from '../db/schema.ts';
 
 type ExerciseTableRow = typeof exercises.$inferSelect;
 
-/** An exercise as it is opened: every column, and the name of the account that created it. */
-export type ExerciseRow = ExerciseTableRow & { readonly creatorName: string };
+/**
+ * An exercise as it is opened: every column, the name of the account that created it, and whether
+ * the scope's practitioner marked it a favourite.
+ */
+export type ExerciseRow = ExerciseTableRow & {
+  readonly creatorName: string;
+  readonly favourite: boolean;
+};
 
 /** An exercise as the library's list shows it. */
 export type ListedExercise = {
@@ -33,6 +39,7 @@ export type ListedExercise = {
   readonly measure: ExerciseTableRow['measure'];
   readonly creatorName: string;
   readonly video: 'none' | 'link' | 'upload';
+  readonly favourite: boolean;
   readonly archived: boolean;
 };
 
@@ -53,6 +60,17 @@ const creatorJoin = and(
   eq(accounts.organisationId, exercises.organisationId),
   eq(accounts.id, exercises.createdBy),
 );
+
+// The practitioner's own favourite mark on the exercise: at most one row, by the table's key.
+function favouriteJoin(practitionerId: string): SQL | undefined {
+  return and(
+    eq(exerciseFavourites.organisationId, exercises.organisationId),
+    eq(exerciseFavourites.exerciseId, exercises.id),
+    eq(exerciseFavourites.practitionerAccountId, practitionerId),
+  );
+}
+
+const isFavourite = sql<boolean>`${exerciseFavourites.exerciseId} is not null`;
 
 function filterOf(filter: ExerciseListQuery['filter'], practitionerId: string): SQL | undefined {
   switch (filter) {
@@ -84,7 +102,8 @@ function searchOf(search: string | undefined): SQL | undefined {
  * The organisation's exercises of `filter` — `all` and `mine` without the archived ones, `mine`
  * those the scope's practitioner created, `archived` only those — whose name or instructions hold
  * `search`, without regard to capitals, in the order of the name without regard to capitals, then
- * of the id. A value that is not a real `PractitionerScope` is refused before any query.
+ * of the id; each with whether the scope's practitioner marked it a favourite. A value that is not
+ * a real `PractitionerScope` is refused before any query.
  */
 export async function listExercises(
   ctx: OrganisationContext,
@@ -102,10 +121,12 @@ export async function listExercises(
       creatorName: accounts.name,
       videoSite: exercises.videoSite,
       videoId: exercises.videoId,
+      favourite: isFavourite,
       archivedAt: exercises.archivedAt,
     })
     .from(exercises)
     .innerJoin(accounts, creatorJoin)
+    .leftJoin(exerciseFavourites, favouriteJoin(scope.practitionerId))
     .where(and(filterOf(filter, scope.practitionerId), searchOf(search)))
     .orderBy(sql`lower(${exercises.name})`, asc(exercises.id));
   return rows.map(({ videoSite, videoId, archivedAt, ...listed }) => ({
@@ -116,9 +137,10 @@ export async function listExercises(
 }
 
 /**
- * The organisation's exercise `id`, archived or not, with its creator's name; null for an id the
- * context cannot read, and, before any query, for a text that is not an id in the database's form.
- * A value that is not a real `PractitionerScope` is refused before any query.
+ * The organisation's exercise `id`, archived or not, with its creator's name and whether the
+ * scope's practitioner marked it a favourite; null for an id the context cannot read, and, before
+ * any query, for a text that is not an id in the database's form. A value that is not a real
+ * `PractitionerScope` is refused before any query.
  */
 export async function exerciseById(
   ctx: OrganisationContext,
@@ -132,9 +154,10 @@ export async function exerciseById(
     return null;
   }
   const [row] = await ctx.tx
-    .select({ ...getTableColumns(exercises), creatorName: accounts.name })
+    .select({ ...getTableColumns(exercises), creatorName: accounts.name, favourite: isFavourite })
     .from(exercises)
     .innerJoin(accounts, creatorJoin)
+    .leftJoin(exerciseFavourites, favouriteJoin(scope.practitionerId))
     .where(eq(exercises.id, id));
   return row ?? null;
 }

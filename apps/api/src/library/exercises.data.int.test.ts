@@ -13,6 +13,7 @@ import {
   type Exercise,
   makeAccount,
   makeExercise,
+  makeFavourite,
   type Organisation,
   twoOrganisations,
 } from '../../test-support/factories.ts';
@@ -134,6 +135,7 @@ describe('listExercises', () => {
         measure: 'seconds',
         creatorName: 'Bo Proef',
         video: 'link',
+        favourite: false,
         archived: false,
       },
       {
@@ -142,6 +144,7 @@ describe('listExercises', () => {
         measure: 'weighted_repetitions',
         creatorName: 'Kim Oud',
         video: 'upload',
+        favourite: false,
         archived: false,
       },
       {
@@ -150,6 +153,7 @@ describe('listExercises', () => {
         measure: 'repetitions',
         creatorName: 'Bo Proef',
         video: 'none',
+        favourite: false,
         archived: false,
       },
     ]);
@@ -205,9 +209,43 @@ describe('listExercises', () => {
         measure: 'repetitions',
         creatorName: 'Bo Proef',
         video: 'none',
+        favourite: false,
         archived: true,
       },
     ]);
+  });
+
+  it("reads the scope's practitioner's favourite mark, on an own exercise and a colleague's, and never a colleague's mark", async () => {
+    const s = await libraryScene();
+    const colleague = await signedIn(s.first, 'Collega Proef');
+    // Brug is marked by both, Hielheffen (Kim's) by Bo, Kniebuiging by the colleague alone.
+    await makeFavourite(s.linked, s.bo.account);
+    await makeFavourite(s.linked, colleague.account);
+    await makeFavourite(s.uploaded, s.bo.account);
+    await makeFavourite(s.plain, colleague.account);
+    await makeFavourite(s.archived, s.bo.account);
+    const marks = (listed: Awaited<ReturnType<typeof listExercises>>) =>
+      listed.map(({ id, favourite }) => [id, favourite]);
+
+    const bos = await list(s, authorise.practitioner(s.bo), { filter: 'all' });
+    const colleagues = await list(s, authorise.practitioner(colleague), { filter: 'all' });
+    const bosArchived = await list(s, authorise.practitioner(s.bo), { filter: 'archived' });
+    const colleaguesArchived = await list(s, authorise.practitioner(colleague), {
+      filter: 'archived',
+    });
+
+    expect(marks(bos)).toEqual([
+      [s.linked.id, true],
+      [s.uploaded.id, true],
+      [s.plain.id, false],
+    ]);
+    expect(marks(colleagues)).toEqual([
+      [s.linked.id, true],
+      [s.uploaded.id, false],
+      [s.plain.id, true],
+    ]);
+    expect(marks(bosArchived)).toEqual([[s.archived.id, true]]);
+    expect(marks(colleaguesArchived)).toEqual([[s.archived.id, false]]);
   });
 
   it('orders by the name without regard to capitals, then by id, the same on every read', async () => {
@@ -376,7 +414,7 @@ describe('exerciseById', () => {
       exerciseById(ctx, authorise.practitioner(s.bo), s.linked.id),
     );
 
-    expect(found).toEqual({ ...s.linked, creatorName: 'Bo Proef' });
+    expect(found).toEqual({ ...s.linked, creatorName: 'Bo Proef', favourite: false });
   });
 
   it('reads an archived exercise, and one whose creator is deactivated', async () => {
@@ -388,8 +426,35 @@ describe('exerciseById', () => {
       await exerciseById(ctx, scope, s.uploaded.id),
     ]);
 
-    expect(archived).toEqual({ ...s.archived, creatorName: 'Bo Proef' });
-    expect(uploaded).toEqual({ ...s.uploaded, creatorName: 'Kim Oud' });
+    expect(archived).toEqual({ ...s.archived, creatorName: 'Bo Proef', favourite: false });
+    expect(uploaded).toEqual({ ...s.uploaded, creatorName: 'Kim Oud', favourite: false });
+  });
+
+  it("reads the scope's practitioner's favourite mark, and never a colleague's", async () => {
+    const s = await libraryScene();
+    const colleague = await signedIn(s.first, 'Collega Proef');
+    await makeFavourite(s.linked, s.bo.account);
+    await makeFavourite(s.linked, colleague.account);
+    await makeFavourite(s.plain, colleague.account);
+    const bo = authorise.practitioner(s.bo);
+    const other = authorise.practitioner(colleague);
+    const reads: [PractitionerScope, string][] = [
+      [bo, s.linked.id],
+      [bo, s.plain.id],
+      [other, s.linked.id],
+      [other, s.plain.id],
+      [other, s.uploaded.id],
+    ];
+
+    const marks = await inOrganisation(s.first, async (ctx) => {
+      const read = [];
+      for (const [scope, id] of reads) {
+        read.push((await exerciseById(ctx, scope, id))?.favourite);
+      }
+      return read;
+    });
+
+    expect(marks).toEqual([true, false, true, true, false]);
   });
 
   it("answers none for the second organisation's exercise and for an unknown id", async () => {

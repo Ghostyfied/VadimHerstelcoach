@@ -4,6 +4,7 @@ import { linksRoutes } from './accounts/links.routes.ts';
 import { createApp } from './http/create-app.ts';
 import { healthRoutes } from './http/health.routes.ts';
 import type { RouteDependencies, RouteSet } from './http/routes.ts';
+import { exercisesRoutes } from './library/exercises.routes.ts';
 import { clientsRoutes } from './people/clients.routes.ts';
 import { practitionersRoutes } from './people/practitioners.routes.ts';
 import { teamOverviewRoutes } from './people/team-overview.routes.ts';
@@ -17,6 +18,7 @@ export const appRouteSets: readonly RouteSet[] = [
   practitionersRoutes,
   clientsRoutes,
   teamOverviewRoutes,
+  exercisesRoutes,
 ];
 
 /** The server's app: `createApp` with every route set the server offers. */
