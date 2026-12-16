@@ -5,31 +5,26 @@ import {
   expect,
   giveCode,
   makePractice,
+  PLAYER_ADDRESS,
   signIn,
   test,
   textIn,
+  VIDEO_ID,
 } from './fixtures.ts';
 
-// One YouTube video as a person pastes it, and the privacy-enhanced player's address for it
-// (`docs/references/video-embeds.md`). The test answers the player's address itself with an empty
-// page: nothing reaches YouTube, and nothing of YouTube's answer is imitated.
-const VIDEO = 'aqz-KE-bpKQ';
-const PASTED_LINK = `https://www.youtube.com/watch?v=${VIDEO}&t=42s`;
-const PLAYER_HOST = 'https://www.youtube-nocookie.com';
-const PLAYER_ADDRESS = `${PLAYER_HOST}/embed/${VIDEO}`;
+// The video as a person pastes it, in a form `docs/references/video-embeds.md` lists. The test
+// answers the player's address itself, with `pageWatch.answerWithEmptyPage`: nothing reaches
+// YouTube. That address's form is from the same reference; the empty answer is no source —
+// implementation-derived.
+const PASTED_LINK = `https://www.youtube.com/watch?v=${VIDEO_ID}&t=42s`;
 
 // A host the web app's policy does not name; `.test` never resolves to a real one.
 const UNNAMED_FRAME = 'https://elsewhere.test/a-player';
 
-/** The document the frame on `page` holds, once its address is `address`. */
-async function frameDocument(page: Page, address: string) {
-  const handle = await page.getByRole('main').locator('iframe').elementHandle();
-  await expect.poll(async () => (await handle?.contentFrame())?.url()).toBe(address);
-  const frame = await handle?.contentFrame();
-  if (frame === null || frame === undefined) {
-    throw new Error('The frame holds no document.');
-  }
-  return frame;
+/** Waits until a frame on `page` holds the player's address and its document has loaded. */
+async function expectPlayerLoaded(page: Page): Promise<void> {
+  await expect.poll(() => page.frame({ url: PLAYER_ADDRESS }) !== null).toBe(true);
+  await page.frame({ url: PLAYER_ADDRESS })?.waitForLoadState('load');
 }
 
 test('a practitioner reaches the library from the navigation, makes an exercise with a YouTube link, finds it under Mine and under Favourites, and opens it with its player under the policy', async ({
@@ -48,8 +43,7 @@ test('a practitioner reaches the library from the navigation, makes an exercise 
   }
   const colleaguesExercise = 'Kniebuiging';
   await makeExercise(colleague, { name: colleaguesExercise });
-  pageWatch.answersItself(PLAYER_HOST);
-  const answered = await answerWithEmptyPage(page, PLAYER_ADDRESS);
+  const answered = await pageWatch.answerWithEmptyPage(PLAYER_ADDRESS);
   await page.goto('/sign-in');
   await signIn(page, practitioner, language);
   await giveCode(page, language);
@@ -70,6 +64,8 @@ test('a practitioner reaches the library from the navigation, makes an exercise 
   await main.getByRole('textbox', { name: text('exerciseForm.video.label') }).fill(PASTED_LINK);
   await main.getByRole('button', { name: text('exerciseForm.create') }).click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(name);
+  // The new exercise's page opens its player once.
+  await expect.poll(() => answered.length).toBe(1);
   await main.getByRole('link', { name: text('exercise.toLibrary') }).click();
 
   await filters.getByRole('button', { name: text('library.filter.all') }).click();
@@ -88,7 +84,6 @@ test('a practitioner reaches the library from the navigation, makes an exercise 
   await expect(card(name)).toBeVisible();
   await expect(card(colleaguesExercise)).toHaveCount(0);
 
-  const openedBefore = answered.length;
   await main.getByRole('link', { name }).click();
 
   await expect(page).toHaveURL(/^[^#?]*\/library\/[0-9a-f-]{36}$/);
@@ -96,34 +91,36 @@ test('a practitioner reaches the library from the navigation, makes an exercise 
   const player = main.locator('iframe');
   await expect(player).toHaveAttribute('src', PLAYER_ADDRESS);
   await expect(player).toHaveAttribute('title', text('videoPlayer.title'));
-  const frame = await frameDocument(page, PLAYER_ADDRESS);
-  expect(await frame.evaluate(() => document.readyState)).toBe('complete');
-  expect(answered.length).toBe(openedBefore + 1);
+  await expectPlayerLoaded(page);
+  expect(answered.length).toBe(2);
   // The frame tells the player's host the app's origin, and nothing more of the page's address.
   for (const request of answered) {
     expect(await request.headerValue('referer')).toBe(`${new URL(page.url()).origin}/`);
   }
   expect(pageWatch.problems()).toEqual([]);
+});
 
-  // A frame from a host the policy does not name is refused and reported. The page watch fails a
-  // test on every violation, so this one is made on a second page of the same browser, with the
-  // same exercise open, which the watch does not follow.
-  const second = await page.context().newPage();
-  await answerWithEmptyPage(second, PLAYER_ADDRESS);
-  const unnamed = await answerWithEmptyPage(second, UNNAMED_FRAME);
-  await second.goto(page.url());
-  await expect(second.getByRole('heading', { level: 1 })).toHaveText(name);
-  const violation = await second.getByRole('main').evaluate(
-    (inside, address) =>
-      new Promise<{ directive: string; blocked: string }>((resolve) => {
+test("a frame from a host the preview's policy does not name is refused and reported, and nothing reaches that host", async ({
+  context,
+}) => {
+  // The page watch fails a test on every violation, so this one is made on a page of its own in
+  // the same browser, which the watch does not follow. Any page of the app is under the policy.
+  const other = await context.newPage();
+  const unnamed = await answerWithEmptyPage(other, UNNAMED_FRAME);
+  await other.goto('/sign-in');
+
+  const violation = await other.evaluate(
+    (address) =>
+      new Promise<{ directive: string; blocked: string } | string>((resolve) => {
+        setTimeout(() => resolve('no violation within 5 seconds'), 5_000);
         document.addEventListener(
           'securitypolicyviolation',
           (event) => resolve({ directive: event.effectiveDirective, blocked: event.blockedURI }),
           { once: true },
         );
-        const other = document.createElement('iframe');
-        other.src = address;
-        inside.append(other);
+        const frame = document.createElement('iframe');
+        frame.src = address;
+        document.body.append(frame);
       }),
     UNNAMED_FRAME,
   );
@@ -131,5 +128,4 @@ test('a practitioner reaches the library from the navigation, makes an exercise 
   // The browser reports a blocked address of another host by its origin alone.
   expect(violation).toEqual({ directive: 'frame-src', blocked: new URL(UNNAMED_FRAME).origin });
   expect(unnamed).toEqual([]);
-  await second.close();
 });

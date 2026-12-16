@@ -1,4 +1,5 @@
 import {
+  type Account,
   makeAccount,
   makeExercise,
   makeFavourite,
@@ -6,14 +7,15 @@ import {
 import type { Language } from '@herstelcoach/shared';
 import type { Locator, Page } from '@playwright/test';
 import {
-  answerWithEmptyPage,
   expect,
   giveCode,
   makePerson,
   makePractice,
+  PLAYER_ADDRESS,
   signIn,
   test,
   textIn,
+  VIDEO_ID,
 } from './fixtures.ts';
 
 // The readings of the concept that are binding on the sign-in screen, the client list, the client
@@ -310,7 +312,7 @@ async function openLibrary(page: Page, browser: Language, language = browser): P
     name: 'Squat met halter',
     measure: 'weighted_repetitions',
     videoSite: 'youtube',
-    videoRef: 'aqz-KE-bpKQ',
+    videoRef: VIDEO_ID,
   });
   await makeFavourite(squat, practitioner);
   await makeExercise(colleague, { name: 'Kniebuiging' });
@@ -1065,6 +1067,26 @@ async function expectInsideMain(page: Page, parts: Locator[]): Promise<void> {
   await expectNoSidewaysScrolling(page, 390);
 }
 
+// An exercise name too long for one line at 390 pixels wide.
+const LONG_NAME = 'Zijwaartse uitvalspas met een draai van de romp en de armen gestrekt';
+
+/**
+ * A practitioner with an account in `words`, signed in through both steps on the screens in the
+ * browser's language, `browser`, and on the client list.
+ */
+async function signedInPractitioner(
+  page: Page,
+  words: Language,
+  browser: Language,
+): Promise<Account> {
+  const { practitioner } = await makePractice(words);
+  await page.goto('/sign-in');
+  await signIn(page, practitioner, browser);
+  await giveCode(page, browser);
+  await expect(page).toHaveURL('/clients');
+  return practitioner;
+}
+
 test.describe('the exercise page at 390 pixels wide', () => {
   test.skip(({ viewport }) => viewport?.width !== 390, 'This is the phone width.');
 
@@ -1073,19 +1095,15 @@ test.describe('the exercise page at 390 pixels wide', () => {
       page,
       language,
     }) => {
-      const name = 'Zijwaartse uitvalspas met een draai van de romp en de armen gestrekt';
+      const name = LONG_NAME;
       const instructions = 'Sta rechtop met de voeten op heupbreedte.\nStap opzij en draai.';
       const archivedName = 'Diepe kniebuiging op één been met de armen gestrekt naar voren';
-      const { practitioner } = await makePractice(words);
+      const practitioner = await signedInPractitioner(page, words, language);
       await makeExercise(practitioner, { name, instructions });
       const archived = await makeExercise(practitioner, {
         name: archivedName,
         archivedAt: new Date(),
       });
-      await page.goto('/sign-in');
-      await signIn(page, practitioner, language);
-      await giveCode(page, language);
-      await expect(page).toHaveURL('/clients');
       await page.goto('/library?filter=mine&search=draai');
       const main = page.getByRole('main');
 
@@ -1132,27 +1150,19 @@ test.describe('the exercise page at 390 pixels wide', () => {
     language,
     text,
   }) => {
-    const name = 'Zijwaartse uitvalspas met een draai van de romp en de armen gestrekt';
-    const { practitioner } = await makePractice(language);
+    const practitioner = await signedInPractitioner(page, language, language);
     const exercise = await makeExercise(practitioner, {
-      name,
+      name: LONG_NAME,
       videoSite: 'youtube',
-      videoRef: 'aqz-KE-bpKQ',
+      videoRef: VIDEO_ID,
     });
-    // The player's address is answered by the test with an empty page: nothing reaches YouTube.
-    pageWatch.answersItself('https://www.youtube-nocookie.com');
-    const answered = await answerWithEmptyPage(
-      page,
-      'https://www.youtube-nocookie.com/embed/aqz-KE-bpKQ',
-    );
-    await page.goto('/sign-in');
-    await signIn(page, practitioner, language);
-    await giveCode(page, language);
-    await expect(page).toHaveURL('/clients');
+    // The test answers the player's address itself, in the form `docs/references/video-embeds.md`
+    // gives, with an empty page (no source — implementation-derived): nothing reaches YouTube.
+    const answered = await pageWatch.answerWithEmptyPage(PLAYER_ADDRESS);
 
     await page.goto(`/library/${exercise.id}`);
 
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText(name);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(LONG_NAME);
     const player = page.getByRole('main').getByTitle(text('videoPlayer.title'));
     await expect.poll(() => answered.length).toBe(1);
     await expectInsideMain(page, [page.getByRole('heading', { level: 1 }), player]);
@@ -1192,12 +1202,8 @@ test.describe('the exercise form at 390 pixels wide', () => {
       page,
       language,
     }) => {
-      const name = 'Zijwaartse uitvalspas met een draai van de romp en de armen gestrekt';
-      const { practitioner } = await makePractice(words);
-      await page.goto('/sign-in');
-      await signIn(page, practitioner, language);
-      await giveCode(page, language);
-      await expect(page).toHaveURL('/clients');
+      const name = LONG_NAME;
+      await signedInPractitioner(page, words, language);
       await page.goto('/library?filter=mine&search=draai');
       const main = page.getByRole('main');
 
@@ -1220,7 +1226,7 @@ test.describe('the exercise form at 390 pixels wide', () => {
         name: textIn(words, 'exerciseForm.video.label'),
       });
       await videoField.fill(
-        'https://www.youtube.com/watch?v=aqz-KE-bpKQ&list=PLx1x2x3x4x5x6x7x8x9&index=12&t=42s',
+        `https://www.youtube.com/watch?v=${VIDEO_ID}&list=PLx1x2x3x4x5x6x7x8x9&index=12&t=42s`,
       );
       await expectInsideMain(page, partsOf(page, words, 'exerciseForm.create', true));
       await main.getByRole('button', { name: textIn(words, 'exerciseForm.video.remove') }).click();

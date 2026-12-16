@@ -25,9 +25,8 @@ test.describe('the shared fixture', () => {
     pageWatch,
     text,
   }) => {
-    pageWatch.answersItself('http://elsewhere.test');
     await openSignIn(page, text);
-    const answered = await answerWithEmptyPage(page, 'http://elsewhere.test/a-page');
+    const answered = await pageWatch.answerWithEmptyPage('http://elsewhere.test/a-page');
 
     await page.goto('http://elsewhere.test/a-page');
 
@@ -65,9 +64,8 @@ test.describe('the shared fixture fails a test', () => {
     pageWatch,
     text,
   }) => {
-    pageWatch.answersItself('http://named.test');
     await openSignIn(page, text);
-    await answerWithEmptyPage(page, 'http://named.test/');
+    await pageWatch.answerWithEmptyPage('http://named.test/');
     await answerWithEmptyPage(page, 'http://elsewhere.test/');
 
     await page.goto('http://named.test/');
@@ -84,9 +82,8 @@ test.describe('the shared fixture fails a test', () => {
     pageWatch,
     text,
   }) => {
-    pageWatch.answersItself('http://elsewhere.test');
     await openSignIn(page, text);
-    await answerWithEmptyPage(page, 'http://elsewhere.test/');
+    await pageWatch.answerWithEmptyPage('http://elsewhere.test/');
 
     expect(pageWatch.problems()).toEqual([]);
     test.fail();

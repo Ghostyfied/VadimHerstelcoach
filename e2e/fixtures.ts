@@ -12,13 +12,7 @@ import {
 import { E2E_OUTBOX } from '@herstelcoach/api/test-support/local-settings.ts';
 import { readOutbox } from '@herstelcoach/api/test-support/outbox.ts';
 import { createTranslator, type Language } from '@herstelcoach/shared';
-import {
-  type BrowserContext,
-  test as base,
-  expect,
-  type Page,
-  type Request,
-} from '@playwright/test';
+import { test as base, expect, type Page, type Request } from '@playwright/test';
 
 export { expect };
 
@@ -31,11 +25,12 @@ export type PageWatch = {
    */
   expectConsoleError(line: RegExp, path?: string): void;
   /**
-   * Names another host — its scheme and host, as `https://player.example` — whose requests the
-   * test answers itself, with `answerWithEmptyPage`: a request to it then passes, and the test
-   * fails when none came. A request to any host the test did not name still fails it.
+   * Answers `address` on the watched page with an empty page, as the function `answerWithEmptyPage`
+   * does, and names the address's origin as a host the test answers itself: a request to it then
+   * passes, and the test fails when none came. A request to any host the test did not name still
+   * fails it. Returns the requests for `address`, which grows as they come.
    */
-  answersItself(host: string): void;
+  answerWithEmptyPage(address: string): Promise<Request[]>;
   /** What fails the test, as far as it has been seen. */
   problems(): string[];
 };
@@ -330,17 +325,26 @@ export async function newestEmailTo(address: string): Promise<OutboxEmail> {
   return newest;
 }
 
+// One YouTube video, and the address of its privacy-enhanced player, in the form
+// `https://www.youtube-nocookie.com/embed/<id>` that `docs/references/video-embeds.md` gives.
+export const VIDEO_ID = 'aqz-KE-bpKQ';
+const PLAYER_HOST = 'https://www.youtube-nocookie.com';
+export const PLAYER_ADDRESS = `${PLAYER_HOST}/embed/${VIDEO_ID}`;
+
 /**
- * Answers a request for `address` in `where` — a page, or every page of a browser context — with
- * an empty page, so that nothing reaches its host; a request for any other address on that host is
- * refused. Returns the requests for `address`, which grows as they come.
+ * Answers a request for `address` on `page` with an empty page, so that nothing reaches its host.
+ * The route covers the address's whole origin: a request for any other address there is refused,
+ * and a second call for an address on the same origin shadows the first, whose address is then
+ * refused too. Returns the requests for `address`, which grows as they come.
+ *
+ * The tests answer the player's address this way; its form, `https://www.youtube-nocookie.com/
+ * embed/<id>`, is from `docs/references/video-embeds.md`. The answer itself — status 200,
+ * `text/html`, an empty body — has none: no source — implementation-derived. It gives the frame a
+ * document to load, and imitates nothing of YouTube's own answer.
  */
-export async function answerWithEmptyPage(
-  where: Page | BrowserContext,
-  address: string,
-): Promise<Request[]> {
+export async function answerWithEmptyPage(page: Page, address: string): Promise<Request[]> {
   const answered: Request[] = [];
-  await where.route(`${new URL(address).origin}/**`, async (route) => {
+  await page.route(`${new URL(address).origin}/**`, async (route) => {
     if (route.request().url() !== address) {
       await route.abort();
       return;
@@ -392,7 +396,7 @@ export const test = base.extend<Fixtures, WorkerFixtures>({
       page.on('request', (request) => {
         const url = new URL(request.url());
         if (url.protocol !== 'data:' && url.host !== appHost) {
-          otherHosts.push(`${url.protocol}//${url.host}`);
+          otherHosts.push(url.origin);
         }
       });
       page.on('console', (message) => {
@@ -437,9 +441,9 @@ export const test = base.extend<Fixtures, WorkerFixtures>({
             address: path === undefined ? undefined : new URL(path, baseURL).href,
           });
         },
-        answersItself: (host) => {
-          const url = new URL(host);
-          answeredHosts.add(`${url.protocol}//${url.host}`);
+        answerWithEmptyPage: (address) => {
+          answeredHosts.add(new URL(address).origin);
+          return answerWithEmptyPage(page, address);
         },
         problems,
       });
