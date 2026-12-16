@@ -215,10 +215,34 @@
     "archive": "Archiveren",
     "unarchive": "Uit het archief halen",
     "copy": "Kopiëren en aanpassen",
+    "videoNotCopied": "De kopie is opgeslagen, maar zonder de video van de oefening waarvan ze is gekopieerd: die video kon niet worden gekopieerd.",
     "conflict": {
       "archive": "De oefening is niet gearchiveerd: ze was intussen al gearchiveerd. De pagina toont haar nu zoals ze is.",
       "unarchive": "De oefening is niet uit het archief gehaald: ze was intussen niet meer gearchiveerd. De pagina toont haar nu zoals ze is.",
       "favourite": "De oefening is niet als favoriet gemarkeerd: ze is intussen gearchiveerd. De pagina toont haar nu zoals ze is."
+    }
+  },
+  "exerciseForm": {
+    "newHeading": "Nieuwe oefening",
+    "editHeading": "Oefening bewerken",
+    "copyHelp": "Een kopie van {{name}}. Pas aan wat je wilt: er wordt niets bewaard tot je opslaat.",
+    "loading": "De oefening wordt geladen…",
+    "retry": "Opnieuw proberen",
+    "toExercise": "Terug naar de oefening",
+    "name": "Naam",
+    "measure": "Wat vult de cliënt in?",
+    "instructions": "Uitleg en tips (één per regel)",
+    "create": "Oefening opslaan",
+    "save": "Wijzigingen opslaan",
+    "cancel": "Annuleren",
+    "nameRequired": "Vul een naam in.",
+    "nameTooLong": "Een naam heeft hoogstens {{max}} tekens; deze heeft er {{length}}.",
+    "instructionsTooLong": "De uitleg heeft hoogstens {{max}} tekens; deze heeft er {{length}}.",
+    "unstorable": "Hierin staat een teken dat niet kan worden opgeslagen. Haal het weg en sla opnieuw op.",
+    "archived": "Deze oefening is gearchiveerd en kan daarom niet worden bewerkt.",
+    "conflict": {
+      "copy": "De kopie is niet opgeslagen: de oefening waarvan ze een kopie is, is intussen gearchiveerd.",
+      "edit": "De wijzigingen zijn niet opgeslagen: de oefening is intussen gearchiveerd."
     }
   },
   "reconfirm": {

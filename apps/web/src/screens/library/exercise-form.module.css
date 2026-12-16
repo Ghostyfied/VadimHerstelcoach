@@ -1,0 +1,17 @@
+/* The form's page: its heading above the form, in the wide column. */
+.page {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.text {
+  margin: 0;
+}
+
+/* The instructions, one tip per line: taller than a line, and only made taller or shorter. */
+.instructions {
+  min-height: 9em;
+  resize: vertical;
+}

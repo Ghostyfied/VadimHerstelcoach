@@ -15,9 +15,11 @@ import {
   clientSummaryResponseSchema,
   type ErrorCode,
   type ErrorEnvelope,
+  type ExerciseCreateResponse,
   type ExerciseListResponse,
   type ExerciseResponse,
   errorEnvelopeSchema,
+  exerciseCreateResponseSchema,
   exerciseListResponseSchema,
   exerciseResponseSchema,
   type HealthResponse,
@@ -190,10 +192,15 @@ export function exerciseAnswer(body: ExerciseResponse): Answer {
   return jsonAnswer(200, exerciseResponseSchema.parse(body));
 }
 
+/** `POST /api/exercises`: 201, parsed with `exerciseCreateResponseSchema`. */
+export function exerciseCreateAnswer(body: ExerciseCreateResponse): Answer {
+  return jsonAnswer(201, exerciseCreateResponseSchema.parse(body));
+}
+
 /**
  * A success without a body — `POST /api/auth/sign-out`, a team change, the owner's included, an
  * owner's change of a practitioner's state, `POST /api/me/reconfirm`, the marking and unmarking
- * of a favourite exercise and the archiving and unarchiving of one answer 204, a reset request 202.
+ * of a favourite exercise, the change, archiving and unarchiving of one answer 204, a reset request 202.
  */
 export function noContentAnswer(status: 202 | 204): Answer {
   return async () => new Response(null, { status });

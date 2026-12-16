@@ -215,10 +215,34 @@
     "archive": "Archive",
     "unarchive": "Unarchive",
     "copy": "Copy and adapt",
+    "videoNotCopied": "The copy is saved, but without the video of the exercise it was copied from: that video could not be copied.",
     "conflict": {
       "archive": "The exercise was not archived: it had been archived meanwhile. The page now shows it as it is.",
       "unarchive": "The exercise was not unarchived: it was no longer archived. The page now shows it as it is.",
       "favourite": "The exercise was not marked as a favourite: it has been archived meanwhile. The page now shows it as it is."
+    }
+  },
+  "exerciseForm": {
+    "newHeading": "New exercise",
+    "editHeading": "Edit exercise",
+    "copyHelp": "A copy of {{name}}. Change what you like: nothing is stored until you save.",
+    "loading": "Loading the exercise…",
+    "retry": "Try again",
+    "toExercise": "Back to the exercise",
+    "name": "Name",
+    "measure": "What does the client fill in?",
+    "instructions": "Instructions and tips (one per line)",
+    "create": "Save exercise",
+    "save": "Save changes",
+    "cancel": "Cancel",
+    "nameRequired": "Enter a name.",
+    "nameTooLong": "A name has at most {{max}} characters; this one has {{length}}.",
+    "instructionsTooLong": "The instructions have at most {{max}} characters; these have {{length}}.",
+    "unstorable": "This holds a character that cannot be saved. Remove it and save again.",
+    "archived": "This exercise is archived, so it cannot be edited.",
+    "conflict": {
+      "copy": "The copy was not saved: the exercise it copies has been archived meanwhile.",
+      "edit": "The changes were not saved: the exercise has been archived meanwhile."
     }
   },
   "reconfirm": {

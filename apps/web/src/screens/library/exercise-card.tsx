@@ -11,9 +11,18 @@ export function exerciseAddress(exerciseId: string): string {
   return `/library/${encodeURIComponent(exerciseId)}`;
 }
 
-/** What the link to an exercise hands its page: the library's address, filter and search included. */
+/**
+ * What a link from the library hands the page it opens, and that page hands on: the library's
+ * address, filter and search included.
+ */
 export interface OpenedFromLibrary {
   library: string;
+}
+
+/** The library's address a page was opened from, its filter and search included; else the library. */
+export function libraryAddressIn(state: unknown): string {
+  const library = (state as Partial<OpenedFromLibrary> | null)?.library;
+  return typeof library === 'string' && /^\/library(\?|$)/.test(library) ? library : '/library';
 }
 
 interface ExerciseCardProps {

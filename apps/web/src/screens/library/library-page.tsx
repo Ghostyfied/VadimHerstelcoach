@@ -14,7 +14,7 @@ import { LinkButton } from '../../ui/button.tsx';
 import { ErrorNotice, Notice } from '../../ui/error-notice.tsx';
 import { LoadFailed } from '../../ui/load-failed.tsx';
 import { PageHeading } from '../../ui/page-heading.tsx';
-import { ExerciseCard, type ExerciseListEntry } from './exercise-card.tsx';
+import { ExerciseCard, type ExerciseListEntry, type OpenedFromLibrary } from './exercise-card.tsx';
 import { sendStar } from './favourite-star.tsx';
 import styles from './library-page.module.css';
 
@@ -104,6 +104,8 @@ export function LibraryPage() {
   }
 
   const noFavouritesYet = query.filter === 'favourites' && query.search.trim() === '';
+  // The form's way back, and the exercise it saves, lead to the library as it is now.
+  const from: OpenedFromLibrary = { library: `/library?${paramsOf(query)}` };
 
   return (
     <div className={styles.page}>
@@ -132,7 +134,7 @@ export function LibraryPage() {
           onChange={(event) => ask({ ...query, search: event.target.value })}
         />
         <div className={styles.new}>
-          <LinkButton variant="primary" to="/library/new">
+          <LinkButton variant="primary" to="/library/new" state={from}>
             {t('library.new')}
           </LinkButton>
         </div>

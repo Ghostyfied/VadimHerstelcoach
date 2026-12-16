@@ -1045,19 +1045,19 @@ test.describe('the library page at 390 pixels wide', () => {
   }
 });
 
+/** Each of `parts` lies inside the main region, and the page does not scroll sideways at 390. */
+async function expectInsideMain(page: Page, parts: Locator[]): Promise<void> {
+  const window = await boxOf(page.getByRole('main'));
+  for (const part of parts) {
+    const { x, width } = await boxOf(part);
+    expect(x).toBeGreaterThanOrEqual(window.x);
+    expect(x + width).toBeLessThanOrEqual(window.x + window.width);
+  }
+  await expectNoSidewaysScrolling(page, 390);
+}
+
 test.describe('the exercise page at 390 pixels wide', () => {
   test.skip(({ viewport }) => viewport?.width !== 390, 'This is the phone width.');
-
-  /** Each of `parts` lies inside the main region, and the page does not scroll sideways. */
-  async function expectInsideMain(page: Page, parts: Locator[]): Promise<void> {
-    const window = await boxOf(page.getByRole('main'));
-    for (const part of parts) {
-      const { x, width } = await boxOf(part);
-      expect(x).toBeGreaterThanOrEqual(window.x);
-      expect(x + width).toBeLessThanOrEqual(window.x + window.width);
-    }
-    await expectNoSidewaysScrolling(page, 390);
-  }
 
   for (const words of bothLanguages) {
     test(`an exercise opened from the filtered library fits, shows its instructions’ line breaks, and both ways back keep the filter and the search, for an account in ${words}`, async ({
@@ -1114,6 +1114,69 @@ test.describe('the exercise page at 390 pixels wide', () => {
         main.getByText(textIn(words, 'exercise.archived')),
         main.getByRole('button', { name: textIn(words, 'exercise.unarchive') }),
       ]);
+    });
+  }
+});
+
+test.describe('the exercise form at 390 pixels wide', () => {
+  test.skip(({ viewport }) => viewport?.width !== 390, 'This is the phone width.');
+
+  /** The form's fields, its measures and its two buttons, by their names in `words`. */
+  function partsOf(page: Page, words: Language, submit: string): Locator[] {
+    const form = page.getByRole('main').getByRole('form');
+    return [
+      page.getByRole('heading', { level: 1 }),
+      form.getByRole('textbox', { name: textIn(words, 'exerciseForm.name') }),
+      ...(['repetitions', 'weighted_repetitions', 'seconds'] as const).map((measure) =>
+        form.getByText(textIn(words, `measures.${measure}`), { exact: true }),
+      ),
+      form.getByRole('textbox', { name: textIn(words, 'exerciseForm.instructions') }),
+      form.getByRole('button', { name: textIn(words, submit) }),
+      form.getByRole('link', { name: textIn(words, 'exerciseForm.cancel') }),
+    ];
+  }
+
+  for (const words of bothLanguages) {
+    test(`a new exercise made from the filtered library fits with every control in reach, and its page leads back to the filtered list, and its edit form fits too, for an account in ${words}`, async ({
+      page,
+      language,
+    }) => {
+      const name = 'Zijwaartse uitvalspas met een draai van de romp en de armen gestrekt';
+      const { practitioner } = await makePractice(words);
+      await page.goto('/sign-in');
+      await signIn(page, practitioner, language);
+      await giveCode(page, language);
+      await expect(page).toHaveURL('/clients');
+      await page.goto('/library?filter=mine&search=draai');
+      const main = page.getByRole('main');
+
+      await main.getByRole('link', { name: textIn(words, 'library.new') }).click();
+
+      await expect(page).toHaveURL('/library/new');
+      await expectInsideMain(page, partsOf(page, words, 'exerciseForm.create'));
+      await main.getByRole('button', { name: textIn(words, 'exerciseForm.create') }).click();
+      const refused = main.getByText(textIn(words, 'exerciseForm.nameRequired'));
+      await expectInsideMain(page, [refused]);
+
+      await main.getByRole('textbox', { name: textIn(words, 'exerciseForm.name') }).fill(name);
+      await main.getByText(textIn(words, 'measures.weighted_repetitions'), { exact: true }).click();
+      await main
+        .getByRole('textbox', { name: textIn(words, 'exerciseForm.instructions') })
+        .fill('Sta rechtop.\nStap opzij en draai.');
+      await main.getByRole('button', { name: textIn(words, 'exerciseForm.create') }).click();
+
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText(name);
+      await main.getByRole('link', { name: textIn(words, 'exercise.edit') }).click();
+      await expect(
+        main.getByRole('textbox', { name: textIn(words, 'exerciseForm.name') }),
+      ).toHaveValue(name);
+      await expectInsideMain(page, partsOf(page, words, 'exerciseForm.save'));
+
+      await main.getByRole('link', { name: textIn(words, 'exerciseForm.cancel') }).click();
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText(name);
+      await main.getByRole('link', { name: textIn(words, 'exercise.toLibrary') }).click();
+      await expect(page).toHaveURL('/library?filter=mine&search=draai');
+      await expect(main.getByRole('link', { name })).toBeVisible();
     });
   }
 });

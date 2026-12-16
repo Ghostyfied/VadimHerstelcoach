@@ -1,7 +1,7 @@
 import { type ExerciseResponse, exerciseResponseSchema } from '@herstelcoach/shared';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link, useLocation, useParams } from 'react-router';
+import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { apiRequest } from '../../api/api-client.ts';
 import { useChange } from '../../session/use-change.ts';
 import { useLoaded } from '../../session/use-loaded.ts';
@@ -11,16 +11,18 @@ import { LoadFailed } from '../../ui/load-failed.tsx';
 import { PageHeading } from '../../ui/page-heading.tsx';
 import { Panel } from '../../ui/panel.tsx';
 import headingStyles from '../../ui/section-heading.module.css';
-import { exerciseAddress, type OpenedFromLibrary } from './exercise-card.tsx';
+import { exerciseAddress, libraryAddressIn, type OpenedFromLibrary } from './exercise-card.tsx';
 import styles from './exercise-page.module.css';
 import { FavouriteStar, sendStar } from './favourite-star.tsx';
 
 type ExerciseAction = 'archive' | 'unarchive' | 'favourite';
 
-/** The library's address the exercise was opened from, its filter and search included; else the library. */
-function libraryAddressIn(state: unknown): string {
-  const library = (state as Partial<OpenedFromLibrary> | null)?.library;
-  return typeof library === 'string' && /^\/library(\?|$)/.test(library) ? library : '/library';
+/**
+ * What the exercise form hands the page of the exercise it saved: the library's address, and for
+ * a copy saved without the video its original had, that the video was not copied.
+ */
+export interface Saved extends OpenedFromLibrary {
+  videoNotCopied?: boolean;
 }
 
 /**
@@ -37,10 +39,22 @@ export function ExercisePage() {
 function Opened({ exerciseId }: { exerciseId: string }) {
   const { t } = useTranslation();
   const location = useLocation();
+  const navigate = useNavigate();
   const [library] = useState(() => libraryAddressIn(location.state));
+  const [videoNotCopied] = useState(
+    () => (location.state as Partial<Saved> | null)?.videoNotCopied === true,
+  );
   const path = `/exercises/${encodeURIComponent(exerciseId)}`;
   const { state: exercise, load } = useLoaded(() => apiRequest(exerciseResponseSchema, path));
   const { failure, conflict, run } = useChange<ExerciseAction>(load);
+
+  // What the form said of the copy's video is said once: a reload of the page does not say it again.
+  useEffect(() => {
+    if (videoNotCopied) {
+      const from: OpenedFromLibrary = { library };
+      void navigate(location.pathname, { replace: true, state: from });
+    }
+  }, [videoNotCopied, library, location.pathname, navigate]);
 
   function change(action: ExerciseAction, request: () => Promise<void>) {
     void run(action, async () => {
@@ -54,6 +68,7 @@ function Opened({ exerciseId }: { exerciseId: string }) {
       <p className={styles.text}>
         <Link to={library}>{t('exercise.toLibrary')}</Link>
       </p>
+      {videoNotCopied && <Notice>{t('exercise.videoNotCopied')}</Notice>}
       {exercise.status !== 'loaded' && <PageHeading>{t('exercise.heading')}</PageHeading>}
       {exercise.status === 'loading' && <p className={styles.text}>{t('exercise.loading')}</p>}
       {exercise.status === 'failed' && exercise.code === 'not_found' && (

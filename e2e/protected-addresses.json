@@ -6,7 +6,9 @@
   "/clients",
   "/clients/:clientId",
   "/library",
+  "/library/new",
   "/library/:exerciseId",
+  "/library/:exerciseId/edit",
   "/practitioners",
   "/team-overview"
 ]

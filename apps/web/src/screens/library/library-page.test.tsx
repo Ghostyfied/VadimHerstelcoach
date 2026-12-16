@@ -215,6 +215,19 @@ describe('the library page', () => {
     );
   });
 
+  it('hands the new exercise’s form the library’s address, its filter and search included', async () => {
+    const { main, router, t } = await libraryAt(
+      '/library?filter=mine&search=knie',
+      'en',
+      exerciseListAnswer(twoExercises),
+    );
+
+    await userEvent.setup().click(within(main).getByRole('link', { name: t('library.new') }));
+
+    await waitFor(() => expect(router.state.location.pathname).toBe('/library/new'));
+    expect(router.state.location.state).toEqual({ library: '/library?filter=mine&search=knie' });
+  });
+
   it.each(['nl', 'en'] as const)(
     'offers the four filters as one group, in %s, with All chosen at first',
     async (language) => {
