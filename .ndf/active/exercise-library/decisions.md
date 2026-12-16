@@ -1,5 +1,19 @@
 <!-- Append new entries at top. Newest first. -->
 
+## [2026-12-16][d] — Task 4: the exercise check as built, and what its callers owe it
+
+**Author:** task-implementer and /implement (ghosty session)
+**Decision.** What `[exercise-library][task-4]` settled where the plan left the detail open.
+(1) `authorise.exerciseChange(actor, exercise)` takes `exercise` as `{ readonly id; readonly createdBy }`, the two fields of the row it needs. It refuses a value that is not an `Actor` first, then a client — so a client whose id is an exercise's `createdBy` is still refused — then gives the creator a scope with `asOwner` false (the owner on their own exercise included), the owner on another's exercise one with `asOwner` true without reading the second step's time, and refuses anyone else.
+(2) `isExerciseChangeScope` is exported beside the other scope checks.
+(3) Rule 19: a file under `library/` is judged by the owner-check pattern with `exerciseChange` added to the three open checks, so it may name that check and no other; the new list `mayNameExerciseChange` (`access/`, `library/`) names where it may be named, and the two route files that may name the other owner checks fail on `exerciseChange`. `mayNameOwnerChecks` is unchanged.
+(4) Until `library` is in the source rules' table of directions (Task 5), the tests that plant text in a `library/` file leave rule 1 out (`rulesBrokenBesideDirections`), and the new list is not yet among the paths a test reads (`pathsNamed`). Task 5 undoes both (its second criterion).
+**Rationale.** (1) The order keeps the creator check from ever admitting a client, which the table does not prevent ([2026-12-16][c] item (5)). (3) Adding `library/` to `mayNameOwnerChecks` would have let it name `authorise.owner`; a second list says where the one check may be named.
+**Alternatives considered.** (1) A branded row type from the data access that the check alone accepts (security review, low); not taken: the design hands the check "the row the library's data access read", and a criterion in each task whose routes call the check (Tasks 7, 9, 27 and 28) holds them to that. (3) One pattern with `exerciseChange` open everywhere and one word check (simplicity review, low), which would report some forms twice.
+**Review.** test-quality-gate passed. simplicity-challenger's medium — a flag named `inLibrary` that is also true in `access/` — answered by `[exercise-library][task-4][fix] sc: …`. plan-guardian's medium — the two follow-ups of (4) recorded nowhere — answered by this entry and Task 5's criterion. security-reviewer's two lows — the check trusts the object it is handed, and the owner's `practitionerId` must never be written as the creator — answered by two criteria in Task 7 and one each in Tasks 9, 27 and 28 (the last three added after the close-out's planning-quality check). The other low notes are in the task's reviewer-set log.
+**Impact.** `apps/api/src/access/authorise.ts`, `authorise.test.ts`; `apps/api/test-support/source-rules.ts`, `apps/api/src/source-rules.test.ts`. Records: `tasks.md` Task 5 (one criterion), Task 7 (two criteria), Tasks 9, 27 and 28 (one criterion each). `architecture/access.md` still counts five checks and five scope classes; the feature's close brings it to six.
+**Open questions created.** none
+
 ## [2026-12-16][c] — Task 3: the two tables as built, and who the database trusts the services for
 
 **Author:** task-implementer and /implement (ghosty session)

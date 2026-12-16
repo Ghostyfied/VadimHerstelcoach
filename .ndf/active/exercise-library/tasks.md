@@ -159,9 +159,10 @@ changes a screen or a browser test.
 
 ## Task 4: `authorise.exerciseChange`
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
 **Class:** C3 +security
 **Reviewers (declared):** tqg, pg, sc, sr
+**Cost:** class=C3+security · reviewers=tqg,pg,sc,sr · promotions=0 · waivers=0 · dispatches=7 · runtime=n/a
 **Files affected:**
 - `apps/api/src/access/authorise.ts` (modified)
 - `apps/api/src/access/authorise.test.ts` (modified)
@@ -191,6 +192,7 @@ changes a screen or a browser test.
 
 **Acceptance criteria:**
 - `library` is in the source rules' table of import directions, importing `db`, `access`, `http` and the shared files (Task 28 adds `accounts`); `app.ts` and `server.ts` may import `library`.
+- With `library` in that table, the source-rule tests' `rulesBrokenBesideDirections` (which leaves rule 1 out for a part the table did not name) is removed and its call sites use `rulesBroken`, and `mayNameExerciseChange` joins `pathsNamed`, whose test reads every path a rule names (`decisions.md`, entry [2026-12-16][d]).
 - Reads: a list by filter (`all`, `mine`, `archived`) and search, and one exercise by id, each with the creator's name read from `accounts`, also for a deactivated account. `all` and `mine` leave archived exercises out.
 - The list is ordered by the name without regard to capitals, then by `id`; two exercises of one name come in the same order on every read.
 - Search matches text in the name or the instructions without regard to capitals, and treats `%`, `_` and `\` as plain characters.
@@ -239,13 +241,13 @@ changes a screen or a browser test.
 - `apps/api/src/library/exercises.change.int.test.ts` (new)
 
 **Acceptance criteria:**
-- `PUT /exercises/:exerciseId`, `POST …/archive` and `POST …/unarchive` read the exercise inside the transaction, call `authorise.exerciseChange`, and pass its scope — never a separate id — to the service.
+- `PUT /exercises/:exerciseId`, `POST …/archive` and `POST …/unarchive` read the exercise inside the transaction, call `authorise.exerciseChange`, and pass its scope — never a separate id — to the service. The exercise handed to the check is the row the data access returned in that transaction, never an object built from the request; an id of another organisation finds no row and answers `not_found` before the check runs. The scope's `practitionerId` is the acting practitioner, the owner on a colleague's exercise: no service writes it as the creator (`decisions.md`, entry [2026-12-16][d]).
 - The creator can change, archive and unarchive; the owner can do the same on a colleague's exercise, also with an old authenticator code; any other practitioner gets `not_allowed` and a client `not_allowed`, with nothing changed.
 - An exercise whose creator's account is deactivated stays in the list and can be changed by the owner alone.
 - An archived exercise answers `conflict` to a change; archiving an archived exercise and unarchiving one that is not are `conflict`.
 - An archived exercise is absent from `all` and `mine`, present under `archived` for every practitioner, and after unarchiving is as it was.
 - A change shows in the next read of every practitioner.
-- A change, an archiving or an unarchiving made with `asOwner` true writes one log line with the exercise's id, the route's pattern and the acting account's id, and no text of the exercise; the creator's own change writes none.
+- A change, an archiving or an unarchiving made with `asOwner` true writes one log line with the exercise's id, the route's pattern and the acting account's id, and no text of the exercise; the creator's own change writes none. After the owner changes a colleague's exercise, its creator is still the colleague.
 
 **Test plan:**
 - Integration tests: each route with the creator, the owner (fresh code, stale code), another practitioner, a client, another organisation's practitioner; the deactivated creator; each `conflict`; the captured log holding the owner's line and nothing of the exercise's name or instructions. "Nothing changed" on a refusal is read with `stateOf`, which reads the library's tables from Task 6.
@@ -289,6 +291,7 @@ changes a screen or a browser test.
 - `apps/api/src/library/video-link.int.test.ts` (new)
 
 **Acceptance criteria:**
+- Each route of this task that changes a video hands `authorise.exerciseChange` the row the data access returned in its transaction, as Task 7's routes do (`decisions.md`, entry [2026-12-16][d]).
 - `PUT /exercises/:exerciseId/video-link` parses `address` with `parseVideoAddress` and stores the site, the video and a Vimeo key; an address it does not recognise is `invalid_input` and the exercise's video stays as it was. The server contacts neither site.
 - `DELETE /exercises/:exerciseId/video` removes the link. Both routes use `authorise.exerciseChange`.
 - `POST /exercises` accepts `videoAddress` (parsed the same way) or `videoOf` (the id of a readable exercise that is not archived, whose link is copied), never both (`invalid_input`); `videoOf` naming an archived exercise is `conflict`, an unknown one `not_found`. `videoCopied` is true when a link was copied.
@@ -718,6 +721,7 @@ changes a screen or a browser test.
 - `apps/api/src/library/upload-check.int.test.ts` (new)
 
 **Acceptance criteria:**
+- The exercise handed to `authorise.exerciseChange` is the row the data access returned in the request's transaction, as Task 7's routes do (`decisions.md`, entry [2026-12-16][d]).
 - One function decides whether an upload is admitted, in this order, and is the only place these numbers are written: the exercise exists (`not_found`) and is not archived (`conflict`); `authorise.exerciseChange` (`not_allowed`); the content type starts with `video/` or is `application/octet-stream` (`not_allowed`); the size is at most 524,288,000 bytes (`video_too_large`); fewer than 2 uploads are being received and none by this account, and fewer than 5 conversions wait (`conflict`); the store would keep 5 gigabytes free after this size (`conflict`, and one log line).
 - Places for uploads being received are counted in the same step that takes one, with nothing awaited between, and are handed back when the holder ends.
 - `POST /exercises/:exerciseId/video-upload/check` `{ bytes, contentType }` answers 204 or the refusal; it stores nothing, takes no place and writes no file.
@@ -742,6 +746,7 @@ changes a screen or a browser test.
 - `apps/api/test-support/source-rules.ts`, `apps/api/src/source-rules.test.ts` (modified)
 
 **Acceptance criteria:**
+- The exercise handed to `authorise.exerciseChange` before the body is read is the row the data access returned, as Task 7's routes do (`decisions.md`, entry [2026-12-16][d]).
 - `PUT /exercises/:exerciseId/video-upload` is registered with the stream option and 524,288,000 bytes; the registry holds exactly one route with the option.
 - Before it reads the body the route requires a declared length (`invalid_input` without one) and makes the decisions of Task 27's function with it, taking a place; every refusal is answered with `Connection: close` and leaves `incoming/` empty.
 - Then it receives the body through the store; a body longer than it declared is `video_too_large`; an abort removes the upload's folder.
