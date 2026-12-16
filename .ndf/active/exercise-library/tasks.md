@@ -500,9 +500,10 @@ changes a screen or a browser test.
 
 ## Task 16: A route that takes a stream body
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
 **Class:** C3 +security
 **Reviewers (declared):** tqg, pg, sc, sr
+**Cost:** class=C3+security · reviewers=tqg,pg,sc,sr · promotions=0 · waivers=0 · dispatches=8 · runtime=n/a
 **Files affected:**
 - `apps/api/src/http/routes.ts` (modified)
 - `apps/api/src/http/create-app.ts` (modified)
@@ -538,7 +539,7 @@ changes a screen or a browser test.
 **Acceptance criteria:**
 - A request on a route without the stream option whose body has not arrived completely 30 seconds after the request began is answered `invalid_input` with a fixed text and `Connection: close`, through an error class in `apps/api/src/errors.ts`; the time allowed is a parameter, so a test uses a short one.
 - The time runs to the end of the body, not of the handler: a request whose body arrived in time and whose handler then works longer than the limit is answered normally.
-- A request on a stream route is not timed by it. A request without a body is not delayed.
+- A request on a stream route is not timed by it — known from the same match result the body limit and the content-type rule use (`streamBodyOf` in `create-app.ts`; `decisions.md`, entry [2026-12-16][q]), never from a check of its own. A request without a body is not delayed.
 - The check runs before the body limit. Under an in-process test request, which has no incoming request to time, it does nothing.
 - `server.ts` sets the limit on a whole request (`requestTimeout` on the server `serve` returns, today Node's default of 300 seconds) to 30 minutes.
 
@@ -774,12 +775,12 @@ changes a screen or a browser test.
 
 **Acceptance criteria:**
 - The exercise handed to `authorise.exerciseChange` is the row the data access returned in the request's transaction, as Task 7's routes do (`decisions.md`, entry [2026-12-16][d]).
-- One function decides whether an upload is admitted, in this order, and is the only place these numbers are written: the exercise exists (`not_found`) and is not archived (`conflict`); `authorise.exerciseChange` (`not_allowed`); the content type starts with `video/` or is `application/octet-stream` (`not_allowed`); the size is at most 524,288,000 bytes (`video_too_large`); fewer than 2 uploads are being received and none by this account, and fewer than 5 conversions wait (`conflict`); the store would keep 5 gigabytes free after this size (`conflict`, and one log line).
+- One function decides whether an upload is admitted, in this order, and is the only place these numbers are written: the exercise exists (`not_found`) and is not archived (`conflict`); `authorise.exerciseChange` (`not_allowed`); the content type starts with `video/` or is `application/octet-stream` (`not_allowed`), judged by `acceptsContentType` of `http/cross-site-check.ts` with the declared types this file writes and exports beside the largest size — `{ prefix: 'video/', exact: ['application/octet-stream'] }` — which Task 28 registers the stream route with, so the check and the upload route read a type alike (`decisions.md`, entry [2026-12-16][q]); the size is at most 524,288,000 bytes (`video_too_large`); fewer than 2 uploads are being received and none by this account, and fewer than 5 conversions wait (`conflict`); the store would keep 5 gigabytes free after this size (`conflict`, and one log line).
 - Places for uploads being received are counted in the same step that takes one, with nothing awaited between, and are handed back when the holder ends.
 - `POST /exercises/:exerciseId/video-upload/check` `{ bytes, contentType }` answers 204 or the refusal; it stores nothing, takes no place and writes no file.
 
 **Test plan:**
-- Unit tests of the function for each refusal, in the order above, and of the places under two takers at once. Integration tests of the route with the callers of Task 7 and each refusal, asserting an empty `incoming/`.
+- Unit tests of the function for each refusal, in the order above — the content type with a type in capitals and one with parameters, read as the upload route reads them — and of the places under two takers at once. Integration tests of the route with the callers of Task 7 and each refusal, asserting an empty `incoming/`.
 
 ---
 
@@ -799,7 +800,7 @@ changes a screen or a browser test.
 
 **Acceptance criteria:**
 - The exercise handed to `authorise.exerciseChange` before the body is read is the row the data access returned, as Task 7's routes do (`decisions.md`, entry [2026-12-16][d]).
-- `PUT /exercises/:exerciseId/video-upload` is registered with the stream option and 524,288,000 bytes; the registry holds exactly one route with the option.
+- `PUT /exercises/:exerciseId/video-upload` is registered with the stream option and 524,288,000 bytes, its size and its declared types both imported from `upload-admission.ts` (Task 27), never written again; the registry holds exactly one route with the option, with those values. The stream route's helper records `maxBytes` and does not enforce it: this route does — the declared length is refused above it before the body is read, and the store's `receive` is given the declared length as its limit (Task 20) — and a test shows the handler counting no more than the declared bytes of a body sent longer (`decisions.md`, entry [2026-12-16][q]).
 - Before it reads the body the route requires a declared length (`invalid_input` without one) and makes the decisions of Task 27's function with it, taking a place; every refusal is answered with `Connection: close` and leaves `incoming/` empty.
 - Then it receives the body through the store; a body longer than it declared is `video_too_large`; an abort removes the upload's folder.
 - Then it probes: `checkProbe`'s `not_a_video`, `video_too_long` and `video_too_large` are answered with their codes and the folder removed.
@@ -809,7 +810,7 @@ changes a screen or a browser test.
 - The place for receiving is handed back however the request ends.
 
 **Test plan:**
-- Integration tests on the started server with the stand-in converter and a temporary video directory: the success path to *ready*; each refusal before the body with no byte written (the test's body is a stream that records whether it was read); a client and a signed-out caller; the body-length, abort and probe refusals; the session ended during the upload; a full queue after the body; the `hdr` the stand-in converter was given for an HDR-tagged probe and for a plain one; a conversion that fails; one finishing after 15 minutes; a video replaced during its conversion; two uploads to one exercise. `sessionStillUsable` for an ended, an expired and a deactivated caller. The source rule on what `library` takes from `accounts`, failing on a planted import of `sessions.data.ts`, a planted `import * as` of the sessions service and a planted re-export.
+- Integration tests on the started server with the stand-in converter and a temporary video directory: the success path to *ready*; each refusal before the body with no byte written (the test's body is a stream that records whether it was read); a client and a signed-out caller; the body-length, abort and probe refusals, among them a body sent longer than its declared length, of which no more than the declared bytes are counted; the registry's one stream route with Task 27's size and types; the session ended during the upload; a full queue after the body; the `hdr` the stand-in converter was given for an HDR-tagged probe and for a plain one; a conversion that fails; one finishing after 15 minutes; a video replaced during its conversion; two uploads to one exercise. `sessionStillUsable` for an ended, an expired and a deactivated caller. The source rule on what `library` takes from `accounts`, failing on a planted import of `sessions.data.ts`, a planted `import * as` of the sessions service and a planted re-export.
 
 ---
 
