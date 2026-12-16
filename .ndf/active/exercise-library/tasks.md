@@ -552,19 +552,21 @@ changes a screen or a browser test.
 
 ## Task 18: Three error codes for an upload
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
 **Class:** C3
 **Reviewers (declared):** tqg, pg, sc
+**Cost:** class=C3 · reviewers=tqg,pg,sc · promotions=0 · waivers=0 · dispatches=7 · runtime=n/a
 **Files affected:**
 - `packages/shared/src/errors.ts`, `errors.test.ts` (modified)
 - `apps/api/src/errors.ts`, `errors.test.ts` (modified)
 - `packages/shared/src/translations/en.json`, `nl.json` (modified)
+- `packages/shared/src/translations.test.ts` (modified) — each text naming its limits
 
 **Acceptance criteria:**
-- `video_too_long` (status 422), `video_too_large` (413) and `not_a_video` (415) are in the shared list of codes, each with an error class whose message is a fixed text, a status, and a text in both translation files that names the limit — 60 seconds; 500 megabytes or a picture beyond 4K; an MP4 or MOV video.
+- `video_too_long` (status 422), `video_too_large` (413) and `not_a_video` (415) are in the shared list of codes, each with an error class whose message is a fixed text, a status, and a text in both translation files that names the limit — 60 seconds; 500 megabytes, a picture beyond 4K or more than 240 frames a second (requirement 14; all three end up as `video_too_large` — the size in Tasks 20, 27 and 28, the picture and rate in Task 21); an MP4 or MOV video.
 
 **Test plan:**
-- The existing tests of the codes, the statuses and the translation keys, extended to the three.
+- The existing tests of the codes, the statuses and the translation keys, extended to the three; a test that each text names its limits in both languages.
 
 ---
 
@@ -626,7 +628,7 @@ changes a screen or a browser test.
 - `apps/api/src/library/videos.rules.ts` (new)
 - `apps/api/src/library/videos.rules.test.ts` (new)
 
-`VERIFY-AT-IMPLEMENT` (`design.md`, #verify): a phone's recording states its frame count. `checkProbe` refuses a file that states none; if real phone files turn out to state none, the rule is corrected through the plan.
+`VERIFY-AT-IMPLEMENT` (`design.md`, #verify): a phone's recording states its frame count. `checkProbe` refuses a file that states none; if real phone files turn out to state none, the rule is corrected through the plan, and with it the `not_a_video` text, which tells such a file's owner to choose an MP4 or MOV video (`decisions.md`, entry [2026-12-16][s]).
 
 **Acceptance criteria:**
 - `stateOf(exercise, now)` gives `being_prepared`, `ready` or `failed`; a stored *being prepared* whose upload time is more than 15 minutes before `now` is `failed`, and exactly 15 minutes is still `being_prepared`.

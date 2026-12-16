@@ -1,5 +1,17 @@
 <!-- Append new entries at top. Newest first. -->
 
+## [2026-12-16][s] — Task 18: the three upload error codes as built
+
+**Author:** task-implementer and /implement (ghosty session)
+**Decision.** What `[exercise-library][task-18]` settled where the plan left the detail open.
+(1) `VideoTooLongError`, `VideoTooLargeError` and `NotAVideoError` take no argument: each carries one fixed English message, so nothing read from a file can reach a message, and their statuses are 422, 413 and 415.
+(2) The texts name every limit a refusal under the code can mean: `video_too_large` names 500 megabytes, a picture beyond 4K and more than 240 frames a second, since all three end up under it — the size refused by Tasks 20, 27 and 28, the picture and the rate by Task 21 — and requirement 14 says a refusal names the limit passed — Task 18's criterion named only the first two and now names the third. A test in `translations.test.ts` reads each text in both languages for its limits.
+**Rationale.** (2) A practitioner whose phone filmed high-speed slow motion would otherwise be told to look at size and picture only.
+**Alternatives considered.** (2) A fourth code for the frame rate — requirement 14 and the design fix three codes, and one text can name all three limits.
+**Review.** simplicity-challenger passed. plan-guardian's medium (the frame rate missing from the text) and test-quality-gate's medium (no test that the texts name their limits) were answered by `[exercise-library][task-18][fix] pg, tqg: …` and Task 18's criterion. Open: `not_a_video` also covers a file that states no frame count, which Task 21's check of real phone files may show to need other words. The low notes are in the task's reviewer-set log.
+**Impact.** `packages/shared/src/errors.ts` and its test; `apps/api/src/errors.ts` and its test; the translation files and `translations.test.ts`. Records: `tasks.md` Task 18 (criterion, test plan, files).
+**Open questions created.** none
+
 ## [2026-12-16][r] — Task 17: the time limit on a small body as built; K1 correction: design.md, spec.md, tasks.md, open-questions.md
 
 **Author:** task-implementer and /implement (ghosty session)
