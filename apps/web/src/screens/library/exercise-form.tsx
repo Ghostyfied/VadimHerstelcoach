@@ -9,7 +9,7 @@ import {
   exerciseResponseSchema,
   measures,
 } from '@herstelcoach/shared';
-import { type FormEvent, type ReactNode, useId, useState } from 'react';
+import { type FormEvent, type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 import { apiRequest } from '../../api/api-client.ts';
@@ -21,19 +21,20 @@ import formStyles from '../../ui/form.module.css';
 import { LoadFailed } from '../../ui/load-failed.tsx';
 import { PageHeading } from '../../ui/page-heading.tsx';
 import { Panel } from '../../ui/panel.tsx';
-import fieldStyles from '../../ui/text-field.module.css';
+import { TextArea, TextField } from '../../ui/text-field.tsx';
 import { exerciseAddress, libraryAddressIn, type OpenedFromLibrary } from './exercise-card.tsx';
 import styles from './exercise-form.module.css';
 import type { Saved } from './exercise-page.tsx';
 
 type Fields = Required<ExerciseChangeRequest>;
 
-type TextField = 'name' | 'instructions';
+/** The fields of written text, each checked on its own. */
+type WrittenField = 'name' | 'instructions';
 
 /** The text of `exerciseForm` that says why a field's text is refused. */
 type Problem = 'nameRequired' | 'nameTooLong' | 'instructionsTooLong' | 'unstorable';
 
-const maxLengths: Record<TextField, number> = {
+const maxLengths: Record<WrittenField, number> = {
   name: EXERCISE_NAME_MAX_LENGTH,
   instructions: EXERCISE_INSTRUCTIONS_MAX_LENGTH,
 };
@@ -42,8 +43,8 @@ const maxLengths: Record<TextField, number> = {
  * What the shared schema the server reads the fields with refuses in them, by field: too long, a
  * name of nothing but white space, or a character the database cannot store.
  */
-function problemsOf(fields: Fields): Partial<Record<TextField, Problem>> {
-  const problems: Partial<Record<TextField, Problem>> = {};
+function problemsOf(fields: Fields): Partial<Record<WrittenField, Problem>> {
+  const problems: Partial<Record<WrittenField, Problem>> = {};
   for (const issue of exerciseChangeRequestSchema.safeParse(fields).error?.issues ?? []) {
     const [field] = issue.path;
     if ((field === 'name' || field === 'instructions') && problems[field] === undefined) {
@@ -75,8 +76,13 @@ const path = (exerciseId: string) => `/exercises/${encodeURIComponent(exerciseId
 export function NewExercisePage() {
   const [params] = useSearchParams();
   const copy = params.get('copy');
-  // Another original is another form, with nothing held from this one.
-  return copy === null ? <NewExercise /> : <CopiedExercise key={copy} originalId={copy} />;
+  // Another original is another form, with nothing held from this one; `?copy=` naming none is
+  // the plain new form.
+  return copy === null || copy === '' ? (
+    <NewExercise />
+  ) : (
+    <CopiedExercise key={copy} originalId={copy} />
+  );
 }
 
 /** `/library/:exerciseId/edit`: the exercise's name, measure and instructions, to change. */
@@ -110,16 +116,17 @@ function NewExercise() {
 function CopiedExercise({ originalId }: { originalId: string }) {
   const { t } = useTranslation();
   const library = useLibraryAddress();
+  const heading = t('exerciseForm.newHeading');
 
   return (
-    <Loaded
+    <WithExercise
       exerciseId={originalId}
-      heading={t('exerciseForm.newHeading')}
+      heading={heading}
       back={{ to: library, label: t('exercise.toLibrary') }}
     >
       {(original) => (
         <ExerciseForm
-          heading={t('exerciseForm.newHeading')}
+          heading={heading}
           help={t('exerciseForm.copyHelp', { name: original.name })}
           submitLabel={t('exerciseForm.create')}
           initial={fieldsOf(original)}
@@ -136,7 +143,7 @@ function CopiedExercise({ originalId }: { originalId: string }) {
           }}
         />
       )}
-    </Loaded>
+    </WithExercise>
   );
 }
 
@@ -146,7 +153,7 @@ function EditedExercise({ exerciseId }: { exerciseId: string }) {
   const back = { to: exerciseAddress(exerciseId), label: t('exerciseForm.toExercise') };
 
   return (
-    <Loaded exerciseId={exerciseId} heading={heading} back={back}>
+    <WithExercise exerciseId={exerciseId} heading={heading} back={back}>
       {(exercise) =>
         !exercise.canChange || exercise.archived ? (
           <Refused heading={heading} back={back}>
@@ -170,7 +177,7 @@ function EditedExercise({ exerciseId }: { exerciseId: string }) {
           />
         )
       }
-    </Loaded>
+    </WithExercise>
   );
 }
 
@@ -189,7 +196,7 @@ interface WayBack {
  * The exercise a form starts from, loaded as the form opens: while it loads, or when it could not
  * be loaded, the page says so under the form's heading; once loaded, `children` shows it.
  */
-function Loaded({
+function WithExercise({
   exerciseId,
   heading,
   back,
@@ -287,10 +294,8 @@ function ExerciseForm({
   const { t } = useTranslation();
   const navigate = useNavigate();
   const library = useLibraryAddress();
-  const nameId = useId();
-  const instructionsId = useId();
   const [fields, setFields] = useState(initial);
-  const [problems, setProblems] = useState<Partial<Record<TextField, Problem>>>({});
+  const [problems, setProblems] = useState<Partial<Record<WrittenField, Problem>>>({});
   const { failure, submit } = useSubmit();
 
   function change(update: Partial<Fields>) {
@@ -311,7 +316,7 @@ function ExerciseForm({
     });
   }
 
-  function problemAt(field: TextField) {
+  function problemAt(field: WrittenField) {
     const problem = problems[field];
     return (
       problem !== undefined && (
@@ -334,20 +339,15 @@ function ExerciseForm({
         <Panel>
           <form className={formStyles.form} aria-label={heading} noValidate onSubmit={send}>
             {help !== undefined && <p className={styles.text}>{help}</p>}
-            <div className={fieldStyles.field}>
-              <label className={fieldStyles.label} htmlFor={nameId}>
-                {t('exerciseForm.name')}
-              </label>
-              <input
-                id={nameId}
-                className={fieldStyles.input}
-                type="text"
-                autoComplete="off"
-                value={fields.name}
-                onChange={(event) => change({ name: event.target.value })}
-              />
-              {problemAt('name')}
-            </div>
+            <TextField
+              label={t('exerciseForm.name')}
+              type="text"
+              autoComplete="off"
+              prose
+              value={fields.name}
+              onChange={(name) => change({ name })}
+            />
+            {problemAt('name')}
             <fieldset className={formStyles.choices}>
               <legend className={formStyles.legend}>{t('exerciseForm.measure')}</legend>
               {measures.map((measure) => (
@@ -363,19 +363,12 @@ function ExerciseForm({
                 </label>
               ))}
             </fieldset>
-            <div className={fieldStyles.field}>
-              <label className={fieldStyles.label} htmlFor={instructionsId}>
-                {t('exerciseForm.instructions')}
-              </label>
-              <textarea
-                id={instructionsId}
-                className={`${fieldStyles.input} ${styles.instructions}`}
-                rows={6}
-                value={fields.instructions}
-                onChange={(event) => change({ instructions: event.target.value })}
-              />
-              {problemAt('instructions')}
-            </div>
+            <TextArea
+              label={t('exerciseForm.instructions')}
+              value={fields.instructions}
+              onChange={(instructions) => change({ instructions })}
+            />
+            {problemAt('instructions')}
             {failure === 'conflict' && conflictText !== undefined ? (
               <Notice>{conflictText}</Notice>
             ) : (

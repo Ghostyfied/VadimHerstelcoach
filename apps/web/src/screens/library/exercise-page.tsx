@@ -26,6 +26,17 @@ export interface Saved extends OpenedFromLibrary {
 }
 
 /**
+ * What a page was handed as `Saved`, each part checked: the library's address, else the library;
+ * and that the video was not copied only when it says so in so many words.
+ */
+function savedIn(state: unknown): Required<Saved> {
+  return {
+    library: libraryAddressIn(state),
+    videoNotCopied: (state as Partial<Saved> | null)?.videoNotCopied === true,
+  };
+}
+
+/**
  * One exercise of the library, opened: its name, whose it is, its measure, its instructions as
  * written, the practitioner's star, and the actions the server says they may take. An exercise the
  * practitioner does not reach is shown as the not-found text and nothing of it.
@@ -40,10 +51,7 @@ function Opened({ exerciseId }: { exerciseId: string }) {
   const { t } = useTranslation();
   const location = useLocation();
   const navigate = useNavigate();
-  const [library] = useState(() => libraryAddressIn(location.state));
-  const [videoNotCopied] = useState(
-    () => (location.state as Partial<Saved> | null)?.videoNotCopied === true,
-  );
+  const [{ library, videoNotCopied }] = useState(() => savedIn(location.state));
   const path = `/exercises/${encodeURIComponent(exerciseId)}`;
   const { state: exercise, load } = useLoaded(() => apiRequest(exerciseResponseSchema, path));
   const { failure, conflict, run } = useChange<ExerciseAction>(load);

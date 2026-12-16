@@ -212,6 +212,20 @@ describe('the form for a new exercise', () => {
     },
   );
 
+  it('is the plain form, asking for nothing, at /library/new with a `copy` that names no exercise', async () => {
+    const { main, fake, t } = await formAt({ pathname: '/library/new', search: '?copy=' }, 'en');
+
+    expect(
+      await within(main).findByRole('form', { name: t('exerciseForm.newHeading') }),
+    ).toBeVisible();
+    expect(nameField(main, t)).toHaveValue('');
+    expect(instructionsField(main, t)).toHaveValue('');
+    // No copy's help, whatever name it would hold.
+    const helpAfterName = t('exerciseForm.copyHelp', { name: '|' }).split('|')[1] ?? '';
+    expect(within(main).queryByText(helpAfterName, { exact: false })).toBeNull();
+    expect(afterSession(fake)).toEqual([]);
+  });
+
   it('leads its way back to the library’s address it was opened from', async () => {
     const { main, t } = await formAt(
       { pathname: '/library/new', state: { library: filteredLibrary } },
@@ -442,6 +456,8 @@ describe('the form for a copy', () => {
     expect(within(main).getByRole('heading', { level: 1, name: 'Plank' })).toBeVisible();
     // Said once: the page's history state keeps only the way back, so a reload does not say it again.
     await waitFor(() => expect(router.state.location.state).toEqual({ library: filteredLibrary }));
+    // The page still says it while it stays open: only its history state forgot it.
+    expect(within(main).getByText(t('exercise.videoNotCopied'))).toBeVisible();
     expect(within(main).getByRole('link', { name: t('exercise.toLibrary') })).toHaveAttribute(
       'href',
       filteredLibrary,
@@ -479,6 +495,31 @@ describe('the form for a copy', () => {
     expect(router.state.location.pathname).toBe(`/library/${originalId}`);
     expect(router.state.location.state).toEqual({ library: filteredLibrary });
   });
+
+  it.each([
+    ['no history state', undefined],
+    ['an address that is not the library’s', { library: 'https://evil.example/' }],
+  ])(
+    'leads its way back to the original’s page, handing on the plain list, when opened with %s',
+    async (_case, state) => {
+      const { main, t, user, router } = await formAt(
+        { pathname: '/library/new', search: `?copy=${originalId}`, state },
+        'en',
+        exerciseAnswer(kneeBend),
+        exerciseAnswer(kneeBend),
+      );
+
+      const cancel = await within(main).findByRole('link', { name: t('exerciseForm.cancel') });
+      expect(cancel).toHaveAttribute('href', `/library/${originalId}`);
+      await user.click(cancel);
+
+      expect(router.state.location.pathname).toBe(`/library/${originalId}`);
+      expect(router.state.location.state).toEqual({ library: '/library' });
+      expect(
+        await within(main).findByRole('link', { name: t('exercise.toLibrary') }),
+      ).toHaveAttribute('href', '/library');
+    },
+  );
 
   it('shows the not-found text for an original the practitioner does not reach, and no form', async () => {
     const { main, t } = await formAt(
@@ -623,6 +664,26 @@ describe('the form that changes an exercise', () => {
     expect(router.state.location.pathname).toBe(`/library/${originalId}`);
     expect(router.state.location.state).toEqual({ library: filteredLibrary });
   });
+
+  it.each([
+    ['no history state', undefined],
+    ['an address that is not the library’s', { library: 'https://evil.example/' }],
+  ])(
+    'leads its way back to the exercise’s page, handing on the plain list, when opened with %s',
+    async (_case, state) => {
+      const { main, t, user, router } = await editForm(kneeBend, state, exerciseAnswer(kneeBend));
+
+      const cancel = await within(main).findByRole('link', { name: t('exerciseForm.cancel') });
+      expect(cancel).toHaveAttribute('href', `/library/${originalId}`);
+      await user.click(cancel);
+
+      expect(router.state.location.pathname).toBe(`/library/${originalId}`);
+      expect(router.state.location.state).toEqual({ library: '/library' });
+      expect(
+        await within(main).findByRole('link', { name: t('exercise.toLibrary') }),
+      ).toHaveAttribute('href', '/library');
+    },
+  );
 
   it.each([
     [

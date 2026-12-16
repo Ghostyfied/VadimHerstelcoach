@@ -16,3 +16,9 @@
   color: var(--colour-ink);
   font: inherit;
 }
+
+/* Text of more than one line, one tip per line: taller than a line, and only made taller or shorter. */
+.multiline {
+  min-height: 9em;
+  resize: vertical;
+}

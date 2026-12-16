@@ -510,6 +510,39 @@ describe('the way back, and an exercise that does not load', () => {
     },
   );
 
+  it('says the copy’s video was not copied when the form said so, and keeps only the way back in its history state', async () => {
+    const library = '/library?filter=mine';
+    const { main, t, router } = await openedFrom(
+      { library, videoNotCopied: true },
+      exerciseAnswer(kneeBend),
+    );
+
+    expect(await within(main).findByText(t('exercise.videoNotCopied'))).toBeVisible();
+    await waitFor(() => expect(router.state.location.state).toEqual({ library }));
+    expect(router.state.location.pathname).toBe(`/library/${exerciseId}`);
+    expect(within(main).getByText(t('exercise.videoNotCopied'))).toBeVisible();
+    expect(within(main).getByRole('link', { name: t('exercise.toLibrary') })).toHaveAttribute(
+      'href',
+      library,
+    );
+  });
+
+  it.each([
+    ['the library’s address alone', { library: '/library?filter=mine' }],
+    ['a word that is not true', { library: '/library?filter=mine', videoNotCopied: 'true' }],
+  ])(
+    'says nothing of a video when the history state holds %s, and leaves that state be',
+    async (_case, state) => {
+      const { main, t, router } = await openedFrom(state, exerciseAnswer(kneeBend));
+
+      expect(
+        await within(main).findByRole('heading', { level: 1, name: 'Kniebuiging' }),
+      ).toBeVisible();
+      expect(within(main).queryByText(t('exercise.videoNotCopied'))).toBeNull();
+      expect(router.state.location.state).toEqual(state);
+    },
+  );
+
   it.each(['nl', 'en'] as const)(
     'shows, in %s, the not-found text inside the layout, nothing of an exercise, and the way back',
     async (language) => {

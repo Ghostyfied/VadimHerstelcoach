@@ -3,7 +3,7 @@ import { userEvent } from '@testing-library/user-event';
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import styles from './text-field.module.css';
-import { TextField } from './text-field.tsx';
+import { TextArea, TextField } from './text-field.tsx';
 
 const label = 'Email address';
 
@@ -50,6 +50,16 @@ describe('TextField', () => {
     },
   );
 
+  // A name written to be read is left to the browser's own capital, correction and spelling check.
+  it('leaves capital, correction and spelling check to the browser in a field that holds prose', () => {
+    render(<TextField label={label} type="text" prose value="" onChange={() => {}} />);
+
+    const input = screen.getByLabelText(label);
+    expect(input).not.toHaveAttribute('spellcheck');
+    expect(input).not.toHaveAttribute('autocapitalize');
+    expect(input).not.toHaveAttribute('autocorrect');
+  });
+
   it('asks a phone for its keys for numbers only when told to', () => {
     render(
       <>
@@ -84,5 +94,64 @@ describe('TextField', () => {
 
     expect(screen.getByLabelText('One')).not.toBe(screen.getByLabelText('Two'));
     expect(screen.getByLabelText('Two')).toHaveAttribute('type', 'password');
+  });
+});
+
+function ControlledArea({ onChange }: { onChange: (value: string) => void }) {
+  const [value, setValue] = useState('first');
+  return (
+    <TextArea
+      label="Instructions"
+      value={value}
+      onChange={(next) => {
+        setValue(next);
+        onChange(next);
+      }}
+    />
+  );
+}
+
+describe('TextArea', () => {
+  it('is a text of more than one line, named by its label, showing its value, styled as a field', () => {
+    render(<ControlledArea onChange={() => {}} />);
+
+    const area = screen.getByRole('textbox', { name: 'Instructions' });
+    expect(area.tagName).toBe('TEXTAREA');
+    expect(area).toHaveValue('first');
+    expect(area).toHaveClass(styles.input ?? '', styles.multiline ?? '');
+    expect(area).not.toHaveAttribute('style');
+  });
+
+  it('hands each change to onChange, line breaks included', async () => {
+    const onChange = vi.fn();
+    render(<ControlledArea onChange={onChange} />);
+    const area = screen.getByRole('textbox', { name: 'Instructions' });
+
+    await userEvent.clear(area);
+    await userEvent.type(area, 'a{Enter}b');
+
+    expect(area).toHaveValue('a\nb');
+    expect(onChange).toHaveBeenLastCalledWith('a\nb');
+  });
+
+  it('leaves capital, correction and spelling check to the browser', () => {
+    render(<TextArea label="Instructions" value="" onChange={() => {}} />);
+
+    const area = screen.getByRole('textbox', { name: 'Instructions' });
+    expect(area).not.toHaveAttribute('spellcheck');
+    expect(area).not.toHaveAttribute('autocapitalize');
+    expect(area).not.toHaveAttribute('autocorrect');
+  });
+
+  it('gives a text area beside a field a label of its own', () => {
+    render(
+      <>
+        <TextField label="Name" type="text" prose value="" onChange={() => {}} />
+        <TextArea label="Instructions" value="" onChange={() => {}} />
+      </>,
+    );
+
+    expect(screen.getByLabelText('Name')).not.toBe(screen.getByLabelText('Instructions'));
+    expect(screen.getByLabelText('Instructions').tagName).toBe('TEXTAREA');
   });
 });
