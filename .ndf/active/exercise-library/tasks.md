@@ -355,13 +355,15 @@ changes a screen or a browser test.
 
 ## Task 11: The exercise page
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
 **Class:** C3
 **Reviewers (declared):** tqg, pg, sc
+**Cost:** class=C3 · reviewers=tqg,pg,sc · promotions=0 · waivers=0 · dispatches=7 · runtime=n/a
 **Files affected:**
 - `apps/web/src/screens/library/exercise-page.tsx` and its style sheet (new)
 - `apps/web/src/screens/library/exercise-page.test.tsx` (new)
-- `apps/web/src/screens/library/favourite-star.tsx` (new), `exercise-card.tsx` (modified) — the star, taken out of the card so the card and the page share it
+- `apps/web/src/screens/library/favourite-star.tsx` and its style sheet (new), `exercise-card.tsx` and its style sheet, `library-page.tsx` (modified) — the star, taken out of the card so the card and the page share it
+- `apps/web/src/ui/button.tsx`, `apps/web/test-support/fake-api.ts`, `render-app.tsx`, `e2e/look.spec.ts` (modified) — `LinkButton` passing router state, the opened-exercise answer, an address with state in the tests, the page at 390 pixels
 - `apps/web/src/router.tsx` (modified)
 - `e2e/protected-addresses.json` (modified)
 - `packages/shared/src/translations/en.json`, `nl.json` (modified)
@@ -387,19 +389,21 @@ changes a screen or a browser test.
 **Files affected:**
 - `apps/web/src/screens/library/exercise-form.tsx` and its style sheet (new)
 - `apps/web/src/screens/library/exercise-form.test.tsx` (new)
+- `apps/web/src/screens/library/library-page.tsx`, `library-page.test.tsx` (modified) — the "new exercise" link hands on the library's address
 - `apps/web/src/router.tsx` (modified)
 - `e2e/protected-addresses.json` (modified)
 - `packages/shared/src/translations/en.json`, `nl.json` (modified)
 
 **Acceptance criteria:**
 - `/library/new` and `/library/:exerciseId/edit` join `e2e/protected-addresses.json`.
+- The library page's "new exercise" link hands on the library's address with its filter and search (`OpenedFromLibrary` router state), as the exercise page's edit and copy links do.
 - `/library/new` creates and `/library/:exerciseId/edit` changes an exercise: name, measure (three choices), instructions, in that order; the limits are checked before sending with the shared schemas, and each has its own text.
 - `/library/new?copy=<id>` opens filled with that exercise's name, measure and instructions and stores nothing until saved; saving sends `videoOf` with that id. A copy whose answer has `videoCopied` false although the original had a video says that the video was not copied.
-- A failed save keeps what was entered and offers a retry; a successful one opens the exercise's page.
+- A failed save keeps what was entered and offers a retry; a successful one opens the exercise's page, handing on the library's address the form was opened with (`OpenedFromLibrary` router state), so the page's way back still returns to the filtered list (`decisions.md`, entry [2026-12-16][k]).
 - The form works at 390 pixels wide: no field is cut off and every control can be reached.
 
 **Test plan:**
-- Component tests with the fake API: a valid create and a valid edit; each limit; a failed save keeping the values; the copy form filled and sending nothing on opening; the "video was not copied" text.
+- Component tests with the fake API: a valid create and a valid edit; each limit; a failed save keeping the values; the copy form filled and sending nothing on opening; the "video was not copied" text. A save hands on the `OpenedFromLibrary` state the form was opened with, and the page falls back to the plain list when the form was opened without one; the library page's "new exercise" link carries the filtered address.
 
 ---
 
@@ -414,6 +418,7 @@ changes a screen or a browser test.
 - `apps/web/src/screens/library/video-field.tsx` (new)
 - `apps/web/src/screens/library/video-field.test.tsx` (new)
 - `apps/web/src/screens/library/exercise-form.tsx`, `exercise-page.tsx` (modified)
+- `apps/web/src/screens/library/exercise-page.test.tsx` (modified) — Task 11's test "holds no player and no frame" for an exercise with a link becomes the test that the page shows the player
 - `apps/web/vite.config.ts`, `apps/web/vite-config.test.ts` (modified)
 - `packages/shared/src/translations/en.json`, `nl.json` (modified)
 

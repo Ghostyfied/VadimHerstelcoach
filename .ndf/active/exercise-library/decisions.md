@@ -1,5 +1,19 @@
 <!-- Append new entries at top. Newest first. -->
 
+## [2026-12-16][k] — Task 11: the exercise page as built
+
+**Author:** task-implementer and /implement (ghosty session)
+**Decision.** What `[exercise-library][task-11]` settled where the plan left the detail open.
+(1) The way back keeps the library's filter and search: a card's link hands the page the library's address as router state (`OpenedFromLibrary`), the page accepts it only when it is an address of the library (`/library`, with or without a query) and otherwise goes back to `/library`, and its edit and "copy and adapt" links hand the same address on, which Task 12 hands back after a save (its criterion). The library page's "new exercise" link, built in Task 10, hands on nothing yet; Task 12 adds it (its criterion, from the close-out's planning-quality review).
+(2) Archiving and unarchiving ask nothing first: an action undone as easily as it is done asks nothing (the project's rule in `ask-first.tsx`). After an action the page loads the exercise again and shows how the server holds it; there is no separate success message.
+(3) The star is `favourite-star.tsx` — the component and `sendStar`, which chooses `PUT` or `DELETE` — shared by the card and the page. A new `exercise` group of the translation files holds the page's texts, with one conflict text for each action.
+(4) The instructions are shown as text with their line breaks, under a heading that is left out when there are none. No video or player is shown yet; Task 13 adds the player and turns this task's test of "no player" round (its files).
+**Rationale.** (1) Going back to the list one came from is the common path, and the library keeps its filter in its address for it ([2026-12-16][j]); router state is how the project's pages already hand a fact to the next page, and a fresh visit falls back to the plain list.
+**Alternatives considered.** (1) A plain link to `/library`, which drops the filter; going back in the history, which breaks on a page opened directly. (3) One `useStar` hook for both hosts (simplicity review): two hosts do not need it.
+**Review.** test-quality-gate's two mediums (the way back's check untested on bad input; the 390-pixel browser test in one language and one state) and simplicity-challenger's medium (edit and copy dropping the library's address) were answered by `[exercise-library][task-11][fix] tqg, sc: …`. plan-guardian's two mediums — Task 13 not naming the test that pins "no player", and these choices recorded nowhere with files outside Task 11's list — are answered by this entry and the file lists of Tasks 11 and 13. The low notes are in the task's reviewer-set log.
+**Impact.** `apps/web/src/screens/library/exercise-page.tsx` and its style sheet, `exercise-page.test.tsx`, `favourite-star.tsx` and its style sheet, `exercise-card.tsx` and its style sheet, `library-page.tsx`; `apps/web/src/router.tsx`; `apps/web/src/ui/button.tsx`; `apps/web/test-support/fake-api.ts`, `render-app.tsx`; the translation files; `e2e/protected-addresses.json`, `look.spec.ts`. Records: `tasks.md` Task 11 (files), Task 12 (the way back after a save), Task 13 (files).
+**Open questions created.** none
+
 ## [2026-12-16][j] — Task 10: the library page as built
 
 **Author:** task-implementer and /implement (ghosty session)
