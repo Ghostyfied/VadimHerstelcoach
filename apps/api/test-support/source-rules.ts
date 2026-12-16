@@ -510,8 +510,10 @@ function checkHostCommand(
  * check only where `mayNameExerciseChange` does; a file of library may name that one and no other.
  */
 function checkOwnerChecks(text: string, path: string, report: Report): void {
-  const inLibrary = isUnder(path, mayNameExerciseChange);
-  const pattern = inLibrary ? ownerCheckBesideExerciseChangePattern : ownerCheckPattern;
+  // A file that may name the exercise check is judged by the pattern that lets that one through;
+  // `access/` is among them, and `mayNameOwnerChecks` admits every check there anyway.
+  const mayNameExerciseCheck = isUnder(path, mayNameExerciseChange);
+  const pattern = mayNameExerciseCheck ? ownerCheckBesideExerciseChangePattern : ownerCheckPattern;
   checkWords(text, pattern, path, mayNameOwnerChecks, 19, report);
   if (isUnder(path, mayNameOwnerChecks)) {
     checkWords(text, exerciseChangePattern, path, mayNameExerciseChange, 19, report);
