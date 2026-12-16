@@ -14,6 +14,7 @@ import {
   measures,
   parseVideoAddress,
   playerAddress,
+  VIDEO_ADDRESS_MAX_LENGTH,
   type VideoLink,
   videoLinkRequestSchema,
   videoLinkSchema,
@@ -261,6 +262,19 @@ describe('parseVideoAddress', () => {
     ],
     ['a Vimeo player address on vimeo.com', `https://vimeo.com/video/${vimeoId}`],
     ['a Vimeo page address on the player host', `https://player.vimeo.com/${vimeoId}`],
+    [
+      'another two-part path on the privacy-enhanced host',
+      `https://www.youtube-nocookie.com/shorts/${youtubeId}`,
+    ],
+    [
+      'another two-part path on the Vimeo player host',
+      `https://player.vimeo.com/channels/${vimeoId}?h=${vimeoKey}`,
+    ],
+    ['the player address of a live stream', 'https://www.youtube.com/embed/live_stream'],
+    [
+      'a host written with a letter that only lower-cases to a listed one',
+      `https://www.youtube-nocooKie.com/embed/${youtubeId}`,
+    ],
     ['a path written with capitals', `https://www.youtube.com/Watch?v=${youtubeId}`],
     // Text that is not an address.
     ['empty text', ''],
@@ -440,8 +454,22 @@ describe('the limits in the exercise form', () => {
     it.each([
       ['an empty name', ''],
       ['a name of 101 characters', 'n'.repeat(101)],
+      ['a name of white space only', ' \t '],
+      ['a name holding a null character', 'Squat\u0000'],
+      ['a name holding half of a surrogate pair', 'Squat \uD83D'],
     ])('refuses %s', (_case, value) => {
       expect(schema.safeParse({ ...fields, name: value }).success).toBe(false);
+    });
+
+    it('keeps a name as it was typed', () => {
+      expect(schema.parse({ ...fields, name: ' Squat 🏋 ' }).name).toBe(' Squat 🏋 ');
+    });
+
+    it.each([
+      ['a null character', 'Feet flat.\u0000'],
+      ['half of a surrogate pair', 'Feet flat. \uDC00'],
+    ])('refuses instructions holding %s', (_case, instructions) => {
+      expect(schema.safeParse({ ...fields, instructions }).success).toBe(false);
     });
 
     it('accepts instructions of 2,000 characters as they are', () => {
@@ -484,6 +512,58 @@ describe('the limits in the exercise form', () => {
     const query = { filter: 'mine', search: 's'.repeat(101) };
 
     expect(exerciseListQuerySchema.safeParse(query).success).toBe(false);
+  });
+
+  it.each([
+    ['a null character', 'squat\u0000'],
+    ['half of a surrogate pair', 'squat\uD83D'],
+  ])('the list refuses a search holding %s', (_case, search) => {
+    expect(exerciseListQuerySchema.safeParse({ filter: 'mine', search }).success).toBe(false);
+  });
+
+  describe('the lengths of the other texts a body carries', () => {
+    const address = (length: number) => `https://vimeo.com/${'1'.repeat(length - 18)}`;
+    const cases = [
+      [
+        'a video address when creating',
+        (value: string) =>
+          exerciseCreateRequestSchema.safeParse({ ...fields, videoAddress: value }),
+        VIDEO_ADDRESS_MAX_LENGTH,
+        address,
+      ],
+      [
+        'a video link address',
+        (value: string) => videoLinkRequestSchema.safeParse({ address: value }),
+        VIDEO_ADDRESS_MAX_LENGTH,
+        address,
+      ],
+      [
+        'the exercise a copy starts from',
+        (value: string) => exerciseCreateRequestSchema.safeParse({ ...fields, videoOf: value }),
+        64,
+        (length: number) => 'e'.repeat(length),
+      ],
+      [
+        'the content type of an upload',
+        (value: string) =>
+          videoUploadCheckRequestSchema.safeParse({ bytes: 1, contentType: value }),
+        255,
+        (length: number) => `video/${'m'.repeat(length - 6)}`,
+      ],
+    ] as const;
+
+    it('allow a video address of at most 2,048 characters', () => {
+      expect(VIDEO_ADDRESS_MAX_LENGTH).toBe(2048);
+    });
+
+    it.each(cases)(
+      '%s is accepted at its limit and refused one past it',
+      (_case, parse, limit, text) => {
+        expect(text(limit)).toHaveLength(limit);
+        expect(parse(text(limit)).success).toBe(true);
+        expect(parse(text(limit + 1)).success).toBe(false);
+      },
+    );
   });
 
   it.each(exerciseFilters)('the list can be asked for with the filter %s', (filter) => {

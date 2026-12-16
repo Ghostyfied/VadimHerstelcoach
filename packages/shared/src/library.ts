@@ -3,6 +3,9 @@ import { z } from 'zod';
 export const EXERCISE_NAME_MAX_LENGTH = 100;
 export const EXERCISE_INSTRUCTIONS_MAX_LENGTH = 2000;
 export const EXERCISE_SEARCH_MAX_LENGTH = 100;
+export const VIDEO_ADDRESS_MAX_LENGTH = 2048;
+const EXERCISE_ID_MAX_LENGTH = 64;
+const CONTENT_TYPE_MAX_LENGTH = 255;
 
 export const measures = ['repetitions', 'weighted_repetitions', 'seconds'] as const;
 
@@ -45,6 +48,11 @@ const youtubeHosts = new Set([
 
 /** The parts of an address, by the generic syntax of RFC 3986 with `//` required. */
 const addressPattern = /^([^:/?#]+):\/\/([^/?#]*)([^?#]*)(?:\?([^#]*))?(?:#.*)?$/s;
+
+/** Only A to Z are lowered: `toLowerCase` would also turn letters such as the Kelvin sign into `k`. */
+function asciiLowerCase(text: string): string {
+  return text.replace(/[A-Z]/g, (letter) => letter.toLowerCase());
+}
 
 /** The values a query holds under `name`, as written: nothing in them is decoded. */
 function queryValues(query: string, name: string): string[] {
@@ -127,15 +135,16 @@ export function parseVideoAddress(text: string): VideoLink | null {
     return null;
   }
   const [, scheme = '', authority = '', path = '', query = ''] = parts;
-  if (scheme.toLowerCase() !== 'https') {
+  if (asciiLowerCase(scheme) !== 'https') {
     return null;
   }
-  const host = authority.toLowerCase();
+  const host = asciiLowerCase(authority);
   const segments = path.slice(1).split('/');
 
   const ref = youtubeRef(host, segments, query);
-  // `videoseries` is a YouTube player's address for a playlist, and has the length of an id.
-  if (ref === 'videoseries') {
+  // A YouTube player's addresses for a playlist and for a channel's live stream, each with the
+  // length of an id.
+  if (ref === 'videoseries' || ref === 'live_stream') {
     return null;
   }
   const candidate = ref === null ? vimeoLink(host, segments, query) : { site: 'youtube', ref };
@@ -154,13 +163,21 @@ export function playerAddress(link: VideoLink): string {
   return parsed.key === undefined ? address : `${address}&h=${parsed.key}`;
 }
 
-const nameSchema = z.string().min(1).max(EXERCISE_NAME_MAX_LENGTH);
+/** Text the database can store: no null character and no half of a surrogate pair. */
+function storableText(maxLength: number) {
+  return z
+    .string()
+    .max(maxLength)
+    .refine((text) => text.isWellFormed() && !text.includes('\u0000'));
+}
+
+/** A name of white space only is refused; any other name is kept as it was typed. */
+const nameSchema = storableText(EXERCISE_NAME_MAX_LENGTH).refine((text) => text.trim() !== '');
 
 /** Instructions of white space only are none, as empty ones are; other text is kept as it is. */
-const instructionsSchema = z
-  .string()
-  .max(EXERCISE_INSTRUCTIONS_MAX_LENGTH)
-  .transform((text) => (text.trim() === '' ? undefined : text));
+const instructionsSchema = storableText(EXERCISE_INSTRUCTIONS_MAX_LENGTH).transform((text) =>
+  text.trim() === '' ? undefined : text,
+);
 
 const exerciseFieldsSchema = z.strictObject({
   name: nameSchema,
@@ -171,7 +188,7 @@ const exerciseFieldsSchema = z.strictObject({
 /** `GET /api/exercises`, its query. */
 export const exerciseListQuerySchema = z.strictObject({
   filter: z.enum(exerciseFilters),
-  search: z.string().max(EXERCISE_SEARCH_MAX_LENGTH).optional(),
+  search: storableText(EXERCISE_SEARCH_MAX_LENGTH).optional(),
 });
 
 export type ExerciseListQuery = z.infer<typeof exerciseListQuerySchema>;
@@ -196,8 +213,8 @@ export type ExerciseListResponse = z.infer<typeof exerciseListResponseSchema>;
 /** `POST /api/exercises`; `videoOf` names the exercise whose video a copy starts with. */
 export const exerciseCreateRequestSchema = exerciseFieldsSchema
   .extend({
-    videoAddress: z.string().optional(),
-    videoOf: z.string().optional(),
+    videoAddress: z.string().max(VIDEO_ADDRESS_MAX_LENGTH).optional(),
+    videoOf: z.string().max(EXERCISE_ID_MAX_LENGTH).optional(),
   })
   .refine((body) => body.videoAddress === undefined || body.videoOf === undefined, {
     message: 'A video address and a copied exercise are never sent together.',
@@ -243,7 +260,7 @@ export type ExerciseResponse = z.infer<typeof exerciseResponseSchema>;
 
 /** `PUT /api/exercises/:exerciseId/video-link`. */
 export const videoLinkRequestSchema = z.strictObject({
-  address: z.string(),
+  address: z.string().max(VIDEO_ADDRESS_MAX_LENGTH),
 });
 
 export type VideoLinkRequest = z.infer<typeof videoLinkRequestSchema>;
@@ -254,7 +271,7 @@ export type VideoLinkRequest = z.infer<typeof videoLinkRequestSchema>;
  */
 export const videoUploadCheckRequestSchema = z.strictObject({
   bytes: z.int().positive(),
-  contentType: z.string(),
+  contentType: z.string().max(CONTENT_TYPE_MAX_LENGTH),
 });
 
 export type VideoUploadCheckRequest = z.infer<typeof videoUploadCheckRequestSchema>;
