@@ -23,13 +23,15 @@ interface LinkButtonProps {
   variant: 'primary' | 'secondary';
   /** The address within the app it opens. */
   to: string;
+  /** The history state it hands the page it opens. */
+  state?: unknown;
   children: ReactNode;
 }
 
 /** A link that looks like the button of `variant`, for an action that opens another page. */
-export function LinkButton({ variant, to, children }: LinkButtonProps) {
+export function LinkButton({ variant, to, state, children }: LinkButtonProps) {
   return (
-    <Link className={`${styles.button} ${styles[variant]}`} to={to}>
+    <Link className={`${styles.button} ${styles[variant]}`} to={to} state={state}>
       {children}
     </Link>
   );

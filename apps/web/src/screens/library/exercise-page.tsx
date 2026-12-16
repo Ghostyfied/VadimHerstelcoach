@@ -69,6 +69,7 @@ function Opened({ exerciseId }: { exerciseId: string }) {
       {exercise.status === 'loaded' && (
         <Exercise
           exercise={exercise.value}
+          from={{ library }}
           onStar={() => change('favourite', () => sendStar(exercise.value))}
           onArchive={(action) =>
             change(action, () => apiRequest(null, `${path}/${action}`, { method: 'POST' }))
@@ -83,10 +84,13 @@ function Opened({ exerciseId }: { exerciseId: string }) {
 
 function Exercise({
   exercise,
+  from,
   onStar,
   onArchive,
 }: {
   exercise: ExerciseResponse;
+  /** What edit and "copy and adapt" hand their page, for the way back to the library as it was. */
+  from: OpenedFromLibrary;
   onStar: () => void;
   onArchive: (action: 'archive' | 'unarchive') => void;
 }) {
@@ -115,7 +119,11 @@ function Exercise({
       {(canChange || !archived) && (
         <div className={styles.actions}>
           {canChange && !archived && (
-            <LinkButton variant="secondary" to={`${exerciseAddress(exercise.id)}/edit`}>
+            <LinkButton
+              variant="secondary"
+              to={`${exerciseAddress(exercise.id)}/edit`}
+              state={from}
+            >
               {t('exercise.edit')}
             </LinkButton>
           )}
@@ -131,6 +139,7 @@ function Exercise({
             <LinkButton
               variant="secondary"
               to={`/library/new?copy=${encodeURIComponent(exercise.id)}`}
+              state={from}
             >
               {t('exercise.copy')}
             </LinkButton>

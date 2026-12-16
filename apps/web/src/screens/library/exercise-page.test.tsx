@@ -55,14 +55,24 @@ const kneeBend: ExerciseResponse = {
  * browser that prefers the other language; `t` gives the texts in the account's language.
  */
 async function opened(language: Language, ...answers: Answer[]) {
+  return openedWith(language, undefined, answers);
+}
+
+/** As `opened`, in English, with `state` as the history state the link that opened it handed it. */
+async function openedFrom(state: unknown, ...answers: Answer[]) {
+  return openedWith('en', state, answers);
+}
+
+async function openedWith(language: Language, state: unknown, answers: Answer[]) {
   const fake = fakeApi(
     sessionAnswer({ kind: 'full' }),
     meAnswer(practitionerIn(language)),
     ...answers,
   );
-  const { router } = renderApp(`/library/${exerciseId}`, {
-    preferred: language === 'nl' ? 'en' : 'nl',
-  });
+  const { router } = renderApp(
+    { pathname: `/library/${exerciseId}`, state },
+    { preferred: language === 'nl' ? 'en' : 'nl' },
+  );
   const main = await screen.findByRole('main');
   return { router, fake, main, t: createTranslator(language).t, user: userEvent.setup() };
 }
@@ -245,6 +255,27 @@ describe('the actions on the exercise page', () => {
       `/library/new?copy=${exerciseId}`,
     );
   });
+
+  it.each([
+    ['exercise.edit', `/library/${exerciseId}/edit`, ''],
+    ['exercise.copy', '/library/new', `?copy=${exerciseId}`],
+  ] as const)(
+    'hands %s the library’s address it was opened from, its filter and search included',
+    async (key, pathname, search) => {
+      const library = '/library?filter=mine&search=knie';
+      const { main, router, t, user } = await openedFrom(
+        { library },
+        exerciseAnswer(kneeBend),
+        pendingAnswer,
+      );
+
+      await user.click(await within(main).findByRole('link', { name: t(key) }));
+
+      await waitFor(() => expect(router.state.location.pathname).toBe(pathname));
+      expect(router.state.location.search).toBe(search);
+      expect(router.state.location.state).toEqual({ library });
+    },
+  );
 
   it('archives the exercise, and shows it archived as the server then holds it', async () => {
     const { main, fake, t, user } = await opened(
@@ -450,6 +481,34 @@ describe('the way back, and an exercise that does not load', () => {
       await within(main).findByRole('link', { name: t('exercise.toLibrary') }),
     ).toHaveAttribute('href', '/library');
   });
+
+  it.each([
+    ['an address elsewhere', 'https://elsewhere.example/x'],
+    ['an address on another host', '//x'],
+    ['a page under the library', '/library/foo'],
+    ['an address that only starts like the library', '/library//x'],
+    ['no text', 42],
+  ])(
+    'leads back to the library with no filter when the history state holds %s',
+    async (_case, library) => {
+      const { main, t } = await openedFrom({ library }, exerciseAnswer(kneeBend));
+
+      expect(
+        await within(main).findByRole('link', { name: t('exercise.toLibrary') }),
+      ).toHaveAttribute('href', '/library');
+    },
+  );
+
+  it.each(['/library', '/library?search=knie'])(
+    'leads back to the library’s address %s when the history state holds it',
+    async (library) => {
+      const { main, t } = await openedFrom({ library }, exerciseAnswer(kneeBend));
+
+      expect(
+        await within(main).findByRole('link', { name: t('exercise.toLibrary') }),
+      ).toHaveAttribute('href', library);
+    },
+  );
 
   it.each(['nl', 'en'] as const)(
     'shows, in %s, the not-found text inside the layout, nothing of an exercise, and the way back',
