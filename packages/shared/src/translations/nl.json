@@ -204,6 +204,23 @@
     "favourite": "{{name}} als favoriet",
     "conflict": "De oefening is niet als favoriet gemarkeerd: ze is intussen gearchiveerd. De lijst toont haar nu zoals ze is."
   },
+  "exercise": {
+    "heading": "Oefening",
+    "loading": "De oefening wordt geladen…",
+    "retry": "Opnieuw proberen",
+    "toLibrary": "Terug naar de bibliotheek",
+    "archived": "Deze oefening is gearchiveerd. Ze kan worden gelezen, en uit het archief gehaald door wie haar mag wijzigen.",
+    "instructions": "Uitleg",
+    "edit": "Bewerken",
+    "archive": "Archiveren",
+    "unarchive": "Uit het archief halen",
+    "copy": "Kopiëren en aanpassen",
+    "conflict": {
+      "archive": "De oefening is niet gearchiveerd: ze was intussen al gearchiveerd. De pagina toont haar nu zoals ze is.",
+      "unarchive": "De oefening is niet uit het archief gehaald: ze was intussen niet meer gearchiveerd. De pagina toont haar nu zoals ze is.",
+      "favourite": "De oefening is niet als favoriet gemarkeerd: ze is intussen gearchiveerd. De pagina toont haar nu zoals ze is."
+    }
+  },
   "reconfirm": {
     "heading": "Bevestig met je code",
     "ask": "Voor deze wijziging is een verse code uit je authenticator-app nodig: vul de zes cijfers in die de app nu laat zien.",

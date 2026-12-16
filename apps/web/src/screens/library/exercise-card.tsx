@@ -1,13 +1,19 @@
 import type { ExerciseListResponse } from '@herstelcoach/shared';
 import { useTranslation } from 'react-i18next';
-import { Link } from 'react-router';
+import { Link, useLocation } from 'react-router';
 import styles from './exercise-card.module.css';
+import { FavouriteStar } from './favourite-star.tsx';
 
 export type ExerciseListEntry = ExerciseListResponse['exercises'][number];
 
 /** The address of an opened exercise. */
 export function exerciseAddress(exerciseId: string): string {
   return `/library/${encodeURIComponent(exerciseId)}`;
+}
+
+/** What the link to an exercise hands its page: the library's address, filter and search included. */
+export interface OpenedFromLibrary {
+  library: string;
 }
 
 interface ExerciseCardProps {
@@ -19,36 +25,19 @@ interface ExerciseCardProps {
 /**
  * One exercise in the library's list: its name, which opens it, whose it is, its measure, a mark
  * when it has a video, and the star of the practitioner's own favourite mark. The video itself is
- * never placed here. An archived exercise can lose a mark made earlier but gain none.
+ * never placed here.
  */
 export function ExerciseCard({ exercise, onStar }: ExerciseCardProps) {
   const { t } = useTranslation();
+  const { pathname, search } = useLocation();
+  const from: OpenedFromLibrary = { library: `${pathname}${search}` };
 
   return (
     <li className={styles.card}>
-      <Link className={styles.name} to={exerciseAddress(exercise.id)}>
+      <Link className={styles.name} to={exerciseAddress(exercise.id)} state={from}>
         {exercise.name}
       </Link>
-      <button
-        type="button"
-        className={styles.star}
-        aria-pressed={exercise.favourite}
-        aria-label={t('library.favourite', { name: exercise.name })}
-        disabled={exercise.archived && !exercise.favourite}
-        onClick={onStar}
-      >
-        <svg
-          className={styles.icon}
-          viewBox="0 0 24 24"
-          fill={exercise.favourite ? 'currentColor' : 'none'}
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinejoin="round"
-          aria-hidden="true"
-        >
-          <path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z" />
-        </svg>
-      </button>
+      <FavouriteStar exercise={exercise} onStar={onStar} />
       <span className={styles.creator}>{t('library.by', { name: exercise.creatorName })}</span>
       <span className={styles.details}>
         <span>{t(`measures.${exercise.measure}`)}</span>

@@ -1,0 +1,26 @@
+.star {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: var(--border-width) solid var(--colour-line);
+  border-radius: var(--radius-panel);
+  background: var(--colour-surface);
+  color: var(--colour-ink);
+  cursor: pointer;
+}
+
+.star[aria-pressed="true"] {
+  color: var(--colour-brand);
+}
+
+.star:disabled {
+  cursor: default;
+  opacity: 0.4;
+}
+
+.icon {
+  width: 18px;
+  height: 18px;
+}

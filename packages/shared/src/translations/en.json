@@ -204,6 +204,23 @@
     "favourite": "{{name}} as a favourite",
     "conflict": "The exercise was not marked as a favourite: it has been archived meanwhile. The list now shows it as it is."
   },
+  "exercise": {
+    "heading": "Exercise",
+    "loading": "Loading the exercise…",
+    "retry": "Try again",
+    "toLibrary": "Back to the library",
+    "archived": "This exercise is archived. It can be read, and unarchived by whoever may change it.",
+    "instructions": "Instructions",
+    "edit": "Edit",
+    "archive": "Archive",
+    "unarchive": "Unarchive",
+    "copy": "Copy and adapt",
+    "conflict": {
+      "archive": "The exercise was not archived: it had been archived meanwhile. The page now shows it as it is.",
+      "unarchive": "The exercise was not unarchived: it was no longer archived. The page now shows it as it is.",
+      "favourite": "The exercise was not marked as a favourite: it has been archived meanwhile. The page now shows it as it is."
+    }
+  },
   "reconfirm": {
     "heading": "Confirm with your code",
     "ask": "This change needs a fresh code from your authenticator app: enter the six digits the app shows now.",

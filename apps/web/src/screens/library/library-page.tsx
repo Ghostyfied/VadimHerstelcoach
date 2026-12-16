@@ -15,6 +15,7 @@ import { ErrorNotice, Notice } from '../../ui/error-notice.tsx';
 import { LoadFailed } from '../../ui/load-failed.tsx';
 import { PageHeading } from '../../ui/page-heading.tsx';
 import { ExerciseCard, type ExerciseListEntry } from './exercise-card.tsx';
+import { sendStar } from './favourite-star.tsx';
 import styles from './library-page.module.css';
 
 interface Query {
@@ -42,10 +43,6 @@ function sameQuery(one: Query, other: Query): boolean {
 function listPath({ filter, search }: Query): string {
   const searched = search.trim() === '' ? '' : `&search=${encodeURIComponent(search)}`;
   return `/exercises?filter=${filter}${searched}`;
-}
-
-function favouritePath(exerciseId: string): string {
-  return `/exercises/${encodeURIComponent(exerciseId)}/favourite`;
 }
 
 /**
@@ -101,9 +98,7 @@ export function LibraryPage() {
 
   function star(exercise: ExerciseListEntry) {
     void run('favourite', async () => {
-      await apiRequest(null, favouritePath(exercise.id), {
-        method: exercise.favourite ? 'DELETE' : 'PUT',
-      });
+      await sendStar(exercise);
       await load();
     });
   }

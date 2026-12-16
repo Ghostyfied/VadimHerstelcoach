@@ -1,0 +1,501 @@
+import {
+  createTranslator,
+  type ErrorCode,
+  type ExerciseResponse,
+  type Language,
+  type MeResponse,
+} from '@herstelcoach/shared';
+import { act, screen, waitFor, within } from '@testing-library/react';
+import { userEvent } from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  type Answer,
+  errorOf,
+  exerciseAnswer,
+  exerciseListAnswer,
+  fakeApi,
+  meAnswer,
+  noAnswer,
+  noContentAnswer,
+  pendingAnswer,
+  requestsTo,
+  sessionAnswer,
+} from '../../../test-support/fake-api.ts';
+import { renderApp } from '../../../test-support/render-app.tsx';
+
+const leakedMessage = 'A developer message that must never reach the screen';
+const exerciseId = '0b6f8f0e-4c1d-4a57-9a3e-1d2c3b4a5f60';
+const exercisePath = `/api/exercises/${exerciseId}`;
+
+function practitionerIn(language: Language): MeResponse {
+  return {
+    id: '3c5e0a7d-2b1f-4e8a-9d6c-7f0b1a2c3d4e',
+    name: 'Sam Proef',
+    role: 'practitioner',
+    isOwner: false,
+    language,
+  };
+}
+
+const kneeBend: ExerciseResponse = {
+  id: exerciseId,
+  name: 'Kniebuiging',
+  measure: 'weighted_repetitions',
+  instructions: 'Sta rechtop.\nBuig langzaam door de knieën.',
+  creatorName: 'Kees Kracht',
+  createdAt: '2026-12-01T09:00:00.000Z',
+  archived: false,
+  favourite: false,
+  canChange: true,
+  video: null,
+};
+
+/**
+ * The exercise `exerciseId` opened by a practitioner whose account is in `language`, for a
+ * browser that prefers the other language; `t` gives the texts in the account's language.
+ */
+async function opened(language: Language, ...answers: Answer[]) {
+  const fake = fakeApi(
+    sessionAnswer({ kind: 'full' }),
+    meAnswer(practitionerIn(language)),
+    ...answers,
+  );
+  const { router } = renderApp(`/library/${exerciseId}`, {
+    preferred: language === 'nl' ? 'en' : 'nl',
+  });
+  const main = await screen.findByRole('main');
+  return { router, fake, main, t: createTranslator(language).t, user: userEvent.setup() };
+}
+
+/** The requests after the session's two, as sent. */
+function afterSession(fake: ReturnType<typeof fakeApi>) {
+  return requestsTo(fake).slice(2);
+}
+
+const load = { method: 'GET', path: exercisePath, body: undefined };
+
+type Translate = ReturnType<typeof createTranslator>['t'];
+
+function starOf(main: HTMLElement, t: Translate) {
+  return within(main).getByRole('button', {
+    name: t('library.favourite', { name: kneeBend.name }),
+  });
+}
+
+/** The names of the actions the page offers, links and buttons, the star and the way back left out. */
+function actionsIn(main: HTMLElement, t: Translate): string[] {
+  const names = [
+    ...within(main).queryAllByRole('link'),
+    ...within(main).queryAllByRole('button'),
+  ].map((element) => element.textContent ?? '');
+  return names.filter((name) => name !== '' && name !== t('exercise.toLibrary')).sort();
+}
+
+beforeEach(() => {
+  localStorage.clear();
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe('the exercise page', () => {
+  it.each(['nl', 'en'] as const)(
+    'shows, in the account’s language %s, the name, whose it is, the measure, the instructions and the star',
+    async (language) => {
+      const { main, fake, t } = await opened(language, exerciseAnswer(kneeBend));
+
+      expect(
+        await within(main).findByRole('heading', { level: 1, name: 'Kniebuiging' }),
+      ).toBeVisible();
+      expect(within(main).getByText(t('library.by', { name: 'Kees Kracht' }))).toBeVisible();
+      expect(within(main).getByText(t('measures.weighted_repetitions'))).toBeVisible();
+      expect(
+        within(main).getByRole('heading', { level: 2, name: t('exercise.instructions') }),
+      ).toBeVisible();
+      expect(within(main).getByText(/^Sta rechtop\./).textContent).toBe(kneeBend.instructions);
+      expect(starOf(main, t)).toHaveAttribute('aria-pressed', 'false');
+      expect(starOf(main, t)).toBeEnabled();
+      expect(within(main).queryByText(t('exercise.archived'))).toBeNull();
+      expect(afterSession(fake)).toEqual([load]);
+    },
+  );
+
+  it('shows the name, the creator’s name and the instructions as text, never as markup, with their line breaks', async () => {
+    const instructions = 'Eerst <b>dit</b>.\n<script>alert(1)</script>\nDan dat.';
+    const { main } = await opened(
+      'en',
+      exerciseAnswer({
+        ...kneeBend,
+        name: '<i>Vet</i>',
+        creatorName: '<u>Iemand</u>',
+        instructions,
+      }),
+    );
+
+    expect(
+      await within(main).findByRole('heading', { level: 1, name: '<i>Vet</i>' }),
+    ).toBeVisible();
+    expect(within(main).getByText(/<u>Iemand<\/u>/)).toBeVisible();
+    expect(within(main).getByText(/^Eerst <b>dit<\/b>\./).textContent).toBe(instructions);
+    expect(main.querySelector('b, i, u, script')).toBeNull();
+  });
+
+  it('shows no instructions’ heading for an exercise without instructions', async () => {
+    const { main, t } = await opened('en', exerciseAnswer({ ...kneeBend, instructions: null }));
+
+    await within(main).findByRole('heading', { level: 1, name: 'Kniebuiging' });
+    expect(within(main).queryByText(t('exercise.instructions'))).toBeNull();
+  });
+
+  it('holds no player and no frame', async () => {
+    const { main } = await opened(
+      'en',
+      exerciseAnswer({ ...kneeBend, video: { kind: 'link', site: 'youtube', ref: 'aqz-KE-bpKQ' } }),
+    );
+
+    await within(main).findByRole('heading', { level: 1, name: 'Kniebuiging' });
+    expect(document.querySelector('iframe, video')).toBeNull();
+  });
+
+  it('puts the exercise’s id in its request as one part of the path, whatever it holds', async () => {
+    const fake = fakeApi(
+      sessionAnswer({ kind: 'full' }),
+      meAnswer(practitionerIn('en')),
+      exerciseAnswer(kneeBend),
+    );
+    renderApp(`/library/${encodeURIComponent('a/b?c#d')}`);
+
+    await waitFor(() =>
+      expect(afterSession(fake)).toEqual([
+        { method: 'GET', path: '/api/exercises/a%2Fb%3Fc%23d', body: undefined },
+      ]),
+    );
+  });
+
+  it('shows another exercise as a page of its own: it asks for that one and holds nothing of the first', async () => {
+    const otherId = '9d8c7b6a-5f4e-4d3c-8b2a-1f0e9d8c7b6a';
+    const { main, router, fake } = await opened(
+      'en',
+      exerciseAnswer(kneeBend),
+      exerciseAnswer({ ...kneeBend, id: otherId, name: 'Plank', instructions: null }),
+    );
+    await within(main).findByRole('heading', { level: 1, name: 'Kniebuiging' });
+
+    await act(async () => {
+      await router.navigate(`/library/${otherId}`);
+    });
+
+    expect(await within(main).findByRole('heading', { level: 1, name: 'Plank' })).toBeVisible();
+    expect(within(main).queryByText(/^Sta rechtop\./)).toBeNull();
+    expect(afterSession(fake)).toEqual([
+      load,
+      { method: 'GET', path: `/api/exercises/${otherId}`, body: undefined },
+    ]);
+  });
+});
+
+describe('the actions on the exercise page', () => {
+  it.each([
+    {
+      case: 'who may change it, on an exercise not archived',
+      exercise: { canChange: true, archived: false },
+      actions: ['exercise.edit', 'exercise.archive', 'exercise.copy'],
+    },
+    {
+      case: 'who may not change it, on an exercise not archived',
+      exercise: { canChange: false, archived: false },
+      actions: ['exercise.copy'],
+    },
+    {
+      case: 'who may change it, on an archived exercise',
+      exercise: { canChange: true, archived: true },
+      actions: ['exercise.unarchive'],
+    },
+    {
+      case: 'who may not change it, on an archived exercise',
+      exercise: { canChange: false, archived: true },
+      actions: [],
+    },
+  ])('offers, to $case, the star and only these: $actions', async ({ exercise, actions }) => {
+    const { main, t } = await opened(
+      'en',
+      exerciseAnswer({ ...kneeBend, ...exercise, favourite: true }),
+    );
+    await within(main).findByRole('heading', { level: 1, name: 'Kniebuiging' });
+
+    expect(actionsIn(main, t)).toEqual(actions.map((key) => t(key)).sort());
+    expect(starOf(main, t)).toBeEnabled();
+    if (exercise.archived) {
+      expect(within(main).getByText(t('exercise.archived'))).toBeVisible();
+    } else {
+      expect(within(main).queryByText(t('exercise.archived'))).toBeNull();
+    }
+  });
+
+  it('leads edit to the exercise’s form and "copy and adapt" to a new exercise from it', async () => {
+    const { main, t } = await opened('en', exerciseAnswer(kneeBend));
+
+    expect(await within(main).findByRole('link', { name: t('exercise.edit') })).toHaveAttribute(
+      'href',
+      `/library/${exerciseId}/edit`,
+    );
+    expect(within(main).getByRole('link', { name: t('exercise.copy') })).toHaveAttribute(
+      'href',
+      `/library/new?copy=${exerciseId}`,
+    );
+  });
+
+  it('archives the exercise, and shows it archived as the server then holds it', async () => {
+    const { main, fake, t, user } = await opened(
+      'en',
+      exerciseAnswer(kneeBend),
+      noContentAnswer(204),
+      exerciseAnswer({ ...kneeBend, archived: true }),
+    );
+
+    await user.click(await within(main).findByRole('button', { name: t('exercise.archive') }));
+
+    expect(await within(main).findByText(t('exercise.archived'))).toBeVisible();
+    expect(actionsIn(main, t)).toEqual([t('exercise.unarchive')]);
+    expect(within(main).queryByRole('alert')).toBeNull();
+    expect(afterSession(fake)).toEqual([
+      load,
+      { method: 'POST', path: `${exercisePath}/archive`, body: undefined },
+      load,
+    ]);
+  });
+
+  it('unarchives the exercise, and shows it as the server then holds it', async () => {
+    const { main, fake, t, user } = await opened(
+      'en',
+      exerciseAnswer({ ...kneeBend, archived: true }),
+      noContentAnswer(204),
+      exerciseAnswer(kneeBend),
+    );
+
+    await user.click(await within(main).findByRole('button', { name: t('exercise.unarchive') }));
+
+    expect(await within(main).findByRole('button', { name: t('exercise.archive') })).toBeVisible();
+    expect(within(main).queryByText(t('exercise.archived'))).toBeNull();
+    expect(afterSession(fake)).toEqual([
+      load,
+      { method: 'POST', path: `${exercisePath}/unarchive`, body: undefined },
+      load,
+    ]);
+  });
+
+  it.each([
+    ['archive', false, true],
+    ['unarchive', true, false],
+  ] as const)(
+    'shows the %s action’s own text for a conflict and loads the exercise again',
+    async (action, archivedBefore, archivedNow) => {
+      const { main, fake, t, user } = await opened(
+        'en',
+        exerciseAnswer({ ...kneeBend, archived: archivedBefore }),
+        errorOf('conflict', leakedMessage),
+        exerciseAnswer({ ...kneeBend, archived: archivedNow }),
+      );
+
+      await user.click(await within(main).findByRole('button', { name: t(`exercise.${action}`) }));
+
+      expect(await within(main).findByRole('alert')).toHaveTextContent(
+        t(`exercise.conflict.${action}`),
+      );
+      await waitFor(() =>
+        expect(within(main).queryByRole('button', { name: t(`exercise.${action}`) })).toBeNull(),
+      );
+      expect(screen.queryByText(leakedMessage, { exact: false })).toBeNull();
+      expect(within(main).queryByText(t('errors.conflict'))).toBeNull();
+      expect(afterSession(fake)).toEqual([
+        load,
+        { method: 'POST', path: `${exercisePath}/${action}`, body: undefined },
+        load,
+      ]);
+    },
+  );
+
+  it('shows the text for an action’s request that failed otherwise, and keeps the exercise', async () => {
+    const { main, t, user } = await opened('en', exerciseAnswer(kneeBend), noAnswer);
+
+    await user.click(await within(main).findByRole('button', { name: t('exercise.archive') }));
+
+    expect(await within(main).findByRole('alert')).toHaveTextContent(t('errors.unreachable'));
+    expect(within(main).getByRole('heading', { level: 1, name: 'Kniebuiging' })).toBeVisible();
+    expect(within(main).getByRole('button', { name: t('exercise.archive') })).toBeVisible();
+  });
+});
+
+describe('the star on the exercise page', () => {
+  it('marks and unmarks the exercise, loading it again after each', async () => {
+    const { main, fake, t, user } = await opened(
+      'en',
+      exerciseAnswer(kneeBend),
+      noContentAnswer(204),
+      exerciseAnswer({ ...kneeBend, favourite: true }),
+      noContentAnswer(204),
+      exerciseAnswer(kneeBend),
+    );
+    await within(main).findByRole('heading', { level: 1, name: 'Kniebuiging' });
+
+    await user.click(starOf(main, t));
+    await waitFor(() => expect(starOf(main, t)).toHaveAttribute('aria-pressed', 'true'));
+    await user.click(starOf(main, t));
+    await waitFor(() => expect(starOf(main, t)).toHaveAttribute('aria-pressed', 'false'));
+
+    expect(afterSession(fake)).toEqual([
+      load,
+      { method: 'PUT', path: `${exercisePath}/favourite`, body: undefined },
+      load,
+      { method: 'DELETE', path: `${exercisePath}/favourite`, body: undefined },
+      load,
+    ]);
+  });
+
+  it('removes a mark made earlier on an archived exercise', async () => {
+    const { main, fake, t, user } = await opened(
+      'en',
+      exerciseAnswer({ ...kneeBend, archived: true, favourite: true }),
+      noContentAnswer(204),
+      exerciseAnswer({ ...kneeBend, archived: true }),
+    );
+    await within(main).findByRole('heading', { level: 1, name: 'Kniebuiging' });
+
+    await user.click(starOf(main, t));
+
+    await waitFor(() => expect(starOf(main, t)).toBeDisabled());
+    expect(starOf(main, t)).toHaveAttribute('aria-pressed', 'false');
+    expect(afterSession(fake)).toEqual([
+      load,
+      { method: 'DELETE', path: `${exercisePath}/favourite`, body: undefined },
+      load,
+    ]);
+  });
+
+  it('cannot mark an archived exercise that has no mark', async () => {
+    const { main, t } = await opened('en', exerciseAnswer({ ...kneeBend, archived: true }));
+    await within(main).findByRole('heading', { level: 1, name: 'Kniebuiging' });
+
+    expect(starOf(main, t)).toBeDisabled();
+    expect(starOf(main, t)).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  it('says so in its own words when the exercise was archived meanwhile, and loads it again', async () => {
+    const { main, fake, t, user } = await opened(
+      'en',
+      exerciseAnswer(kneeBend),
+      errorOf('conflict', leakedMessage),
+      exerciseAnswer({ ...kneeBend, archived: true }),
+    );
+    await within(main).findByRole('heading', { level: 1, name: 'Kniebuiging' });
+
+    await user.click(starOf(main, t));
+
+    expect(await within(main).findByRole('alert')).toHaveTextContent(
+      t('exercise.conflict.favourite'),
+    );
+    await waitFor(() => expect(starOf(main, t)).toBeDisabled());
+    expect(screen.queryByText(leakedMessage, { exact: false })).toBeNull();
+    expect(afterSession(fake).map(({ method }) => method)).toEqual(['GET', 'PUT', 'GET']);
+  });
+});
+
+describe('the way back, and an exercise that does not load', () => {
+  it('leads back to the library as it was left, with its filter and search, when opened from it', async () => {
+    const user = userEvent.setup();
+    const fake = fakeApi(
+      sessionAnswer({ kind: 'full' }),
+      meAnswer(practitionerIn('en')),
+      exerciseListAnswer({
+        exercises: [
+          {
+            id: exerciseId,
+            name: 'Kniebuiging',
+            measure: 'repetitions',
+            creatorName: 'Kees Kracht',
+            video: 'none',
+            favourite: false,
+            archived: false,
+          },
+        ],
+      }),
+      exerciseAnswer(kneeBend),
+      exerciseListAnswer({ exercises: [] }),
+    );
+    const { router } = renderApp('/library?filter=mine&search=knie', { preferred: 'en' });
+    const t = createTranslator('en').t;
+    const main = await screen.findByRole('main');
+
+    await user.click(await within(main).findByRole('link', { name: 'Kniebuiging' }));
+    await within(main).findByRole('heading', { level: 1, name: 'Kniebuiging' });
+    const back = within(main).getByRole('link', { name: t('exercise.toLibrary') });
+    expect(back).toHaveAttribute('href', '/library?filter=mine&search=knie');
+    await user.click(back);
+
+    await waitFor(() =>
+      expect(afterSession(fake).at(-1)).toEqual({
+        method: 'GET',
+        path: '/api/exercises?filter=mine&search=knie',
+        body: undefined,
+      }),
+    );
+    expect(router.state.location.pathname).toBe('/library');
+  });
+
+  it('leads back to the library with no filter when the page was not opened from it', async () => {
+    const { main, t } = await opened('en', exerciseAnswer(kneeBend));
+
+    expect(
+      await within(main).findByRole('link', { name: t('exercise.toLibrary') }),
+    ).toHaveAttribute('href', '/library');
+  });
+
+  it.each(['nl', 'en'] as const)(
+    'shows, in %s, the not-found text inside the layout, nothing of an exercise, and the way back',
+    async (language) => {
+      const { main, router, t, user } = await opened(language, errorOf('not_found', leakedMessage));
+
+      expect(await within(main).findByRole('alert')).toHaveTextContent(t('errors.not_found'));
+      expect(screen.queryByText(leakedMessage, { exact: false })).toBeNull();
+      expect(
+        within(main).getByRole('heading', { level: 1, name: t('exercise.heading') }),
+      ).toBeVisible();
+      expect(screen.getByRole('navigation', { name: t('rail.label') })).toBeVisible();
+      expect(within(main).queryByRole('button')).toBeNull();
+
+      await user.click(within(main).getByRole('link', { name: t('exercise.toLibrary') }));
+
+      expect(router.state.location.pathname).toBe('/library');
+    },
+  );
+
+  it('shows that the exercise is being loaded while the answer is awaited', async () => {
+    const { main, t } = await opened('nl', pendingAnswer);
+
+    expect(await within(main).findByText(t('exercise.loading'))).toBeVisible();
+    expect(within(main).queryByRole('button')).toBeNull();
+  });
+
+  it.each(['unexpected', 'not_allowed'] satisfies ErrorCode[])(
+    'shows the error notice for %s, never the envelope’s message, and loads again on "try again"',
+    async (code) => {
+      const { main, fake, t, user } = await opened(
+        'en',
+        errorOf(code, leakedMessage),
+        exerciseAnswer(kneeBend),
+      );
+
+      expect(await within(main).findByRole('alert')).toHaveTextContent(t(`errors.${code}`));
+      expect(screen.queryByText(leakedMessage, { exact: false })).toBeNull();
+
+      await user.click(within(main).getByRole('button', { name: t('exercise.retry') }));
+
+      expect(
+        await within(main).findByRole('heading', { level: 1, name: 'Kniebuiging' }),
+      ).toBeVisible();
+      expect(within(main).queryByRole('alert')).toBeNull();
+      expect(afterSession(fake)).toEqual([load, load]);
+    },
+  );
+});

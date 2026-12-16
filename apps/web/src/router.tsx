@@ -4,6 +4,7 @@ import { SignedInLayout } from './layouts/signed-in-layout.tsx';
 import { ClientListPage } from './screens/clients/client-list-page.tsx';
 import { ClientSummaryPage } from './screens/clients/client-summary-page.tsx';
 import { InvitationPage } from './screens/invitation/invitation-page.tsx';
+import { ExercisePage } from './screens/library/exercise-page.tsx';
 import { LibraryPage } from './screens/library/library-page.tsx';
 import { NotFoundPage } from './screens/not-found/not-found-page.tsx';
 import { ForgotPasswordPage } from './screens/password-reset/forgot-password-page.tsx';
@@ -67,6 +68,7 @@ export const routes: RouteObject[] = [
                   { path: 'clients', element: <ClientListPage /> },
                   { path: 'clients/:clientId', element: <ClientSummaryPage /> },
                   { path: 'library', element: <LibraryPage /> },
+                  { path: 'library/:exerciseId', element: <ExercisePage /> },
                   {
                     element: <RequireRole audience="owner" />,
                     children: [

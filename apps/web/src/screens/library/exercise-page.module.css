@@ -1,0 +1,38 @@
+/* A practitioner's page: the wide column. */
+.page {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.text {
+  margin: 0;
+}
+
+/* The name, with the star beside it at the right. */
+.top {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 8px;
+}
+
+.details {
+  display: grid;
+  gap: 8px;
+}
+
+/* The instructions as written: their line breaks and spaces kept, a long word wrapped. */
+.instructions {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+/* The actions, side by side while there is room. */
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}

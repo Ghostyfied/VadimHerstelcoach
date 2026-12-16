@@ -1044,3 +1044,53 @@ test.describe('the library page at 390 pixels wide', () => {
     });
   }
 });
+
+test.describe('the exercise page at 390 pixels wide', () => {
+  test.skip(({ viewport }) => viewport?.width !== 390, 'This is the phone width.');
+
+  test('an exercise opened from the filtered library fits, shows its instructions’ line breaks, and both ways back keep the filter and the search', async ({
+    page,
+    language,
+    text,
+  }) => {
+    const name = 'Zijwaartse uitvalspas met een draai van de romp en de armen gestrekt';
+    const instructions = 'Sta rechtop met de voeten op heupbreedte.\nStap opzij en draai.';
+    const { practitioner } = await makePractice(language);
+    await makeExercise(practitioner, { name, instructions });
+    await page.goto('/sign-in');
+    await signIn(page, practitioner, language);
+    await giveCode(page, language);
+    await expect(page).toHaveURL('/clients');
+    await page.goto('/library?filter=mine&search=draai');
+    const main = page.getByRole('main');
+
+    await main.getByRole('link', { name }).click();
+
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(name);
+    const window = await boxOf(main);
+    for (const part of [
+      page.getByRole('heading', { level: 1 }),
+      main.getByRole('button', { name: textIn(language, 'library.favourite', { name }) }),
+      main.getByText(/^Sta rechtop/),
+      main.getByRole('link', { name: text('exercise.edit') }),
+      main.getByRole('button', { name: text('exercise.archive') }),
+      main.getByRole('link', { name: text('exercise.copy') }),
+    ]) {
+      const { x, width } = await boxOf(part);
+      expect(x).toBeGreaterThanOrEqual(window.x);
+      expect(x + width).toBeLessThanOrEqual(window.x + window.width);
+    }
+    // biome-ignore lint/performance/useDomNodeTextContent: the rendered line break is what is checked.
+    expect(await main.getByText(/^Sta rechtop/).innerText()).toBe(instructions);
+    await expectNoSidewaysScrolling(page, 390);
+
+    await page.goBack();
+    await expect(page).toHaveURL('/library?filter=mine&search=draai');
+    await main.getByRole('link', { name }).click();
+    await main.getByRole('link', { name: text('exercise.toLibrary') }).click();
+    await expect(page).toHaveURL('/library?filter=mine&search=draai');
+    await expect(main.getByRole('searchbox', { name: text('library.search') })).toHaveValue(
+      'draai',
+    );
+  });
+});
