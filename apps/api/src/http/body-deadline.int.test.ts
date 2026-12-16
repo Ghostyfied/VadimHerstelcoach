@@ -426,6 +426,17 @@ describe('the time limit on a body, on a server started in this process', {
       ],
       300,
     ],
+    [
+      // The adapter drops the rest of the body for half a second, then closes the connection: the
+      // request itself then reports neither the body's end nor its own close.
+      'answered before its body arrives, once the adapter has closed its connection',
+      (port) => [
+        head(port, 'POST /api/nowhere HTTP/1.1', [json, 'Content-Length: 100']),
+        'x',
+        ...trickle(20, 100),
+      ],
+      2000,
+    ],
   ])('stops the timer of a request %s', async (_case, steps, waitMs) => {
     // A limit no test waits for, and no other timer of the server has: its timer is told apart.
     const longLimitMs = 10 * 60 * 1000 + 17;

@@ -45,8 +45,8 @@ function endOnceAnswered({ incoming, outgoing }: NodeExchange, error: BodyTooSlo
  * the time runs on past an early answer, such as a 404 to a GET that goes on sending a body. Not
  * timed: a request answered by a stream route (`isStream`, from the same match the body limit
  * uses), and a request with no Node.js request behind it — an in-process test request. Nothing
- * waits for the timer: the request goes on at once, and the timer ends with the body's end or the
- * request's close.
+ * waits for the timer: the request goes on at once, and the timer ends with the body's end, the
+ * request's close or its connection's close, so that it never holds a request past its connection.
  */
 export function bodyDeadline(
   limitMs: number,
@@ -58,12 +58,14 @@ export function bodyDeadline(
       return next();
     }
     const { incoming } = exchange;
+    const { socket } = incoming;
     let answering = true;
     let answerTooSlow: (error: BodyTooSlowError) => void = () => {};
     const late = new Promise<never>((_resolve, reject) => {
       answerTooSlow = reject;
     });
     const timer = setTimeout(() => {
+      stop();
       if (incoming.complete) {
         return;
       }
@@ -73,14 +75,19 @@ export function bodyDeadline(
       }
       endOnceAnswered(exchange, error);
     }, limitMs);
-    // Once the body has ended or the request is gone, nothing is left to time.
+    // Once the body has ended, or the request or its connection is gone, nothing is left to time.
+    // The connection is watched apart from the request: when the adapter closes the connection of
+    // a request answered before its body arrived, the request reports neither its end nor its
+    // close. A connection serves many requests, so each one's listener goes when its timer stops.
     const stop = () => {
       clearTimeout(timer);
       incoming.off('end', stop);
       incoming.off('close', stop);
+      socket.off('close', stop);
     };
     incoming.once('end', stop);
     incoming.once('close', stop);
+    socket.once('close', stop);
     try {
       // After a too-slow answer `next()` is left running: its reads of the body fail once the
       // request is ended, so no handler finishes with the body.
