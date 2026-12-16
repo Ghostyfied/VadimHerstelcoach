@@ -133,18 +133,20 @@ changes a screen or a browser test.
 
 ## Task 3: The two tables
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
 **Class:** C3 +security
 **Reviewers (declared):** tqg, pg, sc, sr
+**Cost:** class=C3+security · reviewers=tqg,pg,sc,sr · promotions=0 · waivers=0 · dispatches=7 · runtime=n/a
 **Files affected:**
 - `apps/api/src/db/schema.ts` (modified)
 - `apps/api/src/db/migrations/` (new: one generated migration, one hand-written for the grants)
 - `apps/api/src/db/schema-checks.expected.ts` (modified)
 - `apps/api/test-support/factories.ts` (modified)
 - `apps/api/src/db/library-tables.int.test.ts` (new)
+- `apps/api/src/db/migrations.test.ts`, `deploy/backup-restore.test.ts` (modified) — the migration tests' lists, and the backup test's source holding rows in every table
 
 **Acceptance criteria:**
-- `exercises` and `exercise_favourites` exist with the columns, checks, unique `video_id`, composite foreign keys and `isolationPolicy` of `design.md` (Data model); the patterns checked on `video_site`, `video_ref` and `video_key` are the ones of `videoLinkSchema`.
+- `exercises` and `exercise_favourites` exist with the columns, checks, unique `video_id`, composite foreign keys and `isolationPolicy` of `design.md` (Data model); the patterns checked on `video_ref` and `video_key` are the ones of `videoLinkSchema`, and a site other than its two is refused by the ref check (`decisions.md`, entry [2026-12-16][c], item (3)).
 - The application role's grants are exactly: on `exercises` select, insert and update of every column but `id`, `organisation_id`, `created_by` and `created_at`, and no delete; on `exercise_favourites` select, insert and delete. `expectedSchema` lists them and the schema checks pass.
 - As the application role: a row with a link and an uploaded video together is refused; link columns that do not agree are refused; upload columns that do not agree are refused; a `video_ref` outside its pattern is refused; a name of 0 or 101 characters is refused; an update of `created_by` is refused; a delete from `exercises` is refused.
 - `drizzle-kit generate` makes no further migration.
@@ -209,6 +211,7 @@ changes a screen or a browser test.
 - `apps/api/src/library/exercises.service.ts` (new)
 - `apps/api/src/library/exercises.routes.ts` (new)
 - `apps/api/src/library/exercises.routes.int.test.ts` (new)
+- `apps/api/test-support/route-tests.ts` (modified) — `stateOf` reads `exercises` and `exercise_favourites`
 - `apps/api/src/app.ts` (modified)
 - `apps/api/test-support/test-server.entry.ts` (modified)
 
@@ -218,9 +221,10 @@ changes a screen or a browser test.
 - Kind C callers (`.ndf/project/testing.md`, Access matrix): a practitioner sees only their organisation's exercises; a client gets `not_allowed` on each route and nothing is created; nobody signed in gets `not_signed_in`; a practitioner of another organisation gets `not_found` for this organisation's id. A second-step and a setup session are refused on each route.
 - Each limit of the create body is refused as `invalid_input` with nothing stored.
 - Two practitioners of one organisation read the same exercises.
+- The creator stored is the `practitionerId` of the caller's scope; a create body that names a creator, an organisation or an id is refused as `invalid_input` (the shared schema is strict). The table checks the creator's organisation, not that the account is a practitioner (`decisions.md`, entry [2026-12-16][c]).
 
 **Test plan:**
-- Integration tests through the HTTP API for each route: the success case, each validation failure, and each caller of kind C with the assertion that nothing changed on a refusal.
+- Integration tests through the HTTP API for each route: the success case, each validation failure, and each caller of kind C with the assertion that nothing changed on a refusal. The shared snapshot of the route tests (`stateOf` in `apps/api/test-support/route-tests.ts`) reads only foundation's tables: it is extended to `exercises` and `exercise_favourites` here, so that "nothing changed" covers them in this task and in Tasks 7 to 9 (`decisions.md`, entry [2026-12-16][c]).
 
 ---
 
@@ -244,7 +248,7 @@ changes a screen or a browser test.
 - A change, an archiving or an unarchiving made with `asOwner` true writes one log line with the exercise's id, the route's pattern and the acting account's id, and no text of the exercise; the creator's own change writes none.
 
 **Test plan:**
-- Integration tests: each route with the creator, the owner (fresh code, stale code), another practitioner, a client, another organisation's practitioner; the deactivated creator; each `conflict`; the captured log holding the owner's line and nothing of the exercise's name or instructions.
+- Integration tests: each route with the creator, the owner (fresh code, stale code), another practitioner, a client, another organisation's practitioner; the deactivated creator; each `conflict`; the captured log holding the owner's line and nothing of the exercise's name or instructions. "Nothing changed" on a refusal is read with `stateOf`, which reads the library's tables from Task 6.
 
 ---
 
@@ -266,9 +270,10 @@ changes a screen or a browser test.
 - A mark is seen by its practitioner — `favourite` in the list and in the opened exercise, and the `favourites` filter — and by no other practitioner, on an own exercise and on a colleague's.
 - An archived exercise answers `conflict` to a new mark; a mark made before it was archived can still be removed, is kept through archiving, and the exercise is back under `favourites` after unarchiving. The `favourites` filter leaves archived exercises out.
 - A second organisation's favourites are neither read nor changed.
+- A mark is written and removed for the `practitionerId` of the caller's scope only: no route takes an account from the request, and marking or unmarking leaves another practitioner's mark on the same exercise as it was (`decisions.md`, entry [2026-12-16][c]).
 
 **Test plan:**
-- Integration tests: the routes with two practitioners and a client; the archived cases; the data file's isolation test.
+- Integration tests: the routes with two practitioners and a client; the archived cases; the data file's isolation test; another practitioner's mark unchanged by marking and unmarking. "Nothing changed" on a refusal is read with `stateOf`, which reads the library's tables from Task 6.
 
 ---
 
@@ -289,9 +294,10 @@ changes a screen or a browser test.
 - `POST /exercises` accepts `videoAddress` (parsed the same way) or `videoOf` (the id of a readable exercise that is not archived, whose link is copied), never both (`invalid_input`); `videoOf` naming an archived exercise is `conflict`, an unknown one `not_found`. `videoCopied` is true when a link was copied.
 - The list shows `video: 'link'`; an opened exercise shows `{ kind: 'link', site, ref, key? }` and nothing of the address as typed.
 - After a copy, changing or removing the link of either exercise leaves the other's as it was.
+- An unlisted Vimeo video's key is written to no log line and to no error answer: a refused link answers `invalid_input` with the shared fixed text, and the log line of an owner's change holds no part of the link (`decisions.md`, entry [2026-12-16][c]). A test makes the table's key check refuse a key (written past the service) and shows the key and the constraint's detail in neither the answer nor the captured log: an unexpected error goes through the central handler, which never prints a driver error's message.
 
 **Test plan:**
-- Integration tests: each route's success case; three refused addresses (another site, a `javascript:` address, a name that only contains "youtube.com"); the callers of Task 7; the copy cases.
+- Integration tests: each route's success case; three refused addresses (another site, a `javascript:` address, a name that only contains "youtube.com"); the callers of Task 7; the copy cases; the table's key check made to refuse a key, with neither the key nor the constraint's detail in the answer or the captured log.
 
 ---
 
@@ -672,9 +678,10 @@ changes a screen or a browser test.
 - The list shows `video: 'upload'` in any state; an opened exercise shows `{ kind: 'upload', state }` from `stateOf`, so a video still *being prepared* after 15 minutes reads `failed` and stays so.
 - While its video is *being prepared* an exercise can be read, changed, marked and archived; after a failed conversion the exercise is as it was but for the video's state.
 - Two `acceptUpload` calls for one exercise follow one another, and the second returns the first's video id.
+- A video id is always made by the server (`randomUUID`), never taken from a request; `video_id` is unique across organisations, so a clash on `exercises_video_id_unique` — which only a server fault could cause — answers as an unexpected error, with nothing of the constraint's detail in the answer or the captured log, which a test that forces the clash shows (`decisions.md`, entry [2026-12-16][c]).
 
 **Test plan:**
-- Integration tests with the clock moved: each state; `finishUpload` on time, late, after a replacement and after a removal; the changes of an exercise while *being prepared*; two transactions at once on one exercise; the file removed after a link replaces an upload, on a temporary video directory.
+- Integration tests with the clock moved: each state; `finishUpload` on time, late, after a replacement and after a removal; the changes of an exercise while *being prepared*; two transactions at once on one exercise; the file removed after a link replaces an upload, on a temporary video directory; a forced clash on `exercises_video_id_unique`, with nothing of the constraint's detail in the answer or the captured log.
 
 ---
 
