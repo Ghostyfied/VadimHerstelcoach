@@ -575,6 +575,30 @@ describe('GET /api/exercises/:exerciseId', () => {
     });
   });
 
+  it('opens an exercise with an uploaded video with the kind and state of its video, and changes nothing', async () => {
+    const clock = testClock(moment);
+    const w = await practice(clock);
+    const routes = await setUp(clock);
+    const before = await bothOf(w.first, w.second);
+
+    const response = await routes.call('GET', exerciseOf(w.uploaded.id), w.bo.cookie);
+
+    expect(response.status).toBe(200);
+    expect(exerciseResponseSchema.parse(await response.json())).toEqual({
+      id: w.uploaded.id,
+      name: 'Hielheffen',
+      measure: 'weighted_repetitions',
+      instructions: null,
+      creatorName: 'Kim Oud',
+      createdAt: w.uploaded.createdAt.toISOString(),
+      archived: false,
+      favourite: true,
+      canChange: false,
+      video: { kind: 'upload', state: 'ready' },
+    });
+    expect(await bothOf(w.first, w.second)).toEqual(before);
+  });
+
   it.each<[string, (w: World) => string]>([
     ["another organisation's exercise", (w) => w.elsewhereExercise.id],
     ['an id that is no exercise', () => randomUUID()],

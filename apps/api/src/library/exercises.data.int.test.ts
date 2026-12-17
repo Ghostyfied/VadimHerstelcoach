@@ -31,6 +31,7 @@ import {
   exerciseById,
   insertExercise,
   listExercises,
+  storeUpload,
   unarchiveExercise,
   updateVideoLink,
 } from './exercises.data.ts';
@@ -735,7 +736,13 @@ const writes: readonly [string, Write][] = [
   ['unarchiveExercise', (ctx, scope) => unarchiveExercise(ctx, scope)],
   [
     'updateVideoLink',
-    (ctx, scope) => updateVideoLink(ctx, scope, { site: 'youtube', ref: 'dQw4w9WgXcQ' }),
+    async (ctx, scope) =>
+      (await updateVideoLink(ctx, scope, { site: 'youtube', ref: 'dQw4w9WgXcQ' })) !== undefined,
+  ],
+  [
+    'storeUpload',
+    async (ctx, scope) =>
+      (await storeUpload(ctx, scope, { videoId: randomUUID(), uploadedAt: moment })) !== undefined,
   ],
 ];
 
@@ -873,7 +880,7 @@ describe('unarchiveExercise', () => {
 });
 
 describe('updateVideoLink', () => {
-  it("sets the three link columns of the scope's exercise and nothing else, a key for a Vimeo video, and answers true", async () => {
+  it("sets the three link columns of the scope's exercise and nothing else, a key for a Vimeo video, and answers that it let go of no uploaded video", async () => {
     const s = await libraryScene();
     const before = await ownerRow('exercises', s.plain.id);
     const others = await allBut(s, s.plain.id);
@@ -886,7 +893,7 @@ describe('updateVideoLink', () => {
       }),
     );
 
-    expect(set).toBe(true);
+    expect(set).toEqual({ letGo: null });
     expect(await ownerRow('exercises', s.plain.id)).toEqual({
       ...before,
       video_site: 'vimeo',
@@ -896,7 +903,7 @@ describe('updateVideoLink', () => {
     expect(await allBut(s, s.plain.id)).toEqual(others);
   });
 
-  it("clears the three link columns of the scope's exercise for null and nothing else, and answers true", async () => {
+  it("clears the three link columns of the scope's exercise for null and nothing else, and answers that it let go of no uploaded video", async () => {
     const s = await libraryScene();
     const before = await ownerRow('exercises', s.linked.id);
     const others = await allBut(s, s.linked.id);
@@ -905,7 +912,7 @@ describe('updateVideoLink', () => {
       updateVideoLink(ctx, authorise.exerciseChange(s.bo, s.linked), null),
     );
 
-    expect(removed).toBe(true);
+    expect(removed).toEqual({ letGo: null });
     expect(await ownerRow('exercises', s.linked.id)).toEqual({
       ...before,
       video_site: null,
@@ -915,7 +922,7 @@ describe('updateVideoLink', () => {
     expect(await allBut(s, s.linked.id)).toEqual(others);
   });
 
-  it('changes nothing of an archived exercise, setting or removing, and answers false', async () => {
+  it('changes nothing of an archived exercise, setting or removing, and answers nothing', async () => {
     const s = await libraryScene();
     const before = await bothOrganisations(s);
     const scope = authorise.exerciseChange(s.bo, s.archived);
@@ -925,24 +932,41 @@ describe('updateVideoLink', () => {
       await updateVideoLink(ctx, scope, null),
     ]);
 
-    expect(answers).toEqual([false, false]);
+    expect(answers).toEqual([undefined, undefined]);
     expect(await bothOrganisations(s)).toEqual(before);
   });
 
-  it('changes nothing of an exercise with an uploaded video, setting or removing, and answers false', async () => {
-    const s = await libraryScene();
-    const owner = await signedIn(s.first, 'Eigenaar Proef', true);
-    const before = await bothOrganisations(s);
-    const scope = authorise.exerciseChange(owner, s.uploaded);
+  it.each([
+    [
+      'sets a link',
+      { site: 'youtube', ref: 'dQw4w9WgXcQ' },
+      { video_site: 'youtube', video_ref: 'dQw4w9WgXcQ' },
+    ],
+    ['removes the video', null, { video_site: null, video_ref: null }],
+  ] as const)(
+    'on an exercise with an uploaded video, %s, clears the three upload columns and nothing else, and answers the uploaded video it let go of',
+    async (_what, link, columns) => {
+      const s = await libraryScene();
+      const owner = await signedIn(s.first, 'Eigenaar Proef', true);
+      const before = await ownerRow('exercises', s.uploaded.id);
+      const others = await allBut(s, s.uploaded.id);
 
-    const answers = await inOrganisation(s.first, async (ctx) => [
-      await updateVideoLink(ctx, scope, { site: 'youtube', ref: 'dQw4w9WgXcQ' }),
-      await updateVideoLink(ctx, scope, null),
-    ]);
+      const answer = await inOrganisation(s.first, (ctx) =>
+        updateVideoLink(ctx, authorise.exerciseChange(owner, s.uploaded), link),
+      );
 
-    expect(answers).toEqual([false, false]);
-    expect(await bothOrganisations(s)).toEqual(before);
-  });
+      expect(answer).toEqual({ letGo: s.uploaded.videoId });
+      expect(await ownerRow('exercises', s.uploaded.id)).toEqual({
+        ...before,
+        ...columns,
+        video_key: null,
+        video_id: null,
+        video_state: null,
+        video_uploaded_at: null,
+      });
+      expect(await allBut(s, s.uploaded.id)).toEqual(others);
+    },
+  );
 });
 
 describe.each(writes)('%s, across organisations and with a forged scope', (_name, write) => {

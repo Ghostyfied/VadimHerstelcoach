@@ -18,9 +18,11 @@ import {
   type PractitionerScope,
 } from '../access/authorise.ts';
 import type { OrganisationContext } from '../db/database.ts';
+import type { OrganisationRef } from '../db/organisation-ref.ts';
 import { InvalidInputError, NotAllowedError } from '../errors.ts';
 import { requestBody } from '../http/request-body.ts';
 import { type AppEnv, defineRoutes, type SignedInDependencies } from '../http/routes.ts';
+import { errorClass, errorCode } from '../log.ts';
 import type { ConversionQueue } from './conversion-queue.ts';
 import type { ExerciseListQuery, ExerciseRow } from './exercises.data.ts';
 import {
@@ -38,6 +40,7 @@ import {
 } from './exercises.service.ts';
 import type { Converter } from './video-converter.ts';
 import type { VideoStore } from './video-store.ts';
+import { stateOf } from './videos.rules.ts';
 
 /**
  * The video store, the converter and the conversion queue: what the library's routes that handle
@@ -71,8 +74,15 @@ function linkOfAddress(address: string): VideoLink {
   return link;
 }
 
-/** An opened exercise's video: its link, or null for none. An uploaded video is null for now. */
-function videoOf(exercise: ExerciseRow): ExerciseResponse['video'] {
+/**
+ * An opened exercise's video at `now`: its link, its uploaded video with the state `stateOf` gives
+ * it, or null for none.
+ */
+function videoOf(exercise: ExerciseRow, now: Date): ExerciseResponse['video'] {
+  const { videoId, videoState, videoUploadedAt } = exercise;
+  if (videoId !== null && videoState !== null && videoUploadedAt !== null) {
+    return { kind: 'upload', state: stateOf({ videoState, videoUploadedAt }, now) };
+  }
   const link = linkOf(exercise);
   return link === null ? null : { kind: 'link', ...link };
 }
@@ -118,6 +128,59 @@ async function changeOfExercise(
 }
 
 /**
+ * As `changeOfExercise`, for a change of the exercise's video that answers the uploaded video it
+ * let go of: once the change has committed, the owner's line is logged and that video's file is
+ * removed.
+ */
+async function changeOfVideo(
+  c: Context<AppEnv>,
+  { db, log }: SignedInDependencies,
+  store: VideoStore,
+  actor: Actor,
+  reader: PractitionerScope,
+  work: (ctx: OrganisationContext, scope: ExerciseChangeScope) => Promise<string | null>,
+): Promise<Response> {
+  const { scope, letGo } = await db.inOrganisation(actor, async (ctx) => {
+    const exercise = await open(ctx, reader, c.req.param('exerciseId') ?? '');
+    const changeScope = authorise.exerciseChange(actor, exercise);
+    return { scope: changeScope, letGo: await work(ctx, changeScope) };
+  });
+  logOwnerChange(c, log, scope);
+  if (letGo !== null) {
+    await removeVideoFile(c, log, store, actor.organisation, scope.exerciseId, letGo);
+  }
+  return c.body(null, 204);
+}
+
+/**
+ * Removes the file of the organisation's uploaded video `videoId`, which a committed change of
+ * the exercise let go of. A removal that fails is logged — the exercise's and the video's ids, the
+ * error's class and code — and the request goes on: the file is left on disk, never served.
+ */
+async function removeVideoFile(
+  c: Context<AppEnv>,
+  log: SignedInDependencies['log'],
+  store: VideoStore,
+  organisation: OrganisationRef,
+  exerciseId: string,
+  videoId: string,
+): Promise<void> {
+  try {
+    await store.remove(organisation, videoId);
+  } catch (error) {
+    const code = errorCode(error);
+    log({
+      event: 'video file not removed',
+      requestId: c.get('requestId'),
+      exerciseId,
+      videoId,
+      error: errorClass(error),
+      ...(code === undefined ? {} : { code }),
+    });
+  }
+}
+
+/**
  * For a change made as the owner on another's exercise, the one log line that traces it: the
  * exercise's id, the route's pattern and the acting account's id, and no text of the exercise.
  * Called once the change has committed; nothing for a change made by the creator.
@@ -154,16 +217,18 @@ export function logOwnerChange(
  * `POST /exercises/:exerciseId/archive` and `…/unarchive`. Each for the exercise's creator, and for
  * the owner on another's exercise; any other practitioner is not allowed. A change of an archived
  * exercise, archiving one that is archived and unarchiving one that is not are `conflict`.
- * `PUT /exercises/:exerciseId/video-link`: the exercise's link, from `address`, in place of any it
- * had; `DELETE /exercises/:exerciseId/video`: its link removed, 204 also when it has none. Each for
- * the creator and the owner as a change is; an archived exercise, and one with an uploaded video,
- * are `conflict`. Neither contacts the video's site.
+ * `PUT /exercises/:exerciseId/video-link`: the exercise's link, from `address`, in place of any
+ * video it had; `DELETE /exercises/:exerciseId/video`: its video removed, 204 also when it has
+ * none. Each for the creator and the owner as a change is; an archived exercise is `conflict`. An
+ * uploaded video they replace or remove has its file removed once the change has committed.
+ * Neither contacts the video's site.
  * `PUT` and `DELETE /exercises/:exerciseId/favourite`: the caller's own favourite mark on any
  * exercise of the organisation, set or removed; 204 whether or not it was there. A new mark on an
  * archived exercise is `conflict`; removing one stays possible.
- * `videoParts` is for the routes of an uploaded video; the routes above take nothing from it.
+ * `videoParts` is for the routes of an uploaded video: the two video routes above take the store
+ * from it.
  */
-export function exercisesRoutes(_videoParts: VideoParts) {
+export function exercisesRoutes({ store }: VideoParts) {
   return defineRoutes()
     .full('GET', '/exercises', async (c, { db }, actor) => {
       const scope = authorise.practitioner(actor);
@@ -199,7 +264,7 @@ export function exercisesRoutes(_videoParts: VideoParts) {
       const body: ExerciseCreateResponse = { id, videoCopied };
       return c.json(body, 201);
     })
-    .full('GET', '/exercises/:exerciseId', async (c, { db }, actor) => {
+    .full('GET', '/exercises/:exerciseId', async (c, { db, clock }, actor) => {
       const scope = authorise.practitioner(actor);
       const exercise = await db.inOrganisation(actor, (ctx) =>
         open(ctx, scope, c.req.param('exerciseId') ?? ''),
@@ -214,7 +279,7 @@ export function exercisesRoutes(_videoParts: VideoParts) {
         archived: exercise.archivedAt !== null,
         favourite: exercise.favourite,
         canChange: mayChange(actor, exercise),
-        video: videoOf(exercise),
+        video: videoOf(exercise, clock.now()),
       };
       return c.json(body);
     })
@@ -235,12 +300,12 @@ export function exercisesRoutes(_videoParts: VideoParts) {
       const reader = authorise.practitioner(actor);
       const { address } = await requestBody(c, videoLinkRequestSchema);
       const link = linkOfAddress(address);
-      return changeOfExercise(c, deps, actor, reader, (ctx, scope) =>
+      return changeOfVideo(c, deps, store, actor, reader, (ctx, scope) =>
         setVideoLink(ctx, scope, link),
       );
     })
     .full('DELETE', '/exercises/:exerciseId/video', async (c, deps, actor) =>
-      changeOfExercise(c, deps, actor, authorise.practitioner(actor), removeVideo),
+      changeOfVideo(c, deps, store, actor, authorise.practitioner(actor), removeVideo),
     )
     .full('PUT', '/exercises/:exerciseId/favourite', async (c, { db, clock }, actor) => {
       const scope = authorise.practitioner(actor);

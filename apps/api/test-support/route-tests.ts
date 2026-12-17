@@ -8,6 +8,7 @@ import { createAttemptStore } from '../src/db/attempts.ts';
 import type { Database } from '../src/db/database.ts';
 import { createIdentity } from '../src/db/identity.ts';
 import type { HandlerSettings } from '../src/http/routes.ts';
+import type { VideoStore } from '../src/library/video-store.ts';
 import { type EmailRequest, fileMailer, type Mailer } from '../src/mail/mailer.ts';
 import type { TestClock } from './clock.ts';
 import { ownerRows, workerAppPool, workerDatabase, workerOwnerPool } from './databases.ts';
@@ -46,6 +47,8 @@ export type Sent = EmailRequest & { readonly committed: boolean };
  * `failing` answers false and hands it to nothing — no source, implementation-derived from that
  * contract. The public base address of `config` is the one of `testSettings`: `tokenOf` reads
  * links made from it. The outbox is removed when the test that asked for the app has finished.
+ * With `videoStore`, the library's routes use that store; the converter and the queue stay parts
+ * that fail when called.
  */
 export async function appWithRecordingMailer(
   clock: TestClock,
@@ -53,10 +56,12 @@ export async function appWithRecordingMailer(
     config = testSettings,
     mail = 'working',
     db = workerDatabase(),
+    videoStore,
   }: {
     readonly config?: HandlerSettings;
     readonly mail?: 'working' | 'failing';
     readonly db?: Database;
+    readonly videoStore?: VideoStore;
   } = {},
 ) {
   const capture = captureLog();
@@ -70,7 +75,7 @@ export async function appWithRecordingMailer(
       return mail === 'working' ? file.send(request) : false;
     },
   };
-  const deps = testDependencies({
+  const given = testDependencies({
     config,
     db,
     log: capture.log,
@@ -79,6 +84,10 @@ export async function appWithRecordingMailer(
     attempts: createAttemptStore(workerAppPool()),
     mailer,
   });
+  const deps =
+    videoStore === undefined
+      ? given
+      : { ...given, videoParts: { ...given.videoParts, store: videoStore } };
   const { app } = buildApp(deps);
   return {
     capture,

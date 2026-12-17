@@ -9,13 +9,17 @@ import {
   type ExerciseListQuery,
   type ExerciseRow,
   exerciseById,
+  finishPreparation,
   insertExercise,
   type ListedExercise,
   listExercises,
+  storeUpload,
   unarchiveExercise,
   updateVideoLink,
+  type VideoLetGo,
 } from './exercises.data.ts';
 import { deleteFavourite, insertFavourite } from './favourites.data.ts';
+import { earliestStillPrepared } from './videos.rules.ts';
 
 /** An exercise's fields as a request gives them, new or changed; `instructions` is absent for none. */
 export type NewExercise = {
@@ -142,30 +146,78 @@ export async function unarchive(
   }
 }
 
-const noLinkHere = 'The exercise is archived or has an uploaded video.';
+/** The uploaded video a change of the video let go of; `conflict` when the exercise is archived. */
+function letGoOf(change: VideoLetGo | undefined): string | null {
+  if (change === undefined) {
+    throw new ConflictError('The exercise is archived.');
+  }
+  return change.letGo;
+}
 
-/** Sets the link of the scope's exercise, in place of any it had; `conflict` as `removeVideo`. */
+/**
+ * Sets the link of the scope's exercise, in place of any video it had, and answers the uploaded
+ * video it replaced, whose file the caller removes once this has committed; `conflict` when the
+ * exercise is archived.
+ */
 export async function setVideoLink(
   ctx: OrganisationContext,
   scope: ExerciseChangeScope,
   link: VideoLink,
-): Promise<void> {
-  if (!(await updateVideoLink(ctx, scope, link))) {
-    throw new ConflictError(noLinkHere);
-  }
+): Promise<string | null> {
+  return letGoOf(await updateVideoLink(ctx, scope, link));
 }
 
 /**
- * Removes the link of the scope's exercise; nothing when it has no video. `conflict` when it is
- * archived, and when it has an uploaded video, which this does not remove.
+ * Removes the video of the scope's exercise, a link or an uploaded video, and answers the uploaded
+ * video it removed, whose file the caller removes once this has committed; nothing when it has no
+ * video. `conflict` when the exercise is archived.
  */
 export async function removeVideo(
   ctx: OrganisationContext,
   scope: ExerciseChangeScope,
-): Promise<void> {
-  if (!(await updateVideoLink(ctx, scope, null))) {
-    throw new ConflictError(noLinkHere);
-  }
+): Promise<string | null> {
+  return letGoOf(await updateVideoLink(ctx, scope, null));
+}
+
+/**
+ * Gives the scope's exercise the uploaded video `videoId`, being prepared since `uploadedAt`, in
+ * place of any video it had, and answers the uploaded video it replaced, whose file the caller
+ * removes once this has committed. The exercise's row is locked until the transaction ends, so two
+ * uploads to one exercise follow one another. `conflict` when the exercise is archived.
+ */
+export async function acceptUpload(
+  ctx: OrganisationContext,
+  scope: ExerciseChangeScope,
+  upload: { readonly videoId: string; readonly uploadedAt: Date },
+): Promise<string | null> {
+  return letGoOf(await storeUpload(ctx, scope, upload));
+}
+
+/**
+ * Marks the video `videoId` of the exercise `exerciseId` with the outcome of its conversion while
+ * it is still that exercise's video, still being prepared, and uploaded no more than 15 minutes
+ * before `now`; whether it did. A video replaced, removed or failed meanwhile is left as it is.
+ */
+export async function finishUpload(
+  ctx: OrganisationContext,
+  {
+    exerciseId,
+    videoId,
+    outcome,
+    now,
+  }: {
+    readonly exerciseId: string;
+    readonly videoId: string;
+    readonly outcome: 'ready' | 'failed';
+    readonly now: Date;
+  },
+): Promise<boolean> {
+  return finishPreparation(ctx, {
+    exerciseId,
+    videoId,
+    state: outcome,
+    uploadedFrom: earliestStillPrepared(now),
+  });
 }
 
 /**

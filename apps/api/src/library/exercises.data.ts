@@ -4,6 +4,7 @@ import {
   asc,
   eq,
   getTableColumns,
+  gte,
   ilike,
   isNotNull,
   isNull,
@@ -284,21 +285,97 @@ export async function unarchiveExercise(
   );
 }
 
+/** What a change of an exercise's video let go of: the id of its uploaded video, null for none. */
+export type VideoLetGo = { readonly letGo: string | null };
+
+const noUpload = { videoId: null, videoState: null, videoUploadedAt: null } as const;
+
 /**
- * Sets the link of the scope's exercise to `link`, or removes it for null, while the exercise is
- * not archived and has no uploaded video; whether it did. A value that is not a real
- * `ExerciseChangeScope` is refused before any query.
+ * Locks the scope's exercise's row `for update` while it is not archived, writes the video
+ * `columns` to it, and answers the uploaded video the locked row held; nothing, changing nothing,
+ * for an archived exercise. The id is read from the locked row, so a change committed while this
+ * waited for the lock is the one it lets go of.
+ */
+async function replaceVideo(
+  ctx: OrganisationContext,
+  scope: ExerciseChangeScope,
+  columns: Partial<typeof exercises.$inferInsert>,
+): Promise<VideoLetGo | undefined> {
+  const [held] = await ctx.tx
+    .select({ videoId: exercises.videoId })
+    .from(exercises)
+    .where(and(eq(exercises.id, scope.exerciseId), isNull(exercises.archivedAt)))
+    .for('update');
+  if (held === undefined) {
+    return undefined;
+  }
+  await updateOne(ctx, scope, columns);
+  return { letGo: held.videoId };
+}
+
+/**
+ * Sets the link of the scope's exercise to `link`, or removes it for null, clearing an uploaded
+ * video with it, while the exercise is not archived; answers the uploaded video it let go of, and
+ * nothing for an archived exercise. A value that is not a real `ExerciseChangeScope` is refused
+ * before any query.
  */
 export async function updateVideoLink(
   ctx: OrganisationContext,
   scope: ExerciseChangeScope,
   link: VideoLink | null,
+): Promise<VideoLetGo | undefined> {
+  return replaceVideo(ctx, changeScopeChecked(scope), { ...linkColumns(link), ...noUpload });
+}
+
+/**
+ * Gives the scope's exercise the uploaded video `videoId`, being prepared since `uploadedAt`, in
+ * place of any video it had, a link included, while the exercise is not archived; answers the
+ * uploaded video it let go of, and nothing for an archived exercise. A value that is not a real
+ * `ExerciseChangeScope` is refused before any query.
+ */
+export async function storeUpload(
+  ctx: OrganisationContext,
+  scope: ExerciseChangeScope,
+  { videoId, uploadedAt }: { readonly videoId: string; readonly uploadedAt: Date },
+): Promise<VideoLetGo | undefined> {
+  return replaceVideo(ctx, changeScopeChecked(scope), {
+    ...linkColumns(null),
+    videoId,
+    videoState: 'being_prepared',
+    videoUploadedAt: uploadedAt,
+  });
+}
+
+/**
+ * Sets the video of the exercise `exerciseId` to `state` while it is still the video `videoId`,
+ * still being prepared, and uploaded no earlier than `uploadedFrom`; whether it did. An exercise
+ * the context cannot read changes nothing.
+ */
+export async function finishPreparation(
+  ctx: OrganisationContext,
+  {
+    exerciseId,
+    videoId,
+    state,
+    uploadedFrom,
+  }: {
+    readonly exerciseId: string;
+    readonly videoId: string;
+    readonly state: 'ready' | 'failed';
+    readonly uploadedFrom: Date;
+  },
 ): Promise<boolean> {
-  return updateOne(
-    ctx,
-    changeScopeChecked(scope),
-    linkColumns(link),
-    isNull(exercises.archivedAt),
-    isNull(exercises.videoId),
-  );
+  const changed = await ctx.tx
+    .update(exercises)
+    .set({ videoState: state })
+    .where(
+      and(
+        eq(exercises.id, exerciseId),
+        eq(exercises.videoId, videoId),
+        eq(exercises.videoState, 'being_prepared'),
+        gte(exercises.videoUploadedAt, uploadedFrom),
+      ),
+    )
+    .returning({ id: exercises.id });
+  return changed.length === 1;
 }

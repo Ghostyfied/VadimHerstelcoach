@@ -1,4 +1,7 @@
 import { randomUUID } from 'node:crypto';
+import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import {
   errorEnvelopeSchema,
   exerciseCreateResponseSchema,
@@ -27,6 +30,7 @@ import { createApp } from '../http/create-app.ts';
 import { defineRoutes } from '../http/routes.ts';
 import { exerciseById, updateVideoLink } from './exercises.data.ts';
 import { exercisesRoutes } from './exercises.routes.ts';
+import { createVideoStore } from './video-store.ts';
 
 // No route of this file writes to the audit log.
 expectNoAuditEntryAfterEachTest();
@@ -44,6 +48,7 @@ const unlistedColumns = { video_site: 'vimeo', video_ref: '123456789', video_key
 const publicVimeoAddress = 'https://vimeo.com/24681357';
 const publicVimeoColumns = { video_site: 'vimeo', video_ref: '24681357', video_key: null };
 const noLink = { video_site: null, video_ref: null, video_key: null };
+const noUpload = { video_id: null, video_state: null, video_uploaded_at: null };
 
 // The parts of every link of this file, stored or sent: none may reach a log line.
 const linkParts = [
@@ -462,20 +467,111 @@ describe('the two video routes, by those who may change the exercise', () => {
       expect(linesBesideRequests(routes)).toEqual([]);
     },
   );
+});
 
-  // A link and an uploaded video are never both set, and replacing or removing an uploaded video
-  // also removes its file, which these routes do not do yet.
-  it.each(videoRoutes)(
-    'answers $method $route conflict for an exercise with an uploaded video, and changes nothing',
+/** A new temporary video directory, removed when the test has finished, and the app on a store there. */
+async function withVideos(clock: TestClock) {
+  const dir = await mkdtemp(join(tmpdir(), 'video-link-'));
+  onTestFinished(() => rm(dir, { recursive: true, force: true }));
+  return {
+    dir,
+    routes: await appWithRecordingMailer(clock, { videoStore: createVideoStore(dir) }),
+  };
+}
+
+/** Writes a file where the store keeps the organisation's video `videoId`, and answers its name. */
+async function plantVideo(dir: string, organisationId: string, videoId: string): Promise<string> {
+  await mkdir(join(dir, organisationId), { recursive: true });
+  const name = `${videoId}.mp4`;
+  await writeFile(join(dir, organisationId, name), 'not a real video');
+  return name;
+}
+
+/** The id of the uploaded video of Bo's exercise `uploaded`. */
+function uploadedVideoOf(w: World): string {
+  if (w.uploaded.videoId === null) {
+    throw new Error('The exercise has no uploaded video.');
+  }
+  return w.uploaded.videoId;
+}
+
+// A link and an uploaded video are never both set: a link replaces an uploaded video, and its file
+// is removed once the change has committed.
+describe('the two video routes, on an exercise with an uploaded video', () => {
+  it.each(
+    videoRoutes.flatMap((route) => [
+      { ...route, who: 'the creator', cookieOf: (w: World) => w.bo.cookie, asOwner: false },
+      {
+        ...route,
+        who: "the owner on a colleague's exercise",
+        cookieOf: (w: World) => w.owner.cookie,
+        asOwner: true,
+      },
+    ]),
+  )(
+    '$method $route for $who clears the upload columns with the link columns, removes the uploaded file and no other, and answers 204',
     async (route) => {
       const clock = testClock(moment);
       const w = await practice(clock);
-      const routes = await setUp(clock);
+      const { dir, routes } = await withVideos(clock);
+      await plantVideo(dir, w.first.id, uploadedVideoOf(w));
+      const kept = await plantVideo(dir, w.first.id, randomUUID());
+      const elsewhere = await plantVideo(dir, w.second.id, randomUUID());
       const before = await bothOf(w.first, w.second);
 
-      await expectRefused(await send(routes, route, w.uploaded.id, w.bo.cookie), 409, 'conflict');
+      const response = await send(routes, route, w.uploaded.id, route.cookieOf(w));
 
-      expect(await bothOf(w.first, w.second)).toEqual(before);
+      expect(response.status).toBe(204);
+      expect(await bothOf(w.first, w.second)).toEqual(
+        withExercise(before, w.uploaded.id, { ...route.effect, ...noUpload }),
+      );
+      expect(await readdir(join(dir, w.first.id))).toEqual([kept]);
+      expect(await readdir(join(dir, w.second.id))).toEqual([elsewhere]);
+      expect(linesBesideRequests(routes)).toEqual(
+        route.asOwner
+          ? [
+              {
+                event: 'exercise changed by the owner',
+                requestId: expect.any(String),
+                route: route.route,
+                exerciseId: w.uploaded.id,
+                accountId: w.owner.account.id,
+              },
+            ]
+          : [],
+      );
+      expect(await listedVideo(routes, w.uploaded.id, w.bo.cookie)).toBe(
+        route.method === 'PUT' ? 'link' : 'none',
+      );
+    },
+  );
+
+  it.each(videoRoutes)(
+    "$method $route keeps the change and answers 204 when the file cannot be removed, and logs the failure with the video's id, by class and code",
+    async (route) => {
+      const clock = testClock(moment);
+      const w = await practice(clock);
+      const { dir, routes } = await withVideos(clock);
+      // A folder where the file should be: the store's removal of a file fails on it.
+      await mkdir(join(dir, w.first.id, `${uploadedVideoOf(w)}.mp4`), { recursive: true });
+      const before = await bothOf(w.first, w.second);
+
+      const response = await send(routes, route, w.uploaded.id, w.bo.cookie);
+
+      expect(response.status).toBe(204);
+      expect(await bothOf(w.first, w.second)).toEqual(
+        withExercise(before, w.uploaded.id, { ...route.effect, ...noUpload }),
+      );
+      expect(linesBesideRequests(routes)).toEqual([
+        {
+          event: 'video file not removed',
+          requestId: response.headers.get('X-Request-Id'),
+          exerciseId: w.uploaded.id,
+          videoId: uploadedVideoOf(w),
+          error: 'SystemError',
+          code: 'ERR_FS_EISDIR',
+        },
+      ]);
     },
   );
 });

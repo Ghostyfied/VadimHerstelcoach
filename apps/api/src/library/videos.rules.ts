@@ -6,6 +6,14 @@ export type VideoState = NonNullable<(typeof exercises.$inferSelect)['videoState
 const preparationLimitMs = 15 * 60_000;
 
 /**
+ * The earliest upload time of a video that can still be being prepared at `now`: 15 minutes
+ * before it. A video uploaded earlier has failed; the conversion's end marks only a later one.
+ */
+export function earliestStillPrepared(now: Date): Date {
+  return new Date(now.getTime() - preparationLimitMs);
+}
+
+/**
  * The state of an uploaded video at `now`: the stored state, except that a video still being
  * prepared more than 15 minutes after its upload has failed. At exactly 15 minutes it is still
  * being prepared. An upload time that is not a date leaves no time to wait for, so such a video
@@ -19,7 +27,7 @@ export function stateOf(
     return exercise.videoState;
   }
   const uploadedAt = exercise.videoUploadedAt.getTime();
-  if (Number.isNaN(uploadedAt) || now.getTime() - uploadedAt > preparationLimitMs) {
+  if (Number.isNaN(uploadedAt) || uploadedAt < earliestStillPrepared(now).getTime()) {
     return 'failed';
   }
   return 'being_prepared';
