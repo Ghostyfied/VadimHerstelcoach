@@ -1,5 +1,21 @@
 <!-- Append new entries at top. Newest first. -->
 
+## [2026-12-17][am] — Task 37: the video files in the backup as built; K1 correction: tasks.md
+
+**Author:** task-implementer and /implement (ghosty session)
+**Decision.** What `[exercise-library][task-37]` settled where the plan left the detail open.
+(1) Each run writes `herstelcoach-<stamp>.videos` beside `herstelcoach-<stamp>.dump`, first as `.herstelcoach-<stamp>.<pid>.videos.partial`, which the existing day-old sweep of partial names removes. It holds only regular files at `<uuid>/<uuid>.mp4`, lower-case uuids, so `incoming/`, other names and links — to files or to organisation folders — are never copied; a link swapped in between the check and the copy is copied as a link (`cp -P`) and removed.
+(2) The files are copied before the dump and once more after it; a file already in the previous completed run's folder — the newest stamped dump with a real `.videos` folder beside it — is hard-linked from it (`cp -l -P`), by name alone, since the store never reuses a video id. `/videos` and `/backups` are different file systems, so a fresh file is a real copy, set to 0600 whatever its source's mode (a taken-over server chooses that mode); folders are 0700 by the script's `umask 077`.
+(3) At the end the dump is linked to its name first, then the folder renamed (`mv -T`, which never moves into an existing folder); if the rename fails, the run's exit removes the dump, so a dump never stands without its folder. Rotation removes a run's folder with its dump, then sweeps stamped `.videos` folders left without their dump; a file two runs share survives the older run's removal.
+(4) The run fails loudly when `VIDEO_DIR` or an organisation folder cannot be listed, a file cannot be copied while it still exists, or a link cannot be made, leaving nothing; a video removed while it is copied is left out.
+(5) Accepted (security-reviewer, lows): no limit on a file's size, so a taken-over server can fill the backup disk, which stops later runs loudly without touching earlier ones; a named pipe swapped in for a video at the instant of the copy blocks that night's run; a run lasting over a day can lose its partial folder to the next run's sweep; overlapping runs can make one fail cleanly.
+(6) Task 39's guide changes every look at the newest backup to list `*.dump`, since the run's folder now sorts after its dump, and gains what a backup now is, how its video folder is copied off the host and brought back, and its disk; Task 38's restore takes the folder beside its dump and refuses without it unless told to restore without the videos (`decided-without-owner.md`, entry 15) — both corrected here, from planning-quality's close-out check.
+**Rationale.** (2) Hard links keep fourteen runs of a library's videos at about the size of one. (3) A dump without its videos would be counted a complete backup.
+**Alternatives considered.** (2) Comparing size or content before linking — the store's ids are never reused, so the name is the identity.
+**Review.** security-reviewer passed with lows, two acted on (the copy's mode set to 0600; a folder left without its dump swept). test-quality-gate flagged the newest completed run unpinned, the rename's failure, the swapped-in link and the unreadable-file tests under root, all fixed with the umask fixed in the tests. The fix is `[exercise-library][task-37][fix] …`.
+**Impact.** `deploy/scripts/backup.sh`; `deploy/backup-restore.test.ts`. Records: `tasks.md` Task 37 (status; the permissions' wording), Task 38 (the folder beside the dump; its absence), Task 39 (every newest-backup look; the backup's description, off-host copy and disk); `decided-without-owner.md`, entry 15.
+**Open questions created.** none
+
 ## [2026-12-17][al] — Task 36: the proxy's limits for an upload as built; K1 correction: design.md, tasks.md
 
 **Author:** task-implementer and /implement (ghosty session)

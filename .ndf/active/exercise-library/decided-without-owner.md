@@ -5,6 +5,13 @@ the owner's standing instruction to make plan and execution decisions and write
 them down, chose itself. Each names the choice, why, and what changing it later
 takes. Newest first.
 
+## 15. A restore without its video folder refuses unless told otherwise (2026-12-17, Task 37's close)
+
+**Where it would have stopped:** planning-quality's close-out check of Task 37: Task 38's restore criteria did not say which video folder a restore copies, nor what it does when that folder is absent — the usual case on the hosting guide's own path, whose encrypted off-host copy held only the dump.
+**Chosen:** the restore copies the folder beside the dump it is given (`<stamp>.videos`); when that folder is absent it refuses before changing anything and says why, unless the owner tells it to restore without the videos, in which case it restores the database and lists every ready video as missing. Task 39's guide gains the off-host copy of the video folder, so the refusal is the exception.
+**Why:** a restore that silently brings back a library whose every uploaded video is gone is the surprise to avoid; one that can never run without the videos would leave an owner who lost them unable to recover the rest.
+**To change it later:** make the missing folder a warning rather than a refusal in `deploy/scripts/restore.sh` (Task 38), with its tests.
+
 ## 14. Closing the page during an upload asks first; leaving within the app does not (2026-12-17, Task 32)
 
 **Where it would have stopped:** simplicity-challenger and plan-guardian on Task 32: the form asks the browser to confirm a reload or a closed tab while an upload is under way, which no criterion asked for; moving within the app — the form's Cancel, the back button — leaves without asking, and the upload goes on unseen: it holds one of the server's two receiving places until it ends, and if it fails no one is told, leaving a saved exercise without its video.
