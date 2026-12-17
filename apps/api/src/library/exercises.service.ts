@@ -1,5 +1,9 @@
 import type { Measure, VideoLink } from '@herstelcoach/shared';
-import type { ExerciseChangeScope, PractitionerScope } from '../access/authorise.ts';
+import type {
+  ClientSelfScope,
+  ExerciseChangeScope,
+  PractitionerScope,
+} from '../access/authorise.ts';
 import type { Clock } from '../clock.ts';
 import type { OrganisationContext } from '../db/database.ts';
 import { ConflictError, NotFoundError } from '../errors.ts';
@@ -9,7 +13,9 @@ import {
   type ExerciseListQuery,
   type ExerciseRow,
   type ExerciseToStore,
+  type ExerciseUpload,
   exerciseById,
+  exerciseVideoForClient,
   finishPreparation,
   insertExercise,
   type ListedExercise,
@@ -21,6 +27,9 @@ import {
 } from './exercises.data.ts';
 import { deleteFavourite, insertFavourite } from './favourites.data.ts';
 import { earliestStillPrepared, linkOf } from './videos.rules.ts';
+
+/** The message of every `not_found` about a video's file that is not there to play. */
+export const notReady = 'No video of this exercise is ready to play.';
 
 /** An exercise's fields as a request gives them, new or changed; `instructions` is absent for none. */
 export type NewExercise = {
@@ -52,6 +61,23 @@ export async function open(
     throw new NotFoundError('No such exercise.');
   }
   return exercise;
+}
+
+/**
+ * The uploaded video of the organisation's exercise `id`, archived or not, for a client of the
+ * organisation; an id the organisation has no exercise of, and a text that is no id, are
+ * `not_found` with the message of a video not ready to play.
+ */
+export async function openVideoForClient(
+  ctx: OrganisationContext,
+  scope: ClientSelfScope,
+  id: string,
+): Promise<ExerciseUpload> {
+  const upload = await exerciseVideoForClient(ctx, scope, id);
+  if (upload === null) {
+    throw new NotFoundError(notReady);
+  }
+  return upload;
 }
 
 /**

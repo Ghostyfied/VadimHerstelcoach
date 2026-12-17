@@ -626,6 +626,23 @@ describe('GET /api/me/exercises/:exerciseId/video-file — who may play a video'
     expect(await bothOf(w.first, w.second)).toEqual(before);
   });
 
+  it("answers a client of the second organisation not_found for the first's ready video, with the same body as for an unknown id, and serves them their own organisation's", async () => {
+    const { w, play, clock } = await serve();
+    const elsewhereClient = await signInAs(w.second, 'client', { clock });
+    const before = await bothOf(w.first, w.second);
+
+    const refused = await play(w.ready.exercise.id, { cookie: elsewhereClient.cookie });
+    const unknown = await play(randomUUID(), { cookie: elsewhereClient.cookie });
+
+    expect(refused.status).toBe(404);
+    expect(unknown.status).toBe(404);
+    expect(await refused.text()).toBe(await unknown.text());
+    expect(await bothOf(w.first, w.second)).toEqual(before);
+    await expectWholeVideo(
+      await play(w.elsewhereReady.exercise.id, { cookie: elsewhereClient.cookie }),
+    );
+  });
+
   it('still refuses the client on the practitioner’s route with not_allowed', async () => {
     const { w, get } = await serve();
 

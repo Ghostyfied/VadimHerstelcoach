@@ -6,9 +6,9 @@ import type { OrganisationRef } from '../db/organisation-ref.ts';
 import { NotFoundError } from '../errors.ts';
 import { type AppEnv, defineRoutes } from '../http/routes.ts';
 import type { Log } from '../log.ts';
-import { type ExerciseUpload, exerciseVideoForClient } from './exercises.data.ts';
+import type { ExerciseUpload } from './exercises.data.ts';
 import type { VideoParts } from './exercises.routes.ts';
-import { open } from './exercises.service.ts';
+import { notReady, open, openVideoForClient } from './exercises.service.ts';
 import { type RangeAnswer, rangeOf } from './range.rules.ts';
 import { stateOf } from './videos.rules.ts';
 
@@ -42,8 +42,6 @@ function fileHeaders(length: number): Record<string, string> {
   };
 }
 
-const notReady = 'No video of this exercise is ready to play.';
-
 /** What `answerVideoFile` needs beside the request and the exercise's uploaded video. */
 type FileAnswerParts = {
   readonly store: VideoParts['store'];
@@ -53,28 +51,26 @@ type FileAnswerParts = {
   readonly organisation: OrganisationRef;
   /** The exercise's id, which a missing file is logged with. */
   readonly exerciseId: string;
-  /** The message of the `not_found` answer for a video that is not ready or whose file is gone. */
-  readonly notFound: string;
 };
 
 /**
  * The file of the uploaded video `upload` when it is ready at the clock's time; `not_found` with
- * the message `notFound` when it is not, or has no file, the last logged as `video file missing`
- * with the exercise's and the video's ids. One range of bytes in `Range` is answered with that
- * part, 206, a last position past the file cut at its end; a range that starts beyond the file with
- * 416 and the file's size; any other header with the whole file, 200 (`rangeOf`). A `HEAD` request
- * is answered with the headers alone. The file stays open while its stream is sent, and is closed
- * when the stream ends or the client goes away, which cancels the stream; an answer that sends
- * none of it closes it at once.
+ * the one message `notReady` when it is not, or has no file, the last logged as
+ * `video file missing` with the exercise's and the video's ids. One range of bytes in `Range` is
+ * answered with that part, 206, a last position past the file cut at its end; a range that starts
+ * beyond the file with 416 and the file's size; any other header with the whole file, 200
+ * (`rangeOf`). A `HEAD` request is answered with the headers alone. The file stays open while its
+ * stream is sent, and is closed when the stream ends or the client goes away, which cancels the
+ * stream; an answer that sends none of it closes it at once.
  */
-export async function answerVideoFile(
+async function answerVideoFile(
   c: Context<AppEnv>,
   upload: ExerciseUpload,
-  { store, clock, log, organisation, exerciseId, notFound }: FileAnswerParts,
+  { store, clock, log, organisation, exerciseId }: FileAnswerParts,
 ): Promise<Response> {
   const videoId = readyVideoOf(upload, clock.now());
   if (videoId === null) {
-    throw new NotFoundError(notFound);
+    throw new NotFoundError(notReady);
   }
   const header = c.req.header('Range');
   // What the range rule answered for the size the store read from the open file; held in an
@@ -89,7 +85,7 @@ export async function answerVideoFile(
   if (opened === undefined) {
     // A ready video's file is gone, as after a restore older than the video.
     log({ event: 'video file missing', requestId: c.get('requestId'), exerciseId, videoId });
-    throw new NotFoundError(notFound);
+    throw new NotFoundError(notReady);
   }
   const { size, stream } = opened;
   const { range } = asked;
@@ -143,25 +139,20 @@ export function videoFileRoutes({ store }: VideoParts) {
         log,
         organisation: actor.organisation,
         exerciseId: exercise.id,
-        notFound: notReady,
       });
     })
     .full('GET', '/me/exercises/:exerciseId/video-file', async (c, { db, clock, log }, actor) => {
       const scope = authorise.clientSelf(actor);
       const exerciseId = c.req.param('exerciseId') ?? '';
       const upload = await db.inOrganisation(actor, (ctx) =>
-        exerciseVideoForClient(ctx, scope, exerciseId),
+        openVideoForClient(ctx, scope, exerciseId),
       );
-      if (upload === null) {
-        throw new NotFoundError(notReady);
-      }
       return answerVideoFile(c, upload, {
         store,
         clock,
         log,
         organisation: actor.organisation,
         exerciseId,
-        notFound: notReady,
       });
     });
 }
