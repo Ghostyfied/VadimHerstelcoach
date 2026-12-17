@@ -9,6 +9,7 @@ import {
   applicationPool,
   auditDataFile,
   bareIdAccountFunctions,
+  clientRecordRemovalsIn,
   clientRecordTables,
   cliFilesOnTheDatabaseItself,
   databaseLibraries,
@@ -2773,16 +2774,38 @@ describe('findSourceViolations, on deleting from a client record (rule 30)', () 
     ['of a table reached by a quoted key', "await tx.delete(schema['trainingSets']);"],
     ['of a table reached by a key in double quotes', 'await tx.delete(schema["schemaVersions"]);'],
     [
-      'of a table imported under another name',
+      'hidden by renaming the table on import',
       "import { trainings as records } from '../db/schema.ts';\nawait tx.delete(records);",
     ],
     [
-      'of a table imported under another name, over several lines',
+      'hidden by renaming the table on import, over several lines',
       "import {\n  accounts,\n  trainingSets as sets,\n} from '../db/schema.ts';\nawait tx.delete(sets);",
     ],
     [
-      'of a table imported under another name by the name of the api package',
+      'hidden by renaming the table on import by the name of the api package',
       "import { trainingLines as lines } from '@herstelcoach/api/src/db/schema.ts';\nawait tx.delete(lines);",
+    ],
+    [
+      'hidden by renaming the table in a re-export another file takes',
+      "export { trainings as records } from '../db/schema.ts';",
+    ],
+    [
+      'in SQL, with a comment between the words',
+      "const statement = 'delete /* all */ from trainings';",
+    ],
+    [
+      'in SQL, with a line comment between the words',
+      'const statement = `delete -- all\n from trainings`;',
+    ],
+    ['in SQL, by truncate', "await pool.query('truncate training_sets');"],
+    [
+      'in SQL, by truncate table among other tables',
+      "const statement = 'TRUNCATE TABLE accounts, trainings';",
+    ],
+    ['in SQL, by drop table', "const statement = 'drop table if exists public.schema_versions';"],
+    [
+      'in SQL, by merge',
+      "const statement = 'merge into training_lines using x on true when matched then delete';",
     ],
     ['in SQL', "await ctx.tx.execute(sql`delete from training_lines where id = 'x'`);"],
     ['in SQL, in capitals', "await pool.query('DELETE FROM SCHEMA_VERSIONS WHERE id = $1', [id]);"],
@@ -2830,14 +2853,15 @@ describe('findSourceViolations, on deleting from a client record (rule 30)', () 
 
   it('reports nothing for a deletion from another table, a longer name, a read or update of a client record, or a delete on a map', () => {
     const text = [
-      "import { trainings as records, trainingSets } from '../db/schema.ts';",
+      "import { exercises as libraryExercises, trainings, trainingSets } from '../db/schema.ts';",
       'await tx.delete(exerciseFavourites).where(condition);',
       'await tx.delete(trainingsArchive);',
       'await tx.delete(schema.trainingSetsOld);',
       "await pool.query('delete from public.sign_in_attempts where id = $1', [id]);",
       "const statement = 'delete from trainings_archive';",
       "const other = 'delete from old_training_lines';",
-      'await tx.select().from(records).where(eq(trainingSets.done, true));',
+      "const truncated = 'truncate sign_in_attempts';",
+      'await tx.select().from(trainings).where(eq(trainingSets.done, true));',
       'await tx.update(trainingSets).set({ done: true });',
       "await pool.query('update training_sets set done = true');",
       "await pool.query('select * from trainings');",
@@ -2847,6 +2871,58 @@ describe('findSourceViolations, on deleting from a client record (rule 30)', () 
     ].join('\n');
 
     expect(rulesBroken(file('library/exercises.data.ts', text))).toEqual([]);
+  });
+
+  it('reports a comment that quotes a deletion, as comments are read like code', () => {
+    const text = '// Never write: delete from trainings';
+
+    expect(rulesBroken(file('library/exercises.data.ts', text))).toEqual([30]);
+  });
+
+  // Known limits of a scan of the text: the grants, which give no DELETE on these tables, are the
+  // guard the database enforces. Each case here fails on purpose if the rule starts catching it.
+  it.each([
+    ['a copy of the table', 'const t = trainings;\nawait tx.delete(t);'],
+    ['a rename by destructuring', 'const { trainings: t } = schema;\nawait tx.delete(t);'],
+    [
+      'a table named by sql.identifier',
+      `await tx.execute(sql\`delete from \${sql.identifier('x')}\`);`,
+    ],
+  ])('does not catch a deletion through %s', (_how, text) => {
+    expect(rulesBroken(file('library/exercises.data.ts', text))).toEqual([]);
+  });
+
+  describe('with a removal allowed', () => {
+    const allowed = [{ file: 'library/videos.removal.ts', table: 'trainingSets' }] as const;
+    const removal = 'await tx.delete(trainingSets);';
+
+    it('reports nothing for the listed file deleting from the listed table', () => {
+      expect(clientRecordRemovalsIn(file('library/videos.removal.ts', removal), allowed)).toEqual(
+        [],
+      );
+    });
+
+    it('reports the listed file deleting from another table of the record', () => {
+      const text = `${removal}\nawait tx.delete(trainings);`;
+
+      expect(
+        clientRecordRemovalsIn(file('library/videos.removal.ts', text), allowed).map(
+          ({ detail }) => detail,
+        ),
+      ).toEqual(['deletes from a client record: ".delete(trainings"']);
+    });
+
+    it('reports another file deleting from the listed table', () => {
+      expect(clientRecordRemovalsIn(file('library/other.ts', removal), allowed)).toHaveLength(1);
+    });
+
+    it('does not take a folder for a file', () => {
+      const folder = [{ file: 'library/', table: 'trainingSets' }] as const;
+
+      expect(
+        clientRecordRemovalsIn(file('library/videos.removal.ts', removal), folder),
+      ).toHaveLength(1);
+    });
   });
 });
 

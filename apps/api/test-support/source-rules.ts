@@ -462,7 +462,7 @@ function violationsIn(file: SourceFile, errorClasses: readonly string[]): Source
     checkDatabaseLibraries(file.text, path, imports, report);
     checkVideoFiles(file.text, path, imports, report);
     checkProgramLibraries(path, imports, report);
-    checkClientRecordRemovals(file.text, path, imports, report);
+    checkClientRecordRemovals(file, report);
     if (isUnder(path, ownerRouteFiles)) {
       checkWords(file.text, otherRegistrationPattern, path, [], 23, report);
     }
@@ -703,61 +703,75 @@ function checkLibraryTakesOfAccounts(
   }
 }
 
+function checkClientRecordRemovals(file: SourceFile, report: Report): void {
+  for (const { index, detail } of clientRecordRemovalsIn(file)) {
+    report(30, index, detail);
+  }
+}
+
 /**
- * Rule 30: a deletion from a table of a client's record that `allowedClientRecordRemovals` does
- * not list for the file — by the query builder's `.delete(` of the table, by its identifier, reached
- * through a namespace or a quoted key, or under a name an import gave it; or by `delete from` in SQL
- * text, naming the table or placing its identifier in a template.
+ * Rule 30: what removes rows of a client's record in a file that is not a test, unless `allowed`
+ * lists that very file (never a folder) for that table — the query builder's `.delete(` of the
+ * table, by its identifier, reached through a namespace or a quoted key; in SQL text, `delete from`,
+ * `truncate`, `drop table` or `merge into` naming the table or placing its identifier in a template,
+ * with comments allowed between the words; and an import or re-export that renames the table, which
+ * would hide it from the rest of this rule. Comments and strings are read like code, so a comment
+ * quoting such a statement is reported too.
  */
-function checkClientRecordRemovals(
-  text: string,
-  path: string,
-  imports: readonly Import[],
-  report: Report,
-): void {
+export function clientRecordRemovalsIn(
+  file: SourceFile,
+  allowed: typeof allowedClientRecordRemovals = allowedClientRecordRemovals,
+): { index: number; detail: string }[] {
+  const { text } = file;
+  const path = file.path.slice(sourceRoot.length);
   const guarded = clientRecordTables.filter(
-    ({ identifier }) =>
-      !isUnder(
-        path,
-        allowedClientRecordRemovals
-          .filter(({ table }) => table === identifier)
-          .map(({ file }) => file),
-      ),
+    ({ identifier }) => !allowed.some((entry) => entry.file === path && entry.table === identifier),
   );
   if (guarded.length === 0) {
-    return;
+    return [];
   }
   const identifiers = guarded.map(({ identifier }) => identifier).join('|');
   const sqlNames = guarded.map(({ sqlName }) => sqlName).join('|');
-  const aliasPattern = new RegExp(String.raw`(?<![\w$])(?:${identifiers})\s+as\s+([\w$]+)`, 'g');
-  const aliases = imports.flatMap(({ index }) => {
-    const statement = text.slice(statementStart(text, index), index);
-    const list = /\{([^{}]*)\}/.exec(statement)?.[1] ?? '';
-    return [...list.matchAll(aliasPattern)].map((match) => (match[1] ?? '').replaceAll('$', '\\$'));
-  });
-  const named = [identifiers, ...aliases].join('|');
+  const found: { index: number; detail: string }[] = [];
+
+  const renamePattern = new RegExp(String.raw`(?<![\w$])(?:${identifiers})\s+as\s+[\w$]+`, 'g');
+  for (const { index } of importsIn(file, false)) {
+    const start = statementStart(text, index);
+    const list = /\{([^{}]*)\}/.exec(text.slice(start, index));
+    for (const match of list?.[1]?.matchAll(renamePattern) ?? []) {
+      found.push({
+        index: start + (list?.index ?? 0) + 1 + match.index,
+        detail: `renames a table of a client's record: "${match[0]}"`,
+      });
+    }
+  }
+
   const gap = String.raw`(?:\s|/\*[^]*?\*/)*`;
   const builderPattern = new RegExp(
     [
       String.raw`(?:\.${gap}delete|\[\s*(['"\`])delete\1\s*\])${gap}\(${gap}`,
-      String.raw`(?:(?:[\w$]+\s*\.\s*)*(?:${named})`,
+      String.raw`(?:(?:[\w$]+\s*\.\s*)*(?:${identifiers})`,
       String.raw`|[\w$]+\s*(?:\.\s*)?\[\s*(['"\`])(?:${identifiers})\2\s*\])(?![\w$])`,
     ].join(''),
     'g',
   );
+  const sqlGap = String.raw`(?:\s|/\*[^]*?\*/|--[^\n]*\n)+`;
   const sqlPattern = new RegExp(
     [
-      String.raw`\bdelete\s+from\s+(?:only\s+)?`,
+      String.raw`\b(?:delete${sqlGap}from|truncate(?:${sqlGap}table)?`,
+      `|drop${sqlGap}table(?:${sqlGap}if${sqlGap}exists)?|merge${sqlGap}into)`,
+      String.raw`${sqlGap}(?:only${sqlGap})?(?:[\w$."]+\s*,\s*)*`,
       String.raw`(?:(?:"?[\w$]+"?\s*\.\s*)?"?(?:${sqlNames})"?`,
-      String.raw`|\$\{\s*(?:[\w$]+\s*\.\s*)*(?:${named})\s*\})(?![\w$])`,
+      String.raw`|\$\{\s*(?:[\w$]+\s*\.\s*)*(?:${identifiers})\s*\})(?![\w$])`,
     ].join(''),
     'gi',
   );
   for (const pattern of [builderPattern, sqlPattern]) {
     for (const match of text.matchAll(pattern)) {
-      report(30, match.index, `deletes from a client record: "${match[0]}"`);
+      found.push({ index: match.index, detail: `deletes from a client record: "${match[0]}"` });
     }
   }
+  return found.sort((a, b) => a.index - b.index);
 }
 
 /**
