@@ -23,6 +23,10 @@ const PASTED_LINK = `https://www.youtube.com/watch?v=${VIDEO_ID}&t=42s`;
 // A host the web app's policy does not name; `.test` never resolves to a real one.
 const UNNAMED_FRAME = 'https://elsewhere.test/a-player';
 
+// How long the form gets, once the file's request is let through, to open the exercise's page: the
+// server answers only after it has read the whole file and its ffprobe has judged it.
+const UPLOAD_ANSWERED_WITHIN_MS = 30_000;
+
 // How long the exercise's page gets to show the player: the sample's conversion, behind another
 // project's in the server's one queue, and the page's checks 5 seconds apart. Playwright's own
 // assertions give up after 5 seconds, sooner than one check after another.
@@ -157,23 +161,56 @@ test("a practitioner uploads a video with a new exercise, sees it sent, and play
     ).toBeVisible();
     release.resolve();
 
-    await expect(page).toHaveURL(/^[^#?]*\/library\/[0-9a-f-]{36}$/);
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText(name);
+    await expect(page).toHaveURL(/^[^#?]*\/library\/[0-9a-f-]{36}$/, {
+      timeout: UPLOAD_ANSWERED_WITHIN_MS,
+    });
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(name, {
+      timeout: UPLOAD_ANSWERED_WITHIN_MS,
+    });
     // A mark on this document, which a reload would lose.
     await page.evaluate(() => {
       (window as { unreloaded?: boolean }).unreloaded = true;
     });
     const preparing = main.getByText(text('exercise.video.preparing'));
     const player = main.locator('video');
+    const failed = main.getByText(text('exercise.video.failed'));
+    // What the page shows of the video, as one reading.
+    const shown = async (): Promise<'being prepared' | 'player' | 'failed' | 'nothing yet'> =>
+      (await preparing.isVisible())
+        ? 'being prepared'
+        : (await player.isVisible())
+          ? 'player'
+          : (await failed.isVisible())
+            ? 'failed'
+            : 'nothing yet';
     // The conversion may have ended before the page's first request: then the player shows at
     // once, and the change is the page's component tests' to pin.
-    await expect(preparing.or(player)).toBeVisible();
-    const sawPreparing = await preparing.isVisible();
+    let first = 'nothing yet';
+    await expect
+      .poll(
+        async () => {
+          first = await shown();
+          return first;
+        },
+        { message: 'what the page first shows of the video' },
+      )
+      .not.toBe('nothing yet');
     test.info().annotations.push({
       type: 'video',
-      description: sawPreparing ? 'being prepared, then the player' : 'the player at once',
+      description: first === 'being prepared' ? 'being prepared, then the player' : first,
     });
-    await expect(player).toBeVisible({ timeout: PLAYER_SHOWN_WITHIN_MS });
+    // A failed conversion is the end of it: the wait ends there too, and the test says so.
+    let last = first;
+    await expect
+      .poll(
+        async () => {
+          last = await shown();
+          return last;
+        },
+        { message: 'the player on the exercise page', timeout: PLAYER_SHOWN_WITHIN_MS },
+      )
+      .toMatch(/^(player|failed)$/);
+    expect(last, 'the exercise page says the uploaded video could not be used').toBe('player');
     await expect(preparing).toHaveCount(0);
     expect(await page.evaluate(() => (window as { unreloaded?: boolean }).unreloaded)).toBe(true);
     await expect(player).toHaveAttribute('aria-label', text('videoPlayer.title'));
