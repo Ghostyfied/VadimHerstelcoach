@@ -400,7 +400,8 @@ Built on `main` as it stands with `foundation` and `exercise-library` shipped (r
 
 ## Task 12: Logging, listing, reading and editing trainings
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
+**Cost:** class=C3+security · reviewers=tqg,pg,sc,sr · promotions=0 · waivers=0 · dispatches=5 · runtime=n/a
 **Class:** C3 +security
 **Reviewers (declared):** tqg, pg, sc, sr
 **Files affected:**
@@ -417,7 +418,7 @@ Built on `main` as it stands with `foundation` and `exercise-library` shipped (r
   - A training logged against an older version keeps that version's prescription.
   - Changing the exercise's name and measure in the library (`PUT /api/exercises/:exerciseId`), and saving a new version, leave a logged training unchanged.
   - A workout with no weekday, and one of another weekday, can be logged.
-  - Mismatched lines or set counts answer `invalid_input`.
+  - Lines left out, sent twice, or with another set count answer `invalid_input`; a line key the workout does not have answers `not_found`, as Task 7's `buildTraining` does (`decisions.md` [2026-12-17][s]).
 - **Listing and reading.** `GET /me/trainings` lists newest first. `GET /me/trainings/:id` answers `not_found` for another client's or another organisation's training, and for an id not in the database's form.
 - **Editing.** `PUT /me/trainings/:id`:
   - stores the changes, sets edited-at, and clears "as prescribed" on a changed set;

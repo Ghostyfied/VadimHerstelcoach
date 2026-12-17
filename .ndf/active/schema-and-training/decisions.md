@@ -1,5 +1,14 @@
 <!-- Append new entries at top. Newest first. -->
 
+## [2026-12-17][s] — Task 12: logging, listing, reading and editing trainings, as built; K1 wording of Task 12
+
+**Author:** task-implementer and main agent (ghosty session)
+**Decision.** In `apps/api/src/training/me.service.ts` and `me.routes.ts`: (1) A `versionNumber` that is no version of the scope's client — another client's, past the newest, or any when the client has no schema — answers `not_found` ("The schema version was not found."), as an unknown id in a body does in `settleLines`; a `workoutKey` that is no workout of that version answers `not_found` too. (2) `logTraining` reads the version and checks the workout before it reads the organisation's time zone, so a request refused for its version or workout never reaches the zone; one that passes reads it, before `buildTraining` checks its lines, and and a refused zone is a server fault, as #fm-local-day says. (3) A retry of a request id answers the stored training as read back, not the values sent again; the input is checked against the version's workout before the request id is looked up, so a malformed retry is `invalid_input` and a retry naming a workout the version lacks is `not_found`, ahead of `conflict`. (4) The exercise names are copied at logging from `exercisesByIds`, which reads archived exercises too. (5) `editTraining` reads the stored training first; an edit that changes nothing answers it with no write ([l] (3)); otherwise `updateTraining` with `new Date(basedOnEditedAt)` or `null`, and the training read back; an edit naming a line key the training lacks answers `not_found`, as `applyEdit` pairs lines through `pairLines`. (6) The list answers the `TrainingSummary` fields only; every answer is built field by field. (7) `GET /me/trainings` lists all of the client's trainings, unpaged. K1: Task 12's "Mismatched lines or set counts answer `invalid_input`" now names left-out, doubled and wrong-count lines as `invalid_input` and an unknown line key as `not_found`, which is what Task 7 and design.md's `trainings.rules.ts` contract already say. Edited: tasks.md, Task 12.
+**Rationale.** (1) The version is a thing the request names, like an exercise id; `not_found` leaks nothing, since the lookup is filtered by the scope's client. (7) A client logs a few trainings a week; a page size can come when a list is long enough to matter.
+**Alternatives considered.** (1) `invalid_input` for an unknown version. (3) Comparing a retry's content with what was stored and answering `conflict` on a difference — a hash per request id; not needed for a retry the app makes itself.
+**Impact.** Tasks 14 and 15 (the web layer's answers to these codes).
+**Open questions created.** none
+
 ## [2026-12-17][r] — Task 11: the client's today and workout routes, as built; K1 correction of Task 13
 
 **Author:** task-implementer and main agent (ghosty session)
