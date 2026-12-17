@@ -787,15 +787,16 @@ describe('a key the table refuses', () => {
         return c.body(null, 204);
       },
     );
+    const { videoParts, ...deps } = testDependencies({
+      config: testSettings,
+      db: workerDatabase(),
+      log: capture.log,
+      clock,
+      identity: createIdentity(workerAppPool()),
+    });
     const { app } = createApp({
-      ...testDependencies({
-        config: testSettings,
-        db: workerDatabase(),
-        log: capture.log,
-        clock,
-        identity: createIdentity(workerAppPool()),
-      }),
-      routeSets: [exercisesRoutes, pastTheService],
+      ...deps,
+      routeSets: [exercisesRoutes(videoParts), pastTheService],
     });
     const before = await bothOf(w.first, w.second);
 

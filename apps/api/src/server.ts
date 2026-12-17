@@ -2,7 +2,7 @@ import type { Server } from 'node:http';
 import { serve } from '@hono/node-server';
 import type { Hono } from 'hono';
 import type { Pool } from 'pg';
-import { buildApp } from './app.ts';
+import { buildApp, type ServerDependencies } from './app.ts';
 import { type Background, createBackground } from './background.ts';
 import { systemClock } from './clock.ts';
 import { type Config, invalidSettingsMessage, loadConfig, type VideoConfig } from './config.ts';
@@ -10,8 +10,9 @@ import { createAttemptStore } from './db/attempts.ts';
 import { createDatabase } from './db/database.ts';
 import { createIdentity } from './db/identity.ts';
 import { type AppPool, createAppPool } from './db/pool.ts';
-import type { AppEnv, RouteDependencies } from './http/routes.ts';
-import { answersVersion } from './library/video-converter.ts';
+import type { AppEnv } from './http/routes.ts';
+import { createConversionQueue } from './library/conversion-queue.ts';
+import { answersVersion, createConverter } from './library/video-converter.ts';
 import { createVideoStore } from './library/video-store.ts';
 import { errorClass, errorCode, type Log, writeLog } from './log.ts';
 import { mailerFor } from './mail/mailer.ts';
@@ -36,13 +37,14 @@ export function exitOnUncaught(log: Log): void {
 /**
  * What every handler is given, each part made once: the application pool, the database context,
  * the identity lookups and the attempt store on it, the clock, the mailer the settings choose and
- * the queue. Nothing here touches the database; the pool connects on first use. Returns the pool
- * too, for `drainThenClose`.
+ * the queue; and the video parts — the store on the video directory, the converter on the two
+ * programs and the conversion queue. Nothing here touches the database or the video directory; the
+ * pool connects on first use. Returns the pool too, for `drainThenClose`.
  */
 export function createDependencies(
   config: Config,
   log: Log,
-): { deps: RouteDependencies; pool: AppPool } {
+): { deps: ServerDependencies; pool: AppPool } {
   const pool = createAppPool(config.databaseUrl, log);
   return {
     pool,
@@ -61,6 +63,11 @@ export function createDependencies(
         addressHashKey: config.addressHashKey,
       },
       log,
+      videoParts: {
+        store: createVideoStore(config.video.dir),
+        converter: createConverter(config.video),
+        queue: createConversionQueue({ log }),
+      },
     },
   };
 }
@@ -155,20 +162,28 @@ export function startServer(
 
 /**
  * Serves `app` with the dependencies made for it: on a stop, once the server has closed, the
- * queued work is waited for and then the pool closed. `stopDeadlineMs` goes to `startServer`.
+ * conversion queue is stopped — a running conversion's program killed, the waiting ones forgotten —
+ * then the queued work is waited for and the pool closed. `stopDeadlineMs` goes to `startServer`.
  */
 export function serveApp(
   app: Hono<AppEnv>,
   config: Pick<Config, 'host' | 'port'>,
   log: Log,
-  made: { readonly deps: Pick<RouteDependencies, 'background'>; readonly pool: Pool },
+  made: {
+    readonly deps: Pick<ServerDependencies, 'background' | 'videoParts'>;
+    readonly pool: Pool;
+  },
   stopDeadlineMs?: number,
 ): Server {
   return startServer(
     app,
     config,
     log,
-    () => drainThenClose(made.deps.background, made.pool),
+    async () => {
+      // The queue stops first: a cancelled conversion's job may still use the pool as it ends.
+      await made.deps.videoParts.queue.stop();
+      await drainThenClose(made.deps.background, made.pool);
+    },
     stopDeadlineMs,
   );
 }
@@ -210,6 +225,14 @@ async function main(env: NodeJS.ProcessEnv): Promise<void> {
     return;
   }
   const made = createDependencies(config, writeLog);
+  // What was being received or converted when the server last stopped belongs to no request now.
+  try {
+    await made.deps.videoParts.store.clearIncoming();
+  } catch {
+    process.stderr.write(`${invalidSettingsMessage('server', ['VIDEO_DIR'])}\n`);
+    process.exitCode = 1;
+    return;
+  }
   serveApp(buildApp(made.deps).app, config, writeLog, made);
 }
 

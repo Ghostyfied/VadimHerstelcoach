@@ -96,9 +96,10 @@ function dependencies(clock: TestClock) {
 function setUp({ withServerRoutes = false } = {}) {
   const clock = testClock(moment);
   const runs: Run[] = [];
+  const { videoParts, ...deps } = dependencies(clock);
   const built = createApp({
-    ...dependencies(clock),
-    routeSets: [fixtureRoutes(runs), ...(withServerRoutes ? appRouteSets : [])],
+    ...deps,
+    routeSets: [fixtureRoutes(runs), ...(withServerRoutes ? appRouteSets(videoParts) : [])],
   });
   return { ...built, clock, runs };
 }

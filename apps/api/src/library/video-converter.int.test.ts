@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -10,6 +10,7 @@ import {
   watchForReader,
 } from '../../test-support/sample-videos.ts';
 import { recordedProbes, standInConverter } from '../../test-support/stand-in-converter.ts';
+import { processesNaming } from '../../test-support/test-servers.ts';
 import { type Converter, createConverter, probeCommands } from './video-converter.ts';
 import { checkProbe, needsToneMapping, type Probe } from './videos.rules.ts';
 
@@ -141,20 +142,6 @@ async function brightnessOfFirstFrame(path: string): Promise<number> {
     throw new Error('ffmpeg printed no brightness.');
   }
   return Number(found);
-}
-
-/** The ids of the running processes whose command line names `text`. */
-function processesNaming(text: string): number[] {
-  return readdirSync('/proc')
-    .filter((entry) => /^\d+$/.test(entry))
-    .filter((pid) => {
-      try {
-        return readFileSync(join('/proc', pid, 'cmdline'), 'latin1').includes(text);
-      } catch {
-        return false;
-      }
-    })
-    .map(Number);
 }
 
 /** A rate written as ffprobe writes it, as a number. */

@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { connect, createServer, type Server, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -109,4 +109,18 @@ export function testServerVideo(): TestServerVideo {
     remove();
     throw error;
   }
+}
+
+/** The ids of the running processes whose command line names `text`, read from `/proc`. */
+export function processesNaming(text: string): number[] {
+  return readdirSync('/proc')
+    .filter((entry) => /^\d+$/.test(entry))
+    .filter((pid) => {
+      try {
+        return readFileSync(join('/proc', pid, 'cmdline'), 'latin1').includes(text);
+      } catch {
+        return false;
+      }
+    })
+    .map(Number);
 }

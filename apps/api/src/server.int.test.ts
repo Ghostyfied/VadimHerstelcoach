@@ -1,4 +1,4 @@
-import { type ChildProcess, spawn } from 'node:child_process';
+import { type ChildProcess, execFile, spawn } from 'node:child_process';
 import {
   accessSync,
   chmodSync,
@@ -17,10 +17,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setImmediate as settled, setTimeout as sleep } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
+import { promisify } from 'node:util';
 import { errorEnvelopeSchema, healthResponseSchema } from '@herstelcoach/shared';
 import { Hono } from 'hono';
 import type { Pool } from 'pg';
-import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { testClock } from '../test-support/clock.ts';
 import {
   ownerRows,
@@ -35,12 +36,14 @@ import {
   LOCAL_ADDRESS_HASH_KEY,
   LOCAL_SECOND_STEP_KEY,
   localServerSettings,
+  localVideoSettings,
 } from '../test-support/local-settings.ts';
 import { captureLog } from '../test-support/log-capture.ts';
 import { readOutbox } from '../test-support/outbox.ts';
 import { signInAs } from '../test-support/sign-in.ts';
 import {
   neverAnsweringListener,
+  processesNaming,
   type TestServer,
   testServerVideo,
   unusedPortUrl,
@@ -424,6 +427,55 @@ describe('the start check of a started server', { timeout: 30_000 }, () => {
     );
   });
 
+  /** Plants, in `videoDir`'s `incoming/`, a file and an upload's folder a killed run left there. */
+  function plantLeftovers(videoDir: string): string {
+    const incoming = join(videoDir, 'incoming');
+    mkdirSync(join(incoming, 'left-by-a-killed-run'), { recursive: true });
+    writeFileSync(join(incoming, 'left-by-a-killed-run', 'input'), 'part of an upload');
+    writeFileSync(join(incoming, 'output.mp4'), 'part of a conversion');
+    return incoming;
+  }
+
+  it('empties incoming/ before it listens', async () => {
+    const settings = await serverSettings(workerAppUrl());
+    const incoming = plantLeftovers(settings.videoDir);
+
+    const started = startEntry(serverEntry, settings.env);
+    await untilListening(started, settings.hostname, settings.port);
+
+    expect(readdirSync(incoming)).toEqual([]);
+    started.child.kill('SIGTERM');
+    expect(await started.exited).toBe(0);
+  });
+
+  it('leaves incoming/ as it was when the start check refuses the settings', async () => {
+    const settings = await serverSettings(workerAppUrl());
+    const incoming = plantLeftovers(settings.videoDir);
+
+    const started = startEntry(serverEntry, {
+      ...settings.env,
+      FFPROBE_PATH: join(programs, 'ffprobe-missing'),
+    });
+
+    expect(await started.exited).toBe(1);
+    expect(readdirSync(incoming).sort()).toEqual(['left-by-a-killed-run', 'output.mp4']);
+  });
+
+  // A folder without write permission still lets root remove what is in it, so this test means
+  // nothing when the tests run as root.
+  it.skipIf(process.getuid?.() === 0)(
+    'stops, naming VIDEO_DIR, when what is in incoming/ cannot be removed',
+    async () => {
+      await expectRefused('VIDEO_DIR', (videoDir) => {
+        const folder = join(plantLeftovers(videoDir), 'left-by-a-killed-run');
+        chmodSync(folder, 0o500);
+        // Made writable again before the test's directory is removed, however the test ends.
+        videoRemovals.unshift(() => chmodSync(folder, 0o700));
+        return {};
+      });
+    },
+  );
+
   it('starts the program from its path, with -version as its one argument, no shell and an empty environment', async () => {
     // A folder whose name a shell would split, and a program that answers only when it is given
     // exactly -version and was started with no environment variable at all: /proc/<pid>/environ
@@ -676,6 +728,93 @@ describe('a started server stopped while its queue has work', { timeout: 30_000 
       }
     },
   );
+});
+
+describe('a started server stopped during a conversion', { timeout: 30_000 }, () => {
+  // The time startServer gives a stop before it ends every connection.
+  const stopDeadlineMs = 20_000;
+  // A sample of the test's own, long enough that its conversion takes seconds: 60 seconds of
+  // 1280×720 at 30 frames a second, made with ffmpeg's test picture as the samples are.
+  let sampleFolder = '';
+  let sample = '';
+
+  beforeAll(async () => {
+    sampleFolder = mkdtempSync(join(tmpdir(), 'server-test-conversion-'));
+    sample = join(sampleFolder, 'input');
+    const settings = localVideoSettings(sampleFolder, process.env);
+    await promisify(execFile)(
+      settings.FFMPEG_PATH,
+      [
+        ...['-nostdin', '-hide_banner', '-v', 'error', '-y'],
+        ...['-f', 'lavfi', '-i', 'testsrc2=size=1280x720:rate=30:duration=60'],
+        ...['-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-f', 'mp4', sample],
+      ],
+      { env: {} },
+    );
+  });
+
+  afterAll(() => {
+    rmSync(sampleFolder, { recursive: true, force: true });
+  });
+
+  /**
+   * Starts the test entry, whose conversion route queues one conversion of `sample` on the
+   * server's own queue, with the converter `converter` names; asks for it, and waits until the
+   * job has started.
+   */
+  async function serverConverting(converter: 'held' | 'real') {
+    const server = await startServing(testServerEntry, workerAppUrl(), {
+      env: { CONVERTER: converter, CONVERT_INPUT: sample },
+    });
+    const response = await fetch(`${server.base}/api/convert`, {
+      method: 'POST',
+      headers: fromOwnApp,
+    });
+    expect(response.status).toBe(202);
+    await untilLogged(server, 'test conversion started');
+    return server;
+  }
+
+  /** Sends a stop signal, and waits for the exit for at most the stop's own deadline. */
+  async function stopped(server: Awaited<ReturnType<typeof startServing>>) {
+    const signalledAt = performance.now();
+    server.child.kill('SIGTERM');
+    const exitCode = await Promise.race([server.exited, sleep(stopDeadlineMs, 'running')]);
+    return { exitCode, stoppedAfter: performance.now() - signalledAt };
+  }
+
+  it('cancels the conversion of a converter held open, then closes the pool, within the stop deadline', async () => {
+    const server = await serverConverting('held');
+
+    const { exitCode, stoppedAfter } = await stopped(server);
+
+    expect(exitCode).toBe(0);
+    expect(stoppedAfter).toBeLessThan(stopDeadlineMs);
+    // The job queried the pool after its conversion was cancelled: the pool closed after it.
+    expect(events(server)).toEqual([
+      { event: 'test conversion started' },
+      { event: 'test conversion ended', outcome: 'cancelled', answered: 1 },
+      { event: 'process exit', poolEnded: 'yes' },
+    ]);
+  });
+
+  it('kills a running ffmpeg, leaving no program running, within the stop deadline', async () => {
+    const server = await serverConverting('real');
+    await expect
+      .poll(() => processesNaming(sample).length, { interval: 5, timeout: 10_000 })
+      .toBeGreaterThan(0);
+
+    const { exitCode, stoppedAfter } = await stopped(server);
+
+    expect(exitCode).toBe(0);
+    expect(stoppedAfter).toBeLessThan(stopDeadlineMs);
+    expect(processesNaming(sample)).toEqual([]);
+    expect(events(server)).toEqual([
+      { event: 'test conversion started' },
+      { event: 'test conversion ended', outcome: 'cancelled', answered: 1 },
+      { event: 'process exit', poolEnded: 'yes' },
+    ]);
+  });
 });
 
 describe('a started server stopped while a client holds a request open', {

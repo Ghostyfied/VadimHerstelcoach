@@ -119,7 +119,8 @@ describe('the session kinds, on every registered route that is not public', () =
   ])('fails on %s', async (_what, wrong, expected) => {
     // The wrong registration comes first, so that it is the one that answers where the app has
     // the route already.
-    const built = createApp({ ...dependencies(), routeSets: [wrong, ...appRouteSets] });
+    const { videoParts, ...deps } = dependencies();
+    const built = createApp({ ...deps, routeSets: [wrong, ...appRouteSets(videoParts)] });
 
     expect(await departuresFromTheDesign(built)).toEqual(expected);
   });

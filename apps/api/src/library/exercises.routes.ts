@@ -21,6 +21,7 @@ import type { OrganisationContext } from '../db/database.ts';
 import { InvalidInputError, NotAllowedError } from '../errors.ts';
 import { requestBody } from '../http/request-body.ts';
 import { type AppEnv, defineRoutes, type SignedInDependencies } from '../http/routes.ts';
+import type { ConversionQueue } from './conversion-queue.ts';
 import type { ExerciseListQuery, ExerciseRow } from './exercises.data.ts';
 import {
   archive,
@@ -35,6 +36,18 @@ import {
   unarchive,
   unmarkFavourite,
 } from './exercises.service.ts';
+import type { Converter } from './video-converter.ts';
+import type { VideoStore } from './video-store.ts';
+
+/**
+ * The video store, the converter and the conversion queue: what the library's routes that handle
+ * an uploaded video use. Made once, by `server.ts`, and handed to the library's route sets alone.
+ */
+export type VideoParts = {
+  readonly store: VideoStore;
+  readonly converter: Converter;
+  readonly queue: ConversionQueue;
+};
 
 /** The list's query, parsed with its shared schema; `invalid_input` for one that does not fit it. */
 function listQuery(c: Context): ExerciseListQuery {
@@ -148,92 +161,97 @@ export function logOwnerChange(
  * `PUT` and `DELETE /exercises/:exerciseId/favourite`: the caller's own favourite mark on any
  * exercise of the organisation, set or removed; 204 whether or not it was there. A new mark on an
  * archived exercise is `conflict`; removing one stays possible.
+ * `videoParts` is for the routes of an uploaded video; the routes above take nothing from it.
  */
-export const exercisesRoutes = defineRoutes()
-  .full('GET', '/exercises', async (c, { db }, actor) => {
-    const scope = authorise.practitioner(actor);
-    const query = listQuery(c);
-    const exercises = await db.inOrganisation(actor, (ctx) => list(ctx, scope, query));
-    const body: ExerciseListResponse = {
-      exercises: exercises.map(
-        ({ id, name, measure, creatorName, video, favourite, archived }) => ({
-          id,
-          name,
-          measure,
-          creatorName,
-          video,
-          favourite,
-          archived,
-        }),
+export function exercisesRoutes(_videoParts: VideoParts) {
+  return defineRoutes()
+    .full('GET', '/exercises', async (c, { db }, actor) => {
+      const scope = authorise.practitioner(actor);
+      const query = listQuery(c);
+      const exercises = await db.inOrganisation(actor, (ctx) => list(ctx, scope, query));
+      const body: ExerciseListResponse = {
+        exercises: exercises.map(
+          ({ id, name, measure, creatorName, video, favourite, archived }) => ({
+            id,
+            name,
+            measure,
+            creatorName,
+            video,
+            favourite,
+            archived,
+          }),
+        ),
+      };
+      return c.json(body);
+    })
+    .full('POST', '/exercises', async (c, { db, clock }, actor) => {
+      const scope = authorise.practitioner(actor);
+      const { videoAddress, videoOf, ...input } = await requestBody(c, exerciseCreateRequestSchema);
+      const video =
+        videoAddress !== undefined
+          ? { link: linkOfAddress(videoAddress) }
+          : videoOf !== undefined
+            ? { copyOf: videoOf }
+            : undefined;
+      const { id, videoCopied } = await db.inOrganisation(actor, (ctx) =>
+        create(ctx, scope, { ...input, video }, clock),
+      );
+      const body: ExerciseCreateResponse = { id, videoCopied };
+      return c.json(body, 201);
+    })
+    .full('GET', '/exercises/:exerciseId', async (c, { db }, actor) => {
+      const scope = authorise.practitioner(actor);
+      const exercise = await db.inOrganisation(actor, (ctx) =>
+        open(ctx, scope, c.req.param('exerciseId') ?? ''),
+      );
+      const body: ExerciseResponse = {
+        id: exercise.id,
+        name: exercise.name,
+        measure: exercise.measure,
+        instructions: exercise.instructions,
+        creatorName: exercise.creatorName,
+        createdAt: exercise.createdAt.toISOString(),
+        archived: exercise.archivedAt !== null,
+        favourite: exercise.favourite,
+        canChange: mayChange(actor, exercise),
+        video: videoOf(exercise),
+      };
+      return c.json(body);
+    })
+    .full('PUT', '/exercises/:exerciseId', async (c, deps, actor) => {
+      const reader = authorise.practitioner(actor);
+      const input = await requestBody(c, exerciseChangeRequestSchema);
+      return changeOfExercise(c, deps, actor, reader, (ctx, scope) => change(ctx, scope, input));
+    })
+    .full('POST', '/exercises/:exerciseId/archive', async (c, deps, actor) =>
+      changeOfExercise(c, deps, actor, authorise.practitioner(actor), (ctx, scope) =>
+        archive(ctx, scope, deps.clock),
       ),
-    };
-    return c.json(body);
-  })
-  .full('POST', '/exercises', async (c, { db, clock }, actor) => {
-    const scope = authorise.practitioner(actor);
-    const { videoAddress, videoOf, ...input } = await requestBody(c, exerciseCreateRequestSchema);
-    const video =
-      videoAddress !== undefined
-        ? { link: linkOfAddress(videoAddress) }
-        : videoOf !== undefined
-          ? { copyOf: videoOf }
-          : undefined;
-    const { id, videoCopied } = await db.inOrganisation(actor, (ctx) =>
-      create(ctx, scope, { ...input, video }, clock),
-    );
-    const body: ExerciseCreateResponse = { id, videoCopied };
-    return c.json(body, 201);
-  })
-  .full('GET', '/exercises/:exerciseId', async (c, { db }, actor) => {
-    const scope = authorise.practitioner(actor);
-    const exercise = await db.inOrganisation(actor, (ctx) =>
-      open(ctx, scope, c.req.param('exerciseId') ?? ''),
-    );
-    const body: ExerciseResponse = {
-      id: exercise.id,
-      name: exercise.name,
-      measure: exercise.measure,
-      instructions: exercise.instructions,
-      creatorName: exercise.creatorName,
-      createdAt: exercise.createdAt.toISOString(),
-      archived: exercise.archivedAt !== null,
-      favourite: exercise.favourite,
-      canChange: mayChange(actor, exercise),
-      video: videoOf(exercise),
-    };
-    return c.json(body);
-  })
-  .full('PUT', '/exercises/:exerciseId', async (c, deps, actor) => {
-    const reader = authorise.practitioner(actor);
-    const input = await requestBody(c, exerciseChangeRequestSchema);
-    return changeOfExercise(c, deps, actor, reader, (ctx, scope) => change(ctx, scope, input));
-  })
-  .full('POST', '/exercises/:exerciseId/archive', async (c, deps, actor) =>
-    changeOfExercise(c, deps, actor, authorise.practitioner(actor), (ctx, scope) =>
-      archive(ctx, scope, deps.clock),
-    ),
-  )
-  .full('POST', '/exercises/:exerciseId/unarchive', async (c, deps, actor) =>
-    changeOfExercise(c, deps, actor, authorise.practitioner(actor), unarchive),
-  )
-  .full('PUT', '/exercises/:exerciseId/video-link', async (c, deps, actor) => {
-    const reader = authorise.practitioner(actor);
-    const { address } = await requestBody(c, videoLinkRequestSchema);
-    const link = linkOfAddress(address);
-    return changeOfExercise(c, deps, actor, reader, (ctx, scope) => setVideoLink(ctx, scope, link));
-  })
-  .full('DELETE', '/exercises/:exerciseId/video', async (c, deps, actor) =>
-    changeOfExercise(c, deps, actor, authorise.practitioner(actor), removeVideo),
-  )
-  .full('PUT', '/exercises/:exerciseId/favourite', async (c, { db, clock }, actor) => {
-    const scope = authorise.practitioner(actor);
-    const id = c.req.param('exerciseId') ?? '';
-    await db.inOrganisation(actor, (ctx) => markFavourite(ctx, scope, id, clock));
-    return c.body(null, 204);
-  })
-  .full('DELETE', '/exercises/:exerciseId/favourite', async (c, { db }, actor) => {
-    const scope = authorise.practitioner(actor);
-    const id = c.req.param('exerciseId') ?? '';
-    await db.inOrganisation(actor, (ctx) => unmarkFavourite(ctx, scope, id));
-    return c.body(null, 204);
-  });
+    )
+    .full('POST', '/exercises/:exerciseId/unarchive', async (c, deps, actor) =>
+      changeOfExercise(c, deps, actor, authorise.practitioner(actor), unarchive),
+    )
+    .full('PUT', '/exercises/:exerciseId/video-link', async (c, deps, actor) => {
+      const reader = authorise.practitioner(actor);
+      const { address } = await requestBody(c, videoLinkRequestSchema);
+      const link = linkOfAddress(address);
+      return changeOfExercise(c, deps, actor, reader, (ctx, scope) =>
+        setVideoLink(ctx, scope, link),
+      );
+    })
+    .full('DELETE', '/exercises/:exerciseId/video', async (c, deps, actor) =>
+      changeOfExercise(c, deps, actor, authorise.practitioner(actor), removeVideo),
+    )
+    .full('PUT', '/exercises/:exerciseId/favourite', async (c, { db, clock }, actor) => {
+      const scope = authorise.practitioner(actor);
+      const id = c.req.param('exerciseId') ?? '';
+      await db.inOrganisation(actor, (ctx) => markFavourite(ctx, scope, id, clock));
+      return c.body(null, 204);
+    })
+    .full('DELETE', '/exercises/:exerciseId/favourite', async (c, { db }, actor) => {
+      const scope = authorise.practitioner(actor);
+      const id = c.req.param('exerciseId') ?? '';
+      await db.inOrganisation(actor, (ctx) => unmarkFavourite(ctx, scope, id));
+      return c.body(null, 204);
+    });
+}

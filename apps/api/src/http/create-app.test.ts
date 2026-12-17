@@ -827,7 +827,11 @@ describe('createApp — registered routes', () => {
       received = deps;
       return c.json({});
     });
-    const deps = testDependencies({ config: testSettings, db, log: captureLog().log });
+    const { videoParts: _videoParts, ...deps } = testDependencies({
+      config: testSettings,
+      db,
+      log: captureLog().log,
+    });
     const { app } = createApp({ ...deps, routeSets: [routes] });
 
     await app.request('/api/things');
