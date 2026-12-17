@@ -4,14 +4,18 @@ import {
   boolean,
   check,
   customType,
+  date,
   foreignKey,
   index,
   integer,
+  jsonb,
+  numeric,
   type PgPolicy,
   pgPolicy,
   pgRole,
   pgTable,
   primaryKey,
+  smallint,
   text,
   timestamp,
   unique,
@@ -416,6 +420,212 @@ export const exerciseFavourites = pgTable(
       foreignColumns: [accounts.organisationId, accounts.id],
     }),
     isolationPolicy('exercise_favourites_isolation', table.organisationId),
+  ],
+).enableRLS();
+
+// The client a row of the training tables belongs to. A reference to the client's account carries
+// the organisation and the role, held by a column that is always `client`.
+const clientColumns = () => ({
+  organisationId: uuid('organisation_id').notNull(),
+  clientAccountId: uuid('client_account_id').notNull(),
+  clientRole: text('client_role').$type<'client'>().notNull().default('client'),
+});
+
+const weightKg = (name: string) => numeric(name, { precision: 5, scale: 1, mode: 'number' });
+
+// A version of a client's schema, saved whole by a practitioner and never changed.
+export const schemaVersions = pgTable(
+  'schema_versions',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    ...clientColumns(),
+    number: integer('number').notNull(),
+    document: jsonb('document').notNull(),
+    savedBy: uuid('saved_by').notNull(),
+    savedByRole: text('saved_by_role').$type<'practitioner'>().notNull().default('practitioner'),
+    savedAt: time('saved_at').notNull(),
+  },
+  (table) => [
+    unique('schema_versions_client_number_unique').on(
+      table.organisationId,
+      table.clientAccountId,
+      table.number,
+    ),
+    unique('schema_versions_organisation_id_id_unique').on(table.organisationId, table.id),
+    unique('schema_versions_client_id_unique').on(
+      table.organisationId,
+      table.clientAccountId,
+      table.id,
+    ),
+    foreignKey({
+      name: 'schema_versions_client_fk',
+      columns: [table.organisationId, table.clientAccountId, table.clientRole],
+      foreignColumns: [accounts.organisationId, accounts.id, accounts.role],
+    }),
+    foreignKey({
+      name: 'schema_versions_saved_by_fk',
+      columns: [table.organisationId, table.savedBy, table.savedByRole],
+      foreignColumns: [accounts.organisationId, accounts.id, accounts.role],
+    }),
+    check('schema_versions_client_role_value', sql`${table.clientRole} = 'client'`),
+    check('schema_versions_saved_by_role_value', sql`${table.savedByRole} = 'practitioner'`),
+    check('schema_versions_number_positive', sql`${table.number} >= 1`),
+    isolationPolicy('schema_versions_isolation', table.organisationId),
+  ],
+).enableRLS();
+
+// A training a client logged against one of their own schema versions. The workout's name is
+// copied at "done"; the request id makes a retried "done" store the training once.
+export const trainings = pgTable(
+  'trainings',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    ...clientColumns(),
+    requestId: uuid('request_id').notNull(),
+    schemaVersionId: uuid('schema_version_id').notNull(),
+    workoutKey: uuid('workout_key').notNull(),
+    workoutName: text('workout_name').notNull(),
+    loggedAt: time('logged_at').notNull(),
+    loggedOn: date('logged_on', { mode: 'string' }).notNull(),
+    note: text('note'),
+    editedAt: time('edited_at'),
+  },
+  (table) => [
+    unique('trainings_request_id_unique').on(
+      table.organisationId,
+      table.clientAccountId,
+      table.requestId,
+    ),
+    unique('trainings_client_id_unique').on(table.organisationId, table.clientAccountId, table.id),
+    foreignKey({
+      name: 'trainings_client_fk',
+      columns: [table.organisationId, table.clientAccountId, table.clientRole],
+      foreignColumns: [accounts.organisationId, accounts.id, accounts.role],
+    }),
+    foreignKey({
+      name: 'trainings_schema_version_fk',
+      columns: [table.organisationId, table.clientAccountId, table.schemaVersionId],
+      foreignColumns: [
+        schemaVersions.organisationId,
+        schemaVersions.clientAccountId,
+        schemaVersions.id,
+      ],
+    }),
+    check('trainings_client_role_value', sql`${table.clientRole} = 'client'`),
+    check('trainings_note_length', sql`char_length(${table.note}) <= 2000`),
+    isolationPolicy('trainings_isolation', table.organisationId),
+  ],
+).enableRLS();
+
+// One exercise line of a training: the exercise's name, the line's measure and the prescription
+// as they were at "done", and the client's effort and pain.
+export const trainingLines = pgTable(
+  'training_lines',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organisationId: uuid('organisation_id').notNull(),
+    clientAccountId: uuid('client_account_id').notNull(),
+    trainingId: uuid('training_id').notNull(),
+    position: integer('position').notNull(),
+    lineKey: uuid('line_key').notNull(),
+    exerciseId: uuid('exercise_id').notNull(),
+    exerciseName: text('exercise_name').notNull(),
+    measure: text('measure').$type<'repetitions' | 'weighted_repetitions' | 'seconds'>().notNull(),
+    prescribedSets: integer('prescribed_sets').notNull(),
+    prescribedAmount: integer('prescribed_amount').notNull(),
+    prescribedWeightKg: weightKg('prescribed_weight_kg'),
+    effort: smallint('effort'),
+    pain: text('pain').$type<'less' | 'same' | 'more'>(),
+  },
+  (table) => [
+    unique('training_lines_training_position_unique').on(table.trainingId, table.position),
+    unique('training_lines_client_id_unique').on(
+      table.organisationId,
+      table.clientAccountId,
+      table.id,
+    ),
+    foreignKey({
+      name: 'training_lines_training_fk',
+      columns: [table.organisationId, table.clientAccountId, table.trainingId],
+      foreignColumns: [trainings.organisationId, trainings.clientAccountId, trainings.id],
+    }),
+    foreignKey({
+      name: 'training_lines_exercise_fk',
+      columns: [table.organisationId, table.exerciseId],
+      foreignColumns: [exercises.organisationId, exercises.id],
+    }),
+    check(
+      'training_lines_measure_values',
+      sql`${table.measure} in ('repetitions', 'weighted_repetitions', 'seconds')`,
+    ),
+    check('training_lines_prescribed_sets_range', sql`${table.prescribedSets} between 1 and 10`),
+    check(
+      'training_lines_prescribed_amount_range',
+      sql`${table.prescribedAmount} between 1 and 3600`,
+    ),
+    check(
+      'training_lines_prescribed_weight_kg_range',
+      sql`${table.prescribedWeightKg} between 0 and 500`,
+    ),
+    check('training_lines_effort_range', sql`${table.effort} between 0 and 10`),
+    check('training_lines_pain_values', sql`${table.pain} in ('less', 'same', 'more')`),
+    isolationPolicy('training_lines_isolation', table.organisationId),
+  ],
+).enableRLS();
+
+// One set of a training line, as the client performed it. "As prescribed" is the one value stored
+// without being typed, and only for a set that was done.
+export const trainingSets = pgTable(
+  'training_sets',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organisationId: uuid('organisation_id').notNull(),
+    clientAccountId: uuid('client_account_id').notNull(),
+    trainingLineId: uuid('training_line_id').notNull(),
+    position: integer('position').notNull(),
+    amount: integer('amount'),
+    weightKg: weightKg('weight_kg'),
+    done: boolean('done').notNull(),
+    asPrescribed: boolean('as_prescribed').notNull(),
+  },
+  (table) => [
+    unique('training_sets_line_position_unique').on(table.trainingLineId, table.position),
+    foreignKey({
+      name: 'training_sets_training_line_fk',
+      columns: [table.organisationId, table.clientAccountId, table.trainingLineId],
+      foreignColumns: [
+        trainingLines.organisationId,
+        trainingLines.clientAccountId,
+        trainingLines.id,
+      ],
+    }),
+    check('training_sets_position_range', sql`${table.position} between 1 and 10`),
+    check('training_sets_amount_range', sql`${table.amount} between 1 and 3600`),
+    check('training_sets_weight_kg_range', sql`${table.weightKg} between 0 and 500`),
+    check('training_sets_as_prescribed_done', sql`not ${table.asPrescribed} or ${table.done}`),
+    isolationPolicy('training_sets_isolation', table.organisationId),
+  ],
+).enableRLS();
+
+// Up to when a client has marked the updates of their schema seen: one row per client.
+export const clientUpdatesSeen = pgTable(
+  'client_updates_seen',
+  {
+    ...clientColumns(),
+    seenAt: time('seen_at').notNull(),
+  },
+  (table) => [
+    primaryKey({
+      name: 'client_updates_seen_pk',
+      columns: [table.organisationId, table.clientAccountId],
+    }),
+    foreignKey({
+      name: 'client_updates_seen_client_fk',
+      columns: [table.organisationId, table.clientAccountId, table.clientRole],
+      foreignColumns: [accounts.organisationId, accounts.id, accounts.role],
+    }),
+    check('client_updates_seen_client_role_value', sql`${table.clientRole} = 'client'`),
+    isolationPolicy('client_updates_seen_isolation', table.organisationId),
   ],
 ).enableRLS();
 

@@ -115,8 +115,8 @@ export async function appWithRecordingMailer(
 }
 
 /**
- * Every row of an organisation that a route about accounts, teams or the exercise library could
- * change, as the owner role sees them.
+ * Every row of an organisation that a route about accounts, teams, the exercise library, schemas
+ * or trainings could change, as the owner role sees them.
  */
 export async function stateOf(organisation: { readonly id: string }) {
   return {
@@ -130,6 +130,11 @@ export async function stateOf(organisation: { readonly id: string }) {
     audit_log: await ownerRows('audit_log', organisation),
     exercises: await ownerRows('exercises', organisation),
     exercise_favourites: await ownerRows('exercise_favourites', organisation),
+    schema_versions: await ownerRows('schema_versions', organisation),
+    trainings: await ownerRows('trainings', organisation),
+    training_lines: await ownerRows('training_lines', organisation),
+    training_sets: await ownerRows('training_sets', organisation),
+    client_updates_seen: await ownerRows('client_updates_seen', organisation),
   };
 }
 
