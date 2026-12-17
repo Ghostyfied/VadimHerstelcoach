@@ -13,7 +13,7 @@ import { type EmailRequest, fileMailer, type Mailer } from '../src/mail/mailer.t
 import type { TestClock } from './clock.ts';
 import { ownerRows, workerAppPool, workerDatabase, workerOwnerPool } from './databases.ts';
 import { fromOwnApp, testDependencies, testSettings } from './dependencies.ts';
-import type { Organisation } from './factories.ts';
+import type { Account, Organisation } from './factories.ts';
 import { captureLog, type LogCapture } from './log-capture.ts';
 import { errorCodeOf } from './responses.ts';
 import { signInAs } from './sign-in.ts';
@@ -174,6 +174,42 @@ export const notPractitioners = [
   ['a practitioner with a second-step session', 401, 'not_signed_in'],
   ['a practitioner with a setup session', 401, 'not_signed_in'],
 ] as const;
+
+/**
+ * Each caller a route of the client's own action (kind E) refuses, about a client, with the
+ * refusal they are answered: every practitioner of the organisation — on the client's team or not,
+ * the owner included — and nobody signed in.
+ */
+export const notClients = [
+  ["a practitioner on the client's team", 403, 'not_allowed'],
+  ["a practitioner not on the client's team", 403, 'not_allowed'],
+  ["the owner, on the client's team, their last code fresh", 403, 'not_allowed'],
+  ['nobody signed in', 401, 'not_signed_in'],
+] as const;
+
+/**
+ * The cookie of a caller of `notClients` about `client`: someone new, signed in to the client's
+ * organisation with a full session, their last code entered at the clock's time; none for nobody.
+ */
+export async function cookieOfNotClient(
+  who: (typeof notClients)[number][0],
+  client: Pick<Account, 'id' | 'organisationId'>,
+  clock: TestClock,
+): Promise<string | undefined> {
+  const organisation = { id: client.organisationId };
+  const options = { clock, secondStepAt: clock.now() };
+  switch (who) {
+    case 'nobody signed in':
+      return undefined;
+    case "a practitioner on the client's team":
+      return (await signInAs(organisation, 'practitioner', { ...options, memberOf: client }))
+        .cookie;
+    case "a practitioner not on the client's team":
+      return (await signInAs(organisation, 'practitioner', options)).cookie;
+    case "the owner, on the client's team, their last code fresh":
+      return (await signInAs(organisation, 'owner', { ...options, memberOf: client })).cookie;
+  }
+}
 
 /** A new account of `organisation` signed in with a session of `kind`, pending its second step or its setup. */
 export async function pendingCookie(
