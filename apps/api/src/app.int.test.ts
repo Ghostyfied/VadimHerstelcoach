@@ -154,6 +154,10 @@ describe('buildApp — registered routes', () => {
       { method: 'GET', path: '/api/me/today', kind: 'full' },
       { method: 'POST', path: '/api/me/updates/seen', kind: 'full' },
       { method: 'GET', path: '/api/me/workouts/:workoutKey', kind: 'full' },
+      { method: 'POST', path: '/api/me/trainings', kind: 'full' },
+      { method: 'GET', path: '/api/me/trainings', kind: 'full' },
+      { method: 'GET', path: '/api/me/trainings/:id', kind: 'full' },
+      { method: 'PUT', path: '/api/me/trainings/:id', kind: 'full' },
     ]);
   });
 

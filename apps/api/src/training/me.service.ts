@@ -1,4 +1,11 @@
-import type { TodayView, WorkoutForTraining } from '@herstelcoach/shared';
+import type {
+  TodayView,
+  TrainingEdit,
+  TrainingInput,
+  TrainingList,
+  TrainingView,
+  WorkoutForTraining,
+} from '@herstelcoach/shared';
 // The one form the database gives an id, a workout's key alike.
 import { isAccountId as isIdInTheDatabasesForm } from '../access/access.rules.ts';
 import { type ClientSelfScope, isClientSelfScope } from '../access/authorise.ts';
@@ -9,9 +16,17 @@ import { InvalidInputError, NotFoundError } from '../errors.ts';
 import { exerciseCount } from './client-schema.rules.ts';
 import { exerciseFacts } from './exercise-facts.rules.ts';
 import { exercisesByIds } from './exercise-reads.data.ts';
-import { newestVersion, versionsSavedAfter } from './schema-versions.data.ts';
+import { newestVersion, versionByNumber, versionsSavedAfter } from './schema-versions.data.ts';
 import { localDay, nextTrainingDay, workoutsOn } from './today.rules.ts';
-import { trainingsLoggedOn } from './trainings.data.ts';
+import {
+  insertTraining,
+  type LoggedTraining,
+  trainingById,
+  trainingsLoggedOn,
+  trainingsOf,
+  updateTraining,
+} from './trainings.data.ts';
+import { applyEdit, buildTraining } from './trainings.rules.ts';
 import { markUpdatesSeen, updatesSeenAt } from './updates.data.ts';
 
 function selfScopeChecked(scope: ClientSelfScope): ClientSelfScope {
@@ -144,4 +159,153 @@ export async function workoutForTraining(
       })),
     },
   };
+}
+
+/** A stored training as the client reads it, field by field. */
+function viewOf(training: LoggedTraining): TrainingView {
+  return {
+    id: training.id,
+    loggedAt: training.loggedAt.toISOString(),
+    loggedOn: training.loggedOn,
+    editedAt: training.editedAt?.toISOString() ?? null,
+    workoutName: training.workoutName,
+    note: training.note,
+    lines: training.lines.map((line) => ({
+      lineKey: line.lineKey,
+      exerciseName: line.exerciseName,
+      measure: line.measure,
+      prescribed: {
+        sets: line.prescribed.sets,
+        amount: line.prescribed.amount,
+        weightKg: line.prescribed.weightKg,
+      },
+      effort: line.effort,
+      pain: line.pain,
+      sets: line.sets.map((set) => ({
+        amount: set.amount,
+        weightKg: set.weightKg,
+        done: set.done,
+        asPrescribed: set.asPrescribed,
+      })),
+    })),
+  };
+}
+
+/** The scope's client's training `id`, read back; one just stored or changed is always there. */
+async function storedView(
+  ctx: OrganisationContext,
+  scope: ClientSelfScope,
+  id: string,
+): Promise<TrainingView> {
+  const stored = await trainingById(ctx, scope, id);
+  if (stored === null) {
+    throw new Error('A training just stored was not found.');
+  }
+  return viewOf(stored);
+}
+
+/**
+ * Stores "done" on the workout `input.workoutKey` of the scope's client's version
+ * `input.versionNumber` — the version the page opened, not the newest — logged at the clock's time
+ * on the organisation's day, and answers it as stored, `created`. For a request id the client
+ * already stored, the stored training is answered, not created, when it is of the same workout and
+ * version, and `ConflictError` otherwise. `NotFoundError` for a number of no version of the client
+ * and for a workout or line key the version does not have; `InvalidInputError` for any other
+ * difference from the workout. `input` has passed `trainingInputSchema`. A value that is not a real
+ * `ClientSelfScope` is refused before any query.
+ */
+export async function logTraining(
+  ctx: OrganisationContext,
+  scope: ClientSelfScope,
+  input: TrainingInput,
+  clock: Clock,
+): Promise<{ training: TrainingView; created: boolean }> {
+  const checked = selfScopeChecked(scope);
+  const version = await versionByNumber(ctx, checked, input.versionNumber);
+  if (version === null) {
+    throw new NotFoundError('The schema version was not found.');
+  }
+  const workout = version.document.workouts.find((each) => each.key === input.workoutKey);
+  if (workout === undefined) {
+    throw new NotFoundError('The workout was not found.');
+  }
+  const now = clock.now();
+  const day = localDay(now, await organisationTimeZone(ctx));
+  const exercises = await exercisesByIds(
+    ctx,
+    workout.blocks.flatMap((block) => block.lines.map((line) => line.exerciseId)),
+  );
+  const training = buildTraining(version.document, workout.key, input, exercises, day, now);
+  const { id, created } = await insertTraining(ctx, checked, training, version.id);
+  return { training: await storedView(ctx, checked, id), created };
+}
+
+/**
+ * The scope's client's trainings, the latest logged first, each with the fields of a summary alone.
+ * A value that is not a real `ClientSelfScope` is refused before any query.
+ */
+export async function listTrainings(
+  ctx: OrganisationContext,
+  scope: ClientSelfScope,
+): Promise<TrainingList> {
+  const checked = selfScopeChecked(scope);
+  const trainings = await trainingsOf(ctx, checked);
+  return {
+    trainings: trainings.map((training) => ({
+      id: training.id,
+      loggedAt: training.loggedAt.toISOString(),
+      loggedOn: training.loggedOn,
+      workoutName: training.workoutName,
+      editedAt: training.editedAt?.toISOString() ?? null,
+    })),
+  };
+}
+
+/**
+ * The scope's client's training `id` as stored. `NotFoundError` for another client's, another
+ * organisation's or none, and, before any query, for a text that is not an id in the database's
+ * form. A value that is not a real `ClientSelfScope` is refused before any query.
+ */
+export async function trainingView(
+  ctx: OrganisationContext,
+  scope: ClientSelfScope,
+  id: string,
+): Promise<TrainingView> {
+  const checked = selfScopeChecked(scope);
+  const stored = await trainingById(ctx, checked, id);
+  if (stored === null) {
+    throw new NotFoundError('The training was not found.');
+  }
+  return viewOf(stored);
+}
+
+/**
+ * Applies `edit` to the scope's client's training `id`, marked edited at the clock's time, and
+ * answers it as stored. The stored training is read first: `NotFoundError` for another client's,
+ * another organisation's or none, and, before any query, for a text that is not an id in the
+ * database's form; an edit that changes nothing answers it and writes nothing, whatever copy it was
+ * made on; one that changes something is stored only when the training was last edited at
+ * `edit.basedOnEditedAt`, and is `ConflictError` otherwise. `edit` has passed `trainingEditSchema`.
+ * A value that is not a real `ClientSelfScope` is refused before any query.
+ */
+export async function editTraining(
+  ctx: OrganisationContext,
+  scope: ClientSelfScope,
+  id: string,
+  edit: TrainingEdit,
+  clock: Clock,
+): Promise<TrainingView> {
+  const checked = selfScopeChecked(scope);
+  const stored = await trainingById(ctx, checked, id);
+  if (stored === null) {
+    throw new NotFoundError('The training was not found.');
+  }
+  const now = clock.now();
+  const changes = applyEdit(stored, edit, now);
+  if (changes === null) {
+    return viewOf(stored);
+  }
+  const basedOnEditedAt = edit.basedOnEditedAt === null ? null : new Date(edit.basedOnEditedAt);
+  await updateTraining(ctx, checked, id, basedOnEditedAt, changes, now);
+  return storedView(ctx, checked, id);
 }
