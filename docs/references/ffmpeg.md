@@ -78,10 +78,14 @@ in its release notes, not measured; an upgrade of ffmpeg re-runs these tests.
 
 The converter takes a status other than 0, from ffprobe ending by itself, as the
 file refused: it hands the rules an empty document, and they answer
-`not_a_video`. A program that could not be started, one killed at its limit or
-cancelled, one a signal from outside ended (the kernel's, when memory runs out),
-or one whose output broke off, is a failure of the converter, not a verdict on
-the file.
+`not_a_video`. So it takes a crash — ffprobe or ffmpeg ended by `SIGSEGV`,
+`SIGABRT`, `SIGBUS`, `SIGFPE` or `SIGILL`, what a decoder gives on a crafted or
+damaged file — and names the signal in its answer, so that the caller can log a
+likely attack apart from an ordinary refusal: the probe's documents are empty,
+the conversion is refused. A program that could not be started, one killed at
+its limit or cancelled, one any other signal ended (`SIGKILL` from the kernel
+when memory runs out, `SIGTERM`), or one whose output broke off, is a failure
+of the converter, not a verdict on the file.
 
 A file is a usable video only when: the exit status is 0; `format.format_name`
 starts with `mov,`; the first video stream — the one `-select_streams v:0`

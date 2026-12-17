@@ -8,6 +8,7 @@ import {
   type Command,
   codecWhitelist,
   conversionCommand,
+  crashSignals,
   createConverter,
   nicePath,
   probeCommands,
@@ -539,7 +540,7 @@ describe('a run that is cancelled', () => {
 
 describe('a program ended by a signal the converter did not send', () => {
   // As the kernel ends a program that runs out of memory: a fault of the server, never a verdict
-  // on the file.
+  // on the file. Neither SIGKILL nor SIGTERM is a crash.
   it.each(['probe', 'convert'] as const)(
     'is a failure of %s, not a refused file',
     async (which) => {
@@ -565,6 +566,60 @@ describe('a program ended by a signal the converter did not send', () => {
     process.kill(await pidIn(upload.folder, 'pid'), 'SIGTERM');
 
     expect(await pending).toEqual({ kind: 'failed', reason: 'killed' });
+  });
+});
+
+describe('a program that crashes', () => {
+  // A crash is what a decoder gives on a crafted or damaged file: the file's fault, refused as
+  // such, with the signal named for the caller's log.
+  it('names the crash signals', () => {
+    expect(crashSignals).toEqual(['SIGSEGV', 'SIGABRT', 'SIGBUS', 'SIGFPE', 'SIGILL']);
+  });
+
+  it.each(['SEGV', 'ABRT', 'BUS', 'FPE', 'ILL'])(
+    'is a refusal of the file by probe when it ends by SIG%s, its documents empty',
+    async (name) => {
+      const path = program(`${reporting}\nkill -${name} $$`);
+      const upload = uploadFolder();
+      const converter = createConverter({ ffmpegPath: path, ffprobePath: path }, shortLimits);
+
+      expect(await converter.probe(upload.input)).toEqual({
+        kind: 'probed',
+        probe: { entries: {}, packets: {} },
+        crashedBy: `SIG${name}`,
+      });
+      expect(reportsIn(upload.folder)).toHaveLength(1);
+    },
+  );
+
+  it.each(['SEGV', 'ABRT', 'BUS', 'FPE', 'ILL'])(
+    'is a refused conversion when it ends by SIG%s',
+    async (name) => {
+      const path = program(`kill -${name} $$`);
+      const upload = uploadFolder();
+      const converter = createConverter({ ffmpegPath: path, ffprobePath: path }, shortLimits);
+
+      expect(await converter.convert(upload.input, upload.output, { hdr: false })).toEqual({
+        kind: 'failed',
+        reason: 'refused',
+        crashedBy: `SIG${name}`,
+      });
+    },
+  );
+
+  it('is a refusal when the crash comes while the program runs', async () => {
+    const path = program('echo $$ > pid\nexec /usr/bin/sleep 30');
+    const upload = uploadFolder();
+    const converter = createConverter({ ffmpegPath: path, ffprobePath: path }, shortLimits);
+
+    const pending = converter.probe(upload.input);
+    process.kill(await pidIn(upload.folder, 'pid'), 'SIGSEGV');
+
+    expect(await pending).toEqual({
+      kind: 'probed',
+      probe: { entries: {}, packets: {} },
+      crashedBy: 'SIGSEGV',
+    });
   });
 });
 

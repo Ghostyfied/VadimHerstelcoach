@@ -29,9 +29,23 @@ const niceCouldNotStart: readonly number[] = [125, 126, 127];
 export const codecWhitelist = [...allowedCodecs.video, ...allowedCodecs.sound].join(',');
 
 /**
+ * The signals a program gets when it crashes on what it reads — a bad memory access, a failed
+ * check, a bad instruction or arithmetic — which a crafted or damaged file causes: the file's
+ * fault, so a run they end is a refusal of the file, never a fault of the server.
+ */
+export const crashSignals = ['SIGSEGV', 'SIGABRT', 'SIGBUS', 'SIGFPE', 'SIGILL'] as const;
+export type CrashSignal = (typeof crashSignals)[number];
+
+/** Whether `signal`, as Node names the signal that ended a program, is a crash. */
+function isCrash(signal: NodeJS.Signals): signal is CrashSignal {
+  return (crashSignals as readonly string[]).includes(signal);
+}
+
+/**
  * Why a run gave no answer: the program could not be started, it ran past its limit, it was
- * cancelled, a signal the converter did not send ended it — as the kernel ends a program that
- * runs out of memory — or its output, where that is read, broke off with an error.
+ * cancelled, a signal the converter did not send and that is not a crash ended it — as the kernel
+ * ends a program that runs out of memory — or its output, where that is read, broke off with an
+ * error.
  */
 export type RunFailure = 'not_started' | 'timed_out' | 'cancelled' | 'killed' | 'output_failed';
 
@@ -39,11 +53,17 @@ export type RunFailure = 'not_started' | 'timed_out' | 'cancelled' | 'killed' | 
 export type Command = { readonly path: string; readonly args: readonly string[] };
 
 /**
- * How a run ended: the program ended by itself — with its status, or `null` when it printed more
- * than may be read and was killed for it — with what it printed where that is read; or it failed.
+ * How a run ended: the program ended by itself — with its status, or `null` when it crashed,
+ * `crashedBy` naming the signal, or printed more than may be read and was killed for it — with
+ * what it printed where that is read; or it failed.
  */
 type Run =
-  | { readonly kind: 'ended'; readonly status: number | null; readonly output: string }
+  | {
+      readonly kind: 'ended';
+      readonly status: number | null;
+      readonly output: string;
+      readonly crashedBy?: CrashSignal;
+    }
   | { readonly kind: 'failed'; readonly reason: RunFailure };
 
 type RunOptions = {
@@ -142,10 +162,14 @@ function run(command: Command, { limitMs, readOutput, cwd, signal }: RunOptions)
       end({ kind: 'failed', reason: 'not_started' });
     });
     child.on('close', (status, endedBy) => {
-      // The converter's own kills end the run before this; any other signal is not the file's
-      // doing.
+      // The converter's own kills end the run before this. A crash is the file's doing; any other
+      // signal is not.
       if (status === null && endedBy !== null) {
-        end({ kind: 'failed', reason: 'killed' });
+        end(
+          isCrash(endedBy)
+            ? { kind: 'ended', status: null, output: '', crashedBy: endedBy }
+            : { kind: 'failed', reason: 'killed' },
+        );
         return;
       }
       end({ kind: 'ended', status, output: Buffer.concat(chunks).toString('utf8') });
@@ -313,19 +337,21 @@ export function conversionCommand(
 
 /**
  * What a probe gave: the two documents ffprobe printed — each empty (`{}`) where ffprobe refused
- * the file, ending by itself with a status other than 0, or printed no JSON — or a failure.
+ * the file, ending by itself with a status other than 0 or crashing, or printed no JSON — or a
+ * failure. `crashedBy` names the signal ffprobe crashed with, for the caller's log.
  */
 export type ProbeOutcome =
-  | { readonly kind: 'probed'; readonly probe: Probe }
+  | { readonly kind: 'probed'; readonly probe: Probe; readonly crashedBy?: CrashSignal }
   | { readonly kind: 'failed'; readonly reason: RunFailure };
 
 /**
  * What a conversion gave: its output written, or a failure — `refused` when ffmpeg ended by
- * itself with a status other than 0.
+ * itself with a status other than 0 or crashed, `crashedBy` then naming the signal.
  */
 export type ConversionOutcome =
   | { readonly kind: 'converted' }
-  | { readonly kind: 'failed'; readonly reason: RunFailure | 'refused' };
+  | { readonly kind: 'failed'; readonly reason: 'refused'; readonly crashedBy?: CrashSignal }
+  | { readonly kind: 'failed'; readonly reason: RunFailure };
 
 /**
  * What reads and converts an uploaded video. A `signal` that aborts kills the running program and
@@ -375,6 +401,7 @@ export function createConverter(
       const cwd = folderOf(path);
       const startedAt = performance.now();
       const documents: unknown[] = [];
+      let crashedBy: CrashSignal | undefined;
       for (const command of probeCommands(programs.ffprobePath, path)) {
         const limitMs = limits.probeMs - (performance.now() - startedAt);
         const result = await runLowered(command, { limitMs, readOutput: true, cwd, signal });
@@ -383,11 +410,15 @@ export function createConverter(
         }
         documents.push(documentOf(result.status, result.output));
         if (result.status !== 0) {
+          crashedBy = result.crashedBy;
           break;
         }
       }
       const [entries, packets = {}] = documents;
-      return { kind: 'probed', probe: { entries, packets } };
+      const probe = { entries, packets };
+      return crashedBy === undefined
+        ? { kind: 'probed', probe }
+        : { kind: 'probed', probe, crashedBy };
     },
 
     async convert(inputPath, outputPath, { hdr, signal }) {
@@ -405,7 +436,12 @@ export function createConverter(
       if (result.kind === 'failed') {
         return result;
       }
-      return result.status === 0 ? { kind: 'converted' } : { kind: 'failed', reason: 'refused' };
+      if (result.status === 0) {
+        return { kind: 'converted' };
+      }
+      return result.crashedBy === undefined
+        ? { kind: 'failed', reason: 'refused' }
+        : { kind: 'failed', reason: 'refused', crashedBy: result.crashedBy };
     },
   };
 }
