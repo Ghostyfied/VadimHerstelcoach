@@ -8,8 +8,8 @@ import { testDependencies, testSettings } from '../../test-support/dependencies.
 import { makeOrganisation } from '../../test-support/factories.ts';
 import { captureLog } from '../../test-support/log-capture.ts';
 import { signInAs } from '../../test-support/sign-in.ts';
+import { startTestServer } from '../../test-support/started-server.ts';
 import { createIdentity } from '../db/identity.ts';
-import { startServer } from '../server.ts';
 import { defaultBodyDeadlineMs } from './body-deadline.ts';
 import { createApp } from './create-app.ts';
 import { defineRoutes } from './routes.ts';
@@ -18,7 +18,6 @@ import { defineRoutes } from './routes.ts';
 const limitMs = 600;
 // How much earlier than the limit a test may see an answer: the timer's own granularity.
 const timerSlackMs = 10;
-const signals = ['SIGTERM', 'SIGINT'] as const;
 const video = {
   contentTypes: { prefix: 'video/', exact: ['application/octet-stream'] },
   maxBytes: 500 * 1024 * 1024,
@@ -210,24 +209,8 @@ async function serveWithLimit(deadlineMs: number | 'default' = limitMs) {
     routeSets: [routes],
     ...(deadlineMs === 'default' ? {} : { bodyDeadlineMs: deadlineMs }),
   });
-  const before = signals.map((signal) => process.listeners(signal));
-  const server = startServer(app, { host: '127.0.0.1', port: 0 }, capture.log, async () => {});
-  // startServer listens for the stop signals; these tests stop the server themselves.
-  const added = signals.map((signal, index) =>
-    process.listeners(signal).filter((listener) => !before[index]?.includes(listener)),
-  );
-  stops.push(async () => {
-    signals.forEach((signal, index) => {
-      for (const listener of added[index] ?? []) {
-        process.removeListener(signal, listener);
-      }
-    });
-    server.closeAllConnections();
-    await new Promise<void>((resolve) => server.close(() => resolve()));
-  });
-  await new Promise<void>((resolve) => server.once('listening', () => resolve()));
-  const address = server.address();
-  const port = typeof address === 'object' && address !== null ? address.port : 0;
+  const { server, port, stop } = await startTestServer(app, capture.log);
+  stops.push(stop);
   return { app, server, port, cookie, received, failedReads, entered, entries: capture.entries };
 }
 

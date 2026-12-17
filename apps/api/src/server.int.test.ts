@@ -42,6 +42,7 @@ import {
 import { captureLog } from '../test-support/log-capture.ts';
 import { readOutbox } from '../test-support/outbox.ts';
 import { signInAs } from '../test-support/sign-in.ts';
+import { startTestServer } from '../test-support/started-server.ts';
 import {
   neverAnsweringListener,
   processesNaming,
@@ -1367,7 +1368,6 @@ describe('the body limit on a started server, for a request whose declared lengt
 });
 
 describe('a stream route on a server started in this process', { timeout: 30_000 }, () => {
-  const signals = ['SIGTERM', 'SIGINT'] as const;
   const size = 200 * 1024;
   const video = {
     contentTypes: { prefix: 'video/', exact: ['application/octet-stream'] },
@@ -1385,7 +1385,7 @@ describe('a stream route on a server started in this process', { timeout: 30_000
   });
 
   /**
-   * Serves, through `startServer`, an app with a stream route and another full route on the
+   * Serves, through `startTestServer`, an app with a stream route and another full route on the
    * worker's database, each counting the bytes of the body it receives, and a practitioner's
    * session for both. `entered` resolves when the stream route's handler starts.
    */
@@ -1430,29 +1430,8 @@ describe('a stream route on a server started in this process', { timeout: 30_000
       }),
       routeSets: [routes],
     });
-    const before = signals.map((signal) => process.listeners(signal));
-    const server = startServer(
-      app,
-      { host: '127.0.0.1', port: 0 },
-      captureLog().log,
-      async () => {},
-    );
-    // startServer listens for the stop signals; this test stops the server itself.
-    const added = signals.map((signal, index) =>
-      process.listeners(signal).filter((listener) => !before[index]?.includes(listener)),
-    );
-    stops.push(async () => {
-      signals.forEach((signal, index) => {
-        for (const listener of added[index] ?? []) {
-          process.removeListener(signal, listener);
-        }
-      });
-      server.closeAllConnections();
-      await new Promise<void>((resolve) => server.close(() => resolve()));
-    });
-    await new Promise<void>((resolve) => server.once('listening', () => resolve()));
-    const address = server.address();
-    const port = typeof address === 'object' && address !== null ? address.port : 0;
+    const { port, stop } = await startTestServer(app, captureLog().log);
+    stops.push(stop);
     return { port, base: `http://127.0.0.1:${port}`, cookie, received, entered };
   }
 
