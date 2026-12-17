@@ -1011,14 +1011,16 @@ changes a screen or a browser test.
 
 ---
 
-## Task 35: ffmpeg in the server image, the video volume and the memory limit
+## Task 35: ffmpeg in the server image, the video volume and the limits
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
 **Class:** C3 +security
 **Reviewers (declared):** tqg, pg, sc, sr
+**Cost:** class=C3+security · reviewers=tqg,pg,sc,sr,pq · promotions=0 · waivers=0 · dispatches=13 · runtime=n/a
 **Files affected:**
 - `deploy/server.Dockerfile` (modified)
-- `deploy/compose.yaml`, `deploy/compose.local.yaml`, `deploy/production.env.example`, `deploy/local.env` (modified)
+- `deploy/compose.yaml`, `deploy/production.env.example`, `deploy/local.env` (modified); `deploy/compose.local.yaml` — declared, unchanged: `local.env` carries the setting
+- `apps/api/src/library/video-converter.int.test.ts` (modified) — ffmpeg's own refusal under the codec allowlist
 - `deploy/compose.test.ts` (modified)
 - `docs/references/ffmpeg.md` (modified)
 
@@ -1027,12 +1029,12 @@ changes a screen or a browser test.
 **Acceptance criteria:**
 - The image's base names its Debian release (`node:24.23.0-slim` is bookworm without saying so; the test that pins the base as `node:<.nvmrc>-slim` changes with it), and the image installs that release's `ffmpeg` package; `FFMPEG_PATH` and `FFPROBE_PATH` are set to where it puts the programs.
 - One volume holds `VIDEO_DIR`: writable in `server`, read-only in `cli`, which runs the backup (`docker compose run --rm -T cli backup`), writable in `restore`.
-- The server's container has a memory limit, a limit on its number of processes, and a core-file limit of 0, so a program that crashes on an upload leaves no copy of its memory — the upload's data among it — on disk; the environment examples carry the three settings.
+- The server's container has a memory limit with no swap, a limit on its number of processes, a core-file limit of 0, so a program that crashes on an upload leaves no copy of its memory — the upload's data among it — on disk, and an init process that reaps the programs the converter kills, so they do not count against the process limit. The process limit (256) and the core-file limit are written in `compose.yaml` and cannot be changed by a host's settings; the memory limit, which depends on the host, is the one setting the environment examples carry, tested to be at least 768 MiB: a 60-second 4K HDR conversion measured in the image at 403 MiB, Node included, with room for the server's own memory (`decisions.md`, entry [2026-12-17][ak]).
 - The converter's tests of Task 22 pass inside the built image, and `docs/references/ffmpeg.md` records that version.
   - Verification: real-system exercise — the built server image; the reference is the converter tests' own assertions (`docs/references/ffmpeg.md`).
 
 **Test plan:**
-- The text tests of the Dockerfile and the Compose files, extended: the release named, the package, the mounts and their modes, the memory limit, the process limit, the core-file limit of 0, no secret given to a service that did not have it.
+- The text tests of the Dockerfile and the Compose files, extended: the release named, the package, the mounts and their modes, the memory limit with no swap, the process limit and the core-file limit of 0 written in `compose.yaml`, `init`, the examples' memory setting at least 768 MiB, above a conversion measured in the image, no secret given to a service that did not have it. The converter's tests, ffmpeg's own refusal of an off-list decoder among them, run inside the built image by the recipe in `docs/references/ffmpeg.md`.
 
 ---
 
@@ -1105,11 +1107,13 @@ changes a screen or a browser test.
 **Files affected:**
 - `deploy/HOSTING.md` (modified)
 - `.ndf/project/testing.md` (modified)
+- `README.md` (modified) — its note that the stack's server does not start for want of ffmpeg and a video volume, false since Task 35
 
 **Acceptance criteria:**
+- From Task 35's review (`decisions.md`, entry [2026-12-17][ak]): the guide names the one new setting, `SERVER_MEMORY_LIMIT`, which every `docker compose` command — the scheduled backup's too — needs in the host's `.env`; it has the owner check `/proc/sys/kernel/core_pattern`, since a host that hands cores to a program writes them outside the container's limit of 0, and `docker info` for a warning that swap cannot be limited; its restore section says what to do with the `videos` volume, which has no switch like `DB_VOLUME`, and how to read the list of exercises left without their file (Task 38). The container check adds three results to those of the next criterion: `/videos` owned by `node` with mode 0700 in the server after `cli` mounted the new volume read-only first; the running server's limits read from `/proc/1/limits` or `docker inspect` (no core files, 256 processes); and the server's stop ending within its 30-second grace with the init process. Its step that starts the image alone expects `VIDEO_DIR` among the settings it names (`.ndf/project/testing.md`, the container check). The README's note above is removed.
 - The guide says: that the video directory shares the host's disk with the database, and what the 5-gigabyte floor is for; how much memory the server's container needs for a conversion; that a backup kept elsewhere must be copied in a way that keeps hard links, and that the rules for keeping a backup cover the video folders; and the owner's check of `spec.md` (the Verification line) as steps, to be done once more behind the proxy.
 - The container check passes with these additions: through the proxy, a practitioner's upload of a sample video answers 202 and becomes *ready*; a request for a part of the file answers 206 with `Cache-Control: no-store`; a JSON body over 100 kilobytes is refused by the proxy; a signed-out `PUT` to the upload route declaring 500 megabytes is refused before its body and the connection ends, with no byte of the body read by the server — seen as the answer arriving while the body is still unsent and the server's log holding no upload line for it (`decisions.md`, entry [2026-12-17][ad]); a page's answer carries the policy with the two player hosts and the `Permissions-Policy`. The proxy's image build in this check is the first run of `caddy validate` on Task 15's Caddyfile (`decisions.md`, entry [2026-12-16][p]).
-  - Verification: real-system exercise — the Compose stack on a machine with a Docker daemon (`.ndf/project/testing.md`, Verification recipes, container check); the observable behaviour is the five results above.
+  - Verification: real-system exercise — the Compose stack on a machine with a Docker daemon (`.ndf/project/testing.md`, Verification recipes, container check); the observable behaviour is the results above.
 - The local stack (`pnpm stack:up`), whose server has refused to start since Task 19 for want of the three video settings, starts again and its server passes the start check (`decisions.md`, entry [2026-12-17][t]).
 - `.ndf/project/testing.md` records the run of the container check.
 
