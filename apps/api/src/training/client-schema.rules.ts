@@ -69,15 +69,25 @@ function measureOf(
   return exercise.measure;
 }
 
+/** Whether `amount` is within the range of `measure`: 1–300 repetitions or 1–3,600 seconds. */
+export function amountFits(amount: number | null, measure: Measure): boolean {
+  // Written so that NaN is outside the range too.
+  return amount !== null && amount >= 1 && amount <= maxAmountOf[measure];
+}
+
+/** Whether `weightKg` fits `measure`: a number for `weighted_repetitions`, null for the others. */
+export function weightFits(weightKg: number | null, measure: Measure): boolean {
+  return measure === 'weighted_repetitions'
+    ? typeof weightKg === 'number' && Number.isFinite(weightKg)
+    : weightKg === null;
+}
+
 /** Throws `InvalidInputError` when the line's amount or weight does not fit `measure`. */
 function checkPrescription(line: InputLine, measure: Measure): void {
-  // Written so that NaN is outside the range too.
-  if (!(line.amount >= 1 && line.amount <= maxAmountOf[measure])) {
+  if (!amountFits(line.amount, measure)) {
     throw new InvalidInputError('An amount is outside the range of its measure.');
   }
-  const weighed = measure === 'weighted_repetitions';
-  const hasWeight = typeof line.weightKg === 'number' && Number.isFinite(line.weightKg);
-  if (weighed ? !hasWeight : line.weightKg !== null) {
+  if (!weightFits(line.weightKg, measure)) {
     throw new InvalidInputError('A weight is given exactly for a line with weight.');
   }
 }
