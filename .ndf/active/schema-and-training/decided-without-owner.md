@@ -5,6 +5,13 @@ the owner's standing instruction to make plan and execution decisions and write
 them down, chose itself. Each names the choice, why, and what changing it later
 takes. Newest first.
 
+## 8. An empty note is no note; an edit that changes nothing is no conflict (2026-12-17, Task 7)
+
+**Where it would have stopped:** Task 7's review and re-review: plan-guardian (MEDIUM, twice) — an empty note kept as `""` would mark an untouched training edited, and what an edit that changes nothing answers was unsettled (a parked MEDIUM). A MEDIUM on a re-run halts for the owner.
+**Chosen:** a note sent empty is stored as no note; an edit that changes nothing answers the stored training and writes nothing, even on a stale copy; a set typed with exactly the prescribed values counts as "as prescribed". `decisions.md` [2026-12-17][l]; Task 12's criteria carry the route side.
+**Why:** a client should never see "edited" on a training they did not change, and a stale copy that changes nothing overwrites nothing.
+**To change it later:** `noteOf` in `apps/api/src/training/trainings.rules.ts`, and Task 12's edit criteria.
+
 ## 7. No source rule against timers; the scope a save needs keeps scheduled jobs out (2026-12-17, Task 5)
 
 **Where it would have stopped:** Task 5's security review (MEDIUM): requirement 6 (no scheduled job can change a schema) rested in the design on `cli` and `background.ts` being unable to import `training`, while code in `server.ts` or a module may run on a timer. A security-reviewer finding goes to the owner.

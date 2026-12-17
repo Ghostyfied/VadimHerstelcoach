@@ -1,5 +1,14 @@
 <!-- Append new entries at top. Newest first. -->
 
+## [2026-12-17][l] — K2 correction: tasks.md — a training's weight range after the shared parse, an empty note as no note, and an edit that changes nothing
+
+**Author:** main agent (ghosty session), under the owner's standing instruction (see `decided-without-owner.md`, 8)
+**Decision.** (1) As [k] does for a schema, `buildTraining` and `applyEdit` (`apps/api/src/training/trainings.rules.ts`) take input that has passed `trainingInputSchema` or `trainingEditSchema`, which hold a weight's range and step; the rules check an amount against the line's measure and whether a weight belongs on the line (`amountFits`, `weightFits`, shared with `settleLines`). Task 12's routes parse first, load the version by `input.versionNumber` and build with `input.workoutKey`. (2) A note sent empty is stored as no note (`null`), in a new training and in an edit, so an untouched note field is never a change; this refines [e] (5), which left it to the service — the rules do it (`noteOf`). (3) An edit `applyEdit` finds to change nothing answers the stored training and writes nothing, whatever `basedOnEditedAt` it was sent with; only an edit that would change something meets `updateTraining`'s check and its `conflict`. This refines [b] (12). (4) In a new training, a set the client typed with exactly the prescribed values is marked "as prescribed", as requirement 19 words it; an edit never marks a set so. Edited: tasks.md Task 7 (the weight criterion, the note criterion) and Task 12 (a "Parse, then build" criterion; the note read-back; the edit's order and its `conflict`); design.md (Routes, `PUT /me/trainings/:id`; Module contracts `trainings.rules.ts`; Data model `trainings`, `note`; #fm-edit-twice).
+**Rationale.** (1) The limits that do not depend on a line have one owner, the shared schema. (2) The data model says a note is null when none, and a form that sends `""` for an untouched field would otherwise mark an unchanged training edited (requirement 23). (3) A stale copy can overwrite nothing when it changes nothing; refusing it would only make the client discard and reopen. (4) The values are what the client did.
+**Alternatives considered.** (2) Comparing `""` and `null` as equal but storing what was sent. (3) `conflict` for any stale edit. (4) A "touched" flag per set.
+**Impact.** Tasks 9, 12, 14 and 15. Three parked findings removed as settled: the empty note ([e] (5)), "as prescribed" for typed prescribed values, and what an edit that changes nothing answers.
+**Open questions created.** none
+
 ## [2026-12-17][k] — K2 correction: design.md, tasks.md — `settleLines` checks what depends on a measure, after the shared parse
 
 **Author:** main agent (ghosty session), under the owner's standing instruction to make plan calls (`decided-without-owner.md` header)

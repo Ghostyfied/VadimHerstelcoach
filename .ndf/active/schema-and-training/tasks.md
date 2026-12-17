@@ -221,7 +221,8 @@ Built on `main` as it stands with `foundation` and `exercise-library` shipped (r
 
 ## Task 7: Building and editing a training
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
+**Cost:** class=C3+security · reviewers=tqg,pg,sc,sr · promotions=0 · waivers=0 · dispatches=7 · runtime=n/a
 **Class:** C3 +security
 **Reviewers (declared):** tqg, pg, sc, sr
 **Files affected:**
@@ -231,11 +232,11 @@ Built on `main` as it stands with `foundation` and `exercise-library` shipped (r
 **Acceptance criteria:**
 - `buildTraining` copies these from the version it is built against: the workout's name, each exercise's name at this moment, each line's measure, and each line's prescription.
 - It requires every line of the workout exactly once, by key, each with the workout's set count. An unknown workout or line key answers `NotFoundError`, and any other difference answers `InvalidInputError`.
-- A done set needs an amount within its line's range, and a weight exactly when the line's measure is `weighted_repetitions` (0–500, in steps of 0.5).
+- A done set needs an amount within its line's range, and a weight exactly when the line's measure is `weighted_repetitions`; the weight's range and step (0–500, in steps of 0.5) are held by the shared `trainingInputSchema`/`trainingEditSchema`, which every input passes first (`decisions.md` [2026-12-17][l]).
 - A set that is not done carries an amount and a weight only when the client entered them. They are held to the same ranges, and a weight is refused on a line whose measure is not `weighted_repetitions`.
 - `asPrescribed` is set only on a done set whose amount and weight equal the prescription.
 - The training's `loggedAt` is `now`, and its `loggedOn` is the date of the `today` it is given (`localDay`), never the UTC date of `now`.
-- Effort, pain and the note are kept as sent, and `null` stays `null`.
+- Effort, pain and the note are kept as sent, and `null` stays `null`; a note sent empty is stored as no note (`null`), in a new training and in an edit, so an untouched note field is never a change (`decisions.md` [2026-12-17][l]).
 - `applyEdit(stored, edit, now)` applies the same rules. A set whose amount, weight or done mark changed loses `asPrescribed`, and no set gains it. When something changed, `editedAt` is `now`; it returns `null` when nothing changed.
 
 **Test plan:**
@@ -401,8 +402,9 @@ Built on `main` as it stands with `foundation` and `exercise-library` shipped (r
 - `apps/api/src/app.int.test.ts` (modified: the four trainings routes in its pinned list)
 
 **Acceptance criteria:**
+- **Parse, then build.** The routes parse the body with the shared `trainingInputSchema` or `trainingEditSchema` before the service runs, so a weight outside 0–500 or off the 0.5 step answers `invalid_input` and stores nothing (tested). `logTraining` loads the version by `input.versionNumber` — not the newest (requirement 20) — and builds with `input.workoutKey` (`decisions.md` [2026-12-17][l]).
 - **Logging.** `POST /me/trainings` answers 201 with the training, and a second send of the same request id answers 200 with the same training, which is stored once. Another client's equal request id stores that client's own training, and the same request id for another workout answers `conflict`.
-- **What a stored training reads back.** Untouched sets read back with the prescribed values and are marked "as prescribed"; changed sets carry the entered values; a not-done set has no amount or weight unless one was sent. Effort, pain and note are empty when not sent. A training logged at `2026-12-16T23:30Z` reads back with `loggedOn` `2026-12-17`, and one logged at `2026-06-16T22:30Z` with `2026-06-17`.
+- **What a stored training reads back.** Untouched sets read back with the prescribed values and are marked "as prescribed"; changed sets carry the entered values; a not-done set has no amount or weight unless one was sent. Effort, pain and note are empty when not sent, and a note sent empty reads back as no note. A training logged at `2026-12-16T23:30Z` reads back with `loggedOn` `2026-12-17`, and one logged at `2026-06-16T22:30Z` with `2026-06-17`.
 - **Version and later changes.**
   - A training logged against an older version keeps that version's prescription.
   - Changing the exercise's name and measure in the library (`PUT /api/exercises/:exerciseId`), and saving a new version, leave a logged training unchanged.
@@ -412,7 +414,8 @@ Built on `main` as it stands with `foundation` and `exercise-library` shipped (r
 - **Editing.** `PUT /me/trainings/:id`:
   - stores the changes, sets edited-at, and clears "as prescribed" on a changed set;
   - deletes no row;
-  - answers `conflict` and changes nothing when the edit's `basedOnEditedAt` is stale.
+  - reads the stored training and applies `applyEdit` first: an edit that changes nothing answers 200 with the stored training and writes nothing, whatever `basedOnEditedAt` it was sent with, since nothing would be overwritten (tested with a stale `basedOnEditedAt` too);
+  - answers `conflict` and changes nothing when an edit that would change something carries a stale `basedOnEditedAt` — the check `updateTraining` makes in its one statement (`decisions.md` [2026-12-17][l]).
 - **Access and logs.** Every route answers the kind E callers as in task 11. Each response's keys match the allow-list. The log, captured with `apps/api/test-support/log-capture.ts#captureLog` while a training with a note and a pain value is logged and edited, contains neither. `app.int.test.ts`'s list of routes names `POST` and `GET /api/me/trainings`, and `GET` and `PUT /api/me/trainings/:id`.
 
 **Test plan:**
