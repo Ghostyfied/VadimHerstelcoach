@@ -1,5 +1,20 @@
 <!-- Append new entries at top. Newest first. -->
 
+## [2026-12-17][ai] — Task 33: the uploaded video's player and its states as built; K1 correction: design.md, tasks.md
+
+**Author:** task-implementer and /implement (ghosty session)
+**Decision.** What `[exercise-library][task-33]` settled where the plan left the detail open.
+(1) `UploadedVideoPlayer` is only the ready player: a `video` with `controls`, `playsinline`, `preload="metadata"`, labelled, the file route as its source, filling the column and capped at 75vh so an upright video keeps its controls in view. When the element fires `error` — a lost file, or a phone losing its signal mid-play — it says the video cannot be played and offers to try again, which places a new element that loads the file afresh. The page renders the *being prepared* and *could not be used* texts and the offer.
+(2) While *being prepared* the page asks again 5 seconds after each answer ends, not on a fixed interval, so slow answers never pile up; any other state, or leaving the page, ends it. These checks are quiet loads (`useLoaded`'s `load({ quiet })`): one that fails leaves the page as it was and the next comes 5 seconds later, so a dropped request on a phone does not throw away the page; a first load that fails still shows the failure view; a `not_signed_in` goes the shared way, and the checks go on if the session turns out usable (Task 33's criterion, corrected here).
+(3) "Upload a video again" is a link to the edit form, which takes a new file and shows the failed one (Task 32), offered where the Edit button is — to who may change the exercise, and not on an archived one, which the edit form refuses.
+(4) A card's mark already showed for any video, link or upload in any state; a test now pins it.
+(5) Task 34's browser test accepts the player already shown if the sample converted before the page's first request, starts playback itself, muted, reads the time with a poll, and sets its own time limits (Task 34's criterion, corrected here from plan-guardian's reading).
+**Rationale.** (2) A conversion takes 12 to 35 seconds, several checks, on a phone's connection; the owner ranks usability high. (1) A transient error must not end playback for good.
+**Alternatives considered.** (2) The failure view on any failed check, as first built; a quiet poll outside the page's state. (1) The error text alone, with a reload as the only way back.
+**Review.** simplicity-challenger passed with lows, one taken (the edit link built once) and one leading to (1)'s try-again. test-quality-gate flagged the failed check's behaviour untested, and plan-guardian flagged the behaviour itself; both are answered by (2), tested, with a check turning *being prepared* into *failed* now pinned. The fix is `[exercise-library][task-33][fix] …`.
+**Impact.** `apps/web/src/ui/uploaded-video-player.tsx`, its style sheet and test (new); `apps/web/src/screens/library/exercise-page.tsx` and its test, `library-page.test.tsx`; `apps/web/src/session/use-loaded.ts` and its test; `packages/shared/src/translations/en.json`, `nl.json`. Records: `tasks.md` Task 33 (status, files; the checks and the try-again), Task 34 (the browser test's timing and playback); `design.md` (Web app, `UploadedVideoPlayer`).
+**Open questions created.** none
+
 ## [2026-12-17][ah] — Task 32: the upload controls and the upload flow as built; K1 correction: design.md, tasks.md
 
 **Author:** task-implementer and /implement (ghosty session)

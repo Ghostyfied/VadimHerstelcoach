@@ -969,24 +969,26 @@ changes a screen or a browser test.
 
 ## Task 33: The uploaded video's player and its states
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
 **Class:** C3
 **Reviewers (declared):** tqg, pg, sc
+**Cost:** class=C3 · reviewers=tqg,pg,sc,pq · promotions=0 · waivers=0 · dispatches=8 · runtime=n/a
 **Files affected:**
 - `apps/web/src/ui/uploaded-video-player.tsx` and its style sheet (new)
 - `apps/web/src/ui/uploaded-video-player.test.tsx` (new)
 - `apps/web/src/screens/library/exercise-page.tsx`, `exercise-page.test.tsx` (modified)
-- `apps/web/src/screens/library/exercise-card.tsx` (modified)
+- `apps/web/src/screens/library/exercise-card.tsx` — declared, unchanged: its mark already showed for any video; `library-page.test.tsx` (modified) pins it
+- `apps/web/src/session/use-loaded.ts`, `use-loaded.test.tsx` (modified) — a quiet load that keeps the shown value when it fails
 - `packages/shared/src/translations/en.json`, `nl.json` (modified)
 
 **Acceptance criteria:**
 - For a *ready* video the exercise page shows a `video` element with `controls`, `playsinline`, `preload="metadata"` and the file route as its source. When the element cannot load its file — the file route answers `not_found` for a ready video whose file was lost (`decisions.md`, entry [2026-12-17][ae]) — the page says the video cannot be played, in place of a broken player.
-- For one *being prepared* it says so and asks for the exercise again every 5 seconds, shows the player as soon as the state is *ready*, and stops asking when the state changes or the page is left.
+- For one *being prepared* it says so and asks for the exercise again 5 seconds after each answer, shows the player as soon as the state is *ready*, and stops asking when the state changes or the page is left; a check that fails leaves the page as it was and asks again 5 seconds later, never replacing it with the failure view a first load shows (`decisions.md`, entry [2026-12-17][ai]). A player whose video fires `error` offers to try again.
 - For a failed one it says that the video could not be used and, to who may change the exercise, offers uploading again.
 - A card's video mark is the same for a link and for an uploaded video in any state.
 
 **Test plan:**
-- Component tests with a controlled timer: each state; the `video` element's `error` event replacing the player with the "cannot be played" text; a ready video of an archived exercise shown in the player; the change from *being prepared* to *ready* without an action; no further request after leaving; the offer only with `canChange`.
+- Component tests with a controlled timer: each state; the `video` element's `error` event replacing the player with the "cannot be played" text; a ready video of an archived exercise shown in the player; the change from *being prepared* to *ready* without an action; no further request after leaving; the offer only with `canChange`; a failed check keeping the page and the next following 5 seconds later; a `not_signed_in` check whose session turns out usable, after which the checks go on; the player's try-again after `error`, loading the file anew; the quiet load in `use-loaded.test.tsx`.
 
 ---
 
@@ -1000,7 +1002,7 @@ changes a screen or a browser test.
 - `.ndf/project/testing.md` (modified)
 
 **Acceptance criteria:**
-- At the phone's and the desktop's width a practitioner creates an exercise, chooses a short sample video in the form, sees the progress (the progress bar or the "being checked" text, never a percentage, which a small sample on one machine passes too fast to read), lands on the exercise's page, sees "being prepared" turn into the player without reloading, and the video plays: its current time moves past zero, which also shows that the browser sends the session with its requests for parts of the file.
+- At the phone's and the desktop's width a practitioner creates an exercise, chooses a short sample video in the form, sees the progress (the progress bar or the "being checked" text, never a percentage, which a small sample on one machine passes too fast to read), lands on the exercise's page, sees "being prepared" turn into the player without reloading — or, if the conversion ended before the page's first request, the player at once, in which case this test does not see the change and Task 33's component tests are what pin it — and the video plays: started by the test (muted, since the page does not play on its own), its current time moves past zero, read with a poll rather than a fixed wait, which also shows that the browser sends the session with its requests for parts of the file. The test sets its own time limits for the conversion and the page's checks 5 seconds apart, above Playwright's defaults (`decisions.md`, entry [2026-12-17][ai]).
 - `.ndf/project/testing.md` (Known testing gaps) says that real phones' files and real players are checked by the owner, not by the suite.
 
 **Test plan:**
