@@ -11,6 +11,7 @@ import {
   mkdtemp,
   readdir,
   readFile,
+  rename,
   rm,
   stat,
   symlink,
@@ -2307,6 +2308,8 @@ describe('restore.sh', () => {
       'copy',
       'ready',
       'exercise',
+      'held',
+      'served',
       'missing',
     ];
 
@@ -2664,18 +2667,125 @@ exec '${onPath('mv')}' "$@"
     'lists, without the videos, only the ready video whose file the video directory lacks, and counts 1',
     async () => {
       const { dump } = await backupCopy(join(folder, 'volume-kept'), { withVideos: false });
-      // The video volume kept whole: the files of the held videos, not of the one the server held
-      // only while the backup was written.
-      for (const { path, bytes } of sourceVideos.held) {
-        await mkdir(dirname(join(restoredVideos, path)), { recursive: true });
-        await writeFile(join(restoredVideos, path), bytes);
-      }
+      await keepVolume();
 
       const result = await runRestore(dump, {}, ['--without-videos']);
 
       expect(result.code, result.stderr).toBe(0);
       expect(missingIn(result.stdout)).toEqual([missingLine(sourceVideos.meanwhile)]);
       expect(lastLine(result.stdout)).toBe(missingCount(1));
+      expect(await filesBelow(restoredVideos)).toEqual(
+        sourceVideos.held.map(({ path }) => path).sort(),
+      );
+    },
+    slowSetup,
+  );
+
+  /**
+   * Writes into the video directory, as a kept video volume, the files of the held videos — not of
+   * the one the server held only while the backup was written.
+   */
+  async function keepVolume(): Promise<void> {
+    for (const { path, bytes } of sourceVideos.held) {
+      await mkdir(dirname(join(restoredVideos, path)), { recursive: true });
+      await writeFile(join(restoredVideos, path), bytes);
+    }
+  }
+
+  /** The missing lines for the first held video and the one held only while the backup was written. */
+  function firstHeldAndMeanwhile(): string[] {
+    const [first] = sourceVideos.held;
+    if (first === undefined) {
+      throw new Error('the source holds no video');
+    }
+    return [missingLine(first.exercise), missingLine(sourceVideos.meanwhile)].sort();
+  }
+
+  // The server serves a video only from an organisation folder that is no link, as a regular file
+  // that is no link and that it can read: the list names every other as missing.
+  it.each([
+    [
+      'its file is a link to a video elsewhere',
+      async (path: string) => {
+        const elsewhere = join(folder, 'elsewhere.mp4');
+        await writeFile(elsewhere, 'a video elsewhere');
+        await rm(join(restoredVideos, path));
+        await symlink(elsewhere, join(restoredVideos, path));
+      },
+    ],
+    [
+      'its organisation folder is a link to a folder that holds the file',
+      async (path: string) => {
+        const real = join(folder, 'real-organisation');
+        await rename(join(restoredVideos, dirname(path)), real);
+        await symlink(real, join(restoredVideos, dirname(path)));
+      },
+    ],
+  ])(
+    'lists, without the videos, a ready video as missing when %s',
+    async (_, make) => {
+      const { dump } = await backupCopy(join(folder, 'linked'), { withVideos: false });
+      await keepVolume();
+      await make(sourceVideos.held[0]?.path ?? '');
+
+      const result = await runRestore(dump, {}, ['--without-videos']);
+
+      expect(result.code, result.stderr).toBe(0);
+      expect(missingIn(result.stdout).sort()).toEqual(firstHeldAndMeanwhile());
+      expect(lastLine(result.stdout)).toBe(missingCount(2));
+    },
+    slowSetup,
+  );
+
+  it.skipIf(asRoot)(
+    'lists, without the videos, a ready video as missing when its file cannot be read',
+    async () => {
+      const { dump } = await backupCopy(join(folder, 'unreadable-kept'), { withVideos: false });
+      await keepVolume();
+      const unreadable = join(restoredVideos, sourceVideos.held[0]?.path ?? '');
+      await chmod(unreadable, 0o000);
+      try {
+        const result = await runRestore(dump, {}, ['--without-videos']);
+
+        expect(result.code, result.stderr).toBe(0);
+        expect(missingIn(result.stdout).sort()).toEqual(firstHeldAndMeanwhile());
+        expect(lastLine(result.stdout)).toBe(missingCount(2));
+      } finally {
+        await chmod(unreadable, 0o600);
+      }
+    },
+    slowSetup,
+  );
+
+  it.skipIf(asRoot)(
+    'restores without the videos into a video directory it can read but not write, and refuses that directory with the videos',
+    async () => {
+      const { dump } = await backupCopy(join(folder, 'read-only'), { withVideos: false });
+      await keepVolume();
+      await chmod(restoredVideos, 0o500);
+      try {
+        const before = await stateOf(BACKUP_TARGET_DATABASE);
+
+        const refused = await runRestore(backup);
+
+        expect(refused.code).not.toBe(0);
+        expect(refused.stdout).toBe('');
+        expect(refused.stderr).toContain(
+          `restore.sh cannot write the folder VIDEO_DIR names: ${restoredVideos}`,
+        );
+        expect(await stateOf(BACKUP_TARGET_DATABASE)).toEqual(before);
+
+        const result = await runRestore(dump, {}, ['--without-videos']);
+
+        expect(result.code, result.stderr).toBe(0);
+        expect(await rowsOf(BACKUP_TARGET_DATABASE, { withEndedAt: false })).toEqual(
+          await rowsOf(BACKUP_SOURCE_DATABASE, { withEndedAt: false }),
+        );
+        expect(missingIn(result.stdout)).toEqual([missingLine(sourceVideos.meanwhile)]);
+        expect(lastLine(result.stdout)).toBe(missingCount(1));
+      } finally {
+        await chmod(restoredVideos, 0o700);
+      }
       expect(await filesBelow(restoredVideos)).toEqual(
         sourceVideos.held.map(({ path }) => path).sort(),
       );

@@ -5,7 +5,9 @@
 # dump, <the dump's name without .dump>.videos, into the empty video directory VIDEO_DIR. Then
 # prints a line for each exercise whose ready video has no file, and their count as its last line.
 # With --without-videos it restores the database alone, into whatever VIDEO_DIR holds, and writes
-# nothing there; every ready video without its file in VIDEO_DIR is listed.
+# nothing there, so VIDEO_DIR need only be readable; every ready video without its file in
+# VIDEO_DIR is listed. A file counts as the server serves one: a regular file the restoring user
+# can read, neither it nor its organisation folder a link.
 # A restore of a backup that backup.sh made, refused or failed before its load commits, changes
 # nothing; one that fails to move the videos into place after the load committed leaves the
 # database restored, lists the exercises left without their file, and exits 1. The checks after
@@ -43,8 +45,12 @@ for tool in pg_restore psql; do
   fi
 done
 
-: "${VIDEO_DIR:?VIDEO_DIR must name the video directory the files are restored into}"
-if [ ! -d "$VIDEO_DIR" ] || [ ! -r "$VIDEO_DIR" ] || [ ! -w "$VIDEO_DIR" ] || [ ! -x "$VIDEO_DIR" ]; then
+: "${VIDEO_DIR:?VIDEO_DIR must name the video directory}"
+if [ ! -d "$VIDEO_DIR" ] || [ ! -r "$VIDEO_DIR" ] || [ ! -x "$VIDEO_DIR" ]; then
+  echo "restore.sh cannot read the folder VIDEO_DIR names: $VIDEO_DIR" >&2
+  exit 1
+fi
+if [ "$with_videos" = yes ] && [ ! -w "$VIDEO_DIR" ]; then
   echo "restore.sh cannot write the folder VIDEO_DIR names: $VIDEO_DIR" >&2
   exit 1
 fi
@@ -130,7 +136,8 @@ psql -X -v ON_ERROR_STOP=1 --single-transaction \
 
 # Prints a line for each exercise of the restored database whose ready video has no file in
 # VIDEO_DIR, and their count. The rows are read past no policy and with no function the backup
-# made.
+# made. A file counts only as the server serves one: a regular file it can read, neither it nor its
+# organisation folder a link.
 list_missing() {
   ready=$(psql -X -q -A -t -F ' ' -v ON_ERROR_STOP=1 \
     -c 'set search_path = pg_catalog, pg_temp' -c 'set row_security = off' \
@@ -140,7 +147,10 @@ list_missing() {
     if [ -z "$exercise" ]; then
       continue
     fi
-    if [ ! -f "$VIDEO_DIR/$organisation/$video.mp4" ]; then
+    held="$VIDEO_DIR/$organisation"
+    served="$held/$video.mp4"
+    if [ -L "$held" ] || [ ! -d "$held" ] || [ -L "$served" ] || [ ! -f "$served" ] ||
+      [ ! -r "$served" ]; then
       echo "video file missing: exercise $exercise of organisation $organisation, video $video"
       missing=$((missing + 1))
     fi
