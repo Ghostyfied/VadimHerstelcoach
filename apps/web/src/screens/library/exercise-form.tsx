@@ -36,6 +36,7 @@ import {
   VideoField,
   VideoNotSaved,
   type VideoProblem,
+  withoutOriginal,
 } from './video-field.tsx';
 
 type Fields = Required<ExerciseChangeRequest>;
@@ -418,12 +419,8 @@ function ExerciseForm({
     if (creates) {
       setCreatedId(id);
       // The copy now exists without the original's video, which no later save can bring along:
-      // removing the file brings back an empty field instead.
-      setVideo((held) =>
-        held.kind === 'file' && held.replaced.kind === 'original'
-          ? { ...held, replaced: noVideo }
-          : held,
-      );
+      // removing the file, or emptying a link, brings back an empty field instead.
+      setVideo(withoutOriginal);
     }
     setProgress(0);
     try {

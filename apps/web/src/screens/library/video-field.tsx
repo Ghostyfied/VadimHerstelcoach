@@ -44,11 +44,17 @@ export type VideoProblem =
   | 'busy'
   | 'notArrived';
 
+/** An uploaded video the field keeps: a copy's original, or an edited exercise's own. */
+type KeptVideo = { readonly kind: 'original' } | { readonly kind: 'uploaded' };
+
+/**
+ * A link's text, empty for no video; typed over a kept video, `over` is that video, which emptying
+ * the field brings back.
+ */
+type Link = { readonly kind: 'link'; readonly text: string; readonly over?: KeptVideo };
+
 /** What a chosen file stands in place of, and what removing the file brings back. */
-type Replaced =
-  | { readonly kind: 'link'; readonly text: string }
-  | { readonly kind: 'original' }
-  | { readonly kind: 'uploaded' };
+type Replaced = Link | KeptVideo;
 
 /**
  * What the field holds: a link's text, empty for no video; a file chosen to upload, with what was
@@ -61,6 +67,34 @@ export type VideoChoice =
 
 /** The field holding no video: an empty link. */
 export const noVideo = { kind: 'link', text: '' } as const satisfies VideoChoice;
+
+/** The kept video a choice stands in place of, if any: its own, or the one under its link or file. */
+function keptUnder(choice: VideoChoice): KeptVideo | undefined {
+  switch (choice.kind) {
+    case 'link':
+      return choice.over;
+    case 'file':
+      return keptUnder(choice.replaced);
+    default:
+      return choice;
+  }
+}
+
+/** `choice` without a copy's original anywhere in it: what emptying it brings back is no video. */
+export function withoutOriginal(choice: VideoChoice): VideoChoice {
+  switch (choice.kind) {
+    case 'original':
+      return noVideo;
+    case 'link':
+      return choice.over?.kind === 'original' ? { kind: 'link', text: choice.text } : choice;
+    case 'file': {
+      const replaced = withoutOriginal(choice.replaced);
+      return replaced.kind === 'file' ? choice : { ...choice, replaced };
+    }
+    default:
+      return choice;
+  }
+}
 
 /** What the field finds wrong with its text before anything is sent: none for no link at all. */
 export function linkProblemOf(text: string): 'notRecognised' | null {
@@ -219,11 +253,21 @@ export function VideoField({ choice, onChange, originalName, progress, problem }
         type="text"
         autoComplete="off"
         value={text}
-        onChange={(typed) => onChange({ kind: 'link', text: typed })}
+        onChange={(typed) => {
+          // Emptied, the field brings back the kept video the link was typed over.
+          const over = keptUnder(choice);
+          onChange(
+            over === undefined
+              ? { kind: 'link', text: typed }
+              : typed === ''
+                ? over
+                : { kind: 'link', text: typed, over },
+          );
+        }}
       />
       {text.trim() !== '' && (
         <div className={formStyles.actions}>
-          <Button variant="secondary" onClick={() => onChange(noVideo)}>
+          <Button variant="secondary" onClick={() => onChange(keptUnder(choice) ?? noVideo)}>
             {t('exerciseForm.video.remove')}
           </Button>
         </div>
