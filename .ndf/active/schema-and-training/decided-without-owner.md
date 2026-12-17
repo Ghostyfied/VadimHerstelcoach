@@ -5,6 +5,13 @@ the owner's standing instruction to make plan and execution decisions and write
 them down, chose itself. Each names the choice, why, and what changing it later
 takes. Newest first.
 
+## 11. The client's video route goes through a service, against the design's direct call (2026-12-17, Task 20)
+
+**Where it would have stopped:** Task 20's simplicity review (MEDIUM): the design has the client's file route call `exerciseVideoForClient` itself, which breaks the three-layer rule of `.ndf/project/conventions.md` (routes → services → data access). A plan that contradicts a convention is the owner's to settle.
+**Chosen:** follow the convention. `exercises.service.ts#openVideoForClient` reads the upload and answers the one fixed `not_found`; the route calls it as the practitioner route calls `open`. K1 on Task 20's files and design.md's contracts (`decisions.md` [2026-12-17][t]).
+**Why:** the convention is project-wide and the deviation bought nothing; every other route goes through a service, and the "no row is `not_found`" decision is a business rule.
+**To change it later:** call `exerciseVideoForClient` from the route again and move the `null` check there; nothing else depends on the service function.
+
 ## 10. The check-first helper and the organisation sub-select kept per data file (2026-12-17, Task 9)
 
 **Where it would have stopped:** Task 9's simplicity review (MEDIUM): `selfScopeChecked` is copied in three data files and the organisation sub-select in four; and (TENSION with the plan) rule 33's alias handling repeats rule 30's rename ban. Unfixed blocking findings go to the owner.

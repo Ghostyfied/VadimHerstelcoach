@@ -1,5 +1,14 @@
 <!-- Append new entries at top. Newest first. -->
 
+## [2026-12-17][t] — Task 20: the client's video file, as built; K1 correction of Task 20 and design.md
+
+**Author:** task-implementer and main agent (ghosty session)
+**Decision.** (1) The client's route calls `exercises.service.ts#openVideoForClient(ctx, scope, id)`, which reads with `exerciseVideoForClient` and throws `NotFoundError` on `null`; the route imports no data-access value, as `.ndf/project/conventions.md`'s three layers ask (`decided-without-owner.md` 11). (2) One fixed message, `notReady` ("No video of this exercise is ready to play."), is exported from `exercises.service.ts` and used by `openVideoForClient` and `answerVideoFile`; `answerVideoFile` takes no message, so the two routes' refusals after the access check cannot drift apart. (3) `answerVideoFile(c, upload, { store, clock, log, organisation, exerciseId })` is private to `video-file.routes.ts`: `organisation` because the store opens the file in it, `exerciseId` because the missing-file log names it — on the client's route the route parameter, which reaches the log only after a row was found for it, so it is an id in the database's form. (4) `ExerciseUpload` names `Pick<ExerciseRow, 'videoId' | 'videoState' | 'videoUploadedAt'>`, the return type of `exerciseVideoForClient` and the argument of `readyVideoOf` and `answerVideoFile`. (5) The owner among the kind E callers is the world's own owner put on the client's team, as an organisation has one owner. K1: Task 20's Files affected gains `exercises.service.ts` and its route criterion names `openVideoForClient`; design.md's Module contracts, Files list and data flow say the same and give `answerVideoFile`'s built signature. Edited: tasks.md, Task 20; design.md, Components, Module contracts, Data flows.
+**Rationale.** (1) Every other route reads through a service; "no row is `not_found`" is a rule, not HTTP. (2) A parameter meant never to differ invites the drift #fm-client-video forbids.
+**Alternatives considered.** (1) The design's direct call, kept by the reviewers' first pass on the plan. (3) `id` added to `ExerciseUpload` instead of `exerciseId` beside it.
+**Impact.** Task 14 (the training page plays from the client's route); the close's `architecture/library.md`.
+**Open questions created.** none
+
 ## [2026-12-17][s] — Task 12: logging, listing, reading and editing trainings, as built; K1 wording of Task 12
 
 **Author:** task-implementer and main agent (ghosty session)

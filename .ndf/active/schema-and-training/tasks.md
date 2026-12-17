@@ -436,12 +436,14 @@ Built on `main` as it stands with `foundation` and `exercise-library` shipped (r
 
 ## Task 20: A client plays an uploaded instruction video
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
+**Cost:** class=C3+security · reviewers=tqg,pg,sc,sr · promotions=0 · waivers=0 · dispatches=7 · runtime=n/a
 **Class:** C3 +security
 **Reviewers (declared):** tqg, pg, sc, sr
 **Files affected:**
 - `apps/api/src/library/exercises.data.ts` (modified: `exerciseVideoForClient`)
 - `apps/api/src/library/exercises.data.int.test.ts` (modified)
+- `apps/api/src/library/exercises.service.ts` (modified: `openVideoForClient`; `decisions.md` [2026-12-17][t])
 - `apps/api/src/library/video-file.routes.ts` (modified: `answerVideoFile` taken out of the practitioner route; `GET /me/exercises/:exerciseId/video-file`)
 - `apps/api/src/library/video-file.int.test.ts` (modified)
 - `apps/api/src/app.int.test.ts` (modified: the client's video route in its pinned list)
@@ -452,7 +454,7 @@ Built on `main` as it stands with `foundation` and `exercise-library` shipped (r
 **Acceptance criteria:**
 - `exerciseVideoForClient(ctx, scope, id)` checks its scope with `isClientSelfScope` first, answers `null` for an id not in the database's form before any query, and otherwise selects only `video_id`, `video_state` and `video_uploaded_at` of the organisation's exercise, archived or not. Its contract says the scope proves only a signed-in client of this organisation; its `clientId` filters nothing.
 - The practitioner route's file answer is taken out once into `answerVideoFile` (design.md, Module contracts), and `readyVideoOf` takes the three upload columns. The practitioner route calls it and answers exactly as before — the existing `video-file.int.test.ts` cases pass unchanged.
-- `GET /me/exercises/:exerciseId/video-file` (kind E, any client of the organisation) calls `authorise.clientSelf`, `exerciseVideoForClient` and `answerVideoFile`, and serves a ready uploaded video to any client of the organisation: an exercise in their schema, one in no schema of theirs, and an archived one. The answer is the same as the practitioner route's: the same headers, 206 with `Content-Range` for one range, 416 for a range outside the file, the whole file for several ranges or a bad header, headers only for `HEAD`, and `not_found` logged as `video file missing` when the file is gone.
+- `GET /me/exercises/:exerciseId/video-file` (kind E, any client of the organisation) calls `authorise.clientSelf`, `exercises.service.ts#openVideoForClient` (which reads with `exerciseVideoForClient`) and `answerVideoFile`, and serves a ready uploaded video to any client of the organisation: an exercise in their schema, one in no schema of theirs, and an archived one. The answer is the same as the practitioner route's: the same headers, 206 with `Content-Range` for one range, 416 for a range outside the file, the whole file for several ranges or a bad header, headers only for `HEAD`, and `not_found` logged as `video file missing` when the file is gone.
 - It answers `not_found` for an exercise with no upload, one being prepared, a failed one, one of another organisation, and an id not in the database's form — with one fixed message, so the bodies of all five are identical, which the test asserts; every practitioner, the owner included, `not_allowed`; nobody signed in `not_signed_in`. A refused call changes nothing.
 - The practitioner route is unchanged, and a client still gets `not_allowed` there.
 - `UploadedVideoPlayer` takes the file's address as a required `src`; the library's exercise page passes the practitioner route's address, and its test still finds it there.
