@@ -994,9 +994,10 @@ changes a screen or a browser test.
 
 ## Task 34: Browser test: upload and play
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
 **Class:** C1
 **Reviewers (declared):** tqg
+**Cost:** class=C1 · reviewers=tqg,pq · promotions=1 · waivers=0 · dispatches=5 · runtime=n/a
 **Files affected:**
 - `e2e/library.spec.ts` (modified)
 - `.ndf/project/testing.md` (modified)

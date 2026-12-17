@@ -1,5 +1,19 @@
 <!-- Append new entries at top. Newest first. -->
 
+## [2026-12-17][aj] — Task 34: the browser test of upload and play as built
+
+**Author:** task-implementer and /implement (ghosty session)
+**Decision.** What `[exercise-library][task-34]` settled where the plan left the detail open.
+(1) The sample is the 1-second H.264 and AAC clip of `sample-videos.ts`, converted by the server's real ffprobe and ffmpeg; the test holds the file's request until it has seen the progress bar, since a small file is sent faster than a check can read it, and then lets it through unchanged.
+(2) The test reads the page's state in one function — being prepared, the player, could not be used, nothing yet — records which it saw first, waits for the player or the failed text (so a failed conversion ends the wait at once with a message), and shows no reload by a mark set on the page that must survive. It starts the video itself, muted, and polls its current time past zero, which also shows the session is sent with the requests for parts of the file.
+(3) Its own limits: 120 seconds for the test, 30 for the page to open after the upload's request is released (the body and the server's probe), 45 for the player, 15 for playback — above Playwright's defaults, timed by Playwright's own polling.
+(4) The server receives two uploads at once, one per account, so this test, run once per width with an account of its own, must stay the suite's only upload; `testing.md` (Critical paths, item 9) says so, and its Known testing gaps name what the owner checks instead: a phone's own recording, playback in a phone's browser and on a PC, an HDR picture's look, and the real YouTube and Vimeo players.
+**Rationale.** (1) Seeing the progress is a criterion; holding the request is what makes it observable without a large file. (3) A conversion may wait behind the other width's in the one queue.
+**Alternatives considered.** (1) A sample large enough to be seen sending — slower, and still a race.
+**Review.** test-quality-gate flagged the landing checks left at Playwright's 5 seconds after the release, fixed with the state read once and a failed conversion failing at once; planning-quality passed the `testing.md` lines, two of its lows applied (one upload per account; the owner's check of a PC and an HDR picture). The fix is `[exercise-library][task-34][fix] …`.
+**Impact.** `e2e/library.spec.ts`; `.ndf/project/testing.md` (Critical paths, item 9; Known testing gaps). Records: `tasks.md` Task 34 (status).
+**Open questions created.** none
+
 ## [2026-12-17][ai] — Task 33: the uploaded video's player and its states as built; K1 correction: design.md, tasks.md
 
 **Author:** task-implementer and /implement (ghosty session)
