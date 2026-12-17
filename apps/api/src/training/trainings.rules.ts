@@ -127,6 +127,11 @@ function checkSet(set: PerformedSet, measure: Measure): void {
   }
 }
 
+/** The note as stored: an empty one is no note, so an untouched note field never reads as a change. */
+function noteOf(note: string | null): string | null {
+  return note === '' ? null : note;
+}
+
 /**
  * The rows of a training of the workout of `workoutKey` in `document`, the version it was opened
  * on: the workout's name, each exercise's name from `exercises`, and each line's measure and
@@ -158,7 +163,7 @@ export function buildTraining(
     workoutName: workout.name,
     loggedAt: now,
     loggedOn: today.date,
-    note: input.note,
+    note: noteOf(input.note),
     lines: pairs.map(([line, performed], index) => {
       const exercise = exercises.get(line.exerciseId);
       if (exercise === undefined) {
@@ -232,8 +237,9 @@ export function applyEdit(
       }
     }
   }
-  if (edit.note === stored.note && lines.length === 0 && sets.length === 0) {
+  const note = noteOf(edit.note);
+  if (note === stored.note && lines.length === 0 && sets.length === 0) {
     return null;
   }
-  return { editedAt: now, note: edit.note, lines, sets };
+  return { editedAt: now, note, lines, sets };
 }

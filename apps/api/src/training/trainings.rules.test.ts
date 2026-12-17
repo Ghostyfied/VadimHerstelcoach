@@ -400,8 +400,8 @@ describe('buildTraining', () => {
       ]);
     });
 
-    it('keeps an empty note as sent', () => {
-      expect(build({ ...asPrescribedInput(), note: '' }).note).toBe('');
+    it('stores an empty note as no note', () => {
+      expect(build({ ...asPrescribedInput(), note: '' }).note).toBeNull();
     });
   });
 
@@ -688,17 +688,40 @@ describe('applyEdit', () => {
       });
     });
 
-    it.each<[string, string | null]>([
-      ['changed', 'Toch goed gegaan'],
+    it.each<[string, 'same' | 'more' | null]>([
+      ['raised', 'more'],
       ['cleared', null],
-      ['emptied', ''],
-    ])('stores a note that was %s, as sent', (_case, note) => {
+    ])('stores a line whose pain alone was %s', (_case, pain) => {
+      const edit = withLine(untouchedEdit(), lunge.key, (line) => ({ ...line, pain }));
+
+      expect(applyEdit(storedTraining(), edit, editedAt)).toEqual({
+        editedAt,
+        note: 'Zwaar vandaag',
+        lines: [{ lineKey: lunge.key, effort: 6, pain }],
+        sets: [],
+      });
+    });
+
+    it.each<[string, string | null, string | null]>([
+      ['changed', 'Toch goed gegaan', 'Toch goed gegaan'],
+      ['cleared', null, null],
+      ['emptied, as no note', '', null],
+    ])('stores a note that was %s', (_case, note, stored) => {
       expect(applyEdit(storedTraining(), { ...untouchedEdit(), note }, editedAt)).toEqual({
         editedAt,
-        note,
+        note: stored,
         lines: [],
         sets: [],
       });
+    });
+
+    it.each<[string, string | null, string | null]>([
+      ['an empty note sent for no note', null, ''],
+      ['no note sent for no note', null, null],
+    ])('changes nothing for %s', (_case, stored, note) => {
+      const edit = { ...untouchedEdit(), note };
+
+      expect(applyEdit({ ...storedTraining(), note: stored }, edit, editedAt)).toBeNull();
     });
   });
 
