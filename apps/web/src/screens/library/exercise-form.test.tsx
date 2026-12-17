@@ -1654,6 +1654,24 @@ describe('uploading a video with the form', () => {
     expect(form.router.state.location.pathname).toBe(`/library/${originalId}`);
   });
 
+  it('leaves the field empty when a file chosen on a new form is removed, and saves the exercise without a video', async () => {
+    const uploads = fakeUploads();
+    const form = await newForm(
+      exerciseCreateAnswer({ id: newId, videoCopied: false }),
+      exerciseAnswer(saved),
+    );
+    await choose(form, clip());
+    await form.user.click(
+      within(form.main).getByRole('button', { name: form.t('exerciseForm.video.removeFile') }),
+    );
+    expect(videoField(form.main, form.t)).toHaveValue('');
+    await create(form);
+
+    await waitFor(() => expect(form.router.state.location.pathname).toBe(`/library/${newId}`));
+    expect(afterSession(form.fake)).toEqual([createPlank, loadSaved]);
+    expect(uploads).toEqual([]);
+  });
+
   describe('on a copy', () => {
     async function copyWithUpload(...answers: Answer[]) {
       const form = await formAt(
@@ -1675,6 +1693,53 @@ describe('uploading a video with the form', () => {
         instructions: kneeBend.instructions,
       },
     };
+
+    it('brings the original’s video back when a file that replaced it is removed, and then sends `videoOf`', async () => {
+      const uploads = fakeUploads();
+      const form = await copyWithUpload(
+        exerciseCreateAnswer({ id: newId, videoCopied: true }),
+        exerciseAnswer(saved),
+      );
+      const named = form.t('exerciseForm.video.original', { name: 'Kniebuiging' });
+      await choose(form, clip());
+      expect(within(form.main).queryByText(named)).toBeNull();
+
+      await form.user.click(
+        within(form.main).getByRole('button', { name: form.t('exerciseForm.video.removeFile') }),
+      );
+      expect(within(form.main).getByText(named)).toBeVisible();
+      await create(form);
+
+      await waitFor(() => expect(form.router.state.location.pathname).toBe(`/library/${newId}`));
+      expect(afterSession(form.fake)).toEqual([
+        loadOriginal,
+        { ...createCopy, body: { ...createCopy.body, videoOf: originalId } },
+        loadSaved,
+      ]);
+      expect(uploads).toEqual([]);
+    });
+
+    it('does not bring the original’s video back once the copy was saved without it: removing the refused file leaves the field empty', async () => {
+      fakeUploads(errorOf('video_too_long'));
+      const form = await copyWithUpload(
+        exerciseCreateAnswer({ id: newId, videoCopied: false }),
+        noContentAnswer(204),
+      );
+      await choose(form, clip());
+      await create(form);
+      await within(form.main).findByRole('alert');
+
+      await form.user.click(
+        within(form.main).getByRole('button', { name: form.t('exerciseForm.video.removeFile') }),
+      );
+
+      expect(
+        within(form.main).queryByText(
+          form.t('exerciseForm.video.original', { name: 'Kniebuiging' }),
+        ),
+      ).toBeNull();
+      expect(videoField(form.main, form.t)).toHaveValue('');
+    });
 
     it('sends no `videoOf` when a chosen file replaces the original’s video, uploads it for the copy and says nothing of a video not copied; a retry changes the copy and creates no second one', async () => {
       const uploads = fakeUploads(noAnswer, noContentAnswer(202));
@@ -1802,7 +1867,48 @@ describe('uploading a video with the form', () => {
       ]);
     });
 
-    it('retries as an edit, from the exercise as it is: a file refused and then removed removes the exercise’s link, which the field no longer holds', async () => {
+    const putKneeBend = {
+      method: 'PUT',
+      path: `/api/exercises/${originalId}`,
+      body: {
+        name: kneeBend.name,
+        measure: kneeBend.measure,
+        instructions: kneeBend.instructions,
+      },
+    };
+
+    it('keeps the exercise’s link when a file chosen by mistake is removed: the field shows it again, and the save sends no link request and no removal', async () => {
+      const uploads = fakeUploads();
+      const form = await formAt(
+        { pathname: `/library/${originalId}/edit` },
+        'en',
+        exerciseAnswer(withLink),
+        noContentAnswer(204),
+        exerciseAnswer(withLink),
+      );
+      const field = await within(form.main).findByRole('textbox', {
+        name: form.t('exerciseForm.video.label'),
+      });
+      const shown = (field as HTMLInputElement).value;
+      await choose(form, clip());
+      expect(field).toHaveValue('');
+
+      await form.user.click(
+        within(form.main).getByRole('button', { name: form.t('exerciseForm.video.removeFile') }),
+      );
+      expect(field).toHaveValue(shown);
+      await form.user.click(
+        within(form.main).getByRole('button', { name: form.t('exerciseForm.save') }),
+      );
+
+      await waitFor(() =>
+        expect(form.router.state.location.pathname).toBe(`/library/${originalId}`),
+      );
+      expect(afterSession(form.fake)).toEqual([loadOriginal, putKneeBend, loadOriginal]);
+      expect(uploads).toEqual([]);
+    });
+
+    it('retries as an edit, from the exercise as it is: after a refused file, the link it brings back and then removes is removed from the exercise', async () => {
       fakeUploads(errorOf('not_a_video'));
       const form = await formAt(
         { pathname: `/library/${originalId}/edit` },
@@ -1823,28 +1929,172 @@ describe('uploading a video with the form', () => {
       await form.user.click(
         within(form.main).getByRole('button', { name: form.t('exerciseForm.video.removeFile') }),
       );
+      await form.user.click(
+        within(form.main).getByRole('button', { name: form.t('exerciseForm.video.remove') }),
+      );
       await form.user.click(save);
 
+      // An edit decides from the exercise's link, which a created form's change would not know.
       await waitFor(() =>
         expect(form.router.state.location.pathname).toBe(`/library/${originalId}`),
       );
-      const put = {
-        method: 'PUT',
-        path: `/api/exercises/${originalId}`,
-        body: {
-          name: kneeBend.name,
-          measure: kneeBend.measure,
-          instructions: kneeBend.instructions,
-        },
-      };
       expect(afterSession(form.fake)).toEqual([
         loadOriginal,
-        put,
+        putKneeBend,
         checkOf(originalId),
-        put,
+        putKneeBend,
         { method: 'DELETE', path: `/api/exercises/${originalId}/video`, body: undefined },
         loadOriginal,
       ]);
+    });
+  });
+
+  describe('on an exercise with an uploaded video, being changed', () => {
+    const putKneeBend = {
+      method: 'PUT',
+      path: `/api/exercises/${originalId}`,
+      body: {
+        name: kneeBend.name,
+        measure: kneeBend.measure,
+        instructions: kneeBend.instructions,
+      },
+    };
+    const deleteVideo = {
+      method: 'DELETE',
+      path: `/api/exercises/${originalId}/video`,
+      body: undefined,
+    };
+    const uploadedIn = (state: 'ready' | 'being_prepared' | 'failed'): ExerciseResponse => ({
+      ...kneeBend,
+      video: { kind: 'upload', state },
+    });
+
+    /** The edit form of `exercise`, once it shows; then `act` on it, and a press of save. */
+    async function editAndSave(
+      exercise: ExerciseResponse,
+      act: (form: Awaited<ReturnType<typeof formAt>>) => Promise<void>,
+      ...answers: Answer[]
+    ) {
+      const form = await formAt(
+        { pathname: `/library/${originalId}/edit` },
+        'en',
+        exerciseAnswer(exercise),
+        ...answers,
+        exerciseAnswer(exercise),
+      );
+      await within(form.main).findByRole('textbox', { name: form.t('exerciseForm.name') });
+      expect(within(form.main).getByText(form.t('exerciseForm.video.uploaded'))).toBeVisible();
+      expect(videoField(form.main, form.t)).toHaveValue('');
+      await act(form);
+      await form.user.click(
+        within(form.main).getByRole('button', { name: form.t('exerciseForm.save') }),
+      );
+      await waitFor(() =>
+        expect(form.router.state.location.pathname).toBe(`/library/${originalId}`),
+      );
+      return form;
+    }
+
+    const removeIt = async ({ main, t, user }: Awaited<ReturnType<typeof formAt>>) => {
+      await user.click(
+        within(main).getByRole('button', { name: t('exerciseForm.video.removeUploaded') }),
+      );
+      expect(within(main).queryByText(t('exerciseForm.video.uploaded'))).toBeNull();
+    };
+
+    it.each(['ready', 'failed'] as const)(
+      'removes a %s uploaded video removed in the field: the exercise’s change, then `DELETE …/video`',
+      async (state) => {
+        const form = await editAndSave(
+          uploadedIn(state),
+          removeIt,
+          noContentAnswer(204),
+          noContentAnswer(204),
+        );
+
+        expect(afterSession(form.fake)).toEqual([
+          loadOriginal,
+          putKneeBend,
+          deleteVideo,
+          loadOriginal,
+        ]);
+      },
+    );
+
+    it('sends nothing about the video when it is left in place', async () => {
+      const form = await editAndSave(uploadedIn('ready'), async () => {}, noContentAnswer(204));
+
+      expect(afterSession(form.fake)).toEqual([loadOriginal, putKneeBend, loadOriginal]);
+    });
+
+    it('sends the link that replaces it', async () => {
+      const form = await editAndSave(
+        uploadedIn('ready'),
+        async ({ main, t, user }) => {
+          await fill(user, videoField(main, t), otherYoutube);
+          expect(within(main).queryByText(t('exerciseForm.video.uploaded'))).toBeNull();
+        },
+        noContentAnswer(204),
+        noContentAnswer(204),
+      );
+
+      expect(afterSession(form.fake)).toEqual([
+        loadOriginal,
+        putKneeBend,
+        {
+          method: 'PUT',
+          path: `/api/exercises/${originalId}/video-link`,
+          body: { address: otherYoutube },
+        },
+        loadOriginal,
+      ]);
+    });
+
+    it('uploads the file that replaces it, and sends no removal', async () => {
+      const uploads = fakeUploads(noContentAnswer(202));
+      const form = await editAndSave(
+        uploadedIn('ready'),
+        async (opened) => {
+          await choose(opened, clip());
+          expect(
+            within(opened.main).queryByText(opened.t('exerciseForm.video.uploaded')),
+          ).toBeNull();
+        },
+        noContentAnswer(204),
+        noContentAnswer(204),
+      );
+
+      expect(afterSession(form.fake)).toEqual([
+        loadOriginal,
+        putKneeBend,
+        checkOf(originalId),
+        loadOriginal,
+      ]);
+      expect(uploads.map((upload) => upload.path)).toEqual([
+        `/api/exercises/${originalId}/video-upload`,
+      ]);
+    });
+
+    it('names it again when a file chosen in its place is removed, and then sends nothing about the video', async () => {
+      const uploads = fakeUploads();
+      const form = await editAndSave(
+        uploadedIn('ready'),
+        async (opened) => {
+          await choose(opened, clip());
+          await opened.user.click(
+            within(opened.main).getByRole('button', {
+              name: opened.t('exerciseForm.video.removeFile'),
+            }),
+          );
+          expect(
+            within(opened.main).getByText(opened.t('exerciseForm.video.uploaded')),
+          ).toBeVisible();
+        },
+        noContentAnswer(204),
+      );
+
+      expect(afterSession(form.fake)).toEqual([loadOriginal, putKneeBend, loadOriginal]);
+      expect(uploads).toEqual([]);
     });
   });
 

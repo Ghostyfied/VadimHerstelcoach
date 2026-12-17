@@ -257,7 +257,9 @@
       "checking": "De video is aangekomen en wordt gecontroleerd…",
       "refused": "De oefening is opgeslagen, zonder deze video.",
       "busy": "De oefening is opgeslagen, maar de video kan nu niet worden aangenomen. Probeer het over een paar minuten opnieuw door nog eens op te slaan.",
-      "notArrived": "De oefening is opgeslagen, maar de video is niet aangekomen. Controleer je verbinding en sla opnieuw op om hem nog eens te versturen."
+      "notArrived": "De oefening is opgeslagen, maar de video is niet aangekomen. Controleer je verbinding en sla opnieuw op om hem nog eens te versturen.",
+      "uploaded": "Deze oefening heeft een geüploade video.",
+      "removeUploaded": "Video verwijderen"
     },
     "archived": "Deze oefening is gearchiveerd en kan daarom niet worden bewerkt.",
     "conflict": {

@@ -43,7 +43,7 @@ function renderIn(language: (typeof languages)[number], props: Partial<HostProps
 }
 
 const youtube = 'https://www.youtube.com/watch?v=aqz-KE-bpKQ';
-const link = (text: string): VideoChoice => ({ kind: 'link', text });
+const link = (text: string) => ({ kind: 'link', text }) as const satisfies VideoChoice;
 const clip = () => new File(['abcdefgh'], 'kniebuiging.mov', { type: 'video/quicktime' });
 
 describe('VideoField', () => {
@@ -90,7 +90,10 @@ describe('VideoField', () => {
   )(
     'says for a refused upload, %s, in %s, that the exercise is saved without the video, and which limit was passed',
     (problem, language) => {
-      const { t } = renderIn(language, { initial: { kind: 'file', file: clip() }, problem });
+      const { t } = renderIn(language, {
+        initial: { kind: 'file', file: clip(), replaced: link('') },
+        problem,
+      });
 
       const notice = screen.getByRole('alert');
       expect(notice).toHaveTextContent(
@@ -143,7 +146,7 @@ describe('the upload controls', () => {
     ['film', 'exerciseForm.video.film'],
     ['choose', 'exerciseForm.video.choose'],
   ] as const)(
-    'names the file chosen with the %s control, offers to remove it, and empties the link field',
+    'names the file chosen with the %s control, empties the link field, and brings the link back when the file is removed',
     async (_control, label) => {
       const { t, field, user } = renderIn('en', { initial: link(youtube) });
 
@@ -160,12 +163,31 @@ describe('the upload controls', () => {
       expect(
         screen.queryByText(t('exerciseForm.video.chosen', { name: 'kniebuiging.mov' })),
       ).toBeNull();
-      expect(field).toHaveValue('');
+      expect(field).toHaveValue(youtube);
     },
   );
 
+  it.each([
+    ['the link that was in the field', link(youtube), youtube],
+    ['the empty field', link(''), ''],
+  ])('brings back %s when the chosen file is removed', async (_case, initial, shown) => {
+    const { t, field, user } = renderIn('en', { initial });
+    const choose = screen.getByLabelText(t('exerciseForm.video.choose'));
+
+    await user.upload(choose, clip());
+    // A second file over the first still brings back what the first replaced.
+    await user.upload(screen.getByLabelText(t('exerciseForm.video.film')), clip());
+    expect(field).toHaveValue('');
+    await user.click(screen.getByRole('button', { name: t('exerciseForm.video.removeFile') }));
+
+    expect(field).toHaveValue(shown);
+    expect(screen.queryByRole('button', { name: t('exerciseForm.video.removeFile') })).toBeNull();
+  });
+
   it('drops the chosen file when a link is typed', async () => {
-    const { t, field, user } = renderIn('en', { initial: { kind: 'file', file: clip() } });
+    const { t, field, user } = renderIn('en', {
+      initial: { kind: 'file', file: clip(), replaced: link('') },
+    });
 
     await user.type(field, 'h');
 
@@ -222,6 +244,20 @@ describe('a copy’s uploaded video', () => {
     expect(screen.queryByText(t('exerciseForm.video.original', { name: original }))).toBeNull();
   });
 
+  it('is named again, with its way to leave it out, when a file that replaced it is removed', async () => {
+    const { t, user, field } = renderIn('en', {
+      initial: { kind: 'original' },
+      originalName: original,
+    });
+
+    await user.upload(screen.getByLabelText(t('exerciseForm.video.choose')), clip());
+    await user.click(screen.getByRole('button', { name: t('exerciseForm.video.removeFile') }));
+
+    expect(screen.getByText(t('exerciseForm.video.original', { name: original }))).toBeVisible();
+    expect(screen.getByRole('button', { name: t('exerciseForm.video.leaveOut') })).toBeVisible();
+    expect(field).toHaveValue('');
+  });
+
   it('is no longer named once a file chosen replaces it', async () => {
     const { t, user } = renderIn('en', { initial: { kind: 'original' }, originalName: original });
 
@@ -234,12 +270,39 @@ describe('a copy’s uploaded video', () => {
   });
 });
 
+describe('an edited exercise’s uploaded video', () => {
+  it.each(languages)(
+    'is named in %s with a control that removes it, which empties the field',
+    async (language) => {
+      const { t, user, field } = renderIn(language, { initial: { kind: 'uploaded' } });
+
+      expect(screen.getByText(t('exerciseForm.video.uploaded'))).toBeVisible();
+      await user.click(
+        screen.getByRole('button', { name: t('exerciseForm.video.removeUploaded') }),
+      );
+
+      expect(screen.queryByText(t('exerciseForm.video.uploaded'))).toBeNull();
+      expect(field).toHaveValue('');
+    },
+  );
+
+  it('is named again when a file chosen in its place is removed', async () => {
+    const { t, user } = renderIn('en', { initial: { kind: 'uploaded' } });
+
+    await user.upload(screen.getByLabelText(t('exerciseForm.video.choose')), clip());
+    expect(screen.queryByText(t('exerciseForm.video.uploaded'))).toBeNull();
+    await user.click(screen.getByRole('button', { name: t('exerciseForm.video.removeFile') }));
+
+    expect(screen.getByText(t('exerciseForm.video.uploaded'))).toBeVisible();
+  });
+});
+
 describe('an upload’s progress', () => {
   it.each(languages)(
     'is shown as a bar and as the share sent, in %s, while the file is under way',
     (language) => {
       const { t } = renderIn(language, {
-        initial: { kind: 'file', file: clip() },
+        initial: { kind: 'file', file: clip(), replaced: link('') },
         progress: 0.426,
       });
 
@@ -253,7 +316,10 @@ describe('an upload’s progress', () => {
   it.each(languages)(
     'says in %s that the video is being checked once all of it is sent, not that the upload is done',
     (language) => {
-      const { t } = renderIn(language, { initial: { kind: 'file', file: clip() }, progress: 1 });
+      const { t } = renderIn(language, {
+        initial: { kind: 'file', file: clip(), replaced: link('') },
+        progress: 1,
+      });
 
       expect(screen.getByRole('progressbar')).toHaveAttribute('value', '1');
       expect(screen.getByText(t('exerciseForm.video.checking'))).toBeVisible();
@@ -262,7 +328,7 @@ describe('an upload’s progress', () => {
   );
 
   it('is not shown while nothing is being sent', () => {
-    renderIn('en', { initial: { kind: 'file', file: clip() } });
+    renderIn('en', { initial: { kind: 'file', file: clip(), replaced: link('') } });
 
     expect(screen.queryByRole('progressbar')).toBeNull();
   });

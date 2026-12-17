@@ -44,17 +44,23 @@ export type VideoProblem =
   | 'busy'
   | 'notArrived';
 
+/** What a chosen file stands in place of, and what removing the file brings back. */
+type Replaced =
+  | { readonly kind: 'link'; readonly text: string }
+  | { readonly kind: 'original' }
+  | { readonly kind: 'uploaded' };
+
 /**
- * What the field holds: a link's text, empty for no video; a file chosen to upload; or, on a copy,
- * the original's uploaded video, left in.
+ * What the field holds: a link's text, empty for no video; a file chosen to upload, with what was
+ * in the field when it was chosen; on a copy, the original's uploaded video, left in; or, on an
+ * edit, the exercise's own uploaded video, left in place.
  */
 export type VideoChoice =
-  | { readonly kind: 'link'; readonly text: string }
-  | { readonly kind: 'file'; readonly file: File }
-  | { readonly kind: 'original' };
+  | Replaced
+  | { readonly kind: 'file'; readonly file: File; readonly replaced: Replaced };
 
 /** The field holding no video: an empty link. */
-export const noVideo: VideoChoice = { kind: 'link', text: '' };
+export const noVideo = { kind: 'link', text: '' } as const satisfies VideoChoice;
 
 /** What the field finds wrong with its text before anything is sent: none for no link at all. */
 export function linkProblemOf(text: string): 'notRecognised' | null {
@@ -91,9 +97,10 @@ export class VideoNotSaved extends Error {
 }
 
 /**
- * Brings a saved exercise's video in line with the field: a new or changed link is sent with
- * `PUT …/video-link`, an emptied field on an exercise with a link removes it with `DELETE …/video`,
- * and a field as it was shown sends nothing. A failure is thrown as `VideoNotSaved`; a `conflict`
+ * Brings a saved exercise's video in line with the field's link: a new or changed link is sent
+ * with `PUT …/video-link`; an emptied field on an exercise with a link, or an empty one on an
+ * exercise whose uploaded video was removed from the field, removes it with `DELETE …/video`; a
+ * link as it was shown, and an empty field on an exercise without a video, send nothing. A failure is thrown as `VideoNotSaved`; a `conflict`
  * also loads the exercise again. A session that is over is thrown on as it came.
  */
 export async function saveVideoLink(
@@ -102,7 +109,8 @@ export async function saveVideoLink(
   text: string,
   reload: () => Promise<void>,
 ): Promise<void> {
-  if (isAsShown(text, video)) {
+  // The field shows an uploaded video as a line of its own, so a link in it is never as shown.
+  if (video?.kind !== 'upload' && isAsShown(text, video)) {
     return;
   }
   const address = text.trim();
@@ -191,14 +199,18 @@ interface VideoFieldProps {
 /**
  * The exercise's video, one of three: a link to one video on YouTube or Vimeo, kept as typed, with
  * a control that empties it; a file to upload, filmed there and then or chosen from what the
- * device holds, named with a control that drops it; or, on a copy, the original's uploaded video,
- * named with a control that leaves it out. Choosing one replaces the other. Below them an upload's
+ * device holds, named with a control that drops it and brings back what it replaced; on a copy,
+ * the original's uploaded video, named with a control that leaves it out; or, on an edit, the
+ * exercise's uploaded video, named with a control that removes it. Choosing one replaces the
+ * other. Below them an upload's
  * progress, and what was wrong at the last save.
  */
 export function VideoField({ choice, onChange, originalName, progress, problem }: VideoFieldProps) {
   const { t } = useTranslation();
   const text = choice.kind === 'link' ? choice.text : '';
-  const choose = (file: File) => onChange({ kind: 'file', file });
+  // A file chosen over another keeps what the first replaced.
+  const choose = (file: File) =>
+    onChange({ kind: 'file', file, replaced: choice.kind === 'file' ? choice.replaced : choice });
 
   return (
     <>
@@ -228,8 +240,16 @@ export function VideoField({ choice, onChange, originalName, progress, problem }
       {choice.kind === 'file' && (
         <div className={formStyles.actions}>
           <span>{t('exerciseForm.video.chosen', { name: choice.file.name })}</span>
-          <Button variant="secondary" onClick={() => onChange(noVideo)}>
+          <Button variant="secondary" onClick={() => onChange(choice.replaced)}>
             {t('exerciseForm.video.removeFile')}
+          </Button>
+        </div>
+      )}
+      {choice.kind === 'uploaded' && (
+        <div className={formStyles.actions}>
+          <span>{t('exerciseForm.video.uploaded')}</span>
+          <Button variant="secondary" onClick={() => onChange(noVideo)}>
+            {t('exerciseForm.video.removeUploaded')}
           </Button>
         </div>
       )}

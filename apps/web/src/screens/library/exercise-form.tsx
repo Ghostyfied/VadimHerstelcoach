@@ -123,7 +123,7 @@ export function NewExercisePage() {
   );
 }
 
-/** `/library/:exerciseId/edit`: the exercise's name, measure, instructions and link, to change. */
+/** `/library/:exerciseId/edit`: the exercise's name, measure, instructions and video, to change. */
 export function EditExercisePage() {
   const { exerciseId = '' } = useParams();
   return <EditedExercise key={exerciseId} exerciseId={exerciseId} />;
@@ -228,7 +228,9 @@ function EditedExercise({ exerciseId }: { exerciseId: string }) {
             heading={heading}
             submitLabel={t('exerciseForm.save')}
             initial={fieldsOf(exercise)}
-            initialVideo={linkOf(exercise.video)}
+            initialVideo={
+              exercise.video?.kind === 'upload' ? { kind: 'uploaded' } : linkOf(exercise.video)
+            }
             back={back.to}
             conflictText={t('exerciseForm.conflict.edit')}
             save={async (fields, choice) => {
@@ -415,6 +417,13 @@ function ExerciseForm({
   async function sendFile(id: string, file: File) {
     if (creates) {
       setCreatedId(id);
+      // The copy now exists without the original's video, which no later save can bring along:
+      // removing the file brings back an empty field instead.
+      setVideo((held) =>
+        held.kind === 'file' && held.replaced.kind === 'original'
+          ? { ...held, replaced: noVideo }
+          : held,
+      );
     }
     setProgress(0);
     try {

@@ -257,7 +257,9 @@
       "checking": "The video has arrived and is being checked…",
       "refused": "The exercise is saved, without this video.",
       "busy": "The exercise is saved, but the video cannot be taken right now. Try again in a few minutes by saving again.",
-      "notArrived": "The exercise is saved, but its video did not arrive. Check your connection and save again to send it once more."
+      "notArrived": "The exercise is saved, but its video did not arrive. Check your connection and save again to send it once more.",
+      "uploaded": "This exercise has an uploaded video.",
+      "removeUploaded": "Remove the video"
     },
     "archived": "This exercise is archived, so it cannot be edited.",
     "conflict": {

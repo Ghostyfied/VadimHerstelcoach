@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import {
   type Account,
   makeAccount,
@@ -1208,7 +1209,7 @@ test.describe('the exercise form at 390 pixels wide', () => {
       language,
     }) => {
       const name = LONG_NAME;
-      await signedInPractitioner(page, words, language);
+      const practitioner = await signedInPractitioner(page, words, language);
       await page.goto('/library?filter=mine&search=draai');
       const main = page.getByRole('main');
 
@@ -1230,9 +1231,8 @@ test.describe('the exercise form at 390 pixels wide', () => {
       const videoField = main.getByRole('textbox', {
         name: textIn(words, 'exerciseForm.video.label'),
       });
-      await videoField.fill(
-        `https://www.youtube.com/watch?v=${VIDEO_ID}&list=PLx1x2x3x4x5x6x7x8x9&index=12&t=42s`,
-      );
+      const link = `https://www.youtube.com/watch?v=${VIDEO_ID}&list=PLx1x2x3x4x5x6x7x8x9&index=12&t=42s`;
+      await videoField.fill(link);
       await expectInsideMain(page, partsOf(page, words, 'exerciseForm.create', true));
       // A file chosen in the link's place, by a long name as a phone gives one, and the control
       // that removes it, fit too. It is removed before the save: uploading has a test of its own.
@@ -1249,7 +1249,11 @@ test.describe('the exercise form at 390 pixels wide', () => {
         main.getByText(textIn(words, 'exerciseForm.video.chosen', { name: fileName })),
         removeFile,
       ]);
+      // Removing the file brings back the link it replaced, which is removed in its turn.
       await removeFile.click();
+      await expect(videoField).toHaveValue(link);
+      await main.getByRole('button', { name: textIn(words, 'exerciseForm.video.remove') }).click();
+      await expect(videoField).toHaveValue('');
       await main.getByRole('button', { name: textIn(words, 'exerciseForm.create') }).click();
 
       await expect(page.getByRole('heading', { level: 1 })).toHaveText(name);
@@ -1264,6 +1268,24 @@ test.describe('the exercise form at 390 pixels wide', () => {
       await main.getByRole('link', { name: textIn(words, 'exercise.toLibrary') }).click();
       await expect(page).toHaveURL('/library?filter=mine&search=draai');
       await expect(main.getByRole('link', { name })).toBeVisible();
+
+      // The edit form of an exercise with an uploaded video: the line naming it, and the control
+      // that removes it, fit too. Only the form is opened, so no file is needed.
+      const uploaded = await makeExercise(practitioner, {
+        name: 'Plank met een geüploade video',
+        videoId: randomUUID(),
+        videoState: 'ready',
+        videoUploadedAt: new Date(),
+      });
+      await page.goto(`/library/${uploaded.id}/edit`);
+      await expect(
+        main.getByRole('textbox', { name: textIn(words, 'exerciseForm.name') }),
+      ).toHaveValue('Plank met een geüploade video');
+      await expectInsideMain(page, [
+        ...partsOf(page, words, 'exerciseForm.save', false),
+        main.getByText(textIn(words, 'exerciseForm.video.uploaded')),
+        main.getByRole('button', { name: textIn(words, 'exerciseForm.video.removeUploaded') }),
+      ]);
     });
   }
 });
