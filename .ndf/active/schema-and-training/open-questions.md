@@ -1,6 +1,15 @@
 <!-- Append new entries at top. Newest first. -->
 
+## [OPEN] May a file that is not a test import a test file? [affects: feature-foundation]
+
+**Author:** main agent (ghosty session)
+**Question.** `apps/api/test-support/source-rules.ts` exempts `*.test.ts` files from almost every source rule (rule 30, the honest-record scan, included), and rule 1's direction check does not stop a file that is not a test from importing one; such a file's code would then run in the server unchecked. Should rule 1 report it?
+**Context.** Raised by the security review of this feature's Task 4 (`decided-without-owner.md`, 6); a gap that was there before this feature. A test file that uses the test runner would fail loudly if the server loaded it; one that does not would not.
+**Proposed answer.** Yes: one check in `checkDirections`, with a planted test — work for `foundation`'s hardening ("Hardening and wording left from `foundation`", `.ndf/project/project.md`).
+
 ## Parked findings (planning-quality)
+
+- [2026-12-17] LOW — Task 19's criterion says the honest-record scan is "described as built, with its list of tables"; it should say the scope [h] records (every non-test file, the forms scanned, the four tables, the empty list, the known limits), and testing.md's "scans the data-access layer" and "the two allowed removals being the only listed exceptions" are not true as built (decisions.md [2026-12-17][h]; .ndf/project/testing.md, Other required tests; .ndf/active/schema-and-training/tasks.md, Task 19)
 
 - [2026-12-17] MEDIUM — Requirement 25 and [b] (11) say two clients of one organisation are "kept apart in the database too"; what is built ties each row to its client in the database and keeps reads and writes apart by the data functions' filter ([f] (6), design #fm-other-client) — reword Requirement 25 or say [f] (6) narrows it (spec.md, Requirement 25; decisions.md [2026-12-17][b] (11), [2026-12-17][f] (6); design.md, Data model, #fm-other-client; decided-without-owner.md 3)
 - [2026-12-17] LOW — [f] (2) reads as a new decision though [g] says the design already gave the range to sets only; [f]'s Impact omits Task 10; Task 3's Files affected omits `makeUpdatesSeen`; [f] (7)'s "settles in `updateTraining`" leaves the nothing-changed case to the parked MEDIUM (decisions.md [2026-12-17][f], [2026-12-17][g]; .ndf/active/schema-and-training/tasks.md, Task 3)

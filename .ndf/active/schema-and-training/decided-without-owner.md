@@ -5,6 +5,20 @@ the owner's standing instruction to make plan and execution decisions and write
 them down, chose itself. Each names the choice, why, and what changing it later
 takes. Newest first.
 
+## 6. A non-test file importing a test file left to `foundation`'s rule 1 (2026-12-17, Task 4)
+
+**Where it would have stopped:** Task 4's security review (MEDIUM, a gap that was there before): a file under `apps/api/src` that is not a test may import a `*.test.ts` file, and test files are exempt from almost every source rule, rule 30 included. A security-reviewer finding goes to the owner.
+**Chosen:** not changed in this feature; recorded as an open question for `foundation`'s hardening (`open-questions.md`).
+**Why:** the gap is in rule 1's direction check, which `foundation` owns and this feature's tasks do not touch, and it was there before this feature. A test file that uses the test runner would fail loudly if the server loaded it; one that does not would not.
+**To change it later:** one check in `checkDirections` (`apps/api/test-support/source-rules.ts`) that a file that is not a test resolves no import to a `*.test.ts` file, with a planted test.
+
+## 5. Rule 30's known limits pinned, and the review's last finding fixed without a third review (2026-12-17, Task 4)
+
+**Where it would have stopped:** Task 4's re-review: test-quality-gate's re-run raised a MEDIUM — the known-limit case for `sql.identifier` named a table that is not guarded, so it proved nothing. A MEDIUM on a re-run halts for the owner.
+**Chosen:** the case names `trainings`; in the same commit, line comments are read inside `.delete(`, block comments are matched so that a run of them is read one way only, and a rename in an export with no `from` is pinned as a known limit. Committed as `[schema-and-training][task-4][fix] tqg: the sql.identifier limit names a guarded table; …`.
+**Why:** a one-word fix the reviewer named; the rest closes LOWs of the security review at no cost.
+**To change it later:** nothing to undo; a stricter rule would turn the known-limit cases into reported ones.
+
 ## 4. `edited_at` guarded by the one writer, not by a trigger (2026-12-17, Task 3)
 
 **Where it would have stopped:** Task 3's security review (MEDIUM): the database does not force `trainings.edited_at` to be set, or keep it from moving back, when a training is changed. A security-reviewer finding goes to the owner.

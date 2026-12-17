@@ -142,7 +142,8 @@ Built on `main` as it stands with `foundation` and `exercise-library` shipped (r
 
 ## Task 4: The honest-record scan
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
+**Cost:** class=C3+security · reviewers=tqg,sr,pg,sc · promotions=2 · waivers=0 · dispatches=10 · runtime=n/a
 **Class:** C1 +security
 **Reviewers (declared):** tqg, sr
 **Files affected:**

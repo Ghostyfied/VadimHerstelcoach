@@ -1,5 +1,14 @@
 <!-- Append new entries at top. Newest first. -->
 
+## [2026-12-17][h] — Task 4: the honest-record scan, wider than its criterion
+
+**Author:** task-implementer and main agent (ghosty session)
+**Decision.** Rule 30 (`apps/api/test-support/source-rules.ts#clientRecordRemovalsIn`) reports, in every file under `apps/api/src` that is not a test (`.sql` migrations included): a query builder's `.delete(` of `schemaVersions`, `trainings`, `trainingLines` or `trainingSets` (through a namespace, a quoted key, comments between); in SQL text, `delete from`, `truncate [table]`, `drop table [if exists]` or `merge into` naming one of their tables or placing its identifier in a template, comments allowed between the words; and any rename of one of these tables in an import or a re-export, which is forbidden rather than followed. Comments and strings are read like code. An allowed removal is a `{ file, table }` entry matching that exact file for that table only; the list is empty. Known limits, pinned by tests that fail on purpose if the rule starts catching them: a copy of the table, a destructuring rename, `sql.identifier(...)`, a rename in an export with no `from`.
+**Rationale.** Task 4's criterion named `.delete(` and `delete from`; the review added `truncate`, `drop table` and `merge into` because the owner role (migrations, host commands) is not stopped by the grants, and a rename because following aliases inside one file missed a rename exported from another. The grants (no DELETE on these tables) stay the guard the database enforces for the application role.
+**Alternatives considered.** Following import aliases (the first build); scanning only the criterion's two forms.
+**Impact.** Refines [2026-12-17][c] (5), design.md (Data model → Source rules) and Task 4's first criterion, which name the two forms the rule began with. Task 19 writes `.ndf/project/testing.md`'s "honest-record scan now built" with this scope. A later feature that removes rows from one of these four tables adds one entry per file and table; a removal from another table of the record first adds that table to `clientRecordTables`.
+**Open questions created.** "[OPEN] May a file that is not a test import a test file?" (`open-questions.md`), raised by this task's security review.
+
 ## [2026-12-17][g] — K1 correction: tasks.md — Task 3's range on `position` is a set's
 
 **Author:** main agent (ghosty session)
