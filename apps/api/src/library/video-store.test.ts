@@ -19,7 +19,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Readable } from 'node:stream';
 import { text } from 'node:stream/consumers';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { openFiles, until } from '../../test-support/video-files.ts';
 import { mintOrganisationRef, type OrganisationRef } from '../db/organisation-ref.ts';
 import { VideoTooLargeError } from '../errors.ts';
@@ -574,6 +574,15 @@ describe('place', () => {
 
 describe('the modes of what the store writes', () => {
   const modeOf = (path: string): number => statSync(path).mode & 0o777;
+  // The usual umask, which lets others read: a mode the store does not set itself shows, whatever
+  // the umask of the machine running the tests.
+  let umaskBefore: number;
+  beforeAll(() => {
+    umaskBefore = process.umask(0o022);
+  });
+  afterAll(() => {
+    process.umask(umaskBefore);
+  });
 
   it('keeps an upload from other users: incoming/ and its folder 0700, the received file 0600', async () => {
     const upload = await store.receive(bodyOf('as received'), 1000, never());
@@ -594,6 +603,17 @@ describe('the modes of what the store writes', () => {
 
     expect(modeOf(videoPath(organisationId, videoId))).toBe(0o600);
     expect(modeOf(join(dir, organisationId))).toBe(0o700);
+  });
+
+  it('leaves an organisation folder that exists with a wider mode as it is, and writes 0600 in it', async () => {
+    const videoId = randomUUID();
+    mkdirSync(join(dir, organisationId));
+    chmodSync(join(dir, organisationId), 0o755);
+
+    await stored(organisation, videoId, 'a video');
+
+    expect(modeOf(join(dir, organisationId))).toBe(0o755);
+    expect(modeOf(videoPath(organisationId, videoId))).toBe(0o600);
   });
 
   it('writes a copy as 0600', async () => {

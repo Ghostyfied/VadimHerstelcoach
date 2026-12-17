@@ -265,8 +265,10 @@ function uuidOf(id: string, refusal: string): string {
 }
 
 /**
- * Makes the folder at `path` in a parent that exists. A folder already there is used only when it
- * is a folder itself, not a symbolic link to one.
+ * Makes the folder at `path` in a parent that exists, closed to other users. A folder already
+ * there is used only when it is a folder itself, not a symbolic link to one, and is kept with the
+ * mode it has: a video directory made before the store set its modes keeps wider folders, which
+ * nothing repairs (no host ran such a version), while the files written in them are 0600.
  */
 async function folderMade(path: string): Promise<void> {
   try {

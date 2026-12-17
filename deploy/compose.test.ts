@@ -1672,6 +1672,10 @@ const rules: Rule[] = [
       // `{ soft: 0, hard: 0 }` print `{}`, `core: 1` prints `1`, `{ soft: 0, hard: 1 }` prints
       // `{ hard: 1 }`), and Docker is given 0 for both (`docker inspect` of a created container).
       const none = { core: {} };
+      // Every service of the file, named: a service added without the limit fails here.
+      expect(Object.keys(configuration.services).sort()).toEqual(
+        ['cli', 'db', 'proxy', 'restore', 'server'].sort(),
+      );
       expect(each(configuration, ({ ulimits }) => ulimits)).toEqual({
         db: none,
         cli: none,
@@ -1693,6 +1697,10 @@ const rules: Rule[] = [
         change: `leaves ${name}’s core-file limit out`,
         apply: inService(name, `    ulimits:\n      core:\n${coreFileLimit}`, ''),
       })),
+      {
+        change: 'adds a service without the limit',
+        apply: inFile('\nservices:\n', '\nservices:\n  extra:\n    image: busybox:1\n'),
+      },
     ],
   },
   {
