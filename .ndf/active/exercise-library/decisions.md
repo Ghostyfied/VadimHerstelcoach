@@ -1,5 +1,20 @@
 <!-- Append new entries at top. Newest first. -->
 
+## [2026-12-17][y] — Task 23: the conversion queue as built; K1 correction: tasks.md
+
+**Author:** task-implementer and /implement (ghosty session)
+**Decision.** What `[exercise-library][task-23]` settled where the plan left the detail open.
+(1) `createConversionQueue({ log })` keeps one list of waiting places in the order they were reserved, each holding its job once started; the head runs only when it has its job, so a place started early waits for every place reserved before it to start or be released. `waitingLimit` (5) is exported and counts waiting places, reserved or given their job, and not the running one.
+(2) A place is used once: `start(job)` answers whether the job was taken — false when the place was already started or released, or the queue has stopped; `release()` of a started place does nothing.
+(3) Each job is called inside a promise with an `AbortSignal` of its own, so a job that throws before it returns a promise is caught too; a failure is logged as `conversion job failed` with its class, `unknown` when the class cannot be read, and a log that throws is swallowed, so no rejection reaches the process.
+(4) `stop()` takes no more work, forgets every waiting place, aborts the running job's signal and resolves when that job has ended; it has no limit of its own, the server's stop bounding it (Task 24).
+(5) K1 correction, from plan-guardian's review: Task 28 releases a reserved place on every path that does not reach `start` — a refusal or error of `acceptUpload` or `logOwnerChange` — since a place never released holds back every later conversion until a restart; an error after `acceptUpload` committed also removes the upload's folder and answers as unexpected; a failed removal of the replaced file is logged and the job still starts, as in Task 25; when `start` answers false after a stop, the route removes the upload's folder and answers 202, the upload having been accepted, and the video stays *being prepared* until the 15-minute rule makes it *could not be used*, as for a conversion a stop cancelled; its test plan gains these paths. Task 27 reads the waiting count against the imported `waitingLimit` and no longer writes 5 a second time. Task 23's criteria now state what `start` answers and that `waitingLimit` is exported, which Tasks 27 and 28 rely on (from planning-quality's close-out check).
+**Rationale.** (1) One list in reserve order is the lightest structure that keeps the order the plan states; the background runner (`background.ts`) has no reserved places, no order across holes and no cancel. (5) A leaked place is a silent, server-wide stall that no test of the queue alone can catch.
+**Alternatives considered.** (3) One controller for the whole queue (simplicity-challenger, low): only `stop()` aborts and no job starts after it, so it would serve; the controller per job was kept as built, being as small and not tied to the stop being the only cause of a cancel. A shared failure helper with `background.ts` — left until a third caller appears.
+**Review.** test-quality-gate and simplicity-challenger passed with lows (a stand-alone test of one job at a time; overlapping tests; the shared helper), not acted on, the behaviour being pinned elsewhere; plan-guardian's medium and low are the K1 correction in (5). The notes are in the task's reviewer-set log.
+**Impact.** `apps/api/src/library/conversion-queue.ts` and its test. Records: `tasks.md` Task 23 (status), Task 27 (the waiting limit), Task 28 (the place released on every path; `start` answering false; test plan).
+**Open questions created.** none
+
 ## [2026-12-17][x] — Task 22: the converter and the samples as built; K1 correction: design.md, tasks.md; K2 correction: testing.md
 
 **Author:** task-implementer and /implement (ghosty session)
