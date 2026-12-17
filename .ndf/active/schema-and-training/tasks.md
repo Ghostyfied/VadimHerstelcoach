@@ -346,9 +346,10 @@ Built on `main` as it stands with `foundation` and `exercise-library` shipped (r
   - it settles the lines against it and inserts the next number;
   - it records who saved and when.
 - Each value outside requirements 1 to 4 answers `invalid_input`.
-- An earlier version reads back unchanged.
+- The view's `version` carries its number, who saved it (`{ id, name }`, as Task 8 reads it from `accounts`) and when; a client with no schema reads `version: null` and no workouts.
+- After a later save, `GET` answers the newest version; an earlier version reads back unchanged at the data layer (`versionByNumber`, Task 8's test), as no route answers one (`decisions.md` [2026-12-17][p]).
 - An archived exercise on an added line answers `conflict`, while a kept line whose exercise was archived later stays and reads back marked.
-- A `basedOn` older than the newest, or past it, answers `conflict` and stores nothing.
+- A `basedOn` older than the newest, or past it up to 2,147,483,647, answers `conflict` and stores nothing; a larger number is refused by the shared parse as `invalid_input` (`decisions.md` [2026-12-17][d]).
 - `GET /clients/:clientId/schema` answers each line's exercise with its current `measure` beside the line's own; after the exercise's measure is changed in the library (`PUT /api/exercises/:exerciseId`), a kept line keeps its measure and the two differ.
 - `app.int.test.ts`'s list of routes names `GET` and `PUT /api/clients/:clientId/schema` as `.full` routes.
 

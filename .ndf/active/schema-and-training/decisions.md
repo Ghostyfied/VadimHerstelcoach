@@ -1,5 +1,14 @@
 <!-- Append new entries at top. Newest first. -->
 
+## [2026-12-17][p] — K1 correction: tasks.md — Task 10's view of who saved, an earlier version read back, and `basedOn` past the cap
+
+**Author:** main agent (ghosty session)
+**Decision.** Task 10's criteria now say: the view's `version` carries its number, who saved it (`{ id, name }`, read by Task 8 from `accounts`) and when, and a client with no schema reads `version: null`; after a later save `GET` answers the newest version, and an earlier version reads back unchanged at the data layer (`versionByNumber`, Task 8), as no route reads one; a `basedOn` past the newest answers `conflict` up to 2,147,483,647, and a larger one is refused by the shared parse as `invalid_input` ([d]). Edited: tasks.md, Task 10.
+**Rationale.** Three parked findings named Task 10; each is answered by what Task 1, Task 8 and [d] already fixed, so nobody's intent changes.
+**Alternatives considered.** none
+**Impact.** Task 10.
+**Open questions created.** none
+
 ## [2026-12-17][o] — Task 9: the trainings' data functions and rule 33, as built
 
 **Author:** task-implementer and main agent (ghosty session); (6) under the owner's standing instruction (see `decided-without-owner.md`, 10)
