@@ -5,6 +5,13 @@ the owner's standing instruction to make plan and execution decisions and write
 them down, chose itself. Each names the choice, why, and what changing it later
 takes. Newest first.
 
+## 13. A slow upload may hold one of the server's two places for up to 30 minutes (2026-12-17, Task 27)
+
+**Where it would have stopped:** security-reviewer's medium on Task 27: a practitioner who sends an upload a byte at a time keeps the store's 60-second idle limit from ending it, and holds one of the server's 2 receiving places until Node ends the request at 30 minutes; two such accounts — of any organisations — block every upload on the server meanwhile. Nothing is read or changed across organisations; only uploads wait.
+**Chosen:** accept it, and have Task 28 log a place held past 10 minutes once, with the account's id, so such an account can be found and dealt with.
+**Why:** a speed below which an upload is ended would have to be about 285 KB a second to end a 500-megabyte upload within 30 minutes, which cuts off honest uploads from a phone on a slow connection; places per organisation still let two organisations block a third. The accounts are the practice's own practitioners, signed in, and the log names them.
+**To change it later:** end an upload whose average speed after its first minute is below a set rate, in `video-store.ts`'s `receive` beside the idle limit, or give each organisation one place of the two; the speed is Task 20's store and Task 28's route, with the check route unchanged; places per organisation are `receivingPlaces` and `decide` in `upload-admission.ts` (Task 27), which the check route reads too. The 10-minute line will also name honest uploads from a slow phone; it is a lead to look into, not a verdict.
+
 ## 12. The converter decodes only H.264, HEVC and AAC (2026-12-17, Task 22)
 
 **Where it would have stopped:** Task 22 was to take the decision whether a codec allowlist applies; its implementer halted the task on the plan (a test that could not work) and recommended one. Applying it changes the converter's command line, the design, the spec's requirement 14 and Task 21's rules — a design-shaped correction.
