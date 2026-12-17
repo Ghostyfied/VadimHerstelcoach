@@ -2081,6 +2081,17 @@ sections 1 to 3 and 8, the scheduled backup, the commands that begin with
 `sudo`, the encrypted copies on a host, and stopping a hanging host command
 (section 5). The check of the exercise library on real phones (section 5) is
 yours.
+
+Of the commands added for the videos, these were run on the developer's
+computer, without `sudo` and on its own folders in place of `/var/backups` and
+`/root`: the encrypted copies, their checks (`ENCRYPTED-OK`, `VERIFIED`), the
+decryption and unpacking with their guards, the copy of the videos volume aside
+with its checks (`FREE`, `COPIED`, `SAME`), the account lookup of the weekly
+check, and the restores with and without the videos. These were not run
+anywhere, because they need `sudo` or the host itself: in section 1, switching
+off `apport`, the `sysctl` setting, `swapoff`, editing `/etc/fstab`,
+`systemctl mask` and `unmask`, and the restart after them; the `sudo` commands
+on `/root` and `/var/backups` exactly as written; and the scheduled backup.
 A stop of the server that hangs (section 11) could not be made to happen.
 
 What it cannot show, because it ran on a desktop computer and not on a host:
