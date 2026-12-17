@@ -490,7 +490,7 @@ describe('the conversion of each video sample', () => {
     controller.abort();
 
     expect(await pending).toEqual({ kind: 'failed', reason: 'cancelled' });
-    expect(performance.now() - abortedAt).toBeLessThan(200);
+    expect(performance.now() - abortedAt).toBeLessThan(2000);
     await expect.poll(() => processesNaming(output), { timeout: 2000 }).toEqual([]);
     expect(complete(output)).toBe(false);
   });

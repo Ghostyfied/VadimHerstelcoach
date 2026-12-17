@@ -30,16 +30,17 @@ export const codecWhitelist = [...allowedCodecs.video, ...allowedCodecs.sound].j
 
 /**
  * Why a run gave no answer: the program could not be started, it ran past its limit, it was
- * cancelled, or its output, where that is read, broke off with an error.
+ * cancelled, a signal the converter did not send ended it — as the kernel ends a program that
+ * runs out of memory — or its output, where that is read, broke off with an error.
  */
-export type RunFailure = 'not_started' | 'timed_out' | 'cancelled' | 'output_failed';
+export type RunFailure = 'not_started' | 'timed_out' | 'cancelled' | 'killed' | 'output_failed';
 
 /** A program to start: its absolute path and its arguments. */
 export type Command = { readonly path: string; readonly args: readonly string[] };
 
 /**
- * How a run ended: the program ended by itself — with its status, or `null` when a signal ended
- * it or it printed more than may be read — with what it printed where that is read; or it failed.
+ * How a run ended: the program ended by itself — with its status, or `null` when it printed more
+ * than may be read and was killed for it — with what it printed where that is read; or it failed.
  */
 type Run =
   | { readonly kind: 'ended'; readonly status: number | null; readonly output: string }
@@ -140,7 +141,13 @@ function run(command: Command, { limitMs, readOutput, cwd, signal }: RunOptions)
       stop();
       end({ kind: 'failed', reason: 'not_started' });
     });
-    child.on('close', (status) => {
+    child.on('close', (status, endedBy) => {
+      // The converter's own kills end the run before this; any other signal is not the file's
+      // doing.
+      if (status === null && endedBy !== null) {
+        end({ kind: 'failed', reason: 'killed' });
+        return;
+      }
       end({ kind: 'ended', status, output: Buffer.concat(chunks).toString('utf8') });
     });
   });

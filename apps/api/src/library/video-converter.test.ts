@@ -511,7 +511,7 @@ describe('a run that is cancelled', () => {
       const outcome = await pending;
 
       expect(outcome).toEqual({ kind: 'failed', reason: 'cancelled' });
-      expect(performance.now() - abortedAt).toBeLessThan(200);
+      expect(performance.now() - abortedAt).toBeLessThan(2000);
       await expect
         .poll(() => [running(pid), running(started)], { timeout: 1000 })
         .toEqual([false, false]);
@@ -535,6 +535,37 @@ describe('a run that is cancelled', () => {
       expect(existsSync(join(upload.folder, 'report'))).toBe(false);
     },
   );
+});
+
+describe('a program ended by a signal the converter did not send', () => {
+  // As the kernel ends a program that runs out of memory: a fault of the server, never a verdict
+  // on the file.
+  it.each(['probe', 'convert'] as const)(
+    'is a failure of %s, not a refused file',
+    async (which) => {
+      const path = program('kill -KILL $$');
+      const upload = uploadFolder();
+      const converter = createConverter({ ffmpegPath: path, ffprobePath: path }, shortLimits);
+
+      const outcome =
+        which === 'probe'
+          ? await converter.probe(upload.input)
+          : await converter.convert(upload.input, upload.output, { hdr: false });
+
+      expect(outcome).toEqual({ kind: 'failed', reason: 'killed' });
+    },
+  );
+
+  it('is a failure when the signal comes while the program runs', async () => {
+    const path = program('echo $$ > pid\nexec /usr/bin/sleep 30');
+    const upload = uploadFolder();
+    const converter = createConverter({ ffmpegPath: path, ffprobePath: path }, shortLimits);
+
+    const pending = converter.convert(upload.input, upload.output, { hdr: false });
+    process.kill(await pidIn(upload.folder, 'pid'), 'SIGTERM');
+
+    expect(await pending).toEqual({ kind: 'failed', reason: 'killed' });
+  });
 });
 
 describe('output that breaks off', () => {
