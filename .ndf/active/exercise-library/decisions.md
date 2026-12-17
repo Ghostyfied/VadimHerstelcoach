@@ -1,5 +1,20 @@
 <!-- Append new entries at top. Newest first. -->
 
+## [2026-12-17][al] — Task 36: the proxy's limits for an upload as built; K1 correction: design.md, tasks.md
+
+**Author:** task-implementer and /implement (ghosty session)
+**Decision.** What `[exercise-library][task-36]` settled where the plan left the detail open, measured on Caddy v2.11.9 (the image's `caddy:2`).
+(1) The server's `timeouts` are `read_header 10s`, `read_body 30m`, `read_body_idle 1m 1024`, `write_idle 1m`, `idle 2m`. `read_body_idle`'s minimum rate, 1,024 bytes a second, was chosen at security-reviewer's review: a body that falls a minute behind it is ended. Measured with a stand-in server behind throwaway proxies: a body dripped to the static route or to `/api` ends at about 60 seconds (at 200 bytes a second, 66 seconds), and a dripped upload at 60 seconds where it would otherwise hold toward 30 minutes; honest uploads at 50 KB/s, 50 KB/s with a 55-second stall, 2 KB/s and 900 B/s for 100 seconds all completed. Caddy 2.11.9 has no read timeout per route inside `request_body`, and a `respond 405 { close }` for the static route's other methods changed no timing.
+(2) `@upload` is `method PUT` with `path_regexp ^/api/exercises/[^/]+/video-upload$` — case-sensitive, as Hono routes — and `@notUpload` its exact negation; 500 MiB (524,288,000 bytes, `VIDEO_UPLOAD_MAX_BYTES`) for the first, 100 KiB (`maxBodyBytes`) for the second, both at site level. Caddy's `path` matcher ignores case, so a case variant of the upload's path had 500 MiB at the proxy while the server treats it as an ordinary request; with the regexp it gets 100 KiB. No `request_buffers`.
+(3) The text tests derive the matcher from the stream route in `exercises.routes.ts` and `apiPrefix`, and the sizes from the shared constant and the server's body limit, so a change on either side fails them.
+(4) The VERIFY note is resolved: `caddy validate` in the proxy image's build accepted the final Caddyfile on 2.11.9, `read_body_idle` with its rate and `write_idle` among it, so the note's fallback was not needed. What only a running proxy shows — the matchers' exclusion both ways and a case variant's 100 KiB, the idle and slow body cut-offs, the idle reader's, a paused video playing on — is Task 39's container check (corrected here), and Task 39 records the measurements in `docs/references/caddy-request-limits.md`; `caddy:2` is not pinned to a patch release, so that check is the guard against a later Caddy reading these differently.
+(5) Since (1), the slow upload accepted in `decided-without-owner.md` entry 13 holds a receiving place for about a minute unless it is sent above 1,024 bytes a second; this narrows [2026-12-17][ac] item (7), and entry 13 and #fm-slow-client say so. It is a floor at the proxy, far below the 285 KB/s entry 13 set aside, so no honest upload meets it.
+**Rationale.** (1) One token in the proxy bounds every slow body without touching an honest upload; a phone completing a typical video within 30 minutes sends far faster than 1 KB/s. (2) The proxy's limit must hold for exactly what the server routes as the upload.
+**Alternatives considered.** (1) Leaving the 30-minute whole-body limit alone — a drip held an upload's place toward 30 minutes; refusing the static route's other methods — measured, no effect. (2) Caddy's `path` matcher, as first built — it ignores case.
+**Review.** test-quality-gate passed the text pins and moved the run-time behaviour to Task 39; security-reviewer flagged the slow body and the case-insensitive matcher, both fixed after measurement. The fix is `[exercise-library][task-36][fix] …`.
+**Impact.** `deploy/proxy/Caddyfile`; `deploy/compose.test.ts`. Records: `tasks.md` Task 36 (status), Task 39 (the container check: matchers, idle cut-offs, a paused video); `design.md` (#fm-slow-client); `decided-without-owner.md`, entry 13.
+**Open questions created.** none
+
 ## [2026-12-17][ak] — Task 35: ffmpeg in the server image, the video volume and the limits as built; K1 correction: tasks.md (Task 39), design.md; K2 correction: tasks.md (Task 35)
 
 **Author:** task-implementer and /implement (ghosty session)
