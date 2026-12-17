@@ -1,5 +1,19 @@
 <!-- Append new entries at top. Newest first. -->
 
+## [2026-12-17][v] — Task 21: the video rules as built; K1 correction: design.md, tasks.md
+
+**Author:** task-implementer and /implement (ghosty session)
+**Decision.** What `[exercise-library][task-21]` settled where the plan left the detail open.
+(1) The rules take `Probe = { entries, packets }`: the two documents the note's two ffprobe commands print — the format and streams, and `-select_streams v:0 -count_packets` — parsed as unknown data with Zod, so nothing in them throws; Task 22's `probe` returns this shape. Numbers are read as ffprobe prints them (decimal text, at most 15 digits; the rate as a fraction of two non-zero parts); anything else is `not_a_video`.
+(2) The stream judged is the first video stream — the one `-select_streams v:0` counts and `-map 0:v:0` converts; an attached picture there makes the file `not_a_video` even when a real video follows. More than 8 streams, a rate of 0 or none, no stated frame count, 0 frames, and a packet document of other than one stream are `not_a_video`. The checks run `not_a_video` first, then `video_too_long`, then `video_too_large`, so a file failing two is told the first. An upload time that is not a date is `failed`.
+(3) The ceilings bound the counted frames (14,520) against the file; the picture size and the rate are read from the header and bound nothing against a hostile file — the conversion's own limits do (Task 22, and the container's memory, Task 35).
+(4) Task 21's check of whether a phone's recording states its frame count: files ffmpeg made in the forms the note describes — a rotated HEVC `.mov`, an H.264 `.mp4`, an HLG-tagged HEVC `.mov` — state it and pass; a fragmented MP4 (`frag_keyframe+empty_moov`) states none and is refused, as a stated count is what catches a file cut off. No real phone file was checked: that is the owner's check at the close (Task 32's). The `not_a_video` text stays as it is until it shows a phone's camera file refused; then the rule and the text change through the plan, as [2026-12-16][s] left open.
+**Rationale.** (2) A file that fails as a video should be told so before its length; the first video stream is what the conversion would take. (4) Accepting a file with no stated count would let a file cut off part-way through to the conversion.
+**Alternatives considered.** (2) Any video stream without an attached picture, as the note words it — the conversion would not take that stream (Task 22 corrects the note). (4) Changing the text now, before any phone's camera file has been seen to be fragmented.
+**Review.** security-reviewer passed; its medium is carried to Task 22 (the decision on a codec allowlist and the rules' limits, written there), its lows acted on (an invalid date, a large streams array, a `__proto__` key) or carried to Task 22 (`-format_whitelist mov` on each command, a still picture in the MOV family). simplicity-challenger's medium (a second parse of the streams), test-quality-gate's (the order of the checks unpinned) and the cheap lows were answered by `[exercise-library][task-21][fix] sc, tqg, sr: …`; plan-guardian's (the fragmented-MP4 finding unrecorded) by this entry and Task 32's check. The low notes are in the task's reviewer-set log.
+**Impact.** `apps/api/src/library/videos.rules.ts` and its test. Records — a K1 correction, the description made true: `design.md` (Library, `videos.rules.ts`: the first video stream; #fm-dense: what the ceilings bind; #verify: the check's result and its carry to Task 32); `tasks.md` Task 21 (the verify line; the first video stream), Task 22 (test plan; the codec-allowlist decision it takes), Task 32 (the owner's check of a phone's camera file).
+**Open questions created.** none
+
 ## [2026-12-17][u] — Task 20: the video store as built; K1 correction: design.md, tasks.md; K2 correction: testing.md
 
 **Author:** task-implementer and /implement (ghosty session)

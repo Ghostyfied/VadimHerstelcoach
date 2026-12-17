@@ -633,19 +633,20 @@ changes a screen or a browser test.
 
 ## Task 21: The video rules
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
 **Class:** C3 +security
 **Reviewers (declared):** tqg, pg, sc, sr
+**Cost:** class=C3+security · reviewers=tqg,pg,sc,sr · promotions=0 · waivers=0 · dispatches=10 · runtime=n/a
 **Files affected:**
 - `apps/api/src/library/videos.rules.ts` (new)
 - `apps/api/src/library/videos.rules.test.ts` (new)
 
-`VERIFY-AT-IMPLEMENT` (`design.md`, #verify): a phone's recording states its frame count. `checkProbe` refuses a file that states none; if real phone files turn out to state none, the rule is corrected through the plan, and with it the `not_a_video` text, which tells such a file's owner to choose an MP4 or MOV video (`decisions.md`, entry [2026-12-16][s]).
+`VERIFY-AT-IMPLEMENT` (`design.md`, #verify): a phone's recording states its frame count — checked here on files ffmpeg made in the phones' forms; a phone's own file is carried to Task 32's owner check (`decisions.md`, entry [2026-12-17][v]). `checkProbe` refuses a file that states none; if real phone files turn out to state none, the rule is corrected through the plan, and with it the `not_a_video` text, which tells such a file's owner to choose an MP4 or MOV video (`decisions.md`, entry [2026-12-16][s]).
 
 **Acceptance criteria:**
 - `stateOf(exercise, now)` gives `being_prepared`, `ready` or `failed`; a stored *being prepared* whose upload time is more than 15 minutes before `now` is `failed`, and exactly 15 minutes is still `being_prepared`.
 - `checkProbe(probe)` gives `ok` only for: the MP4 and MOV family; at most 8 streams; a video stream that is not an attached picture; a stated frame count equal to the counted packets; a length over 0 and at most 60.5 seconds; a picture of at most 3840 by 2160 points either way round; at most 240 frames a second; at most 14,520 frames.
-- It gives `not_a_video` for another family, no real video stream, no stated frame count, or a count that differs from the packets; `video_too_long` over 60.5 seconds; `video_too_large` beyond the picture, rate or frame ceilings.
+- It gives `not_a_video` for another family, no real video stream (the first video stream judged, an attached picture there refused), no stated frame count, or a count that differs from the packets; `video_too_long` over 60.5 seconds; `video_too_large` beyond the picture, rate or frame ceilings.
 - `needsToneMapping(probe)` is true exactly when the video stream's `color_transfer` is `arib-std-b67` or `smpte2084`, the two values `docs/references/ffmpeg.md` ("The conversion") names for an HDR recording, and false for any other value or none. It is the only place that decides the `hdr` option of a conversion.
 - The input is what ffprobe prints, parsed as unknown data: a missing, malformed or non-numeric field is `not_a_video`, never an exception.
 
@@ -677,12 +678,12 @@ changes a screen or a browser test.
 - A run past its limit is killed and reported as a failure; a program that cannot be started is a failure, not an exception that reaches a route.
 - `answersVersion` (Task 19), `probe` and `convert` start their programs through one function of `video-converter.ts`, which holds what they share — absolute path, argument array, no shell, empty environment, a kill at a limit that ends the run even when a child of the program keeps its output open — and takes whether the output is read; the whitelists, `-nostdin`, the working directory, the priority and the threads are `probe`'s and `convert`'s own (`design.md`, Library; `decisions.md`, entry [2026-12-17][t]). The tests of `answersVersion` in `server.int.test.ts` and `video-converter.test.ts` keep passing.
 - Without ffmpeg the tests fail with a message that names it; they are never skipped.
+- This task takes the decision whether a codec allowlist applies before conversion and writes it in its own `decisions.md` entry, knowing that the rules bound the counted frames, while the picture size and rate they read come from the file's header and bound nothing against a hostile file — the conversion's own limits (time, threads, priority, and the container's memory from Task 35) do (`decisions.md`, entry [2026-12-17][v]).
 - Only `video-converter.ts` imports `node:child_process` among the files of `apps/api/src` that are not tests — a new source rule in the shape of the rule on database libraries (`databaseLibraries`), since no rule covers a `node:` import today. The stand-in converter answers from a table the test gives it and starts nothing.
 - `docs/references/ffmpeg.md` records the version these tests ran on and that `-format_whitelist mov` alone was run.
 
 **Test plan:**
-- Integration tests with the real programs on the samples; a conversion with a limit of one second; the source rule on a planted import. The stand-in's answers have the shape recorded in `docs/references/ffmpeg.md`.
-
+- Integration tests with the real programs on the samples; a conversion with a limit of one second; the source rule on a planted import. The stand-in's answers have the shape recorded in `docs/references/ffmpeg.md`. `probe` returns `Probe` (`{ entries, packets }`, Task 21) from the note's two commands, each with `-format_whitelist mov`, and `checkProbe` judges each sample; a still picture in the MOV family (HEIC or AVIF, where this ffmpeg reads one) is `not_a_video`; the recorded documents in `videos.rules.test.ts` are re-recorded where this ffprobe prints them otherwise. The note is corrected where it says "a stream whose `codec_type` is `video`": the rules judge the first video stream, the one `-select_streams v:0` counts and `-map 0:v:0` converts.
 ---
 
 ## Task 23: The conversion queue
@@ -903,7 +904,7 @@ changes a screen or a browser test.
 - `packages/shared/src/translations/en.json`, `nl.json` (modified)
 - `e2e/look.spec.ts` (modified) — the upload controls in the form's 390-pixel test
 
-`VERIFY-AT-IMPLEMENT` (`design.md`, #verify): what an iPhone's and an Android phone's browser hand the two controls is what Research read in documentation. Not testable here; the owner's check at the feature's close is the test.
+`VERIFY-AT-IMPLEMENT` (`design.md`, #verify): what an iPhone's and an Android phone's browser hand the two controls is what Research read in documentation, and the file each phone's camera makes is admitted — it states its frame count and is not a fragmented MP4, which `checkProbe` refuses (Task 21's own check, which ffmpeg-made files passed; `decisions.md`, entry [2026-12-17][v]). Not testable here; the owner's check at the feature's close is the test.
 
 **Acceptance criteria:**
 - The field has two upload controls, both limited to videos: one that films (`accept="video/*"` with `capture`) and one that chooses an existing video.
