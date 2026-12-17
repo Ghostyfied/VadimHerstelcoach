@@ -19,15 +19,17 @@ import {
   type ExerciseChangeScope,
   type PractitionerScope,
 } from '../access/authorise.ts';
+import { sessionStillUsable } from '../accounts/sessions.service.ts';
 import type { OrganisationContext } from '../db/database.ts';
 import type { OrganisationRef } from '../db/organisation-ref.ts';
-import { InvalidInputError, NotAllowedError } from '../errors.ts';
+import { ConflictError, InvalidInputError, NotAllowedError, NotSignedInError } from '../errors.ts';
 import { requestBody } from '../http/request-body.ts';
 import { type AppEnv, defineRoutes, type SignedInDependencies } from '../http/routes.ts';
 import { errorClass, errorCode } from '../log.ts';
 import type { ConversionQueue } from './conversion-queue.ts';
 import type { ExerciseListQuery, ExerciseRow } from './exercises.data.ts';
 import {
+  acceptUpload,
   archive,
   change,
   create,
@@ -41,9 +43,18 @@ import {
   unmarkFavourite,
   type VideoCopier,
 } from './exercises.service.ts';
-import { type AdmissionParts, checkUpload, receivingPlaces } from './upload-admission.ts';
+import { conversionJob, declaredLength, probedUpload, watchHeldPlace } from './upload.ts';
+import {
+  type AdmissionParts,
+  admitUpload,
+  checkUpload,
+  largestUploadBytes,
+  type ReceivingPlace,
+  receivingPlaces,
+  uploadContentTypes,
+} from './upload-admission.ts';
 import type { Converter } from './video-converter.ts';
-import type { VideoStore } from './video-store.ts';
+import type { Upload, VideoStore } from './video-store.ts';
 import { keepsFreeSpaceFloor, stateOf } from './videos.rules.ts';
 
 /**
@@ -161,6 +172,36 @@ async function removeVideoFile(
 }
 
 /**
+ * Removes an upload's folder that no conversion took. A removal that fails is logged with `ids`,
+ * the error's class and code, and the request goes on: the next start empties `incoming/`.
+ */
+async function discardUpload(
+  log: SignedInDependencies['log'],
+  store: VideoStore,
+  upload: Upload,
+  ids: Readonly<Record<string, string>>,
+): Promise<void> {
+  try {
+    await store.discard(upload);
+  } catch (error) {
+    const code = errorCode(error);
+    log({
+      event: 'upload folder not removed',
+      ...ids,
+      error: errorClass(error),
+      ...(code === undefined ? {} : { code }),
+    });
+  }
+}
+
+/** An upload admitted before its body is read: the scope it is stored under, its body and length. */
+type Admitted = {
+  readonly scope: ExerciseChangeScope;
+  readonly body: ReadableStream<Uint8Array>;
+  readonly bytes: number;
+};
+
+/**
  * Copies the file of the organisation's uploaded video `videoId`, of the exercise `exerciseId`,
  * under a new video id the server makes, and answers that id. Null, and logged with the ids and a
  * reason, when the video has no file (`no_file`), when the copy would leave less than the disk's
@@ -262,10 +303,14 @@ export function logOwnerChange(
  * `POST /exercises/:exerciseId/video-upload/check`: whether an upload of `bytes` of `contentType`
  * to the exercise would be admitted now, by the decisions of `upload-admission.ts`; 204 or the
  * refusal. It stores nothing, takes no place and writes no file.
+ * `PUT /exercises/:exerciseId/video-upload`, a stream route: the video as the request's whole body,
+ * of the length it declares. The decisions of `upload-admission.ts` are made before the body is
+ * read, and a refusal then ends the connection; the body is then received, probed, and accepted as
+ * the exercise's video, being prepared, for its conversion in the queue: 202.
  * `videoParts` is for the routes of an uploaded video: the create route and the two video routes
- * above take the store from it, the check route the store and the queue.
+ * above take the store from it, the check route the store and the queue, the upload all three.
  */
-export function exercisesRoutes({ store, queue }: VideoParts) {
+export function exercisesRoutes({ store, converter, queue }: VideoParts) {
   // The uploads this server is receiving.
   const places = receivingPlaces();
 
@@ -304,6 +349,68 @@ export function exercisesRoutes({ store, queue }: VideoParts) {
       await removeVideoFile(c, deps.log, store, actor.organisation, videoId, { exerciseId });
     }
     return answer;
+  };
+
+  /**
+   * An admitted upload, from its body on: the body received into an upload folder, no more than
+   * its declared length; probed; the session read again; a place in the conversion queue reserved;
+   * the upload accepted as the exercise's video, the owner's line logged, the replaced video's file
+   * removed; and the reserved place given the conversion job: 202. A refusal or error on the way
+   * hands the reserved place back and removes the upload's folder; so does a queue that stopped
+   * after the upload was accepted, which is still answered 202.
+   */
+  const receiveUpload = async (
+    c: Context<AppEnv>,
+    { db, clock, log }: SignedInDependencies,
+    actor: Actor,
+    { scope, body, bytes }: Admitted,
+  ): Promise<Response> => {
+    const ids = {
+      requestId: c.get('requestId'),
+      exerciseId: scope.exerciseId,
+      accountId: actor.account.id,
+    };
+    const upload = await store.receive(body, bytes, c.req.raw.signal);
+    // Whether the conversion job took the upload's folder, which is then the job's to remove.
+    let handedOn = false;
+    try {
+      const { hdr } = await probedUpload(converter, upload, c.req.raw.signal, (entry) =>
+        log({ ...entry, ...ids }),
+      );
+      if (!(await db.inOrganisation(actor, (ctx) => sessionStillUsable(ctx, actor, clock.now())))) {
+        throw new NotSignedInError('The session ended while the upload arrived.');
+      }
+      const reserved = queue.reserve();
+      if (reserved === undefined) {
+        throw new ConflictError('No conversion can wait now; try again in a few minutes.');
+      }
+      try {
+        const videoId = randomUUID();
+        const replaced = await db.inOrganisation(actor, (ctx) =>
+          acceptUpload(ctx, scope, { videoId, uploadedAt: clock.now() }),
+        );
+        logOwnerChange(c, log, scope);
+        if (replaced !== null) {
+          await removeVideoFile(c, log, store, actor.organisation, replaced, {
+            exerciseId: scope.exerciseId,
+          });
+        }
+        handedOn = reserved.start(
+          conversionJob(
+            { store, converter, db, clock, log },
+            { upload, organisation: actor.organisation, videoId, hdr, ...ids },
+          ),
+        );
+        return c.body(null, 202);
+      } finally {
+        // Does nothing to a place that was given its job.
+        reserved.release();
+      }
+    } finally {
+      if (!handedOn) {
+        await discardUpload(log, store, upload, ids);
+      }
+    }
   };
 
   return defineRoutes()
@@ -406,6 +513,48 @@ export function exercisesRoutes({ store, queue }: VideoParts) {
       await checkUpload({ actor, exercise, contentType, bytes }, admissionParts(c, log));
       return c.body(null, 204);
     })
+    .fullStream(
+      'PUT',
+      '/exercises/:exerciseId/video-upload',
+      async (c, deps, actor) => {
+        const { db, clock, log } = deps;
+        let admitted: Admitted & { readonly place: ReceivingPlace };
+        try {
+          const reader = authorise.practitioner(actor);
+          const bytes = declaredLength(c.req.header('Content-Length'));
+          const body = c.req.raw.body;
+          if (body === null) {
+            throw new InvalidInputError('An upload carries its video as its body.');
+          }
+          const exercise = await db.inOrganisation(actor, (ctx) =>
+            open(ctx, reader, c.req.param('exerciseId') ?? ''),
+          );
+          const upload = { actor, exercise, contentType: c.req.header('Content-Type'), bytes };
+          admitted = { body, bytes, ...(await admitUpload(upload, admissionParts(c, log))) };
+        } catch (error) {
+          // The body is never read: the connection ends with the answer.
+          c.header('Connection', 'close');
+          throw error;
+        }
+        const { place, ...upload } = admitted;
+        let stopWatch = (): void => {};
+        try {
+          stopWatch = watchHeldPlace(clock, () =>
+            log({
+              event: 'upload place held long',
+              requestId: c.get('requestId'),
+              exerciseId: upload.scope.exerciseId,
+              accountId: actor.account.id,
+            }),
+          );
+          return await receiveUpload(c, deps, actor, upload);
+        } finally {
+          stopWatch();
+          place.release();
+        }
+      },
+      { contentTypes: uploadContentTypes, maxBytes: largestUploadBytes },
+    )
     .full('PUT', '/exercises/:exerciseId/favourite', async (c, { db, clock }, actor) => {
       const scope = authorise.practitioner(actor);
       const id = c.req.param('exerciseId') ?? '';

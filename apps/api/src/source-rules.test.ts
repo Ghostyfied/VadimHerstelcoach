@@ -17,6 +17,7 @@ import {
   hostCommandsMayImportOfAccounts,
   hostCommandsMayImportOfDb,
   hostContextFile,
+  libraryMayTakeOfAccounts,
   mayCastToAppPool,
   mayHoldOrganisationSetting,
   mayImportAuditData,
@@ -115,7 +116,7 @@ const designDirections: Record<string, readonly string[]> = {
   mail: [],
   accounts: ['db', 'access', 'mail', 'http'],
   people: ['db', 'access', 'audit', 'http', 'accounts'],
-  library: ['db', 'access', 'http'],
+  library: ['db', 'access', 'http', 'accounts'],
   cli: ['db', 'accounts', 'mail'],
   'errors.ts': [],
   'config.ts': [],
@@ -208,6 +209,7 @@ describe('the source rules, on the files under apps/api/src', () => {
     ...mayNameTheAuditLog,
     videoStoreFile,
     ...programLibraries.flatMap(({ mayImport }) => mayImport),
+    libraryMayTakeOfAccounts.file,
   ];
 
   it.each(pathsNamed)('reads %s, which a rule names', (path) => {
@@ -233,6 +235,7 @@ describe('the source rules, on the files under apps/api/src', () => {
     [auditDataFile, 'appendAuditEntry'],
     [organisationRefFile, 'organisationIdOf'],
     ...bareIdAccountFunctions.map(({ file: path, name }) => [path, name]),
+    ...libraryMayTakeOfAccounts.names.map((name) => [libraryMayTakeOfAccounts.file, name]),
   ])('finds %s exporting %s, which its rule is about', (path, name) => {
     const text = files.find((source) => source.path === `apps/api/src/${path}`)?.text ?? '';
 
@@ -410,10 +413,11 @@ describe('findSourceViolations, on the directions (rule 1)', () => {
   );
 
   it.each(pairs)('$from importing $to: allowed $allowed', ({ from, to, allowed }) => {
-    // Rule 14 narrows what a file of cli may import of db and accounts, and has its own cases.
+    // Rule 14 narrows what a file of cli may import of db and accounts, and rule 29 what a file of
+    // library may take of accounts; each has its own cases.
     const broken = rulesBroken(file(fileOf(from), importing(pathTo(from, to))));
 
-    expect(broken.filter((rule) => rule !== 14)).toEqual(allowed ? [] : [1]);
+    expect(broken.filter((rule) => rule !== 14 && rule !== 29)).toEqual(allowed ? [] : [1]);
   });
 
   it.each(modules)('reports nothing for %s importing a file of its own', (module) => {
@@ -2555,6 +2559,146 @@ describe('findSourceViolations, on a module that starts programs (rule 28)', () 
       expect(rulesBroken(file('library/exercises.service.ts', text))).toEqual([6]);
     },
   );
+});
+
+describe('findSourceViolations, on what library takes of accounts (rule 29)', () => {
+  it('lets library take sessionStillUsable of the sessions service, and nothing else of accounts', () => {
+    expect(libraryMayTakeOfAccounts).toEqual({
+      file: 'accounts/sessions.service.ts',
+      names: ['sessionStillUsable'],
+    });
+  });
+
+  const libraryFiles = ['library/upload.ts', 'library/exercises.routes.ts', 'library/a/b.ts'];
+  /** The path from the file at `path` under apps/api/src to `target`, also under it. */
+  const pathFrom = (path: string, target: string): string =>
+    `${'../'.repeat(path.split('/').length - 1)}${target}`;
+  const service = 'accounts/sessions.service.ts';
+
+  it.each<[string, (path: string) => string]>([
+    ['imported', (path) => `import { sessionStillUsable } from '${pathFrom(path, service)}';`],
+    [
+      'imported over several lines',
+      (path) => `import {\n  sessionStillUsable,\n} from '${pathFrom(path, service)}';`,
+    ],
+    [
+      'imported under another name',
+      (path) => `import { sessionStillUsable as stillUsable } from '${pathFrom(path, service)}';`,
+    ],
+    [
+      'imported by the name of the api package',
+      () =>
+        "import { sessionStillUsable } from '@herstelcoach/api/src/accounts/sessions.service.ts';",
+    ],
+  ])('reports nothing for sessionStillUsable %s in a file of library', (_how, text) => {
+    for (const path of libraryFiles) {
+      expect(rulesBroken(file(path, text(path))), path).toEqual([]);
+    }
+  });
+
+  it.each<[string, (path: string) => string, readonly number[]]>([
+    [
+      'a function of the sessions data file',
+      (path) => `import { sessionStanding } from '${pathFrom(path, 'accounts/sessions.data.ts')}';`,
+      [29],
+    ],
+    [
+      'the sessions data file, whole',
+      (path) => `import * as data from '${pathFrom(path, 'accounts/sessions.data.ts')}';`,
+      [29],
+    ],
+    [
+      // The whole service also holds deactivateAccount, which rule 22 reports too.
+      'the sessions service, whole, with import * as',
+      (path) => `import * as sessions from '${pathFrom(path, service)}';`,
+      [22, 29],
+    ],
+    [
+      'sessionStillUsable passed on',
+      (path) => `export { sessionStillUsable } from '${pathFrom(path, service)}';`,
+      [29],
+    ],
+    [
+      'the sessions service passed on whole',
+      (path) => `export * from '${pathFrom(path, service)}';`,
+      [22, 29],
+    ],
+    [
+      'another function of the sessions service',
+      (path) => `import { endSession } from '${pathFrom(path, service)}';`,
+      [29],
+    ],
+    [
+      'another function beside sessionStillUsable',
+      (path) => `import { sessionStillUsable, endSession } from '${pathFrom(path, service)}';`,
+      [29],
+    ],
+    [
+      'a type of the sessions service',
+      (path) => `import type { SessionHolder } from '${pathFrom(path, service)}';`,
+      [29],
+    ],
+    [
+      'a default import of the sessions service',
+      (path) => `import sessions from '${pathFrom(path, service)}';`,
+      [29],
+    ],
+    [
+      'a default import beside sessionStillUsable',
+      (path) => `import sessions, { sessionStillUsable } from '${pathFrom(path, service)}';`,
+      [29],
+    ],
+    [
+      'a bare import of the sessions service',
+      (path) => `import '${pathFrom(path, service)}';`,
+      [29],
+    ],
+    [
+      'the name sessionStillUsable taken of another file of accounts',
+      (path) =>
+        `import { sessionStillUsable } from '${pathFrom(path, 'accounts/sessions.data.ts')}';`,
+      [29],
+    ],
+    [
+      'a function of another file of accounts',
+      (path) => `import { signIn } from '${pathFrom(path, 'accounts/sign-in.service.ts')}';`,
+      [29],
+    ],
+    [
+      'a function of the sessions data file, by the name of the api package',
+      () => "import { sessionStanding } from '@herstelcoach/api/src/accounts/sessions.data.ts';",
+      [29],
+    ],
+  ])('reports %s in a file of library', (_what, text, rules) => {
+    for (const path of libraryFiles) {
+      expect(rulesBroken(file(path, text(path))), path).toEqual(rules);
+    }
+  });
+
+  it('reports nothing for what library takes of its own files, or of the modules beside accounts', () => {
+    const text = [
+      "import { open } from './exercises.service.ts';",
+      "import { authorise } from '../access/authorise.ts';",
+      "import { defineRoutes } from '../http/routes.ts';",
+    ].join('\n');
+
+    expect(rulesBroken(file('library/upload.ts', text))).toEqual([]);
+  });
+
+  it('reports nothing in a test file of library', () => {
+    const text = [
+      "import { sessionStanding } from '../accounts/sessions.data.ts';",
+      "import * as sessions from '../accounts/sessions.service.ts';",
+    ].join('\n');
+
+    expect(rulesBroken(file('library/upload.int.test.ts', text))).toEqual([]);
+  });
+
+  it('reports nothing outside library, where the rule does not reach', () => {
+    const text = "import { lockSession, sessionStanding } from '../accounts/sessions.data.ts';";
+
+    expect(rulesBroken(file('people/teams.service.ts', text))).toEqual([]);
+  });
 });
 
 describe('findSourceViolations, on test files', () => {

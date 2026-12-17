@@ -16,6 +16,7 @@ import {
   makeSession,
   twoOrganisations,
 } from '../../test-support/factories.ts';
+import { actorOf, signInAs } from '../../test-support/sign-in.ts';
 import { isUsable } from '../access/session.rules.ts';
 import { tokenHash } from '../access/tokens.ts';
 import type { HostContext } from '../db/host-context.ts';
@@ -27,6 +28,7 @@ import {
   endAllSessions,
   endSession,
   type SessionHolder,
+  sessionStillUsable,
 } from './sessions.service.ts';
 
 const moment = new Date('2026-12-11T09:00:00.000Z');
@@ -270,6 +272,79 @@ describe('a host context', () => {
     ];
 
     expect(misuse).toBeTypeOf('function');
+  });
+});
+
+describe('sessionStillUsable', () => {
+  /** A practitioner of the first of two organisations signed in at `moment`, as an actor. */
+  async function signedIn() {
+    const [first, second] = await twoOrganisations();
+    const signed = await signInAs(first, 'practitioner', { clock: testClock(moment) });
+    return { first, second, signed, actor: actorOf(signed) };
+  }
+
+  it('answers true for a full session that has not ended, before its expiry, of an active account', async () => {
+    const { first, actor } = await signedIn();
+
+    expect(await inOrganisation(first, (ctx) => sessionStillUsable(ctx, actor, moment))).toBe(true);
+  });
+
+  it('answers true one millisecond before the expiry, and false at it and after it', async () => {
+    const { first, signed, actor } = await signedIn();
+    const expiry = signed.session.expiresAt.getTime();
+
+    const at = (time: number) =>
+      inOrganisation(first, (ctx) => sessionStillUsable(ctx, actor, new Date(time)));
+
+    expect([await at(expiry - 1), await at(expiry), await at(expiry + 1)]).toEqual([
+      true,
+      false,
+      false,
+    ]);
+  });
+
+  it('answers false once the session has ended, whatever time the end was written at', async () => {
+    const { first, signed, actor } = await signedIn();
+    await inOrganisation(first, (ctx) => endSession(ctx, signed.session.id, testClock(later)));
+
+    expect(await inOrganisation(first, (ctx) => sessionStillUsable(ctx, actor, moment))).toBe(
+      false,
+    );
+  });
+
+  it.each(['deactivated', 'withdrawn', 'invited'] as const)(
+    'answers false once the account is %s, its session left open',
+    async (state) => {
+      const { first, signed, actor } = await signedIn();
+      await workerOwnerPool().query('update accounts set state = $2 where id = $1', [
+        signed.account.id,
+        state,
+      ]);
+
+      expect(await ownerSession(signed.session.id)).toMatchObject({ ended_at: null });
+      expect(await inOrganisation(first, (ctx) => sessionStillUsable(ctx, actor, moment))).toBe(
+        false,
+      );
+    },
+  );
+
+  it('answers false after the owner deactivates the account, which ends its sessions too', async () => {
+    const { first, signed, actor } = await signedIn();
+    await inOrganisation(first, (ctx) =>
+      deactivateAccount(ctx, signed.account.id, testClock(moment)),
+    );
+
+    expect(await inOrganisation(first, (ctx) => sessionStillUsable(ctx, actor, moment))).toBe(
+      false,
+    );
+  });
+
+  it("answers false in another organisation's context, which cannot read the session", async () => {
+    const { second, actor } = await signedIn();
+
+    expect(await inOrganisation(second, (ctx) => sessionStillUsable(ctx, actor, moment))).toBe(
+      false,
+    );
   });
 });
 

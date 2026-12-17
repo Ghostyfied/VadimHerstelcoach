@@ -64,7 +64,12 @@ async function departuresFromTheDesign(built: ReturnType<typeof createApp>): Pro
             ? { Cookie: cookie }
             : {
                 Cookie: cookie,
-                'Content-Type': 'application/json',
+                // A stream route takes a type of its own; the cross-site check refuses JSON there
+                // before the session is read.
+                'Content-Type':
+                  route.streamBody === undefined
+                    ? 'application/json'
+                    : `${route.streamBody.contentTypes.prefix}mp4`,
                 Origin: testSettings.publicBaseUrl,
               },
         ...(route.method === 'GET' ? {} : { body: '{}' }),

@@ -21,7 +21,7 @@ const directions: Readonly<Record<string, readonly string[]>> = {
   mail: [],
   accounts: ['db', 'access', 'mail', 'http'],
   people: ['db', 'access', 'audit', 'http', 'accounts'],
-  library: ['db', 'access', 'http'],
+  library: ['db', 'access', 'http', 'accounts'],
   cli: ['db', 'accounts', 'mail'],
   'errors.ts': [],
   'config.ts': [],
@@ -216,6 +216,14 @@ export const programLibraries = [
 // id, so that every path to a video is built there.
 export const videoStoreFile = 'library/video-store.ts';
 
+// All that library takes of accounts: the session read again before an upload is stored. The
+// rest of accounts — the sessions' data file with its writes by a bare id among it — stays out of
+// its reach.
+export const libraryMayTakeOfAccounts = {
+  file: 'accounts/sessions.service.ts',
+  names: ['sessionStillUsable'],
+} as const;
+
 // An import by this name, followed by a path, names a file under apps/api.
 export const apiPackageName = '@herstelcoach/api';
 
@@ -290,6 +298,8 @@ const lockClientPattern = /(?<![\w$])lockClient(?![\w$])/g;
 const wholeModulePattern = /\*/;
 // A statement that passes on what it takes of its module: `export … from`.
 const passedOnPattern = /^export(?![\w$])/;
+// An import statement, up to its `from`, that takes names listed in braces and nothing beside them.
+const namedImportOnlyPattern = /^import\s*(?:type\s+)?\{[^{}]*\}\s*$/;
 const isActiveMemberPattern = /\bisActiveMember\b/g;
 // The audit log's table: the schema's identifier or the SQL name, in any case, as SQL folds an
 // unquoted name; a longer name, such as one of the table's constraints, is not the table.
@@ -429,6 +439,7 @@ function violationsIn(file: SourceFile, errorClasses: readonly string[]): Source
     checkWords(file.text, ownerMarkPattern, path, mayReadTheOwnerMark, 20, report);
     checkWords(file.text, lockClientPattern, path, mayNameLockClient, 21, report);
     checkBareIdAccountFunctions(file.text, path, imports, report);
+    checkLibraryTakesOfAccounts(file.text, path, imports, report);
     checkImportedOnlyBy(path, imports, teamMembersDataFile, mayImportTeamMembersData, 24, report);
     checkImportedOnlyBy(path, imports, auditDataFile, mayImportAuditData, 25, report);
     checkWords(file.text, auditLogPattern, path, mayNameTheAuditLog, 26, report);
@@ -638,6 +649,39 @@ function checkBareIdAccountFunctions(
         index,
         `takes ${taken.join(', ')} of ${specifier}, past the check on a bare account id`,
       );
+    }
+  }
+}
+
+/**
+ * Rule 29: what a file of library takes of accounts — the names on `libraryMayTakeOfAccounts`, of
+ * its file, by an import that lists them in braces and nothing beside them. A whole file, a default
+ * or bare import, another name or another file of accounts is reported, and so is passing any of it
+ * on, which would hand it to every file that may import library.
+ */
+function checkLibraryTakesOfAccounts(
+  text: string,
+  path: string,
+  imports: readonly Import[],
+  report: Report,
+): void {
+  if (!path.startsWith('library/')) {
+    return;
+  }
+  const { file, names: allowed } = libraryMayTakeOfAccounts;
+  for (const { index, specifier, resolved } of imports) {
+    if (resolved === undefined || !resolved.startsWith(`${sourceRoot}accounts/`)) {
+      continue;
+    }
+    const statement = text.slice(statementStart(text, index), index);
+    const names = namesTakenIn(statement);
+    const takesListedNames =
+      landsOn(resolved, file) &&
+      namedImportOnlyPattern.test(statement) &&
+      names.length > 0 &&
+      names.every((name) => (allowed as readonly string[]).includes(name));
+    if (!takesListedNames) {
+      report(29, index, `takes of ${specifier} more than ${allowed.join(', ')} of ${file}`);
     }
   }
 }

@@ -1,7 +1,7 @@
 import { and, eq, isNull, ne, sql } from 'drizzle-orm';
 import type { OrganisationContext } from '../db/database.ts';
 import type { HostContext } from '../db/host-context.ts';
-import { sessions } from '../db/schema.ts';
+import { accounts, sessions } from '../db/schema.ts';
 
 type SessionRow = typeof sessions.$inferSelect;
 
@@ -68,6 +68,40 @@ export async function lockSession(
     .from(sessions)
     .where(and(eq(sessions.id, sessionId), eq(sessions.accountId, accountId)))
     .for('update');
+  return row ?? null;
+}
+
+/** A session as it stands: its end, its expiry, and the state of its account. */
+export type SessionStanding = {
+  readonly endedAt: Date | null;
+  readonly expiresAt: Date;
+  readonly accountState: (typeof accounts.$inferSelect)['state'];
+};
+
+/**
+ * The account's session `sessionId` as it stands, read without a lock; null when the account has
+ * no such session that the context may read.
+ */
+export async function sessionStanding(
+  ctx: OrganisationContext,
+  accountId: string,
+  sessionId: string,
+): Promise<SessionStanding | null> {
+  const [row] = await ctx.tx
+    .select({
+      endedAt: sessions.endedAt,
+      expiresAt: sessions.expiresAt,
+      accountState: accounts.state,
+    })
+    .from(sessions)
+    .innerJoin(
+      accounts,
+      and(
+        eq(accounts.organisationId, sessions.organisationId),
+        eq(accounts.id, sessions.accountId),
+      ),
+    )
+    .where(and(eq(sessions.id, sessionId), eq(sessions.accountId, accountId)));
   return row ?? null;
 }
 

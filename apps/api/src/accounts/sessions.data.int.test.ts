@@ -15,6 +15,7 @@ import {
   insertSession,
   lockSession,
   recordSecondStep,
+  sessionStanding,
 } from './sessions.data.ts';
 
 const earlier = new Date('2026-12-11T08:00:00.000Z');
@@ -293,6 +294,65 @@ describe('lockSession', () => {
       client.release();
     }
     expect(await endsOf(first)).toEqual({ [session.id]: null });
+  });
+});
+
+describe('sessionStanding', () => {
+  it("reads its own organisation's session of the account named — its end, its expiry and the account's state — and nothing of the other organisation's", async () => {
+    const [first, second] = await twoOrganisations();
+    const own = await makeAccount(first, { role: 'practitioner' });
+    const deactivated = await makeAccount(first, { role: 'practitioner', state: 'deactivated' });
+    const other = await makeAccount(second);
+    const open = await makeSession(own, { expiresAt: inAWeek });
+    const ended = await makeSession(own, { expiresAt: later, endedAt: earlier });
+    const ofDeactivated = await makeSession(deactivated, { expiresAt: inAWeek });
+    const others = await makeSession(other, { expiresAt: inAWeek });
+
+    const read = await inOrganisation(first, async (ctx) => ({
+      open: await sessionStanding(ctx, own.id, open.id),
+      ended: await sessionStanding(ctx, own.id, ended.id),
+      ofDeactivated: await sessionStanding(ctx, deactivated.id, ofDeactivated.id),
+      others: await sessionStanding(ctx, other.id, others.id),
+    }));
+
+    expect(read).toEqual({
+      open: { endedAt: null, expiresAt: inAWeek, accountState: 'active' },
+      ended: { endedAt: earlier, expiresAt: later, accountState: 'active' },
+      ofDeactivated: { endedAt: null, expiresAt: inAWeek, accountState: 'deactivated' },
+      others: null,
+    });
+  });
+
+  it("reads nothing for a session of another account of the organisation, though named by the session's id", async () => {
+    const [first] = await twoOrganisations();
+    const own = await makeAccount(first);
+    const someoneElses = await makeSession(await makeAccount(first), { expiresAt: inAWeek });
+
+    const read = await inOrganisation(first, (ctx) =>
+      sessionStanding(ctx, own.id, someoneElses.id),
+    );
+
+    expect(read).toBeNull();
+  });
+
+  it('takes no lock: an end from elsewhere goes through while its transaction is open', async () => {
+    const [first] = await twoOrganisations();
+    const account = await makeAccount(first);
+    const session = await makeSession(account, { expiresAt: inAWeek });
+    const client = await workerOwnerPool().connect();
+    try {
+      await inOrganisation(first, async (ctx) => {
+        await sessionStanding(ctx, account.id, session.id);
+        await client.query("set lock_timeout = '200ms'");
+        await client.query('update sessions set ended_at = $2 where id = $1', [session.id, moment]);
+        // The account's row stays free too, for a deactivation that locks it first.
+        await client.query("update accounts set state = 'deactivated' where id = $1", [account.id]);
+      });
+    } finally {
+      await client.query('reset lock_timeout');
+      client.release();
+    }
+    expect(await endsOf(first)).toEqual({ [session.id]: moment });
   });
 });
 

@@ -1,4 +1,5 @@
-import { lifetimeOf, type SessionKind } from '../access/session.rules.ts';
+import type { Actor } from '../access/actor.ts';
+import { isUsable, lifetimeOf, type SessionKind } from '../access/session.rules.ts';
 import { newToken, tokenHash } from '../access/tokens.ts';
 import type { Clock } from '../clock.ts';
 import type { OrganisationContext, OrganisationSource } from '../db/database.ts';
@@ -13,6 +14,7 @@ import {
   endOpenSessionsOfAccount,
   insertSession,
   lockSession,
+  sessionStanding,
 } from './sessions.data.ts';
 
 /**
@@ -111,6 +113,21 @@ export async function deactivateAccount(
   }
   await setAccountState(ctx, accountId, 'deactivated');
   await endOpenSessionsOfAccount(ctx, accountId, clock.now());
+}
+
+/**
+ * Whether the actor's session may still be used at `now`, read again in the organisation's
+ * context: it has not ended, it has not expired, and its account is still active — `isUsable`, the
+ * rule the session gate applies. It takes no lock, so it stands outside the order in which this
+ * module locks an account's row before its sessions.
+ */
+export async function sessionStillUsable(
+  ctx: OrganisationContext,
+  actor: Actor,
+  now: Date,
+): Promise<boolean> {
+  const standing = await sessionStanding(ctx, actor.account.id, actor.session.id);
+  return standing !== null && isUsable(standing, { state: standing.accountState }, now);
 }
 
 /**

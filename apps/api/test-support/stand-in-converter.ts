@@ -1,16 +1,32 @@
+import { writeFile } from 'node:fs/promises';
 import type { ConversionOutcome, Converter, ProbeOutcome } from '../src/library/video-converter.ts';
 import type { Probe } from '../src/library/videos.rules.ts';
 
 // A stand-in for the converter, for the tests of routes and services: it answers from the table a
 // test gives it and starts no program. Its probes have the shape docs/references/ffmpeg.md records
 // ("Reading a file before converting"); the converter's own tests compare them with what ffprobe
-// prints for the samples they were recorded from.
+// prints for the samples they were recorded from. A conversion it answers as converted leaves its
+// output file, as ffmpeg does.
+
+/**
+ * An answer of the stand-in: the outcome, or a function of the call and the signal it was given
+ * that answers it, for a test that holds a run open, acts while it runs or makes it reject.
+ */
+type Answer<Call, Outcome> =
+  | Outcome
+  | ((call: Call, signal: AbortSignal | undefined) => Promise<Outcome>);
+
+type ProbeCall = Extract<StandInCall, { kind: 'probe' }>;
+type ConvertCall = Extract<StandInCall, { kind: 'convert' }>;
 
 /** What the stand-in answers to each call. */
 export type StandInTable = {
-  readonly probe: ProbeOutcome;
-  readonly convert: ConversionOutcome;
+  readonly probe: Answer<ProbeCall, ProbeOutcome>;
+  readonly convert: Answer<ConvertCall, ConversionOutcome>;
 };
+
+/** What the stand-in writes as the output of a conversion it answers as converted. */
+export const convertedContent = 'converted by the stand-in';
 
 /** A call the stand-in was given, in the order given. */
 export type StandInCall =
@@ -29,13 +45,20 @@ export function standInConverter(table: StandInTable): StandInConverter {
   const calls: StandInCall[] = [];
   return {
     calls,
-    probe(path) {
-      calls.push({ kind: 'probe', path });
-      return Promise.resolve(table.probe);
+    async probe(path, { signal } = {}) {
+      const call = { kind: 'probe', path } as const;
+      calls.push(call);
+      return typeof table.probe === 'function' ? table.probe(call, signal) : table.probe;
     },
-    convert(inputPath, outputPath, { hdr }) {
-      calls.push({ kind: 'convert', inputPath, outputPath, hdr });
-      return Promise.resolve(table.convert);
+    async convert(inputPath, outputPath, { hdr, signal }) {
+      const call = { kind: 'convert', inputPath, outputPath, hdr } as const;
+      calls.push(call);
+      const outcome =
+        typeof table.convert === 'function' ? await table.convert(call, signal) : table.convert;
+      if (outcome.kind === 'converted') {
+        await writeFile(outputPath, convertedContent);
+      }
+      return outcome;
     },
   };
 }
