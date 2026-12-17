@@ -1,9 +1,13 @@
 import { randomUUID } from 'node:crypto';
-import type { PathLike } from 'node:fs';
-import { readdir, statfs } from 'node:fs/promises';
-import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { readdir } from 'node:fs/promises';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { type TestClock, testClock } from '../../test-support/clock.ts';
-import { makeExercise, twoOrganisations } from '../../test-support/factories.ts';
+import { makeAccount, makeExercise, twoOrganisations } from '../../test-support/factories.ts';
+import {
+  freeSpaceFloor as floor,
+  freeSpaceWillBe,
+  plentyOfSpace as plenty,
+} from '../../test-support/free-space.ts';
 import { captureLog } from '../../test-support/log-capture.ts';
 import {
   appWithRecordingMailer,
@@ -19,28 +23,18 @@ import { videoDirectory } from '../../test-support/video-files.ts';
 import { createConversionQueue, waitingLimit } from './conversion-queue.ts';
 import { createVideoStore } from './video-store.ts';
 
-// Node's statfs through a spy that calls Node's own unless a test stands in for the free space,
-// which a test cannot give the real disk; every other field is Node's own.
+// Node's statfs through a spy that calls Node's own unless a test stands in for the free space
+// (`test-support/free-space.ts`).
 vi.mock('node:fs/promises', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:fs/promises')>();
   return { ...actual, statfs: vi.fn(actual.statfs) };
 });
 
-const actualFs = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises');
-
-afterEach(() => {
-  // Drops a stand-in a test set; the spy calls Node's own again.
-  vi.mocked(statfs).mockReset();
+// Room on the disk for every upload, whatever the machine's own disk holds; a test that sets its
+// own free space replaces it.
+beforeEach(() => {
+  freeSpaceWillBe(plenty);
 });
-
-/** Stands in for the free space `statfs` reads: `freeBytes`, every other field Node's own. */
-function freeSpaceWillBe(freeBytes: number): void {
-  vi.mocked(statfs).mockImplementation((async (path: PathLike) => ({
-    ...(await actualFs.statfs(path)),
-    bavail: freeBytes,
-    bsize: 1,
-  })) as typeof statfs);
-}
 
 // The check writes nothing, so no route of this file writes to the audit log.
 expectNoAuditEntryAfterEachTest();
@@ -48,8 +42,6 @@ expectNoAuditEntryAfterEachTest();
 const moment = new Date('2026-12-17T09:00:00.000Z');
 const archivedAt = new Date('2026-11-01T09:00:00.000Z');
 const minute = 60_000;
-const floor = 5 * 1024 ** 3;
-const plenty = 100 * 1024 ** 3;
 
 // A phone's minute of video, as the form declares it.
 const video = { bytes: 31_457_280, contentType: 'video/mp4' } as const;
@@ -87,8 +79,7 @@ async function withVideos(clock: TestClock) {
   const queue = createConversionQueue({ log: captureLog().log });
   onTestFinished(() => queue.stop());
   const routes = await appWithRecordingMailer(clock, {
-    videoStore: createVideoStore(dir),
-    conversionQueue: queue,
+    videoParts: { store: createVideoStore(dir), queue },
   });
   return { dir, queue, routes };
 }
@@ -156,6 +147,27 @@ describe('POST /api/exercises/:exerciseId/video-upload/check, for those who may 
     expect((await check(videos, w.plain.id, w.owner.cookie)).status).toBe(204);
   });
 
+  it('answers 204 for the owner alone on an exercise whose creator is deactivated: a colleague is not allowed, and nothing changes', async () => {
+    const clock = testClock(moment);
+    const w = await practice(clock);
+    const kim = await makeAccount(w.first, {
+      role: 'practitioner',
+      name: 'Kim Oud',
+      state: 'deactivated',
+    });
+    const kims = await makeExercise(kim, { name: 'Hielheffen' });
+    const videos = await withVideos(clock);
+    const before = await bothOf(w.first, w.second);
+
+    for (const colleague of [w.bo, w.cas]) {
+      await expectRefused(await check(videos, kims.id, colleague.cookie), 403, 'not_allowed');
+    }
+    expect((await check(videos, kims.id, w.owner.cookie)).status).toBe(204);
+
+    await expectNothingTaken(w, videos, before);
+    expect(linesBesideRequests(videos.routes)).toEqual([]);
+  });
+
   it('answers 204 for a content type in capitals with parameters, and for a file of no known type', async () => {
     const clock = testClock(moment);
     const w = await practice(clock);
@@ -171,7 +183,6 @@ describe('POST /api/exercises/:exerciseId/video-upload/check, for those who may 
     const clock = testClock(moment);
     const w = await practice(clock);
     const videos = await withVideos(clock);
-    freeSpaceWillBe(plenty);
 
     const response = await check(videos, w.plain.id, w.bo.cookie, {
       ...video,
@@ -298,7 +309,6 @@ describe('POST /api/exercises/:exerciseId/video-upload/check, refused', () => {
     const w = await practice(clock);
     const videos = await withVideos(clock);
     const before = await bothOf(w.first, w.second);
-    freeSpaceWillBe(plenty);
 
     const response = await check(videos, w.plain.id, w.bo.cookie, {
       ...video,

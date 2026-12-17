@@ -471,7 +471,7 @@ async function withVideos(clock: TestClock) {
   const dir = await videoDirectory();
   return {
     dir,
-    routes: await appWithRecordingMailer(clock, { videoStore: createVideoStore(dir) }),
+    routes: await appWithRecordingMailer(clock, { videoParts: { store: createVideoStore(dir) } }),
   };
 }
 

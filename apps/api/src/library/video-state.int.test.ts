@@ -546,7 +546,9 @@ describe('a link set or a video removed while an upload is accepted', () => {
       const clock = testClock(moment);
       const w = await practice(clock);
       const dir = await videoDirectory();
-      const routes = await appWithRecordingMailer(clock, { videoStore: createVideoStore(dir) });
+      const routes = await appWithRecordingMailer(clock, {
+        videoParts: { store: createVideoStore(dir) },
+      });
       const acceptedId = randomUUID();
       const replacedFile = await plantVideo(dir, w.first.id, uploadedVideoIdOf(w.ready));
       await plantVideo(dir, w.first.id, acceptedId);

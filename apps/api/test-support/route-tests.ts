@@ -8,8 +8,7 @@ import { createAttemptStore } from '../src/db/attempts.ts';
 import type { Database } from '../src/db/database.ts';
 import { createIdentity } from '../src/db/identity.ts';
 import type { HandlerSettings } from '../src/http/routes.ts';
-import type { ConversionQueue } from '../src/library/conversion-queue.ts';
-import type { VideoStore } from '../src/library/video-store.ts';
+import type { VideoParts } from '../src/library/exercises.routes.ts';
 import { type EmailRequest, fileMailer, type Mailer } from '../src/mail/mailer.ts';
 import type { TestClock } from './clock.ts';
 import { ownerRows, workerAppPool, workerDatabase, workerOwnerPool } from './databases.ts';
@@ -48,8 +47,8 @@ export type Sent = EmailRequest & { readonly committed: boolean };
  * `failing` answers false and hands it to nothing — no source, implementation-derived from that
  * contract. The public base address of `config` is the one of `testSettings`: `tokenOf` reads
  * links made from it. The outbox is removed when the test that asked for the app has finished.
- * With `videoStore` or `conversionQueue`, the library's routes use that store or that queue; a part
- * not given, the converter among them, stays a part that fails when called.
+ * With `videoParts`, the library's routes use the parts it gives; a part not given stays one that
+ * fails when called.
  */
 export async function appWithRecordingMailer(
   clock: TestClock,
@@ -57,14 +56,12 @@ export async function appWithRecordingMailer(
     config = testSettings,
     mail = 'working',
     db = workerDatabase(),
-    videoStore,
-    conversionQueue,
+    videoParts,
   }: {
     readonly config?: HandlerSettings;
     readonly mail?: 'working' | 'failing';
     readonly db?: Database;
-    readonly videoStore?: VideoStore;
-    readonly conversionQueue?: ConversionQueue;
+    readonly videoParts?: Partial<VideoParts>;
   } = {},
 ) {
   const capture = captureLog();
@@ -87,14 +84,7 @@ export async function appWithRecordingMailer(
     attempts: createAttemptStore(workerAppPool()),
     mailer,
   });
-  const deps = {
-    ...given,
-    videoParts: {
-      ...given.videoParts,
-      ...(videoStore === undefined ? {} : { store: videoStore }),
-      ...(conversionQueue === undefined ? {} : { queue: conversionQueue }),
-    },
-  };
+  const deps = { ...given, videoParts: { ...given.videoParts, ...videoParts } };
   const { app } = buildApp(deps);
   return {
     capture,

@@ -74,21 +74,24 @@ export type AdmissionParts = {
 
 const busy = 'The server cannot take this upload now; try again in a few minutes.';
 
+// What the check holds: no place, so nothing to hand back.
+const noPlace: ReceivingPlace = { release() {} };
+
 /**
  * The one decision on an upload, in this order: the exercise is not archived (`conflict`); the
  * actor may change it (`not_allowed`); the content type is one an upload declares (`not_allowed`);
  * the size is at most the largest (`video_too_large`); fewer uploads are being received than the
  * limit, none by this account, and fewer conversions wait than the queue's limit (`conflict`); the
  * disk keeps its floor free after the upload (`conflict`, logged). `hold` counts the uploads being
- * received and answers what this one holds among them — a place, or null when it takes none — or
- * nothing when none is free; it runs in the same step as the queue's count, nothing awaited
- * between, and a place it gave is handed back when the disk's answer refuses the upload or fails.
+ * received and answers the place this one holds among them, or nothing when none is free; it runs
+ * in the same step as the queue's count, nothing awaited between, and its place is handed back
+ * when the disk's answer refuses the upload or fails.
  */
-async function decide<Held extends ReceivingPlace | null>(
+async function decide(
   { actor, exercise, contentType, bytes }: UploadToAdmit,
   { queue, store, log, requestId }: AdmissionParts,
-  hold: (accountId: string) => Held | undefined,
-): Promise<{ readonly scope: ExerciseChangeScope; readonly place: Held }> {
+  hold: (accountId: string) => ReceivingPlace | undefined,
+): Promise<{ readonly scope: ExerciseChangeScope; readonly place: ReceivingPlace }> {
   if (exercise.archivedAt !== null) {
     throw new ConflictError('The exercise is archived.');
   }
@@ -119,7 +122,7 @@ async function decide<Held extends ReceivingPlace | null>(
       throw new ConflictError(busy);
     }
   } catch (error) {
-    place?.release();
+    place.release();
     throw error;
   }
   return { scope, place };
@@ -134,7 +137,7 @@ export async function checkUpload(
   parts: AdmissionParts,
 ): Promise<ExerciseChangeScope> {
   const { scope } = await decide(upload, parts, (accountId) =>
-    parts.places.free(accountId) ? null : undefined,
+    parts.places.free(accountId) ? noPlace : undefined,
   );
   return scope;
 }

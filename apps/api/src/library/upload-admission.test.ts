@@ -1,14 +1,19 @@
-import type { PathLike } from 'node:fs';
 import { statfs } from 'node:fs/promises';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import {
+  freeSpaceFloor as floor,
+  freeSpaceWillBe,
+  plentyOfSpace as plenty,
+} from '../../test-support/free-space.ts';
 import { captureLog } from '../../test-support/log-capture.ts';
 import { videoDirectory } from '../../test-support/video-files.ts';
-import { type ActorFields, makeActor } from '../access/actor.ts';
+import { type Actor, type ActorFields, makeActor } from '../access/actor.ts';
 import { ExerciseChangeScope } from '../access/authorise.ts';
 import { mintOrganisationRef } from '../db/organisation-ref.ts';
 import { ConflictError, NotAllowedError, VideoTooLargeError } from '../errors.ts';
 import { createConversionQueue, waitingLimit } from './conversion-queue.ts';
 import {
+  type AdmissionParts,
   admitUpload,
   checkUpload,
   largestUploadBytes,
@@ -18,31 +23,12 @@ import {
 } from './upload-admission.ts';
 import { createVideoStore } from './video-store.ts';
 
-// Node's statfs through a spy that calls Node's own unless a test stands in for the free space,
-// which a test cannot give the real disk; every other field is Node's own.
+// Node's statfs through a spy that calls Node's own unless a test stands in for the free space
+// (`test-support/free-space.ts`).
 vi.mock('node:fs/promises', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:fs/promises')>();
   return { ...actual, statfs: vi.fn(actual.statfs) };
 });
-
-const actualFs = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises');
-
-afterEach(() => {
-  // Drops a stand-in a test set; the spy calls Node's own again.
-  vi.mocked(statfs).mockReset();
-});
-
-/** Stands in for the free space `statfs` reads: `freeBytes`, every other field Node's own. */
-function freeSpaceWillBe(freeBytes: number): void {
-  vi.mocked(statfs).mockImplementation((async (path: PathLike) => ({
-    ...(await actualFs.statfs(path)),
-    bavail: freeBytes,
-    bsize: 1,
-  })) as typeof statfs);
-}
-
-const floor = 5 * 1024 ** 3;
-const plenty = 100 * 1024 ** 3;
 
 const organisation = mintOrganisationRef('3f2b8c1e-9a4d-4e6f-8b7a-1c2d3e4f5a6b');
 
@@ -68,8 +54,7 @@ const client = actorOf('4b5c6d7e-8f9a-4b0c-9d1e-2f3a4b5c6d7e', { role: 'client' 
 const others = [
   actorOf('2a3b4c5d-6e7f-4a8b-9c0d-1e2f3a4b5c6d'),
   actorOf('5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b'),
-  actorOf('8b9c0d1e-2f3a-4b4c-9d5e-6f7a8b9c0d1e'),
-];
+] as const;
 
 const exercise = {
   id: 'e5c4b3a2-9f8e-4d7c-8b6a-5f4e3d2c1b0a',
@@ -81,29 +66,42 @@ const archived = { ...exercise, archivedAt: new Date('2026-11-01T09:00:00.000Z')
 const upload: UploadToAdmit = { actor: creator, exercise, contentType: 'video/mp4', bytes: 1000 };
 
 /**
- * A server's parts for the decision, each the real one: the places of uploads being received, a
- * conversion queue with `waiting` places reserved, and a video store on a temporary directory.
+ * A server's parts for the decision, each the real one: the places of uploads being received, one
+ * taken by each account of `receiving`, a conversion queue with `waiting` places reserved, and a
+ * video store on a temporary directory.
  */
-async function serverWith({ waiting = 0 }: { readonly waiting?: number } = {}) {
+async function serverWith({
+  waiting = 0,
+  receiving = [],
+}: {
+  readonly waiting?: number;
+  readonly receiving?: readonly Actor[];
+} = {}) {
   const capture = captureLog();
   const queue = createConversionQueue({ log: capture.log });
-  for (let place = 0; place < waiting; place += 1) {
-    queue.reserve();
+  const reserved = Array.from({ length: waiting }, () => queue.reserve());
+  const places = receivingPlaces();
+  for (const holder of receiving) {
+    expect(places.take(holder.account.id)).toBeDefined();
   }
   const parts = {
-    places: receivingPlaces(),
+    places,
     queue,
     store: createVideoStore(await videoDirectory()),
     log: capture.log,
     requestId: 'request-1',
   };
-  return { capture, parts };
+  return { capture, parts, reserved };
 }
 
+// Both decide alike; each answers the actor's scope on the exercise when it admits.
 const deciders = [
   ['checkUpload', checkUpload],
-  ['admitUpload', admitUpload],
+  ['admitUpload', (u: UploadToAdmit, p: AdmissionParts) => admitUpload(u, p).then((a) => a.scope)],
 ] as const;
+
+// Every place of uploads being received taken, by two accounts that are not the test's.
+const placesFull = { receiving: [others[0], others[1]] } as const;
 
 const archivedMessage = 'The exercise is archived.';
 const contentTypeMessage = 'The content type is not one an upload may have.';
@@ -118,10 +116,11 @@ describe('the limits an upload is held to', () => {
 });
 
 describe.each(deciders)('%s: each refusal, in its order', (_name, decide) => {
-  // Each case breaks its own condition and every later one, so a refusal answered out of order
-  // gives a different error, or a line or a disk read the case does not expect.
+  // Each case breaks its own condition and every later one — the places of uploads being received
+  // and the queue full, no room on the disk — so a refusal answered out of order gives a different
+  // error, or a line or a disk read the case does not expect.
   it('answers an archived exercise conflict before any other check, also for a colleague', async () => {
-    const { capture, parts } = await serverWith({ waiting: waitingLimit });
+    const { capture, parts } = await serverWith({ waiting: waitingLimit, ...placesFull });
     freeSpaceWillBe(0);
 
     await expect(
@@ -145,7 +144,7 @@ describe.each(deciders)('%s: each refusal, in its order', (_name, decide) => {
   ])(
     'answers %s not_allowed before the content type and what follows it',
     async (_who, actor, message) => {
-      const { capture, parts } = await serverWith({ waiting: waitingLimit });
+      const { capture, parts } = await serverWith({ waiting: waitingLimit, ...placesFull });
       freeSpaceWillBe(0);
 
       await expect(
@@ -157,7 +156,7 @@ describe.each(deciders)('%s: each refusal, in its order', (_name, decide) => {
   );
 
   it('answers a content type that is not a video not_allowed before the size and what follows it', async () => {
-    const { capture, parts } = await serverWith({ waiting: waitingLimit });
+    const { capture, parts } = await serverWith({ waiting: waitingLimit, ...placesFull });
     freeSpaceWillBe(0);
 
     await expect(
@@ -168,7 +167,7 @@ describe.each(deciders)('%s: each refusal, in its order', (_name, decide) => {
   });
 
   it('answers a size over 524,288,000 bytes video_too_large before the places, the queue and the disk', async () => {
-    const { capture, parts } = await serverWith({ waiting: waitingLimit });
+    const { capture, parts } = await serverWith({ waiting: waitingLimit, ...placesFull });
     freeSpaceWillBe(0);
 
     await expect(decide({ ...upload, bytes: 524_288_001 }, parts)).rejects.toThrow(
@@ -188,15 +187,12 @@ describe.each(deciders)('%s: each refusal, in its order', (_name, decide) => {
   });
 
   it.each([
-    ['two uploads by others are', [others[0], others[1]]],
+    ['two uploads by others are', placesFull.receiving],
     ['one upload by the same account is', [creator]],
   ])(
     'answers conflict while %s being received, before the disk is read',
-    async (_what, holders) => {
-      const { capture, parts } = await serverWith();
-      for (const holder of holders) {
-        expect(parts.places.take(holder?.account.id ?? '')).toBeDefined();
-      }
+    async (_what, receiving) => {
+      const { capture, parts } = await serverWith({ receiving });
       freeSpaceWillBe(0);
 
       await expect(decide(upload, parts)).rejects.toThrow(new ConflictError(busyMessage));
@@ -227,9 +223,8 @@ describe.each(deciders)('%s: what it admits', (_name, decide) => {
     const { capture, parts } = await serverWith();
     freeSpaceWillBe(plenty);
 
-    const admitted = await decide(upload, parts);
+    const scope = await decide(upload, parts);
 
-    const scope = 'scope' in admitted ? admitted.scope : admitted;
     expect(scope).toBeInstanceOf(ExerciseChangeScope);
     expect(scope).toMatchObject({
       exerciseId: exercise.id,
@@ -243,9 +238,8 @@ describe.each(deciders)('%s: what it admits', (_name, decide) => {
     const { parts } = await serverWith();
     freeSpaceWillBe(plenty);
 
-    const admitted = await decide({ ...upload, actor: owner }, parts);
+    const scope = await decide({ ...upload, actor: owner }, parts);
 
-    const scope = 'scope' in admitted ? admitted.scope : admitted;
     expect(scope).toMatchObject({
       exerciseId: exercise.id,
       practitionerId: owner.account.id,
@@ -302,8 +296,7 @@ describe.each(deciders)('%s: what it admits', (_name, decide) => {
   });
 
   it('admits an upload while one other is being received', async () => {
-    const { parts } = await serverWith();
-    parts.places.take(others[0]?.account.id ?? '');
+    const { parts } = await serverWith({ receiving: [others[0]] });
     freeSpaceWillBe(plenty);
 
     await expect(decide(upload, parts)).resolves.toBeDefined();
@@ -374,6 +367,28 @@ describe('admitUpload and the places of uploads being received', () => {
     expect(await admitted(parts, colleague)).toBe(busyMessage);
   });
 
+  it('holds no place after a refusal decided before the places: archived, not allowed, the type, the size, a full queue', async () => {
+    const { parts, reserved } = await serverWith({ waiting: waitingLimit });
+    freeSpaceWillBe(plenty);
+    const refusals = [
+      { ...upload, exercise: archived },
+      { ...upload, actor: colleague },
+      { ...upload, contentType: 'image/png' },
+      { ...upload, bytes: 524_288_001 },
+      upload,
+    ];
+    for (const refused of refusals) {
+      await expect(admitUpload(refused, parts)).rejects.toThrow();
+    }
+    for (const place of reserved) {
+      place?.release();
+    }
+
+    expect(await admitted(parts, creator)).toEqual({ release: expect.any(Function) });
+    expect(await admitted(parts, owner)).toEqual({ release: expect.any(Function) });
+    expect(await admitted(parts, colleague)).toBe(busyMessage);
+  });
+
   it('hands the place back when the disk has no room for the upload', async () => {
     const { parts } = await serverWith();
     freeSpaceWillBe(0);
@@ -401,11 +416,8 @@ describe('admitUpload and the places of uploads being received', () => {
   it.each([
     ['two accounts for the last place', [creator, owner], [others[0]]],
     ['one account twice, with no place taken', [creator, creator], []],
-  ])('admits one of %s asking at once, and refuses the other', async (_what, takers, holders) => {
-    const { parts } = await serverWith();
-    for (const holder of holders) {
-      parts.places.take(holder?.account.id ?? '');
-    }
+  ])('admits one of %s asking at once, and refuses the other', async (_what, takers, receiving) => {
+    const { parts } = await serverWith({ receiving });
     freeSpaceWillBe(plenty);
 
     const answers = await Promise.all(takers.map((actor) => admitted(parts, actor)));

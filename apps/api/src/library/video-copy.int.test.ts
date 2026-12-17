@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { PathLike } from 'node:fs';
-import { readdir, readFile, rm, stat, statfs, writeFile } from 'node:fs/promises';
+import { readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { join, sep } from 'node:path';
 import {
   errorEnvelopeSchema,
@@ -11,6 +10,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { type TestClock, testClock } from '../../test-support/clock.ts';
 import { ownerRow } from '../../test-support/databases.ts';
 import { makeExercise, twoOrganisations } from '../../test-support/factories.ts';
+import { freeSpaceFloor, freeSpaceWillBe } from '../../test-support/free-space.ts';
 import {
   appWithRecordingMailer,
   bothOf,
@@ -40,9 +40,8 @@ const actualCrypto = await vi.importActual<typeof import('node:crypto')>('node:c
 const actualFs = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises');
 
 afterEach(() => {
-  // Drops a stand-in a test set; each spy calls Node's own again.
+  // Drops a stand-in a test set; each spy calls Node's own again. `free-space.ts` resets statfs.
   vi.mocked(randomUUID).mockReset();
-  vi.mocked(statfs).mockReset();
   vi.mocked(rm).mockReset();
 });
 
@@ -54,15 +53,6 @@ function copyIdWillBe(taken: string): void {
   vi.mocked(randomUUID)
     .mockImplementationOnce(actualCrypto.randomUUID)
     .mockReturnValueOnce(taken as ReturnType<typeof randomUUID>);
-}
-
-/** Stands in for the free space `statfs` reads: `freeBytes`, every other field Node's own. */
-function freeSpaceWillBe(freeBytes: number): void {
-  vi.mocked(statfs).mockImplementation((async (path: PathLike) => ({
-    ...(await actualFs.statfs(path)),
-    bavail: freeBytes,
-    bsize: 1,
-  })) as typeof statfs);
 }
 
 /**
@@ -95,7 +85,6 @@ const newExercise = { name: 'Zijplank', measure: 'seconds', instructions: '' } a
 
 // The bytes `plantVideo` writes: the size the store reads for a copy's room.
 const plantedBytes = Buffer.byteLength('not a real video');
-const floor = 5 * 1024 ** 3;
 
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -139,7 +128,9 @@ type World = Awaited<ReturnType<typeof practice>>;
 /** The app on a real video store on a temporary directory. */
 async function withVideos(clock: TestClock) {
   const dir = await videoDirectory();
-  const routes = await appWithRecordingMailer(clock, { videoStore: createVideoStore(dir) });
+  const routes = await appWithRecordingMailer(clock, {
+    videoParts: { store: createVideoStore(dir) },
+  });
   return { dir, routes };
 }
 
@@ -288,8 +279,8 @@ describe('POST /api/exercises copying an uploaded video', () => {
   });
 
   it.each([
-    ['one byte less than 5 gigabytes', floor + plantedBytes - 1, false],
-    ['exactly 5 gigabytes', floor + plantedBytes, true],
+    ['one byte less than 5 gigabytes', freeSpaceFloor + plantedBytes - 1, false],
+    ['exactly 5 gigabytes', freeSpaceFloor + plantedBytes, true],
   ] as const)(
     'with the free space the copy would leave %s, copies the video only when that is at least 5 gigabytes',
     async (_what, freeBytes, copies) => {
