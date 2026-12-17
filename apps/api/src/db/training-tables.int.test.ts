@@ -363,6 +363,53 @@ describe('the training tables, each row tied to its client by its references', (
     expect(seen).toMatchObject({ code: '23503', constraint: 'client_updates_seen_client_fk' });
   });
 
+  it("refuses a version, a training and a mark whose client's role is given as practitioner, by the role column", async () => {
+    const [first] = await twoOrganisations();
+    const { practitioner, version: clientsVersion } = await loggedTraining(first);
+    const before = await ownerRows('trainings', first);
+    const asPractitioner = 'practitioner' as 'client';
+
+    const version = await refusal(
+      asApplication(first, async (tx) =>
+        tx
+          .insert(schemaVersions)
+          .values(await versionValues(practitioner, practitioner, { clientRole: asPractitioner })),
+      ),
+    );
+    const training = await refusal(
+      asApplication(first, (tx) =>
+        tx.insert(trainings).values(
+          trainingValues(clientsVersion, {
+            clientAccountId: practitioner.id,
+            clientRole: asPractitioner,
+          }),
+        ),
+      ),
+    );
+    const seen = await refusal(
+      asApplication(first, (tx) =>
+        tx.insert(clientUpdatesSeen).values({
+          organisationId: first.id,
+          clientAccountId: practitioner.id,
+          clientRole: asPractitioner,
+          seenAt: start,
+        }),
+      ),
+    );
+
+    expect(version).toMatchObject({
+      code: '23514',
+      constraint: 'schema_versions_client_role_value',
+    });
+    expect(training).toMatchObject({ code: '23514', constraint: 'trainings_client_role_value' });
+    expect(seen).toMatchObject({
+      code: '23514',
+      constraint: 'client_updates_seen_client_role_value',
+    });
+    expect(await ownerRows('trainings', first)).toEqual(before);
+    expect(await ownerRows('client_updates_seen', first)).toEqual([]);
+  });
+
   it("refuses a training line whose exercise is the other organisation's", async () => {
     const [first, second] = await twoOrganisations();
     const { training } = await loggedTraining(first);
@@ -732,70 +779,80 @@ describe('client_updates_seen, written by the application role', () => {
 });
 
 // Every column the grants leave out, by table: none of them may be updated.
-const fixedColumns: readonly (readonly [TrainingTable, string])[] = [
-  ...[
-    'id',
-    'organisation_id',
-    'client_account_id',
-    'client_role',
-    'number',
-    'document',
-    'saved_by',
-    'saved_by_role',
-    'saved_at',
-  ].map((column) => ['schema_versions', column] as const),
-  ...[
-    'id',
-    'organisation_id',
-    'client_account_id',
-    'client_role',
-    'request_id',
-    'schema_version_id',
-    'workout_key',
-    'workout_name',
-    'logged_at',
-    'logged_on',
-  ].map((column) => ['trainings', column] as const),
-  ...[
-    'id',
-    'organisation_id',
-    'client_account_id',
-    'training_id',
-    'position',
-    'line_key',
-    'exercise_id',
-    'exercise_name',
-    'measure',
-    'prescribed_sets',
-    'prescribed_amount',
-    'prescribed_weight_kg',
-  ].map((column) => ['training_lines', column] as const),
-  ...['id', 'organisation_id', 'client_account_id', 'training_line_id', 'position'].map(
-    (column) => ['training_sets', column] as const,
-  ),
-  ...['organisation_id', 'client_account_id', 'client_role'].map(
-    (column) => ['client_updates_seen', column] as const,
-  ),
+const fixedColumns: readonly (readonly [TrainingTable, readonly string[]])[] = [
+  [
+    'schema_versions',
+    [
+      'id',
+      'organisation_id',
+      'client_account_id',
+      'client_role',
+      'number',
+      'document',
+      'saved_by',
+      'saved_by_role',
+      'saved_at',
+    ],
+  ],
+  [
+    'trainings',
+    [
+      'id',
+      'organisation_id',
+      'client_account_id',
+      'client_role',
+      'request_id',
+      'schema_version_id',
+      'workout_key',
+      'workout_name',
+      'logged_at',
+      'logged_on',
+    ],
+  ],
+  [
+    'training_lines',
+    [
+      'id',
+      'organisation_id',
+      'client_account_id',
+      'training_id',
+      'position',
+      'line_key',
+      'exercise_id',
+      'exercise_name',
+      'measure',
+      'prescribed_sets',
+      'prescribed_amount',
+      'prescribed_weight_kg',
+    ],
+  ],
+  ['training_sets', ['id', 'organisation_id', 'client_account_id', 'training_line_id', 'position']],
+  ['client_updates_seen', ['organisation_id', 'client_account_id', 'client_role']],
 ];
 
 describe('the training tables, updated by the application role', () => {
-  it.each(fixedColumns)('cannot update %s.%s', async (table, column) => {
-    const [first] = await twoOrganisations();
-    const { client } = await loggedTraining(first);
-    await makeUpdatesSeen(client);
-    const before = await ownerRows(table, first);
+  it.each(fixedColumns)(
+    'cannot update any column of %s the grants leave out',
+    async (table, columns) => {
+      const [first] = await twoOrganisations();
+      const { client } = await loggedTraining(first);
+      await makeUpdatesSeen(client);
+      const before = await ownerRows(table, first);
 
-    const refused = await refusal(
-      asApplication(first, (tx) =>
-        tx.execute(
-          sql`update ${sql.identifier(table)} set ${sql.identifier(column)} = ${sql.identifier(column)}`,
-        ),
-      ),
-    );
+      for (const column of columns) {
+        const refused = await refusal(
+          asApplication(first, (tx) =>
+            tx.execute(
+              sql`update ${sql.identifier(table)} set ${sql.identifier(column)} = ${sql.identifier(column)}`,
+            ),
+          ),
+        );
 
-    expect(refused).toMatchObject({ code: '42501' });
-    expect(await ownerRows(table, first)).toEqual(before);
-  });
+        expect(refused, `${table}.${column}`).toMatchObject({ code: '42501' });
+      }
+      expect(await ownerRows(table, first)).toEqual(before);
+    },
+  );
 });
 
 describe('the factories of the training tables', () => {
