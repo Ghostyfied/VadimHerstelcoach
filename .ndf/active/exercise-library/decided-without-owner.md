@@ -5,6 +5,13 @@ the owner's standing instruction to make plan and execution decisions and write
 them down, chose itself. Each names the choice, why, and what changing it later
 takes. Newest first.
 
+## 10. The start check's code goes to the store and the converter; the local stack stays down until Task 35, shown by Task 39 (2026-12-17, Task 19)
+
+**Where it would have stopped:** plan-guardian found Task 19's start check at odds with the design — the directory probe in `server.ts` though only `video-store.ts` may touch the video directory, and `answersVersion` in `video-converter.ts` beside the `probe` and `convert` Task 22 will build there — and the owner's local stack (`pnpm stack:up`) refusing to start from Task 19 until the image gains ffmpeg and a video volume. Correcting the design and Tasks 20 and 22 is a design-shaped plan change.
+**Chosen:** Task 20 moves the probe into the store (`checkWritable()`), its folder inside `incoming/`, which the store empties at every start; Task 22 starts all three programs through one function of the converter for what they share, with a limit that cannot be outwaited. The local stack is unusable from Task 19 until Task 35 gives its image ffmpeg and its server the settings — about sixteen tasks; Task 39's container check shows it starting again, and the README says so meanwhile.
+**Why:** both keep the design's one-file rules, which guard the video files and the programs, instead of making exceptions; moving the image's tasks forward to keep the stack up would reorder sixteen tasks for a stack no task uses before then.
+**To change it later:** leave the probe in `server.ts` and name it in `design.md` (Library) as the one exception; drop the shared-function criterion of Task 22.
+
 ## 9. The page's policy gains `base-uri` and `form-action`, and the proxy turns off the browser's advertising features (2026-12-16, Task 15)
 
 **Where it would have stopped:** security-reviewer's notes on Task 15 change a policy text the design pins exactly (`design.md`, Web app; Task 13's criterion), a design-shaped correction of the plan.

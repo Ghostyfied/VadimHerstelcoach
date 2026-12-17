@@ -122,7 +122,7 @@ The planner's own, as Research left them (Research findings):
 
 - **The host converts a 60-second video in a time the 15 minutes of requirement 16 leave ample room for.** Measured at 12 to 35 seconds on two fast processor cores; not measured on a small hosted machine. If the host needs minutes, the wait is still covered; if it needs more than 15, the limit moves.
 - **Real phone files behave as the samples made for the measurements did.** No real phone file was converted. If one is refused or converts wrongly, the owner's check on the Verification line shows it.
-- **ffmpeg is installed where the tests run and in the server's image.** It is not on the machine this plan was written on (`which ffmpeg ffprobe` found neither on 2026-12-11), and installing it there needs the owner. The tasks that convert a video cannot be built before it is.
+- **ffmpeg is installed where the tests run and in the server's image.** It is not on the machine this plan was written on (`which ffmpeg ffprobe` found neither on 2026-12-11), and installing it there needs the owner. The tasks from the one that adds the server's start check on (Task 19) cannot be built before it is.
 - **Firefox on a PC without the operating system's own H.264 decoder does not play the format.** Accepted: every phone and the other PC browsers do.
 
 ## Research findings (when Research ran)

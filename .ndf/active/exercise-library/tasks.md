@@ -4,8 +4,9 @@ One flat task list, by the owner's ruling (`decisions.md`, entry [2026-12-11][i]
 in the order of the three stages of `design.md` (#stages): tasks 1 to 15 build
 the library with linked videos, tasks 16 to 34 uploaded videos, tasks 35 to 39
 what the host needs for them. No task starts before the entry criteria in
-`feature.md` hold; tasks 20 and later also need ffmpeg and ffprobe on the
-machine that runs the tests.
+`feature.md` hold; Task 19 and later also need ffmpeg and ffprobe on the
+machine that runs the tests, since Task 19's start check asks every server
+the tests start whether both answer.
 
 In every task: texts come from both translation files; a test that calls a route
 builds its callers with foundation's `signInAs`; a faked answer in a web test
@@ -572,9 +573,10 @@ changes a screen or a browser test.
 
 ## Task 19: Video settings, start checks, README and tooling
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
 **Class:** C3 +security
 **Reviewers (declared):** tqg, pg, sc, sr
+**Cost:** class=C3+security · reviewers=tqg,pg,sc,sr,pq · promotions=1 · waivers=0 · dispatches=16 · runtime=n/a
 **Files affected:**
 - `apps/api/src/config.ts`, `config.test.ts` (modified)
 - `./.env.example`, `apps/api/src/env-example.test.ts` (modified)
@@ -583,11 +585,18 @@ changes a screen or a browser test.
 - `e2e/playwright.config.ts` (modified)
 - `./README.md` (modified)
 - `CLAUDE.project.md` (modified)
+- `apps/api/src/library/video-converter.ts`, `video-converter.test.ts` (new) — `answersVersion`, the start check's question to each program, and its limit; Task 22 adds `probe` and `convert`
+- `apps/api/src/tooling-docs.test.ts` (new) — the README and `CLAUDE.project.md` naming ffmpeg and the settings
+- `e2e/prepare-database.ts`, `.gitignore` (modified) — the browser tests' video folder
+- `apps/api/test-support/local-settings.test.ts`, `browser-test-servers.test.ts` (modified) — the settings the server is given
+- the tests that build a server's settings by hand (modified) — `testSettings` instead
+- `.ndf/project/testing.md` (modified) — ffmpeg among what the tests need
+- `apps/web/src/session/use-loaded.test.tsx` (modified) — a race in a held-answer test, found by the full run
 
 **Acceptance criteria:**
 - `VIDEO_DIR`, `FFMPEG_PATH` and `FFPROBE_PATH` are required settings, each an absolute path; a missing or relative one stops the start with a message that names the setting and no value.
 - At its start the server checks that `VIDEO_DIR` exists and can be written, and that both programs answer their version; it stops with the setting's name otherwise.
-- Every test that starts the server (`test-servers.ts`, which `server.int.test.ts` uses), the browser tests (`e2e/playwright.config.ts`, through `localServerSettings` of `local-settings.ts`) and `pnpm dev` (which reads the root `.env`; `.env.example` and the README carry the three settings, and each developer adds them to their own `.env`) give it a video directory of their own — a temporary one for tests — and the programs' paths; a test server's directory is removed when it stops.
+- Every test that starts the server (`test-servers.ts`, which `server.int.test.ts` uses), the browser tests (`e2e/playwright.config.ts`, through `localVideoSettings` of `local-settings.ts`, beside `localServerSettings`, which the host commands also use and which stays free of the programs) and `pnpm dev` (which reads the root `.env`; `.env.example` and the README carry the three settings, and each developer adds them to their own `.env`) give it a video directory of their own — a temporary one for tests — and the programs' paths; a test server's directory is removed when it stops.
 - The README says how to install ffmpeg and what the three settings are; `CLAUDE.project.md` (Required tooling) names ffmpeg and ffprobe.
 
 **Test plan:**
@@ -605,8 +614,10 @@ changes a screen or a browser test.
 - `apps/api/src/library/video-store.test.ts` (new)
 - `apps/api/test-support/source-rules.ts`, `apps/api/src/source-rules.test.ts` (modified)
 - `.ndf/project/testing.md` (modified)
+- `apps/api/src/server.ts`, `server.int.test.ts` (modified) — the start check's probe of the directory moves into the store
 
 **Acceptance criteria:**
+- The start check's probe of the video directory, built in `server.ts` by Task 19 at the directory's root, is the store's `checkWritable()`, which `server.ts` calls: it makes `incoming/` if it is missing — not recursively, so a missing `VIDEO_DIR` still fails, as Task 19's test of it shows — and its probe folder inside it, so a probe folder a killed start left is emptied with `incoming/` by `clearIncoming()` (`decisions.md`, entry [2026-12-17][t]).
 - `receive(stream, maxBytes, signal)` writes a stream into `incoming/<random uuid>/`, counting; at `maxBytes` plus one byte it stops and reports `video_too_large`; on that, on a stream error, on an abort and when no byte has arrived for 60 seconds it removes the folder it made; the 60 seconds is a parameter, so a test uses a short one. A folder name that exists is an error, never reused.
 - `place`, `copy`, `remove`, `discard`, `open(…, range?)`, `freeBytes()` and `clearIncoming()` behave as `design.md` (Library, `video-store.ts`) says; `open` returns the size and a stream of the whole file or of the asked part, and refuses anything that is not a regular file, a symbolic link included.
 - A file's path is `<VIDEO_DIR>/<organisation id in lower case>/<video id>.mp4`, built from an `OrganisationRef` and a video id — the store lower-cases the id `organisationIdOf` returns, which keeps the case it was made with; a video id that is not a UUID is refused before any path is made. Two organisations' files are in two folders, and no function reaches one organisation's file with the other's reference.
@@ -615,7 +626,7 @@ changes a screen or a browser test.
 - `.ndf/project/testing.md` (Mocking conventions) says that the video store is tested on a temporary directory.
 
 **Test plan:**
-- Unit tests on a temporary directory: each function; the limit at its boundary; an aborted stream; a copy that fails part-way, leaving the organisation's folder without it and no upload folder behind; a stream that stalls; a symbolic link planted in the organisation's folder; an upper-case organisation id; the isolation between two organisations; the source rules on planted imports.
+- Unit tests on a temporary directory: each function; `checkWritable()` on a missing `VIDEO_DIR` (refused, nothing made) and on one without `incoming/`; a probe folder a killed start left, emptied by `clearIncoming()`; the limit at its boundary; an aborted stream; a copy that fails part-way, leaving the organisation's folder without it and no upload folder behind; a stream that stalls; a symbolic link planted in the organisation's folder; an upper-case organisation id; the isolation between two organisations; the source rules on planted imports.
 
 ---
 
@@ -649,7 +660,7 @@ changes a screen or a browser test.
 **Reviewers (declared):** tqg, pg, sc, sr
 **Files affected:**
 - `apps/api/test-support/sample-videos.ts` (new)
-- `apps/api/src/library/video-converter.ts` (new)
+- `apps/api/src/library/video-converter.ts` (modified; made by Task 19 with `answersVersion`)
 - `apps/api/src/library/video-converter.int.test.ts` (new)
 - `apps/api/test-support/stand-in-converter.ts` (new)
 - `apps/api/test-support/source-rules.ts`, `apps/api/src/source-rules.test.ts` (modified)
@@ -663,6 +674,7 @@ changes a screen or a browser test.
 - Each video sample converts to H.264 High with 8-bit colour, at most 30 frames a second, AAC stereo where the input had sound, upright, the shorter side at most 720 points and not enlarged, its index before its data — read back with `probe`. The HDR-tagged sample, converted with `hdr` as `needsToneMapping` gives it for that sample's own probe, reads back with 8-bit colour and `bt709` as its transfer, primaries and colour space; converted with `hdr` false it does not, which shows the test would notice a wrong choice.
 - With `checkProbe`, the 61-second sample is `video_too_long`, and the cut file, the JPEG, the text file, the sound-only file and the playlist are `not_a_video`; the playlist's local file is not read.
 - A run past its limit is killed and reported as a failure; a program that cannot be started is a failure, not an exception that reaches a route.
+- `answersVersion` (Task 19), `probe` and `convert` start their programs through one function of `video-converter.ts`, which holds what they share — absolute path, argument array, no shell, empty environment, a kill at a limit that ends the run even when a child of the program keeps its output open — and takes whether the output is read; the whitelists, `-nostdin`, the working directory, the priority and the threads are `probe`'s and `convert`'s own (`design.md`, Library; `decisions.md`, entry [2026-12-17][t]). The tests of `answersVersion` in `server.int.test.ts` and `video-converter.test.ts` keep passing.
 - Without ffmpeg the tests fail with a message that names it; they are never skipped.
 - Only `video-converter.ts` imports `node:child_process` among the files of `apps/api/src` that are not tests — a new source rule in the shape of the rule on database libraries (`databaseLibraries`), since no rule covers a `node:` import today. The stand-in converter answers from a table the test gives it and starts nothing.
 - `docs/references/ffmpeg.md` records the version these tests ran on and that `-format_whitelist mov` alone was run.
@@ -1044,6 +1056,7 @@ changes a screen or a browser test.
 - The guide says: that the video directory shares the host's disk with the database, and what the 5-gigabyte floor is for; how much memory the server's container needs for a conversion; that a backup kept elsewhere must be copied in a way that keeps hard links, and that the rules for keeping a backup cover the video folders; and the owner's check of `spec.md` (the Verification line) as steps, to be done once more behind the proxy.
 - The container check passes with these additions: through the proxy, a practitioner's upload of a sample video answers 202 and becomes *ready*; a request for a part of the file answers 206 with `Cache-Control: no-store`; a JSON body over 100 kilobytes is refused by the proxy; a page's answer carries the policy with the two player hosts and the `Permissions-Policy`. The proxy's image build in this check is the first run of `caddy validate` on Task 15's Caddyfile (`decisions.md`, entry [2026-12-16][p]).
   - Verification: real-system exercise — the Compose stack on a machine with a Docker daemon (`.ndf/project/testing.md`, Verification recipes, container check); the observable behaviour is the four results above.
+- The local stack (`pnpm stack:up`), whose server has refused to start since Task 19 for want of the three video settings, starts again and its server passes the start check (`decisions.md`, entry [2026-12-17][t]).
 - `.ndf/project/testing.md` records the run of the container check.
 
 **Test plan:**

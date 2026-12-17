@@ -10,7 +10,7 @@
 **Entry criteria:**
 - The plan is approved by the owner.
 - Before any task is built: the `foundation` feature is complete — all four phases — and merged into this feature's branch, and the plan has been checked against what it built (`open-questions-resolved.md`, "The plan is written against three phases of `foundation` that are not built yet"; done by Task 1 on 2026-12-16).
-- Before a task that converts a video is built: ffmpeg and ffprobe are installed on the machine that runs the tests, which the owner does.
+- Before Task 19 is built — its start check asks every server the tests start whether ffmpeg and ffprobe answer: both are installed on the machine that runs the tests, which the owner does or allows (done on 2026-12-17, `decisions.md`, entry [2026-12-17][t]).
 
 **Exit criteria:**
 - Every success criterion in `spec.md` is met.
