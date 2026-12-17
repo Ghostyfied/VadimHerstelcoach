@@ -1,17 +1,31 @@
 #!/bin/sh
-# Restores a backup that backup.sh made into the empty database PGDATABASE names, as the owner
-# role, in one transaction: the restore's checks, the backup's SQL, the database-level rights, and
-# the ending of every session and open link. A refused or failed restore of a backup that backup.sh
-# made changes nothing; the checks after the load are a tripwire for a damaged or altered backup,
-# not a proof against one written to pass them.
-# Reads only PGHOST, PGPORT, PGUSER, PGPASSWORD, PGDATABASE and the backup file's path.
+# Restores a backup that backup.sh made: its dump into the empty database PGDATABASE names, as the
+# owner role, in one transaction — the restore's checks, the backup's SQL, the database-level
+# rights, and the ending of every session and open link — and the run's video folder beside the
+# dump, <the dump's name without .dump>.videos, into the empty video directory VIDEO_DIR. Then
+# prints a line for each exercise whose ready video has no file, and their count as its last line.
+# With --without-videos it restores no video folder, so every ready video is listed.
+# A refused or failed restore of a backup that backup.sh made changes nothing; the checks after
+# the load are a tripwire for a damaged or altered backup, not a proof against one written to pass
+# them.
+# Reads only PGHOST, PGPORT, PGUSER, PGPASSWORD, PGDATABASE, VIDEO_DIR and its arguments.
 set -eu
 umask 077
 
-if [ "$#" -ne 1 ]; then
-  echo 'usage: restore.sh <backup file>' >&2
+usage() {
+  echo 'usage: restore.sh [--without-videos] <backup file>' >&2
   exit 2
+}
+
+with_videos=yes
+if [ "$#" -eq 2 ] && [ "$1" = --without-videos ]; then
+  with_videos=no
+  shift
 fi
+[ "$#" -eq 1 ] || usage
+case $1 in
+  -*) usage ;;
+esac
 file=$1
 
 # 16.10 is the first release whose pg_restore marks a dump's SQL so that psql refuses
@@ -26,10 +40,69 @@ for tool in pg_restore psql; do
   fi
 done
 
+: "${VIDEO_DIR:?VIDEO_DIR must name the video directory the files are restored into}"
+if [ ! -d "$VIDEO_DIR" ] || [ ! -r "$VIDEO_DIR" ] || [ ! -w "$VIDEO_DIR" ] || [ ! -x "$VIDEO_DIR" ]; then
+  echo "restore.sh cannot write the folder VIDEO_DIR names: $VIDEO_DIR" >&2
+  exit 1
+fi
+# As the database may hold no relation, the video directory may hold nothing of a library: only
+# the server's own incoming/, from which nothing is served.
+taken=$(find "$VIDEO_DIR/." ! -name . -prune ! \( -name incoming -type d \) -print -quit)
+if [ -n "$taken" ]; then
+  echo "restore refused: the video directory $VIDEO_DIR is not empty; it holds ${taken##*/}" >&2
+  exit 1
+fi
+
+videos=${file%.dump}.videos
+if [ "$with_videos" = yes ]; then
+  if [ -L "$videos" ] || [ ! -d "$videos" ]; then
+    echo "restore refused: the backup's video folder $videos is not there as a folder; put it beside its dump, or restore without the videos with --without-videos, after which every uploaded video is listed as missing" >&2
+    exit 1
+  fi
+  if [ ! -r "$videos" ] || [ ! -x "$videos" ]; then
+    echo "restore.sh cannot read the backup's video folder $videos" >&2
+    exit 1
+  fi
+fi
+
 db=$(dirname -- "$0")/../db
 sql=$(mktemp /tmp/herstelcoach-restore.XXXXXXXX)
-trap 'rm -f -- "$sql"' EXIT
+staging=
+trap 'rm -f -- "$sql"; if [ -n "$staging" ]; then rm -rf -- "$staging"; fi' EXIT
 trap 'exit 1' HUP INT TERM
+
+h='[0-9a-f]'
+h4=$h$h$h$h
+uuid=$h4$h4-$h4-$h4-$h4-$h4$h4$h4
+
+# The videos are copied first into a folder inside the video directory, on its file system, and
+# moved into place once the database is restored: the regular files named
+# <organisation id>/<video id>.mp4, nothing through a link. Each copy is a file of its own, never
+# a link to the backup's, owned by the user that restores and kept from others.
+if [ "$with_videos" = yes ]; then
+  staging="$VIDEO_DIR/.herstelcoach-restore.$$.partial"
+  mkdir -- "$staging"
+  for folder in "$videos"/$uuid; do
+    if [ -L "$folder" ] || [ ! -d "$folder" ]; then
+      continue
+    fi
+    if [ ! -r "$folder" ] || [ ! -x "$folder" ]; then
+      echo "restore.sh cannot read the video folder $folder" >&2
+      exit 1
+    fi
+    organisation=${folder##*/}
+    for video in "$folder"/$uuid.mp4; do
+      if [ -L "$video" ] || [ ! -f "$video" ]; then
+        continue
+      fi
+      if [ ! -d "$staging/$organisation" ]; then
+        mkdir -- "$staging/$organisation"
+      fi
+      cp -P -- "$video" "$staging/$organisation/${video##*/}"
+      chmod 0600 -- "$staging/$organisation/${video##*/}"
+    done
+  done
+fi
 
 # A damaged or truncated backup fails here, before the database is touched.
 pg_restore --file="$sql" -- "$file"
@@ -38,3 +111,30 @@ psql -X -v ON_ERROR_STOP=1 --single-transaction \
   -v owner_role=herstelcoach_owner -v app_role=herstelcoach_app \
   -f "$db/restore-check.sql" -f "$sql" -f "$db/database-rights.sql" \
   -f "$db/end-sessions-and-links.sql"
+
+if [ -n "$staging" ]; then
+  for folder in "$staging"/$uuid; do
+    if [ -d "$folder" ] && ! mv -T -- "$folder" "$VIDEO_DIR/${folder##*/}"; then
+      echo "restore.sh restored the database but could not move every video into $VIDEO_DIR" >&2
+      exit 1
+    fi
+  done
+fi
+
+# The restored rows, read past no policy and with no function the backup made.
+ready=$(psql -X -q -A -t -F ' ' -v ON_ERROR_STOP=1 \
+  -c 'set search_path = pg_catalog, pg_temp' -c 'set row_security = off' \
+  -c "select id, organisation_id, video_id from public.exercises where video_state = 'ready' order by organisation_id, id")
+missing=0
+while read -r exercise organisation video; do
+  if [ -z "$exercise" ]; then
+    continue
+  fi
+  if [ ! -f "$VIDEO_DIR/$organisation/$video.mp4" ]; then
+    echo "video file missing: exercise $exercise of organisation $organisation, video $video"
+    missing=$((missing + 1))
+  fi
+done <<EOF
+$ready
+EOF
+echo "restore.sh: exercises with a ready video but no file: $missing"

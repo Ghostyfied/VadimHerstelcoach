@@ -1,7 +1,8 @@
 import { execFile } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
-import { existsSync } from 'node:fs';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { constants, existsSync } from 'node:fs';
 import {
+  access,
   chmod,
   copyFile,
   link,
@@ -28,6 +29,7 @@ import {
   workerDatabaseName,
 } from '@herstelcoach/api/test-support/databases.ts';
 import {
+  type Exercise,
   makeAccount,
   makeAuditEntry,
   makeExercise,
@@ -1258,9 +1260,45 @@ const rightsRefusal = (database: string, role: string) =>
   `the database-level rights of ${database} were not set: PUBLIC still holds CONNECT or ` +
   `TEMPORARY there, or ${role} lacks CONNECT`;
 
-/** Runs `restore.sh` on `file` into the target, as the owner role. */
-function runRestore(file: string, changes: Readonly<Record<string, string>> = {}): Promise<Run> {
-  return run(restoreScript, [file], scriptEnvironment(BACKUP_TARGET_DATABASE, changes));
+/** The video directory a restore test restores into: an empty one, made for each test. */
+let restoredVideos: string;
+
+/**
+ * Runs `restore.sh` on `file` into the target and `restoredVideos`, as the owner role, with
+ * `options` before the file, under the umask 022 as `runBackupScript` runs `backup.sh`.
+ */
+function runRestore(
+  file: string,
+  changes: Readonly<Record<string, string>> = {},
+  options: readonly string[] = [],
+): Promise<Run> {
+  return run(
+    '/bin/sh',
+    ['-c', 'umask 022 && exec "$0" "$@"', restoreScript, ...options, file],
+    scriptEnvironment(BACKUP_TARGET_DATABASE, { VIDEO_DIR: restoredVideos, ...changes }),
+  );
+}
+
+/** The line `restore.sh` prints for an exercise whose ready video has no file. */
+function missingLine(exercise: Exercise): string {
+  return (
+    `video file missing: exercise ${exercise.id} of organisation ${exercise.organisationId}, ` +
+    `video ${exercise.videoId}`
+  );
+}
+
+/** The lines of a restore's output that name an exercise left without its video file. */
+function missingIn(stdout: string): string[] {
+  return stdout.split('\n').filter((line) => line.startsWith('video file missing: '));
+}
+
+/** The last line of a restore's output: how many exercises are left without their video file. */
+function missingCount(count: number): string {
+  return `restore.sh: exercises with a ready video but no file: ${count}`;
+}
+
+function lastLine(stdout: string): string | undefined {
+  return stdout.trimEnd().split('\n').at(-1);
 }
 
 /** Runs `restore.sh` on `file` into the target, with the tools in `tools` first on `PATH`. */
@@ -1347,17 +1385,21 @@ const emittedCopy = 'emitted.sql';
  * print one line, recorded from the installed ones as `psql (PostgreSQL) 16.16 (Ubuntu
  * 16.16-0ubuntu0.24.04.1)` and `pg_restore (PostgreSQL) 16.16 (Ubuntu 16.16-0ubuntu0.24.04.1)`;
  * the lines the tests pass as `reports` follow that form, with versions that are made up (no
- * source — implementation-derived). Any other call it notes in `<tool>.called` in `tools`, one
- * argument to a line, copies a file of the restore's temporary naming among its arguments to
+ * source — implementation-derived). Its first other call — for psql, the restore's load, before
+ * the list of missing videos — it notes in `<tool>.called` in `tools`, one argument to a line. On
+ * any other call it copies a file of the restore's temporary naming among its arguments to
  * `emitted.sql` there, and adds `after` — shell text — to the arguments it passes on.
  */
 function passOn(tools: string, tool: string, { reports = '', after = '' } = {}): string {
   const real = onPath(tool);
+  const called = join(tools, `${tool}.called`);
   return `#!/bin/sh
 if [ "$1" = --version ]; then
   ${reports === '' ? `exec '${real}' "$@"` : `echo '${reports}'; exit 0`}
 fi
-printf '%s\\n' "$@" > '${join(tools, `${tool}.called`)}'
+if [ ! -e '${called}' ]; then
+  printf '%s\\n' "$@" > '${called}'
+fi
 for argument do
   case $argument in
     /tmp/herstelcoach-restore.*) cp "$argument" '${join(tools, emittedCopy)}' ;;
@@ -1487,6 +1529,63 @@ async function schemaViolationsOf(database: string): Promise<string[]> {
   }
 }
 
+/** The source's exercises with an uploaded, ready video, and where the server holds their files. */
+type SourceVideos = {
+  /** One per organisation, its file in the video directory throughout the backup. */
+  held: { exercise: Exercise; path: string; bytes: Buffer }[];
+  /** Its file in the video directory only while the dump is written. */
+  meanwhile: Exercise;
+};
+
+/**
+ * Adds to the source two organisations, each with a practitioner's exercise whose ready video's
+ * file is written into `videos`, and one whose video is being prepared and one whose video failed,
+ * neither with a file; and in the first, one more ready exercise whose file `meanwhile` is for the
+ * backup to place.
+ */
+async function addSourceVideos(videos: string): Promise<SourceVideos> {
+  const held: SourceVideos['held'] = [];
+  let meanwhile: Exercise | undefined;
+  const upload = (videoState: 'ready' | 'being_prepared' | 'failed') => ({
+    videoId: randomUUID(),
+    videoState,
+    videoUploadedAt: at,
+  });
+  for (const organisation of await twoOrganisations()) {
+    const practitioner = await makeAccount(organisation, { role: 'practitioner' });
+    const exercise = await makeExercise(practitioner, upload('ready'));
+    const path = videoPath(exercise.organisationId, exercise.videoId ?? '');
+    const bytes = randomBytes(4096);
+    await mkdir(join(videos, exercise.organisationId), { recursive: true, mode: 0o755 });
+    await writeFile(join(videos, path), bytes, { mode: 0o644 });
+    held.push({ exercise, path, bytes });
+    await makeExercise(practitioner, upload('being_prepared'));
+    await makeExercise(practitioner, upload('failed'));
+    meanwhile ??= await makeExercise(practitioner, upload('ready'));
+  }
+  if (meanwhile === undefined) {
+    throw new Error('twoOrganisations made no organisation');
+  }
+  return { held, meanwhile };
+}
+
+/**
+ * A pass-through stand-in for `pg_dump`: the real one runs, and the video file `file` is in the
+ * video directory only while it does — placed after the backup's first copy and removed before its
+ * second, which a real run cannot be timed to produce.
+ */
+function dumpWithVideoMeanwhile(file: string): string {
+  const real = onPath('pg_dump');
+  return `#!/bin/sh
+if [ "$1" = --version ]; then
+  exec '${real}' "$@"
+fi
+printf 'ready meanwhile' > '${file}'
+'${real}' "$@" || exit
+rm -f -- '${file}'
+`;
+}
+
 /** The lines of `stderr` that carry a refusal of `restore-check.sql`. */
 function refusalsIn(stderr: string): string[] {
   return stderr.split('\n').filter((line) => line.includes('restore refused'));
@@ -1496,13 +1595,29 @@ describe('restore.sh', () => {
   let filled: FilledSource;
   let backups: string;
   let backup: string;
+  let sourceFolder: string;
+  let sourceVideos: SourceVideos;
   // A time before the sessions and links of the source expire.
   const checkedAt = new Date('2026-12-15T09:00:00.000Z');
 
   beforeAll(async () => {
     filled = await filledSource();
     backups = await mkdtemp(join(tmpdir(), 'herstelcoach-restore-test-'));
-    const made = await runBackup(backups);
+    sourceFolder = await mkdtemp(join(tmpdir(), 'herstelcoach-restore-source-'));
+    const videos = join(sourceFolder, 'videos');
+    const tools = join(sourceFolder, 'tools');
+    await mkdir(videos);
+    await mkdir(tools);
+    sourceVideos = await addSourceVideos(videos);
+    const { meanwhile } = sourceVideos;
+    await writeTool(
+      tools,
+      'pg_dump',
+      dumpWithVideoMeanwhile(
+        join(videos, videoPath(meanwhile.organisationId, meanwhile.videoId ?? '')),
+      ),
+    );
+    const made = await runBackupWith(tools, backups, videos);
     if (made.code !== 0) {
       throw new Error(`backup.sh failed: ${made.stderr}`);
     }
@@ -1511,20 +1626,51 @@ describe('restore.sh', () => {
 
   afterAll(async () => {
     await rm(backups, { recursive: true, force: true });
+    await rm(sourceFolder, { recursive: true, force: true });
   });
 
   beforeEach(async () => {
     await freshTarget();
+    restoredVideos = join(folder, 'restored-videos');
+    await mkdir(restoredVideos, { mode: 0o700 });
   });
 
+  /**
+   * A copy of the backup in the folder `into`, named for `stamp`, with an empty video folder beside
+   * it unless `withVideos` is false; returns the paths of both.
+   */
+  async function backupCopy(
+    into: string,
+    { stamp = '20300101T000000Z', withVideos = true } = {},
+  ): Promise<{ dump: string; videos: string }> {
+    const names = runNames(stamp);
+    const copy = { dump: join(into, names.dump), videos: join(into, names.videos) };
+    await mkdir(into, { recursive: true });
+    await copyFile(backup, copy.dump);
+    if (withVideos) {
+      await mkdir(copy.videos, { mode: 0o700 });
+    }
+    return copy;
+  }
+
   it(
-    'restores every row of every table into the emptied target, but the ended_at it sets, and removes its temporary file',
+    'restores every row of every table into the emptied target, but the ended_at it sets, and every video file byte for byte into the empty video directory, lists the one removed between the backup’s two copies, and removes its temporary file',
     async () => {
       const temporaries = await restoreTemporaries();
 
       const result = await runRestore(backup);
 
       expect(result.code, result.stderr).toBe(0);
+      const { held, meanwhile } = sourceVideos;
+      expect(await readdir(restoredVideos)).toEqual(
+        held.map(({ exercise }) => exercise.organisationId).sort(),
+      );
+      expect(await filesBelow(restoredVideos)).toEqual(held.map(({ path }) => path).sort());
+      for (const { path, bytes } of held) {
+        expect(await readFile(join(restoredVideos, path)), path).toEqual(bytes);
+      }
+      expect(missingIn(result.stdout)).toEqual([missingLine(meanwhile)]);
+      expect(lastLine(result.stdout)).toBe(missingCount(1));
       const inSource = await rowsOf(BACKUP_SOURCE_DATABASE, { withEndedAt: false });
       expect(Object.keys(inSource)).toEqual(
         expect.arrayContaining([
@@ -1776,18 +1922,21 @@ describe('restore.sh', () => {
   );
 
   it(
-    'refuses a restore into the database it restored, naming the relations in public, and changes nothing',
+    'refuses a restore into the database it restored, naming the relations in public, and changes nothing, in the database or in an empty video directory',
     async () => {
       expect((await runRestore(backup)).code).toBe(0);
       const rows = await rowsOf(BACKUP_TARGET_DATABASE, { withEndedAt: true });
       const state = await stateOf(BACKUP_TARGET_DATABASE);
+      const emptyVideos = join(folder, 'empty-videos');
+      await mkdir(emptyVideos);
 
-      const again = await runRestore(backup);
+      const again = await runRestore(backup, { VIDEO_DIR: emptyVideos });
 
       expect(again.code).not.toBe(0);
       expect(refusalsIn(again.stderr)).toEqual([expect.stringContaining(refusals.relations)]);
       expect(await rowsOf(BACKUP_TARGET_DATABASE, { withEndedAt: true })).toEqual(rows);
       expect(await stateOf(BACKUP_TARGET_DATABASE)).toEqual(state);
+      expect(await readdir(emptyVideos)).toEqual([]);
     },
     slowSetup,
   );
@@ -1975,6 +2124,7 @@ describe('restore.sh', () => {
       const truncated = join(folder, 'truncated.dump');
       const whole = await readFile(backup);
       await writeFile(truncated, whole.subarray(0, Math.floor(whole.length / 2)));
+      await mkdir(join(folder, 'truncated.videos'));
       const { tools } = await toolsAndBackups();
       await writeTool(tools, 'psql', passOn(tools, 'psql'));
       const before = await stateOf(BACKUP_TARGET_DATABASE);
@@ -1992,7 +2142,7 @@ describe('restore.sh', () => {
   );
 
   it(
-    "fails inside the load on a schema the dump makes and the target already has, with the load's own message, and leaves the target as it was",
+    "fails inside the load on a schema the dump makes and the target already has, with the load's own message, and leaves the target and the video directory as they were",
     async () => {
       // The migration runner's own schema, the first statement of the dump that makes something.
       await asOwner(BACKUP_TARGET_DATABASE, (client) => client.query('create schema drizzle'));
@@ -2006,6 +2156,7 @@ describe('restore.sh', () => {
       expect(before.schemas).toEqual(['drizzle', 'public']);
       expect(before.relations).toEqual([]);
       expect(await stateOf(BACKUP_TARGET_DATABASE)).toEqual(before);
+      expect(await readdir(restoredVideos)).toEqual([]);
     },
     slowSetup,
   );
@@ -2015,7 +2166,7 @@ describe('restore.sh', () => {
   // reference page (`man psql`, the options -c and -1). So the statement added after the last -f
   // runs inside the restore's transaction.
   it(
-    'fails on a statement after the ending of sessions and links, and leaves no relation in public',
+    'fails on a statement after the ending of sessions and links, and leaves no relation in public and no video file',
     async () => {
       const { tools } = await toolsAndBackups();
       await writeTool(tools, 'psql', passOn(tools, 'psql', { after: `-c 'select 1/0'` }));
@@ -2030,6 +2181,7 @@ describe('restore.sh', () => {
       expect(result.stdout).toContain('UPDATE');
       expect(before.relations).toEqual([]);
       expect(await stateOf(BACKUP_TARGET_DATABASE)).toEqual(before);
+      expect(await readdir(restoredVideos)).toEqual([]);
     },
     slowSetup,
   );
@@ -2111,21 +2263,278 @@ describe('restore.sh', () => {
     slowSetup,
   );
 
-  it('stops, saying how it is called, when it is given no file', async () => {
+  it.each([
+    { given: 'no file', args: [] },
+    { given: 'two files', args: ['a.dump', 'b.dump'] },
+    { given: 'the option alone', args: ['--without-videos'] },
+    { given: 'an unknown option', args: ['--without-video', 'a.dump'] },
+    { given: 'the option after the file', args: ['a.dump', '--without-videos'] },
+  ])('stops, saying how it is called, when it is given $given', async ({ args }) => {
     const before = await stateOf(BACKUP_TARGET_DATABASE);
 
-    const result = await run(restoreScript, [], scriptEnvironment(BACKUP_TARGET_DATABASE));
+    const result = await run(
+      restoreScript,
+      args,
+      scriptEnvironment(BACKUP_TARGET_DATABASE, { VIDEO_DIR: restoredVideos }),
+    );
 
-    expect(result.code).not.toBe(0);
-    expect(result.stderr).toBe('usage: restore.sh <backup file>\n');
+    expect(result.code).toBe(2);
+    expect(result.stderr).toBe('usage: restore.sh [--without-videos] <backup file>\n');
     expect(await stateOf(BACKUP_TARGET_DATABASE)).toEqual(before);
   });
 
-  it('reads no variable but the five PG ones and its own', async () => {
+  it('reads no variable but the five PG ones, VIDEO_DIR and its own', async () => {
     const { all } = await variablesRead(restoreScript);
-    const own = ['tool', 'found', 'major', 'minor', 'file', 'db', 'sql'];
+    const own = [
+      'with_videos',
+      'tool',
+      'found',
+      'major',
+      'minor',
+      'file',
+      'videos',
+      'taken',
+      'db',
+      'sql',
+      'staging',
+      'h',
+      'h4',
+      'uuid',
+      'folder',
+      'organisation',
+      'video',
+      'ready',
+      'exercise',
+      'missing',
+    ];
 
-    expect(all).toEqual(expect.arrayContaining(['file', 'sql']));
-    expect(all.filter((name) => ![...standardVariables, ...own].includes(name))).toEqual([]);
+    expect(all).toEqual(expect.arrayContaining(['file', 'sql', 'VIDEO_DIR']));
+    expect(
+      all.filter((name) => ![...standardVariables, 'VIDEO_DIR', ...own].includes(name)),
+    ).toEqual([]);
   });
+
+  it('copies only the regular files named <organisation id>/<video id>.mp4, through no link, and nothing else', async () => {
+    const { dump, videos } = await backupCopy(join(folder, 'planted'));
+    const organisation = randomUUID();
+    const held = await putVideo(videos, organisation);
+    const secret = join(folder, 'secret');
+    await writeFile(secret, 'a secret the restore container can read');
+    await symlink(secret, join(videos, videoPath(organisation)));
+    await writeFile(join(videos, organisation, 'notes.txt'), 'not a video');
+    await writeFile(join(videos, `${videoPath(organisation)}.part`), 'not a video');
+    await mkdir(join(videos, videoPath(organisation)));
+    const elsewhere = join(folder, 'elsewhere');
+    const throughLink = randomUUID();
+    await putVideo(elsewhere, throughLink);
+    await symlink(join(elsewhere, throughLink), join(videos, randomUUID()));
+    await putVideo(videos, 'not-an-organisation');
+    await putVideo(videos, randomUUID().toUpperCase());
+    await writeFile(join(videos, `${randomUUID()}.mp4`), 'a video outside an organisation');
+
+    const result = await runRestore(dump);
+
+    expect(result.code, result.stderr).toBe(0);
+    expect(await filesBelow(restoredVideos)).toEqual([held]);
+    expect(await readdir(restoredVideos)).toEqual([organisation]);
+  });
+
+  it('gives each restored file the mode 0600 and each folder 0700, readable and writable by the user that restored them, and a file the backup shares with another run a file of its own', async () => {
+    const runs = join(folder, 'runs');
+    const { dump, videos } = await backupCopy(runs);
+    const organisation = randomUUID();
+    const shared = await putVideo(videos, organisation);
+    // The newer run's folder, which holds the same file as a hard link, as backup.sh makes it.
+    const newer = join(runs, runNames('20300102T000000Z').videos);
+    await mkdir(join(newer, organisation), { recursive: true });
+    await link(join(videos, shared), join(newer, shared));
+    const wide = await putVideo(videos, organisation);
+    await chmod(join(videos, wide), 0o755);
+    const readOnly = await putVideo(videos, organisation);
+    await chmod(join(videos, readOnly), 0o400);
+
+    const result = await runRestore(dump);
+
+    expect(result.code, result.stderr).toBe(0);
+    expect(await filesBelow(restoredVideos)).toEqual([shared, wide, readOnly].sort());
+    for (const path of [shared, wide, readOnly]) {
+      const restored = join(restoredVideos, path);
+      const made = await lstat(restored);
+      expect(made.isFile(), path).toBe(true);
+      expect(made.mode & 0o777, path).toBe(0o600);
+      expect(made.uid, path).toBe(process.getuid?.());
+      expect(made.nlink, path).toBe(1);
+      await expect(access(restored, constants.R_OK | constants.W_OK)).resolves.toBeUndefined();
+      expect(await readFile(restored, 'utf8')).toBe(`the video ${path}`);
+    }
+    expect((await lstat(join(restoredVideos, shared))).ino).not.toBe(
+      (await lstat(join(videos, shared))).ino,
+    );
+    expect((await lstat(join(videos, shared))).nlink).toBe(2);
+    expect((await stat(join(restoredVideos, organisation))).mode & 0o777).toBe(0o700);
+  });
+
+  it.each([
+    ['absent', async () => {}],
+    [
+      'a link to a folder of videos',
+      async (videos: string) => {
+        const real = join(folder, 'real-videos');
+        await putVideo(real, randomUUID());
+        await symlink(real, videos);
+      },
+    ],
+    ['a file', async (videos: string) => writeFile(videos, '')],
+  ])(
+    'refuses before it changes anything, saying so, when the video folder beside the dump is %s',
+    async (_, make) => {
+      const { dump, videos } = await backupCopy(join(folder, 'alone'), { withVideos: false });
+      await make(videos);
+      const before = await stateOf(BACKUP_TARGET_DATABASE);
+      const temporaries = await restoreTemporaries();
+
+      const result = await runRestore(dump);
+
+      expect(result.code).not.toBe(0);
+      expect(result.stdout).toBe('');
+      expect(result.stderr).toContain(`restore refused: the backup's video folder ${videos}`);
+      expect(result.stderr).toContain('--without-videos');
+      expect(before.relations).toEqual([]);
+      expect(await stateOf(BACKUP_TARGET_DATABASE)).toEqual(before);
+      expect(await readdir(restoredVideos)).toEqual([]);
+      expect(await restoreTemporaries()).toEqual(temporaries);
+    },
+  );
+
+  it.each([
+    { given: 'absent', withVideos: false },
+    { given: 'there, holding the videos', withVideos: true },
+  ])(
+    'restores the database without the videos when told to, the folder beside the dump $given, and lists every ready video as missing',
+    async ({ withVideos }) => {
+      const { dump, videos } = await backupCopy(join(folder, 'without'), { withVideos });
+      if (withVideos) {
+        await putVideo(videos, sourceVideos.meanwhile.organisationId);
+      }
+
+      const result = await runRestore(dump, {}, ['--without-videos']);
+
+      expect(result.code, result.stderr).toBe(0);
+      expect(await rowsOf(BACKUP_TARGET_DATABASE, { withEndedAt: false })).toEqual(
+        await rowsOf(BACKUP_SOURCE_DATABASE, { withEndedAt: false }),
+      );
+      expect(await readdir(restoredVideos)).toEqual([]);
+      const ready = [...sourceVideos.held.map(({ exercise }) => exercise), sourceVideos.meanwhile];
+      expect(missingIn(result.stdout).sort()).toEqual(ready.map(missingLine).sort());
+      expect(lastLine(result.stdout)).toBe(missingCount(ready.length));
+    },
+    slowSetup,
+  );
+
+  it.each([
+    ['an organisation’s folder', (videos: string) => putVideo(videos, randomUUID())],
+    ['a file', (videos: string) => writeFile(join(videos, 'left.txt'), '')],
+    [
+      'a dotted folder',
+      (videos: string) => mkdir(join(videos, '.herstelcoach-restore.41.partial')),
+    ],
+    ['a file named incoming', (videos: string) => writeFile(join(videos, 'incoming'), '')],
+    ['a link named incoming', (videos: string) => symlink(folder, join(videos, 'incoming'))],
+  ])('refuses, before it changes anything, a video directory that holds %s', async (_, put) => {
+    await put(restoredVideos);
+    const held = await filesBelow(restoredVideos);
+    const before = await stateOf(BACKUP_TARGET_DATABASE);
+
+    const result = await runRestore(backup);
+
+    expect(result.code).not.toBe(0);
+    expect(result.stdout).toBe('');
+    expect(result.stderr).toContain(
+      `restore refused: the video directory ${restoredVideos} is not empty`,
+    );
+    expect(await stateOf(BACKUP_TARGET_DATABASE)).toEqual(before);
+    expect(await filesBelow(restoredVideos)).toEqual(held);
+  });
+
+  it(
+    'restores into a video directory that holds only the server’s incoming/, and leaves what that holds',
+    async () => {
+      const upload = join('incoming', randomUUID(), 'input');
+      await mkdir(dirname(join(restoredVideos, upload)), { recursive: true });
+      await writeFile(join(restoredVideos, upload), 'an upload a stopped server left');
+
+      const result = await runRestore(backup);
+
+      expect(result.code, result.stderr).toBe(0);
+      expect(await filesBelow(restoredVideos)).toEqual(
+        [upload, ...sourceVideos.held.map(({ path }) => path)].sort(),
+      );
+    },
+    slowSetup,
+  );
+
+  it.each([
+    ['empty', async () => ''],
+    ['a path where nothing is', async () => join(folder, 'absent')],
+    [
+      'a file',
+      async () => {
+        await writeFile(join(folder, 'a-file'), '');
+        return join(folder, 'a-file');
+      },
+    ],
+  ])('stops before it changes anything when VIDEO_DIR is %s', async (_, videoDir) => {
+    const before = await stateOf(BACKUP_TARGET_DATABASE);
+
+    const result = await runRestore(backup, { VIDEO_DIR: await videoDir() });
+
+    expect(result.code).not.toBe(0);
+    expect(result.stdout).toBe('');
+    expect(result.stderr).toContain('VIDEO_DIR');
+    expect(await stateOf(BACKUP_TARGET_DATABASE)).toEqual(before);
+  });
+
+  // Root reads and writes a folder whatever its mode, so these mean nothing when the tests run as
+  // root, and are skipped there.
+  it.skipIf(asRoot)(
+    'stops before it changes anything when VIDEO_DIR is a folder that cannot be written',
+    async () => {
+      await chmod(restoredVideos, 0o500);
+      try {
+        const before = await stateOf(BACKUP_TARGET_DATABASE);
+
+        const result = await runRestore(backup);
+
+        expect(result.code).not.toBe(0);
+        expect(result.stdout).toBe('');
+        expect(result.stderr).toContain('VIDEO_DIR');
+        expect(await stateOf(BACKUP_TARGET_DATABASE)).toEqual(before);
+      } finally {
+        await chmod(restoredVideos, 0o700);
+      }
+    },
+  );
+
+  it.skipIf(asRoot)(
+    "fails before it changes anything, naming it, when an organisation's folder in the backup cannot be read",
+    async () => {
+      const { dump, videos } = await backupCopy(join(folder, 'closed'));
+      const organisation = randomUUID();
+      await putVideo(videos, organisation);
+      await chmod(join(videos, organisation), 0o000);
+      try {
+        const before = await stateOf(BACKUP_TARGET_DATABASE);
+
+        const result = await runRestore(dump);
+
+        expect(result.code).not.toBe(0);
+        expect(result.stdout).toBe('');
+        expect(result.stderr).toContain(join(videos, organisation));
+        expect(await stateOf(BACKUP_TARGET_DATABASE)).toEqual(before);
+        expect(await readdir(restoredVideos)).toEqual([]);
+      } finally {
+        await chmod(join(videos, organisation), 0o700);
+      }
+    },
+  );
 });
