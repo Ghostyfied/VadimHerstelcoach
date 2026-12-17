@@ -49,7 +49,9 @@ fi
 # the server's own incoming/, from which nothing is served.
 taken=$(find "$VIDEO_DIR/." ! -name . -prune ! \( -name incoming -type d \) -print -quit)
 if [ -n "$taken" ]; then
-  echo "restore refused: the video directory $VIDEO_DIR is not empty; it holds ${taken##*/}" >&2
+  # The name may have been written by a server taken over: shown without control characters.
+  taken=$(printf '%s' "${taken##*/}" | LC_ALL=C tr -c '[:print:]' '?')
+  echo "restore refused: the video directory $VIDEO_DIR is not empty; it holds $taken" >&2
   exit 1
 fi
 
@@ -80,8 +82,10 @@ uuid=$h4$h4-$h4-$h4-$h4-$h4$h4$h4
 # <organisation id>/<video id>.mp4, nothing through a link. Each copy is a file of its own, never
 # a link to the backup's, owned by the user that restores and kept from others.
 if [ "$with_videos" = yes ]; then
+  # Named only once made, so that the exit never removes a folder of that name this run did not
+  # make.
+  mkdir -- "$VIDEO_DIR/.herstelcoach-restore.$$.partial"
   staging="$VIDEO_DIR/.herstelcoach-restore.$$.partial"
-  mkdir -- "$staging"
   for folder in "$videos"/$uuid; do
     if [ -L "$folder" ] || [ ! -d "$folder" ]; then
       continue
@@ -98,8 +102,14 @@ if [ "$with_videos" = yes ]; then
       if [ ! -d "$staging/$organisation" ]; then
         mkdir -- "$staging/$organisation"
       fi
-      cp -P -- "$video" "$staging/$organisation/${video##*/}"
-      chmod 0600 -- "$staging/$organisation/${video##*/}"
+      copy="$staging/$organisation/${video##*/}"
+      cp -P -- "$video" "$copy"
+      # A link that took the file's place meanwhile was copied as a link: removed.
+      if [ -L "$copy" ] || [ ! -f "$copy" ]; then
+        rm -f -- "$copy"
+        continue
+      fi
+      chmod 0600 -- "$copy"
     done
   done
 fi
@@ -112,29 +122,36 @@ psql -X -v ON_ERROR_STOP=1 --single-transaction \
   -f "$db/restore-check.sql" -f "$sql" -f "$db/database-rights.sql" \
   -f "$db/end-sessions-and-links.sql"
 
+# Prints a line for each exercise of the restored database whose ready video has no file in
+# VIDEO_DIR, and their count. The rows are read past no policy and with no function the backup
+# made.
+list_missing() {
+  ready=$(psql -X -q -A -t -F ' ' -v ON_ERROR_STOP=1 \
+    -c 'set search_path = pg_catalog, pg_temp' -c 'set row_security = off' \
+    -c "select id, organisation_id, video_id from public.exercises where video_state = 'ready' order by organisation_id, id")
+  missing=0
+  while read -r exercise organisation video; do
+    if [ -z "$exercise" ]; then
+      continue
+    fi
+    if [ ! -f "$VIDEO_DIR/$organisation/$video.mp4" ]; then
+      echo "video file missing: exercise $exercise of organisation $organisation, video $video"
+      missing=$((missing + 1))
+    fi
+  done <<EOF
+$ready
+EOF
+  echo "restore.sh: exercises with a ready video but no file: $missing"
+}
+
 if [ -n "$staging" ]; then
   for folder in "$staging"/$uuid; do
     if [ -d "$folder" ] && ! mv -T -- "$folder" "$VIDEO_DIR/${folder##*/}"; then
       echo "restore.sh restored the database but could not move every video into $VIDEO_DIR" >&2
+      list_missing
       exit 1
     fi
   done
 fi
 
-# The restored rows, read past no policy and with no function the backup made.
-ready=$(psql -X -q -A -t -F ' ' -v ON_ERROR_STOP=1 \
-  -c 'set search_path = pg_catalog, pg_temp' -c 'set row_security = off' \
-  -c "select id, organisation_id, video_id from public.exercises where video_state = 'ready' order by organisation_id, id")
-missing=0
-while read -r exercise organisation video; do
-  if [ -z "$exercise" ]; then
-    continue
-  fi
-  if [ ! -f "$VIDEO_DIR/$organisation/$video.mp4" ]; then
-    echo "video file missing: exercise $exercise of organisation $organisation, video $video"
-    missing=$((missing + 1))
-  fi
-done <<EOF
-$ready
-EOF
-echo "restore.sh: exercises with a ready video but no file: $missing"
+list_missing
