@@ -11,3 +11,6 @@
 - [2026-12-17] LOW — `/settings` is the person's own settings page; the practice settings page needs its own address, and the Impact analysis should name the existing page (spec.md, Requirement 7, Impact analysis; apps/web/src/router.tsx)
 - [2026-12-17] LOW — Requirement 6 cites Key rule 2 for the injected clock; that convention is testing.md's Test data conventions (spec.md, Requirement 6)
 - [2026-12-17] LOW — No integration criterion covers the feed's paging (page size, order across pages) (spec.md, Requirement 19, Success criteria)
+- [2026-12-17] LOW — Research findings cite the schema-and-training plan as "its design"/"its requirement 25" without the file paths; name `.ndf/active/schema-and-training/spec.md` and `design.md` once (spec.md, Research findings)
+- [2026-12-17] LOW — Three Research findings end in a design conclusion (no SQL clock, the practice setting's own address, the feed's paging would be the first) (spec.md, Research findings)
+- [2026-12-17] LOW — The error-code finding omits `unexpected`; the `Intl` probe used an instant where the Amsterdam and UTC days agree, so it shows no day boundary (spec.md, Research findings, Success criteria)
