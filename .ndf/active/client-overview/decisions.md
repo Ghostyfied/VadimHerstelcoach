@@ -1,0 +1,17 @@
+<!-- Append new entries at top. Newest first. -->
+
+## [2026-12-17][a] — Clarify: the inactivity threshold, edits re-open, trajectories end by hand, and logging needs a running trajectory
+
+**Author:** /planning (ghosty session)
+[affects: feature-schema-and-training]
+**Decision.** The owner's answers, 2026-12-17, the first four each asked as a question with options:
+(1) **The number of days without a logged training before a client needs attention** is set by the owner as one practice-wide default, 7 days to start with; a member of a client's treatment team can give that one client a different number.
+(2) **A training edited after the team marked the client handled is open again**, marked as edited.
+(3) **A trajectory ends only by hand**: a team member ends it. Its end date passing changes nothing by itself except a mark in the client list.
+(4) **A client logs a training only while a trajectory of theirs is running** — a new client before their first trajectory cannot log, nor a client whose trajectory was ended; without a running trajectory the client keeps read-only access to their own history.
+(5) The owner confirmed the planner's summary of the feature as right, which settles these defaults: open items in this feature are logged trainings only, the kinds of later features (messages, videos, notes) joining when they are built; "handled" clears every open item of a client for the whole team, records who marked it and when, and can be undone right after; "needs attention" holds three signals — nothing logged for the client's number of days, counted only while a trajectory runs and cleared when the client logs again; "more pain" on at least one exercise of a training, cleared by "handled"; and a running trajectory past its end date; the client's page shows the signals and an activity feed of trainings logged or edited, "handled" marks, and trajectories started, changed or ended; a trajectory has a start date and an end date, which can be entered as a number of weeks; any member of the client's treatment team starts, changes or ends it; a client has at most one running trajectory, an ended one stays in the record and a new one can be started later; no client logs before the start date of their trajectory; the client sees "week x of y" on their home screen; the open items and signals are worked out when the list is loaded, with no scheduled job.
+(6) Load-bearing assumption, named by the planner and accepted by the owner: a practice has tens of clients, not thousands, so the list can work out every client's open items and signals on each load.
+**Rationale.** (1) The concept applies one setting to every client; a per-client number lets a team watch a client after surgery more closely. (2) A pain report added in an edit must not be missed. (3) The owner's answer: the team decides when a trajectory is over. (4) The owner's answer: training is part of a running trajectory.
+**Alternatives considered.** (1) One number only, set by the owner; a number per practitioner. (2) Re-open only when the edit adds "more pain"; never re-open. (3) End on the end date by itself, with an early end by hand; end on the end date only. (4) A new client may train before a first trajectory and only an ended trajectory stops logging.
+**Impact.** `feature.md`; the spec, design and tasks to come; `schema-and-training`'s training routes and today screen, changed by this feature once that feature has shipped.
+**Open questions created.** none
