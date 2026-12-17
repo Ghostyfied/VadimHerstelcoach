@@ -1,5 +1,6 @@
 import { createTranslator, languages } from '@herstelcoach/shared';
 import { fireEvent, render, screen } from '@testing-library/react';
+import { userEvent } from '@testing-library/user-event';
 import { I18nextProvider } from 'react-i18next';
 import { describe, expect, it } from 'vitest';
 import { UploadedVideoPlayer } from './uploaded-video-player.tsx';
@@ -52,7 +53,26 @@ describe('UploadedVideoPlayer', () => {
       fireEvent.error(videoIn(container) as HTMLVideoElement);
 
       expect(screen.getByText(t('videoPlayer.cannotPlay'))).toBeVisible();
+      expect(screen.getByRole('button', { name: t('videoPlayer.retry') })).toBeVisible();
       expect(videoIn(container)).toBeNull();
     },
   );
+
+  it('brings the player back on "try again", a new one that loads the file anew, and says so again if it fails again', async () => {
+    const user = userEvent.setup();
+    const { container, t } = renderIn('en');
+    const first = videoIn(container) as HTMLVideoElement;
+    fireEvent.error(first);
+
+    await user.click(screen.getByRole('button', { name: t('videoPlayer.retry') }));
+
+    const again = videoIn(container);
+    expect(again?.getAttribute('src')).toBe(`/api/exercises/${exerciseId}/video-file`);
+    expect(again).not.toBe(first);
+    expect(screen.queryByText(t('videoPlayer.cannotPlay'))).toBeNull();
+    expect(screen.queryByRole('button', { name: t('videoPlayer.retry') })).toBeNull();
+
+    fireEvent.error(again as HTMLVideoElement);
+    expect(screen.getByText(t('videoPlayer.cannotPlay'))).toBeVisible();
+  });
 });

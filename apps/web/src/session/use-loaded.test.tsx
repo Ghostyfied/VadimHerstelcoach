@@ -27,7 +27,7 @@ const two: ClientListResponse = {
   ],
 };
 
-let loadAgain: (() => Promise<void>) | undefined;
+let loadAgain: ReturnType<typeof useLoaded>['load'] | undefined;
 
 function shown(state: Loaded<ClientListResponse>): string {
   switch (state.status) {
@@ -212,6 +212,33 @@ describe('useLoaded', () => {
     const respond = await sent(() => answer);
     await act(async () => respond(await clientListAnswer(two)()));
     await waitFor(() => expect(page()).toHaveTextContent('loaded Chris Cliënt, Dana Nieuw'));
+  });
+
+  it.each([
+    ['unexpected', errorOf('unexpected')],
+    ['unreachable', noAnswer],
+  ] as const)(
+    'keeps the value shown, and shows no failure, when a quiet load fails with %s',
+    async (_code, failure) => {
+      const fake = fakeApi(sessionAnswer({ kind: 'second-step' }), clientListAnswer(one), failure);
+      renderPage();
+      await waitFor(() => expect(page()).toHaveTextContent('loaded Chris Cliënt'));
+
+      await act(async () => loadAgain?.({ quiet: true }));
+
+      expect(asks(fake)).toBe(2);
+      expect(page()).toHaveTextContent('loaded Chris Cliënt');
+    },
+  );
+
+  it('gives the answer of a quiet load that succeeds', async () => {
+    fakeApi(sessionAnswer({ kind: 'second-step' }), clientListAnswer(one), clientListAnswer(two));
+    renderPage();
+    await waitFor(() => expect(page()).toHaveTextContent('loaded Chris Cliënt'));
+
+    await act(async () => loadAgain?.({ quiet: true }));
+
+    expect(page()).toHaveTextContent('loaded Chris Cliënt, Dana Nieuw');
   });
 
   it('gives the answer to the latest request, also when an earlier one is answered after it', async () => {

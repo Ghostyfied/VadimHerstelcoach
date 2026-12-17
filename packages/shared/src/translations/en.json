@@ -275,7 +275,8 @@
   "videoPlayer": {
     "title": "Instruction video",
     "play": "Play the video",
-    "cannotPlay": "This video cannot be played."
+    "cannotPlay": "This video cannot be played.",
+    "retry": "Try again"
   },
   "reconfirm": {
     "heading": "Confirm with your code",

@@ -7,6 +7,12 @@
   background: var(--colour-ink);
 }
 
+/* A file that could not be loaded: the text, and below it the way to try again. */
 .unplayable {
+  display: grid;
+  gap: 12px;
+}
+
+.text {
   margin: 0;
 }

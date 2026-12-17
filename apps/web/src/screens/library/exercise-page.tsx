@@ -85,15 +85,29 @@ function Opened({ exerciseId }: { exerciseId: string }) {
     }
   }, [videoNotCopied, library, location.pathname, navigate]);
 
-  // Each answer that still holds a video being prepared sets the next question; any other answer,
-  // a failed one included, and leaving the page, end the asking.
+  // While the video is being prepared the page asks again 5 seconds after each check has ended,
+  // whatever it ended with: a check that failed, or whose `not_signed_in` the session's own answer
+  // showed to be wrong, is followed by the next one, and only quietly, so the page stays as it is.
+  // An answer with another state, and leaving the page, end the asking.
+  const preparing = isPreparing(exercise);
   useEffect(() => {
-    if (!isPreparing(exercise)) {
+    if (!preparing) {
       return;
     }
-    const timer = setTimeout(() => void load(), preparingCheckMs);
-    return () => clearTimeout(timer);
-  }, [exercise, load]);
+    let ended = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const check = async () => {
+      await load({ quiet: true });
+      if (!ended) {
+        timer = setTimeout(check, preparingCheckMs);
+      }
+    };
+    timer = setTimeout(check, preparingCheckMs);
+    return () => {
+      ended = true;
+      clearTimeout(timer);
+    };
+  }, [preparing, load]);
 
   function change(action: ExerciseAction, request: () => Promise<void>) {
     void run(action, async () => {
@@ -151,6 +165,7 @@ function Exercise({
   const { t } = useTranslation();
   const { canChange, archived } = exercise;
   const link = linkIn(exercise.video);
+  const editAddress = `${exerciseAddress(exercise.id)}/edit`;
 
   return (
     <>
@@ -161,7 +176,11 @@ function Exercise({
       {archived && <p className={styles.text}>{t('exercise.archived')}</p>}
       {link !== null && <LinkedVideoPlayer link={link} load="open" />}
       {exercise.video?.kind === 'upload' && (
-        <UploadedVideo exercise={exercise} state={exercise.video.state} from={from} />
+        <UploadedVideo
+          exercise={exercise}
+          state={exercise.video.state}
+          edit={{ to: editAddress, from }}
+        />
       )}
       <Panel>
         <div className={styles.details}>
@@ -178,11 +197,7 @@ function Exercise({
       {(canChange || !archived) && (
         <div className={styles.actions}>
           {canChange && !archived && (
-            <LinkButton
-              variant="secondary"
-              to={`${exerciseAddress(exercise.id)}/edit`}
-              state={from}
-            >
+            <LinkButton variant="secondary" to={editAddress} state={from}>
               {t('exercise.edit')}
             </LinkButton>
           )}
@@ -217,11 +232,12 @@ function Exercise({
 function UploadedVideo({
   exercise,
   state,
-  from,
+  edit,
 }: {
   exercise: ExerciseResponse;
   state: VideoState;
-  from: OpenedFromLibrary;
+  /** The exercise's form, and what it is handed for the way back to the library. */
+  edit: { to: string; from: OpenedFromLibrary };
 }) {
   const { t } = useTranslation();
 
@@ -236,7 +252,7 @@ function UploadedVideo({
       <p className={styles.text}>{t('exercise.video.failed')}</p>
       {exercise.canChange && !exercise.archived && (
         <div>
-          <LinkButton variant="secondary" to={`${exerciseAddress(exercise.id)}/edit`} state={from}>
+          <LinkButton variant="secondary" to={edit.to} state={edit.from}>
             {t('exercise.video.uploadAgain')}
           </LinkButton>
         </div>

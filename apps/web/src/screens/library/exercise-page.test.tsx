@@ -726,6 +726,86 @@ describe('an uploaded video on the exercise page', () => {
     expect(within(main).queryByText(t('exercise.video.preparing'))).toBeNull();
   });
 
+  it('keeps the page as it is when a check fails, says nothing of it, and checks again 5 seconds later', async () => {
+    const { main, fake, t } = await openedWithClock(
+      exerciseAnswer(preparing),
+      errorOf('unexpected', leakedMessage),
+      noAnswer,
+      exerciseAnswer(ready),
+    );
+    const unchanged = () => {
+      expect(within(main).getByRole('heading', { level: 1, name: 'Kniebuiging' })).toBeVisible();
+      expect(starOf(main, t)).toBeEnabled();
+      expect(within(main).getByText(/^Sta rechtop\./)).toBeVisible();
+      expect(actionsIn(main, t)).toEqual(
+        ['exercise.edit', 'exercise.archive', 'exercise.copy'].map((key) => t(key)).sort(),
+      );
+      expect(within(main).getByText(t('exercise.video.preparing'))).toBeVisible();
+      expect(within(main).queryByRole('alert')).toBeNull();
+    };
+
+    await pass(5_000);
+    expect(afterSession(fake)).toEqual([load, load]);
+    unchanged();
+
+    await pass(4_999);
+    expect(afterSession(fake)).toEqual([load, load]);
+    await pass(1);
+    expect(afterSession(fake)).toEqual([load, load, load]);
+    unchanged();
+
+    await pass(5_000);
+    expect(afterSession(fake)).toEqual([load, load, load, load]);
+    expect(main.querySelector('video')?.getAttribute('src')).toBe(videoFile);
+    expect(screen.queryByText(leakedMessage, { exact: false })).toBeNull();
+
+    await pass(30_000);
+    expect(afterSession(fake)).toEqual([load, load, load, load]);
+  });
+
+  it('checks again 5 seconds later when a check’s not_signed_in turns out wrong, the session still usable', async () => {
+    const { main, fake, t } = await openedWithClock(
+      exerciseAnswer(preparing),
+      errorOf('not_signed_in'),
+      sessionAnswer({ kind: 'full' }),
+      meAnswer(practitionerIn('en')),
+      exerciseAnswer(ready),
+    );
+
+    await pass(5_000);
+    expect(afterSession(fake)).toEqual([
+      load,
+      load,
+      { method: 'GET', path: '/api/auth/session', body: undefined },
+      { method: 'GET', path: '/api/me', body: undefined },
+    ]);
+    expect(within(main).getByText(t('exercise.video.preparing'))).toBeVisible();
+
+    await pass(5_000);
+    expect(afterSession(fake)).toHaveLength(5);
+    expect(afterSession(fake).at(-1)).toEqual(load);
+    expect(main.querySelector('video')?.getAttribute('src')).toBe(videoFile);
+  });
+
+  it.each([
+    ['offers uploading again to who may change it', true],
+    ['offers nothing to who may not change it', false],
+  ])('says so when a check finds the video could not be used, and %s', async (_case, canChange) => {
+    const { main, fake, t } = await openedWithClock(
+      exerciseAnswer({ ...preparing, canChange }),
+      exerciseAnswer({ ...failed, canChange }),
+    );
+
+    await pass(5_000);
+
+    expect(afterSession(fake)).toEqual([load, load]);
+    expect(within(main).getByText(t('exercise.video.failed'))).toBeVisible();
+    expect(within(main).queryByText(t('exercise.video.preparing'))).toBeNull();
+    expect(
+      within(main).queryAllByRole('link', { name: t('exercise.video.uploadAgain') }),
+    ).toHaveLength(canChange ? 1 : 0);
+  });
+
   it.each([
     ['a ready video', ready],
     ['a video that could not be used', failed],

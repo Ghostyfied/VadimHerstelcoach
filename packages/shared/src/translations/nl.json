@@ -275,7 +275,8 @@
   "videoPlayer": {
     "title": "Instructievideo",
     "play": "Video afspelen",
-    "cannotPlay": "Deze video kan niet worden afgespeeld."
+    "cannotPlay": "Deze video kan niet worden afgespeeld.",
+    "retry": "Opnieuw proberen"
   },
   "reconfirm": {
     "heading": "Bevestig met je code",
