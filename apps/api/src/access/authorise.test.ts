@@ -6,8 +6,10 @@ import { type Actor, type ActorFields, makeActor } from './actor.ts';
 import {
   authorise,
   ClientScope,
+  ClientSelfScope,
   ClientTeamScope,
   ExerciseChangeScope,
+  isClientSelfScope,
   isExerciseChangeScope,
   isOwnerChangeScope,
   isOwnerScope,
@@ -143,6 +145,36 @@ describe('authorise.practitioner', () => {
   });
 });
 
+describe('authorise.clientSelf', () => {
+  it('gives a client a ClientSelfScope holding their organisation and their own account as the client, at once and with no context to query', () => {
+    const client = makeActor(fieldsOf({ role: 'client' }));
+
+    const scope = authorise.clientSelf(client);
+
+    expect(scope).toBeInstanceOf(ClientSelfScope);
+    expect(scope.clientId).toBe(client.account.id);
+    expect(organisationIdOf(scope.organisation)).toBe(organisationId);
+    expect(Object.keys(scope).sort()).toEqual(['clientId', 'organisation']);
+  });
+
+  it.each([
+    ['a practitioner', { role: 'practitioner', isOwner: false }],
+    ['the owner', { role: 'practitioner', isOwner: true }],
+  ] as const)('answers %s with not_allowed', (_who, account) => {
+    const actor = makeActor(fieldsOf(account));
+
+    expect(() => authorise.clientSelf(actor)).toThrow(NotAllowedError);
+    expect(() => authorise.clientSelf(actor)).toThrow('Only the client may do this.');
+  });
+
+  it.each(forgeries(fieldsOf({ role: 'client' })))(
+    "refuses a client's %s, and gives no scope",
+    (_what, value) => {
+      expect(() => authorise.clientSelf(value)).toThrow('Not an Actor.');
+    },
+  );
+});
+
 describe('authorise.exerciseChange', () => {
   const creatorId = '5d1e2f3a-4b5c-4d6e-8f7a-9b0c1d2e3f4a';
   const exercise = { id: 'c4a7e2d1-8b3f-4e5a-9c6d-2f1e0b9a8c7d', createdBy: creatorId };
@@ -221,6 +253,7 @@ describe('the scope classes', () => {
     ['OwnerScope', OwnerScope, 'an owner scope'],
     ['OwnerChangeScope', OwnerChangeScope, 'an owner change scope'],
     ['ExerciseChangeScope', ExerciseChangeScope, 'an exercise change scope'],
+    ['ClientSelfScope', ClientSelfScope, 'a client self scope'],
   ] as const)('cannot make a %s by constructing the class', (_name, scopeClass, what) => {
     const refusal = `Only authorise makes ${what}.`;
 
@@ -275,6 +308,22 @@ describe('the scope classes', () => {
     expect(isOwnerChangeScope(scope)).toBe(false);
   });
 
+  it('tells a ClientSelfScope from a copy, from an object with its fields and from the other scopes', () => {
+    const client = makeActor(fieldsOf({ role: 'client' }));
+    const scope = authorise.clientSelf(client);
+    const { organisation, clientId } = scope;
+
+    expect(isClientSelfScope(scope)).toBe(true);
+    expect(isClientSelfScope({ ...scope })).toBe(false);
+    expect(isClientSelfScope({ organisation, clientId })).toBe(false);
+    expect(isClientSelfScope(Object.create(ClientSelfScope.prototype))).toBe(false);
+    expect(isClientSelfScope(null)).toBe(false);
+    expect(isClientSelfScope(authorise.practitioner(owner))).toBe(false);
+    expect(isClientSelfScope(authorise.owner(owner))).toBe(false);
+    expect(isPractitionerScope(scope)).toBe(false);
+    expect(isOwnerScope(scope)).toBe(false);
+  });
+
   it('cannot be changed once made', () => {
     const scope = authorise.ownerChange(owner, inTime);
 
@@ -282,6 +331,9 @@ describe('the scope classes', () => {
     expect(Object.isFrozen(scope.account)).toBe(true);
     expect(Object.isFrozen(authorise.practitioner(owner))).toBe(true);
     expect(Object.isFrozen(authorise.exerciseChange(owner, ownExercise))).toBe(true);
+    expect(Object.isFrozen(authorise.clientSelf(makeActor(fieldsOf({ role: 'client' }))))).toBe(
+      true,
+    );
   });
 
   it('is a type no written-out object has, and none of them stands for another', () => {
@@ -309,16 +361,19 @@ describe('the scope classes', () => {
       practitionerId: account.id,
       asOwner: true,
     };
+    // @ts-expect-error -- an object with a client self scope's fields is not a ClientSelfScope
+    const self: ClientSelfScope = { organisation, clientId: account.id };
 
     expect(
-      [written, writtenChange, practitioner, client, team, exercise].map(
+      [written, writtenChange, practitioner, client, team, exercise, self].map(
         (value) =>
           isOwnerScope(value) ||
           isOwnerChangeScope(value) ||
           isPractitionerScope(value) ||
-          isExerciseChangeScope(value),
+          isExerciseChangeScope(value) ||
+          isClientSelfScope(value),
       ),
-    ).toEqual([false, false, false, false, false, false]);
+    ).toEqual([false, false, false, false, false, false, false]);
     expect([readForChange, changeForRead]).toEqual([read, change]);
   });
 });

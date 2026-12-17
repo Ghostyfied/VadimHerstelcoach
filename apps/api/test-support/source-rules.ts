@@ -80,6 +80,7 @@ export const scopeClasses = [
   'OwnerScope',
   'OwnerChangeScope',
   'ExerciseChangeScope',
+  'ClientSelfScope',
 ];
 export const mayMakeAScope = ['access/'];
 // The values beside the scopes that carry a client's id into a data function, each a class that
@@ -316,8 +317,8 @@ const authoriseBeyond = (checks: readonly string[]): RegExp =>
     ].join(''),
     'g',
   );
-// The three checks any module may call.
-const openChecks = ['client', 'clientAsPractitioner', 'practitioner'];
+// The four checks any module may call.
+const openChecks = ['client', 'clientAsPractitioner', 'practitioner', 'clientSelf'];
 const ownerCheckPattern = authoriseBeyond(openChecks);
 const ownerCheckBesideExerciseChangePattern = authoriseBeyond([...openChecks, 'exerciseChange']);
 // The exercise check by its name, in any form: the files that may name every other owner check

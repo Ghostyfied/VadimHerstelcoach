@@ -1261,7 +1261,7 @@ describe('findSourceViolations, on password hashing outside its slots (rule 12)'
 });
 
 describe('findSourceViolations, on making a scope or casting to one (rule 16)', () => {
-  it('names the six scope classes of access/authorise.ts, which only a file of access may make', () => {
+  it('names the seven scope classes of access/authorise.ts, which only a file of access may make', () => {
     expect(scopeFile).toBe('access/authorise.ts');
     expect(scopeClasses).toEqual([
       'ClientScope',
@@ -1270,6 +1270,7 @@ describe('findSourceViolations, on making a scope or casting to one (rule 16)', 
       'OwnerScope',
       'OwnerChangeScope',
       'ExerciseChangeScope',
+      'ClientSelfScope',
     ]);
     expect(mayMakeAScope).toEqual(['access/']);
   });
@@ -1512,7 +1513,7 @@ describe('findSourceViolations, on asking whether someone is an active member (r
 });
 
 describe('findSourceViolations, on naming the owner checks (rule 19)', () => {
-  it('lets the files of access, the route helper and the account routes use authorise for more than its three open checks, and no other file', () => {
+  it('lets the files of access, the route helper and the account routes use authorise for more than its four open checks, and no other file', () => {
     expect(mayNameOwnerChecks).toEqual(['access/', 'http/routes.ts', 'accounts/account.routes.ts']);
   });
 
@@ -1560,6 +1561,8 @@ describe('findSourceViolations, on naming the owner checks (rule 19)', () => {
     ['by a longer name that is no check', 'const many = authorise.owners;'],
     ['by a check any module may call, taken out of authorise', 'const { client } = authorise;'],
     ['by a check any module may call, through an optional chain', 'authorise?.practitioner(a);'],
+    ['by the client check, taken out of authorise', 'const { clientSelf } = authorise;'],
+    ['by a longer name than the client check', 'const scope = authorise.clientSelfs(actor);'],
     ['passed on by a re-export', "export { authorise } from '../access/authorise.ts';"],
   ] as const;
 
@@ -1587,7 +1590,7 @@ describe('findSourceViolations, on naming the owner checks (rule 19)', () => {
     }
   });
 
-  it('reports nothing for the import of authorise, the three checks any module may call, a longer name, a scope or its check, or a team target', () => {
+  it('reports nothing for the import of authorise, the four checks any module may call, a longer name, a scope or its check, or a team target', () => {
     const text = [
       "import { authorise, isOwnerScope } from '../access/authorise.ts';",
       "import {\n  authorise,\n  type ClientScope,\n} from '../access/authorise.ts';",
@@ -1595,6 +1598,7 @@ describe('findSourceViolations, on naming the owner checks (rule 19)', () => {
       'const scope = authorise.practitioner(actor);',
       'const reach = await authorise.client(ctx, actor, clientId);',
       'const team = await authorise.clientAsPractitioner(ctx, actor, clientId);',
+      'const self = authorise.clientSelf(actor);',
       'const split = await authorise\n  .client(ctx, actor, clientId);',
       'const done = authorised.owner;',
       'const again = reauthorise.owner(actor);',
@@ -1652,6 +1656,33 @@ describe('findSourceViolations, on naming the owner checks (rule 19)', () => {
   it.each(namings)('reports the owner check %s in a file of library', (_how, text) => {
     for (const path of ['library/exercises.routes.ts', 'library/exercises.service.ts']) {
       expect(rulesBroken(file(path, text)), `${path}: ${text}`).toEqual([19]);
+    }
+  });
+
+  const clientSelfCalls = [
+    "import { authorise, type ClientSelfScope } from '../access/authorise.ts';",
+    'const scope = authorise.clientSelf(actor);',
+    'const split = authorise\n  .clientSelf(actor);',
+    'const spaced = authorise . clientSelf(actor);',
+  ].join('\n');
+
+  it('takes authorise.clientSelf in a file of training for no owner check', () => {
+    for (const path of ['training/trainings.routes.ts', 'training/trainings.service.ts']) {
+      expect(rulesBroken(file(path, clientSelfCalls)), path).not.toContain(19);
+    }
+  });
+
+  it('reports nothing for authorise.clientSelf called in a file of library or of any other module', () => {
+    const text = clientSelfCalls;
+
+    for (const path of [
+      'library/video-file.routes.ts',
+      'library/exercises.service.ts',
+      'people/clients.routes.ts',
+      'http/routes.ts',
+      'accounts/account.routes.ts',
+    ]) {
+      expect(rulesBroken(file(path, text)), path).toEqual([]);
     }
   });
 
