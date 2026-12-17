@@ -1,4 +1,6 @@
+import { basename } from 'node:path';
 import { makeExercise } from '@herstelcoach/api/test-support/factories.ts';
+import { makeSampleVideos } from '@herstelcoach/api/test-support/sample-videos.ts';
 import type { Page } from '@playwright/test';
 import {
   answerWithEmptyPage,
@@ -20,6 +22,14 @@ const PASTED_LINK = `https://www.youtube.com/watch?v=${VIDEO_ID}&t=42s`;
 
 // A host the web app's policy does not name; `.test` never resolves to a real one.
 const UNNAMED_FRAME = 'https://elsewhere.test/a-player';
+
+// How long the exercise's page gets to show the player: the sample's conversion, behind another
+// project's in the server's one queue, and the page's checks 5 seconds apart. Playwright's own
+// assertions give up after 5 seconds, sooner than one check after another.
+const PLAYER_SHOWN_WITHIN_MS = 45_000;
+
+// How long a started video gets to move past its first moment.
+const PLAYING_WITHIN_MS = 15_000;
 
 /** Waits until a frame on `page` holds the player's address and its document has loaded. */
 async function expectPlayerLoaded(page: Page): Promise<void> {
@@ -98,6 +108,93 @@ test('a practitioner reaches the library from the navigation, makes an exercise 
     expect(await request.headerValue('referer')).toBe(`${new URL(page.url()).origin}/`);
   }
   expect(pageWatch.problems()).toEqual([]);
+});
+
+test("a practitioner uploads a video with a new exercise, sees it sent, and plays it on the exercise's page once it is prepared", async ({
+  page,
+  pageWatch,
+  language,
+  text,
+}) => {
+  // Above Playwright's 30 seconds: the page's wait for the player and the playback's come on top
+  // of signing in and saving.
+  test.setTimeout(120_000);
+  // The server receives two uploads at once and answers a third `conflict`: this test, run once
+  // for each of the two projects, is the suite's only upload, so the two always fit.
+  const samples = await makeSampleVideos();
+  try {
+    // A 1-second H.264 video with sound, made by ffmpeg: the server's real ffprobe and ffmpeg
+    // check and convert it.
+    const sample = samples.paths.h264Mp4;
+    const name = 'Kniebuiging met video';
+    const { practitioner } = await makePractice(language);
+    await page.goto('/sign-in');
+    await signIn(page, practitioner, language);
+    await giveCode(page, language);
+    await expect(page).toHaveURL('/clients');
+    const main = page.getByRole('main');
+
+    await page.goto('/library/new');
+    await main.getByRole('textbox', { name: text('exerciseForm.name') }).fill(name);
+    await main.getByLabel(text('exerciseForm.video.choose'), { exact: true }).setInputFiles(sample);
+    await expect(
+      main.getByText(textIn(language, 'exerciseForm.video.chosen', { name: basename(sample) })),
+    ).toBeVisible();
+
+    // A small file on one machine is sent faster than a look at the page can catch, so the
+    // file's request is held until the test has seen the progress, then let through unchanged.
+    let held = false;
+    const release = Promise.withResolvers<void>();
+    await page.route(/\/api\/exercises\/[0-9a-f-]{36}\/video-upload$/, async (route) => {
+      held = true;
+      await release.promise;
+      await route.continue();
+    });
+    await main.getByRole('button', { name: text('exerciseForm.create') }).click();
+    await expect.poll(() => held, { message: "the video's upload, held by the test" }).toBe(true);
+    await expect(
+      main.getByRole('progressbar', { name: text('exerciseForm.video.progress') }),
+    ).toBeVisible();
+    release.resolve();
+
+    await expect(page).toHaveURL(/^[^#?]*\/library\/[0-9a-f-]{36}$/);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(name);
+    // A mark on this document, which a reload would lose.
+    await page.evaluate(() => {
+      (window as { unreloaded?: boolean }).unreloaded = true;
+    });
+    const preparing = main.getByText(text('exercise.video.preparing'));
+    const player = main.locator('video');
+    // The conversion may have ended before the page's first request: then the player shows at
+    // once, and the change is the page's component tests' to pin.
+    await expect(preparing.or(player)).toBeVisible();
+    const sawPreparing = await preparing.isVisible();
+    test.info().annotations.push({
+      type: 'video',
+      description: sawPreparing ? 'being prepared, then the player' : 'the player at once',
+    });
+    await expect(player).toBeVisible({ timeout: PLAYER_SHOWN_WITHIN_MS });
+    await expect(preparing).toHaveCount(0);
+    expect(await page.evaluate(() => (window as { unreloaded?: boolean }).unreloaded)).toBe(true);
+    await expect(player).toHaveAttribute('aria-label', text('videoPlayer.title'));
+
+    // The page does not play on its own; muted, the browser lets a script start it. Its time
+    // moves only if the browser, sending the session with each request for a part of the file,
+    // gets the converted video and can play it.
+    await player.evaluate(async (video: HTMLVideoElement) => {
+      video.muted = true;
+      await video.play();
+    });
+    await expect
+      .poll(() => player.evaluate((video: HTMLVideoElement) => video.currentTime), {
+        message: "the video's current time",
+        timeout: PLAYING_WITHIN_MS,
+      })
+      .toBeGreaterThan(0);
+    expect(pageWatch.problems()).toEqual([]);
+  } finally {
+    samples.remove();
+  }
 });
 
 test("a frame from a host the preview's policy does not name is refused and reported, and nothing reaches that host", async ({
