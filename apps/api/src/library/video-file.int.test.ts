@@ -6,19 +6,29 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { type TestClock, testClock } from '../../test-support/clock.ts';
 import { workerAppPool, workerDatabase } from '../../test-support/databases.ts';
 import { testDependencies, testSettings } from '../../test-support/dependencies.ts';
-import { makeExercise, twoOrganisations } from '../../test-support/factories.ts';
+import {
+  makeExercise,
+  makeMembership,
+  makeSchemaVersion,
+  makeSession,
+  schemaDocumentWith,
+  twoOrganisations,
+} from '../../test-support/factories.ts';
 import { captureLog } from '../../test-support/log-capture.ts';
 import {
   bothOf,
   cookieOf,
+  cookieOfNotClient,
   expectNoAuditEntryAfterEachTest,
   expectRefused,
   linesBesideRequests,
+  notClients,
   notPractitioners,
 } from '../../test-support/route-tests.ts';
 import { signInAs } from '../../test-support/sign-in.ts';
 import { startTestServer } from '../../test-support/started-server.ts';
 import { openFiles, plantVideo, until, videoDirectory } from '../../test-support/video-files.ts';
+import { lifetimeOf } from '../access/session.rules.ts';
 import { buildApp } from '../app.ts';
 import { createIdentity } from '../db/identity.ts';
 import { createVideoStore } from './video-store.ts';
@@ -148,22 +158,31 @@ async function serve() {
   const { port, stop } = await startTestServer(app, capture.log);
   stops.push(stop);
   const w = await practice(clock, dir);
-  /** A request for the video of the exercise `exerciseId`, with the headers given. */
-  const get = (
-    exerciseId: string,
-    { cookie, range, method = 'GET' }: { cookie?: string; range?: string; method?: string } = {},
-  ) =>
-    fetch(`http://127.0.0.1:${port}${filePath(exerciseId)}`, {
+  /** A request to `path`, with the headers given. */
+  const request = (
+    path: string,
+    { cookie, range, method = 'GET' }: RequestOptions = {},
+  ): Promise<Response> =>
+    fetch(`http://127.0.0.1:${port}${path}`, {
       method,
       headers: {
         ...(cookie === undefined ? {} : { Cookie: cookie }),
         ...(range === undefined ? {} : { Range: range }),
       },
     });
-  return { clock, dir, capture, port, w, get };
+  /** A request for the video of the exercise `exerciseId` on the practitioner's route. */
+  const get = (exerciseId: string, options?: RequestOptions) =>
+    request(filePath(exerciseId), options);
+  /** A request for the video of the exercise `exerciseId` on the client's route. */
+  const play = (exerciseId: string, options?: RequestOptions) =>
+    request(clientFilePath(exerciseId), options);
+  return { clock, dir, capture, port, w, get, play };
 }
 
+type RequestOptions = { cookie?: string; range?: string; method?: string };
+
 const filePath = (exerciseId: string): string => `/api/exercises/${exerciseId}/video-file`;
+const clientFilePath = (exerciseId: string): string => `/api/me/exercises/${exerciseId}/video-file`;
 
 /** The headers every answer that carries a video's bytes has, for `length` of them. */
 const fileHeaders = (length: number) => ({
@@ -493,6 +512,194 @@ describe('GET /api/exercises/:exerciseId/video-file — the file is closed', () 
 
     expect(response.status).toBe(416);
     expect(response.headers.get('content-range')).toBe(`bytes */${size}`);
+    await until(closed(w.ready.file));
+  });
+});
+
+describe('GET /api/me/exercises/:exerciseId/video-file — who may play a video', () => {
+  it('answers the ready video of an exercise in the client’s schema to the client', async () => {
+    const { w, play } = await serve();
+    await makeSchemaVersion(w.client.account, w.bo.account, {
+      document: schemaDocumentWith(w.ready.exercise),
+    });
+
+    await expectWholeVideo(await play(w.ready.exercise.id, { cookie: w.client.cookie }));
+  });
+
+  it('answers it to a client in whose schema it is not, as to any client of the organisation', async () => {
+    const { w, play, clock } = await serve();
+    const other = await signInAs(w.first, 'client', { clock });
+    await makeSchemaVersion(other.account, w.bo.account, {
+      document: schemaDocumentWith(w.ready.exercise),
+    });
+
+    await expectWholeVideo(await play(w.ready.exercise.id, { cookie: w.client.cookie }));
+  });
+
+  it('answers the ready video of an archived exercise', async () => {
+    const { w, play } = await serve();
+
+    await expectWholeVideo(await play(w.archived.exercise.id, { cookie: w.client.cookie }));
+  });
+
+  /**
+   * The cookie of a caller of `notClients` about the world's client. An organisation has one
+   * owner, so the owner is the world's own: put on the client's team, with a new full session
+   * whose last code was entered at the clock's time.
+   */
+  async function notClientCookie(
+    who: (typeof notClients)[number][0],
+    w: World,
+    clock: TestClock,
+  ): Promise<string | undefined> {
+    if (who !== "the owner, on the client's team, their last code fresh") {
+      return cookieOfNotClient(who, w.client.account, clock);
+    }
+    await makeMembership(w.client.account, w.owner.account);
+    const session = await makeSession(w.owner.account, {
+      expiresAt: new Date(clock.now().getTime() + lifetimeOf('full', 'practitioner')),
+      secondStepAt: clock.now(),
+    });
+    return `__Host-session=${session.token}`;
+  }
+
+  it.each(notClients)('refuses %s with %i %s, and changes nothing', async (who, status, code) => {
+    const { w, play, clock } = await serve();
+    const cookie = await notClientCookie(who, w, clock);
+    const before = await bothOf(w.first, w.second);
+
+    await expectRefused(
+      await play(w.ready.exercise.id, cookie === undefined ? {} : { cookie }),
+      status,
+      code,
+    );
+
+    expect(await bothOf(w.first, w.second)).toEqual(before);
+  });
+
+  it('refuses the practitioner who uploaded the video and the owner with not_allowed', async () => {
+    const { w, play } = await serve();
+
+    for (const who of [w.bo, w.owner]) {
+      await expectRefused(
+        await play(w.ready.exercise.id, { cookie: who.cookie }),
+        403,
+        'not_allowed',
+      );
+    }
+  });
+
+  it('answers not_found, with one and the same body, for every video it does not play, logs only the missing file and changes nothing', async () => {
+    const { w, play, capture } = await serve();
+    const before = await bothOf(w.first, w.second);
+    const ids = [
+      w.plain.id,
+      w.linked.id,
+      w.preparing.exercise.id,
+      w.overdue.exercise.id,
+      w.failed.exercise.id,
+      w.elsewhereReady.exercise.id,
+      randomUUID(),
+      'not-an-id',
+      w.missing.exercise.id,
+    ];
+
+    const bodies = [];
+    for (const id of ids) {
+      const response = await play(id, { cookie: w.client.cookie });
+      expect(response.status).toBe(404);
+      bodies.push(await response.text());
+    }
+
+    expect(new Set(bodies).size).toBe(1);
+    expect(JSON.parse(bodies[0] ?? '')).toEqual({
+      error: { code: 'not_found', message: 'No video of this exercise is ready to play.' },
+    });
+    expect(linesBesideRequests({ capture })).toEqual([
+      {
+        event: 'video file missing',
+        requestId: expect.any(String),
+        exerciseId: w.missing.exercise.id,
+        videoId: w.missing.videoId,
+      },
+    ]);
+    expect(await bothOf(w.first, w.second)).toEqual(before);
+  });
+
+  it('still refuses the client on the practitioner’s route with not_allowed', async () => {
+    const { w, get } = await serve();
+
+    await expectRefused(
+      await get(w.ready.exercise.id, { cookie: w.client.cookie }),
+      403,
+      'not_allowed',
+    );
+  });
+});
+
+describe('GET /api/me/exercises/:exerciseId/video-file — answered as the practitioner’s route is', () => {
+  it('answers one range with 206, Content-Range and exactly those bytes', async () => {
+    const { w, play } = await serve();
+
+    const response = await play(w.ready.exercise.id, {
+      cookie: w.client.cookie,
+      range: 'bytes=1000-2999',
+    });
+
+    expect(response.status).toBe(206);
+    expect(Object.fromEntries(response.headers)).toMatchObject({
+      ...fileHeaders(2000),
+      'content-range': `bytes 1000-2999/${size}`,
+    });
+    const part = Buffer.from(await response.arrayBuffer());
+    expect(part.equals(videoBytes.subarray(1000, 3000))).toBe(true);
+  });
+
+  it('answers a range outside the file with 416 and the size, and closes the file', async () => {
+    const { w, play } = await serve();
+
+    const response = await play(w.ready.exercise.id, {
+      cookie: w.client.cookie,
+      range: `bytes=${size}-`,
+    });
+
+    expect(response.status).toBe(416);
+    expect(Object.fromEntries(response.headers)).toMatchObject({
+      'content-range': `bytes */${size}`,
+      'accept-ranges': 'bytes',
+      'x-content-type-options': 'nosniff',
+      'cross-origin-resource-policy': 'same-origin',
+      'cache-control': 'no-store',
+    });
+    expect(await response.arrayBuffer()).toHaveProperty('byteLength', 0);
+    await until(closed(w.ready.file));
+  });
+
+  it.each([
+    ['several ranges', 'bytes=0-9,20-29'],
+    ['a bad header', 'bytes=5-2'],
+  ])('answers %s with the whole video and 200', async (_case, range) => {
+    const { w, play } = await serve();
+
+    await expectWholeVideo(await play(w.ready.exercise.id, { cookie: w.client.cookie, range }));
+  });
+
+  it('answers HEAD with the headers of the whole video and no body, and closes the file', async () => {
+    const { w, play } = await serve();
+
+    const response = await play(w.ready.exercise.id, { cookie: w.client.cookie, method: 'HEAD' });
+
+    expect(response.status).toBe(200);
+    expect(Object.fromEntries(response.headers)).toMatchObject(fileHeaders(size));
+    expect(await response.arrayBuffer()).toHaveProperty('byteLength', 0);
+    await until(closed(w.ready.file));
+  });
+
+  it('closes the file once the whole video was sent', async () => {
+    const { w, play } = await serve();
+
+    await expectWholeVideo(await play(w.ready.exercise.id, { cookie: w.client.cookie }));
+
     await until(closed(w.ready.file));
   });
 });
