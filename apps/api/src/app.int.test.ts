@@ -135,6 +135,7 @@ describe('buildApp — registered routes', () => {
       { method: 'POST', path: '/api/exercises/:exerciseId/unarchive', kind: 'full' },
       { method: 'PUT', path: '/api/exercises/:exerciseId/video-link', kind: 'full' },
       { method: 'DELETE', path: '/api/exercises/:exerciseId/video', kind: 'full' },
+      { method: 'POST', path: '/api/exercises/:exerciseId/video-upload/check', kind: 'full' },
       { method: 'PUT', path: '/api/exercises/:exerciseId/favourite', kind: 'full' },
       { method: 'DELETE', path: '/api/exercises/:exerciseId/favourite', kind: 'full' },
     ]);

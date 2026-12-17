@@ -9,6 +9,7 @@ import {
   parseVideoAddress,
   type VideoLink,
   videoLinkRequestSchema,
+  videoUploadCheckRequestSchema,
 } from '@herstelcoach/shared';
 import type { Context } from 'hono';
 import { routePath } from 'hono/route';
@@ -40,6 +41,7 @@ import {
   unmarkFavourite,
   type VideoCopier,
 } from './exercises.service.ts';
+import { type AdmissionParts, checkUpload, receivingPlaces } from './upload-admission.ts';
 import type { Converter } from './video-converter.ts';
 import type { VideoStore } from './video-store.ts';
 import { keepsFreeSpaceFloor, stateOf } from './videos.rules.ts';
@@ -257,10 +259,28 @@ export function logOwnerChange(
  * `PUT` and `DELETE /exercises/:exerciseId/favourite`: the caller's own favourite mark on any
  * exercise of the organisation, set or removed; 204 whether or not it was there. A new mark on an
  * archived exercise is `conflict`; removing one stays possible.
+ * `POST /exercises/:exerciseId/video-upload/check`: whether an upload of `bytes` of `contentType`
+ * to the exercise would be admitted now, by the decisions of `upload-admission.ts`; 204 or the
+ * refusal. It stores nothing, takes no place and writes no file.
  * `videoParts` is for the routes of an uploaded video: the create route and the two video routes
- * above take the store from it.
+ * above take the store from it, the check route the store and the queue.
  */
-export function exercisesRoutes({ store }: VideoParts) {
+export function exercisesRoutes({ store, queue }: VideoParts) {
+  // The uploads this server is receiving.
+  const places = receivingPlaces();
+
+  /** What an upload's admission reads of the server, for the request `c`. */
+  const admissionParts = (
+    c: Context<AppEnv>,
+    log: SignedInDependencies['log'],
+  ): AdmissionParts => ({
+    places,
+    queue,
+    store,
+    log,
+    requestId: c.get('requestId'),
+  });
+
   /**
    * As `changeOfExercise`, for a change of the exercise's video that answers the uploaded video it
    * let go of: once the change has committed and the owner's line is logged, that video's file is
@@ -377,6 +397,15 @@ export function exercisesRoutes({ store }: VideoParts) {
     .full('DELETE', '/exercises/:exerciseId/video', async (c, deps, actor) =>
       changeOfVideo(c, deps, actor, authorise.practitioner(actor), removeVideo),
     )
+    .full('POST', '/exercises/:exerciseId/video-upload/check', async (c, { db, log }, actor) => {
+      const reader = authorise.practitioner(actor);
+      const { bytes, contentType } = await requestBody(c, videoUploadCheckRequestSchema);
+      const exercise = await db.inOrganisation(actor, (ctx) =>
+        open(ctx, reader, c.req.param('exerciseId') ?? ''),
+      );
+      await checkUpload({ actor, exercise, contentType, bytes }, admissionParts(c, log));
+      return c.body(null, 204);
+    })
     .full('PUT', '/exercises/:exerciseId/favourite', async (c, { db, clock }, actor) => {
       const scope = authorise.practitioner(actor);
       const id = c.req.param('exerciseId') ?? '';
