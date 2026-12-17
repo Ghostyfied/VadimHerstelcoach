@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   errorEnvelopeSchema,
@@ -24,6 +23,7 @@ import {
   notPractitioners,
 } from '../../test-support/route-tests.ts';
 import { signInAs } from '../../test-support/sign-in.ts';
+import { plantVideo, uploadedVideoIdOf, videoDirectory } from '../../test-support/video-files.ts';
 import { authorise } from '../access/authorise.ts';
 import { createIdentity } from '../db/identity.ts';
 import { createApp } from '../http/create-app.ts';
@@ -471,28 +471,11 @@ describe('the two video routes, by those who may change the exercise', () => {
 
 /** A new temporary video directory, removed when the test has finished, and the app on a store there. */
 async function withVideos(clock: TestClock) {
-  const dir = await mkdtemp(join(tmpdir(), 'video-link-'));
-  onTestFinished(() => rm(dir, { recursive: true, force: true }));
+  const dir = await videoDirectory();
   return {
     dir,
     routes: await appWithRecordingMailer(clock, { videoStore: createVideoStore(dir) }),
   };
-}
-
-/** Writes a file where the store keeps the organisation's video `videoId`, and answers its name. */
-async function plantVideo(dir: string, organisationId: string, videoId: string): Promise<string> {
-  await mkdir(join(dir, organisationId), { recursive: true });
-  const name = `${videoId}.mp4`;
-  await writeFile(join(dir, organisationId, name), 'not a real video');
-  return name;
-}
-
-/** The id of the uploaded video of Bo's exercise `uploaded`. */
-function uploadedVideoOf(w: World): string {
-  if (w.uploaded.videoId === null) {
-    throw new Error('The exercise has no uploaded video.');
-  }
-  return w.uploaded.videoId;
 }
 
 // A link and an uploaded video are never both set: a link replaces an uploaded video, and its file
@@ -514,7 +497,7 @@ describe('the two video routes, on an exercise with an uploaded video', () => {
       const clock = testClock(moment);
       const w = await practice(clock);
       const { dir, routes } = await withVideos(clock);
-      await plantVideo(dir, w.first.id, uploadedVideoOf(w));
+      await plantVideo(dir, w.first.id, uploadedVideoIdOf(w.uploaded));
       const kept = await plantVideo(dir, w.first.id, randomUUID());
       const elsewhere = await plantVideo(dir, w.second.id, randomUUID());
       const before = await bothOf(w.first, w.second);
@@ -553,7 +536,9 @@ describe('the two video routes, on an exercise with an uploaded video', () => {
       const w = await practice(clock);
       const { dir, routes } = await withVideos(clock);
       // A folder where the file should be: the store's removal of a file fails on it.
-      await mkdir(join(dir, w.first.id, `${uploadedVideoOf(w)}.mp4`), { recursive: true });
+      await mkdir(join(dir, w.first.id, `${uploadedVideoIdOf(w.uploaded)}.mp4`), {
+        recursive: true,
+      });
       const before = await bothOf(w.first, w.second);
 
       const response = await send(routes, route, w.uploaded.id, w.bo.cookie);
@@ -567,11 +552,37 @@ describe('the two video routes, on an exercise with an uploaded video', () => {
           event: 'video file not removed',
           requestId: response.headers.get('X-Request-Id'),
           exerciseId: w.uploaded.id,
-          videoId: uploadedVideoOf(w),
+          videoId: uploadedVideoIdOf(w.uploaded),
           error: 'SystemError',
           code: 'ERR_FS_EISDIR',
         },
       ]);
+    },
+  );
+
+  it.each(videoRoutes)(
+    '$method $route answers conflict for an archived exercise with a ready uploaded video, for the creator and the owner, and keeps its row and its file',
+    async (route) => {
+      const clock = testClock(moment);
+      const w = await practice(clock);
+      const { dir, routes } = await withVideos(clock);
+      const archivedUpload = await makeExercise(w.bo.account, {
+        name: 'Zijwaarts stappen',
+        archivedAt,
+        videoId: randomUUID(),
+        videoState: 'ready',
+        videoUploadedAt: archivedAt,
+      });
+      const file = await plantVideo(dir, w.first.id, uploadedVideoIdOf(archivedUpload));
+      const before = await bothOf(w.first, w.second);
+
+      for (const cookie of [w.bo.cookie, w.owner.cookie]) {
+        await expectRefused(await send(routes, route, archivedUpload.id, cookie), 409, 'conflict');
+      }
+
+      expect(await bothOf(w.first, w.second)).toEqual(before);
+      expect(await readdir(join(dir, w.first.id))).toEqual([file]);
+      expect(linesBesideRequests(routes)).toEqual([]);
     },
   );
 });

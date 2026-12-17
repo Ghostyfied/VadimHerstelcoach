@@ -1,17 +1,17 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   errorEnvelopeSchema,
   exerciseListResponseSchema,
   exerciseResponseSchema,
 } from '@herstelcoach/shared';
-import { describe, expect, it, onTestFinished } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { type TestClock, testClock } from '../../test-support/clock.ts';
 import {
   inOrganisation,
   ownerRow,
+  refusedInAFailedTransaction,
   untilALockIsAwaited,
   workerAppPool,
   workerDatabase,
@@ -25,6 +25,7 @@ import {
   expectNoAuditEntryAfterEachTest,
 } from '../../test-support/route-tests.ts';
 import { actorOf, type SignedIn, signInAs } from '../../test-support/sign-in.ts';
+import { plantVideo, uploadedVideoIdOf, videoDirectory } from '../../test-support/video-files.ts';
 import { authorise, type ExerciseChangeScope } from '../access/authorise.ts';
 import { createIdentity } from '../db/identity.ts';
 import { ConflictError } from '../errors.ts';
@@ -128,14 +129,6 @@ function withExercise(state: State, id: string, fields: Record<string, unknown>)
   };
 }
 
-/** The id of the exercise's uploaded video; the test fails for an exercise without one. */
-function videoIdOf(exercise: Exercise): string {
-  if (exercise.videoId === null) {
-    throw new Error('The exercise has no uploaded video.');
-  }
-  return exercise.videoId;
-}
-
 const scopeOf = (who: SignedIn, exercise: Exercise): ExerciseChangeScope =>
   authorise.exerciseChange(actorOf(who), exercise);
 
@@ -151,26 +144,11 @@ const finish = (
   exercise: Exercise,
   outcome: 'ready' | 'failed',
   now: Date,
-  videoId: string = videoIdOf(exercise),
+  videoId: string = uploadedVideoIdOf(exercise),
 ) =>
   inOrganisation(organisation, (ctx) =>
     finishUpload(ctx, { exerciseId: exercise.id, videoId, outcome, now }),
   );
-
-/** A new temporary video directory, removed when the test has finished. */
-async function videoDirectory(): Promise<string> {
-  const dir = await mkdtemp(join(tmpdir(), 'video-state-'));
-  onTestFinished(() => rm(dir, { recursive: true, force: true }));
-  return dir;
-}
-
-/** Writes a file where the store keeps the organisation's video `videoId`, and answers its name. */
-async function plantVideo(dir: string, organisationId: string, videoId: string): Promise<string> {
-  await mkdir(join(dir, organisationId), { recursive: true });
-  const name = `${videoId}.mp4`;
-  await writeFile(join(dir, organisationId, name), 'not a real video');
-  return name;
-}
 
 type Routes = Awaited<ReturnType<typeof appWithRecordingMailer>>;
 
@@ -358,6 +336,61 @@ describe('finishUpload', () => {
     expect(await bothOf(w.first, w.second)).toEqual(before);
   });
 
+  it("changes nothing and answers false for an exercise named with another exercise's video being prepared", async () => {
+    const clock = testClock(moment);
+    const w = await practice(clock);
+    const before = await bothOf(w.first, w.second);
+
+    for (const outcome of ['ready', 'failed'] as const) {
+      expect(
+        await finish(w.first, w.plain, outcome, after(minute), uploadedVideoIdOf(w.preparing)),
+      ).toBe(false);
+    }
+
+    expect(await bothOf(w.first, w.second)).toEqual(before);
+  });
+
+  it.each<[string, (w: World) => { exerciseId: string; videoId: string }]>([
+    [
+      'an exercise id in capitals',
+      (w) => ({
+        exerciseId: w.preparing.id.toUpperCase(),
+        videoId: uploadedVideoIdOf(w.preparing),
+      }),
+    ],
+    [
+      'a video id in capitals',
+      (w) => ({
+        exerciseId: w.preparing.id,
+        videoId: uploadedVideoIdOf(w.preparing).toUpperCase(),
+      }),
+    ],
+    [
+      'an exercise id that is no id',
+      (w) => ({ exerciseId: 'oefening', videoId: uploadedVideoIdOf(w.preparing) }),
+    ],
+    ['a video id that is no id', (w) => ({ exerciseId: w.preparing.id, videoId: 'video' })],
+  ])(
+    'answers false for %s before any query, throwing nothing and changing nothing',
+    async (_what, idsOf) => {
+      const clock = testClock(moment);
+      const w = await practice(clock);
+      const before = await bothOf(w.first, w.second);
+      const answers: boolean[] = [];
+
+      // In a transaction that has failed already, any query would throw.
+      const thrown = await refusedInAFailedTransaction(w.first, async (ctx) => {
+        answers.push(
+          await finishUpload(ctx, { ...idsOf(w), outcome: 'ready', now: after(minute) }),
+        );
+      });
+
+      expect(thrown).toBeUndefined();
+      expect(answers).toEqual([false]);
+      expect(await bothOf(w.first, w.second)).toEqual(before);
+    },
+  );
+
   it("changes nothing of the second organisation's video from the first's context, and answers false", async () => {
     const clock = testClock(moment);
     const w = await practice(clock);
@@ -391,7 +424,7 @@ describe('acceptUpload', () => {
         acceptUpload(ctx, scopeOf(w.bo, target), { videoId, uploadedAt }),
       );
 
-      expect(replaced).toBe(replacesAnUpload ? videoIdOf(target) : null);
+      expect(replaced).toBe(replacesAnUpload ? uploadedVideoIdOf(target) : null);
       expect(await bothOf(w.first, w.second)).toEqual(
         withExercise(before, target.id, {
           ...noLink,
@@ -442,7 +475,7 @@ describe('acceptUpload', () => {
     );
 
     expect(waited).toBe(true);
-    expect(accepted).toBe(videoIdOf(w.ready));
+    expect(accepted).toBe(uploadedVideoIdOf(w.ready));
     expect(sent).toBe(firstId);
     expect(await ownerRow('exercises', w.ready.id)).toMatchObject({
       video_id: secondId,
@@ -515,7 +548,7 @@ describe('a link set or a video removed while an upload is accepted', () => {
       const dir = await videoDirectory();
       const routes = await appWithRecordingMailer(clock, { videoStore: createVideoStore(dir) });
       const acceptedId = randomUUID();
-      const replacedFile = await plantVideo(dir, w.first.id, videoIdOf(w.ready));
+      const replacedFile = await plantVideo(dir, w.first.id, uploadedVideoIdOf(w.ready));
       await plantVideo(dir, w.first.id, acceptedId);
 
       const { accepted, sent, waited } = await whileAnUploadIsAccepted(
@@ -526,7 +559,7 @@ describe('a link set or a video removed while an upload is accepted', () => {
       );
 
       expect(waited).toBe(true);
-      expect(accepted).toBe(videoIdOf(w.ready));
+      expect(accepted).toBe(uploadedVideoIdOf(w.ready));
       expect(sent.status).toBe(204);
       // The file the acceptance replaced is its caller's to remove.
       expect(await readdir(join(dir, w.first.id))).toEqual([replacedFile]);
@@ -545,7 +578,7 @@ describe('a clash on exercises_video_id_unique', () => {
     const capture = captureLog();
     // Another organisation's video id, which no server-made id can be: only a server fault could
     // hand acceptUpload one.
-    const taken = videoIdOf(w.elsewherePreparing);
+    const taken = uploadedVideoIdOf(w.elsewherePreparing);
     const clashing = defineRoutes().full(
       'PUT',
       '/forced-clash/:exerciseId',

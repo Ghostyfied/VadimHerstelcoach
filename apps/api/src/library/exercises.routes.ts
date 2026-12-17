@@ -78,7 +78,7 @@ function linkOfAddress(address: string): VideoLink {
  * An opened exercise's video at `now`: its link, its uploaded video with the state `stateOf` gives
  * it, or null for none.
  */
-function videoOf(exercise: ExerciseRow, now: Date): ExerciseResponse['video'] {
+function videoAnswerOf(exercise: ExerciseRow, now: Date): ExerciseResponse['video'] {
   const { videoId, videoState, videoUploadedAt } = exercise;
   if (videoId !== null && videoState !== null && videoUploadedAt !== null) {
     return { kind: 'upload', state: stateOf({ videoState, videoUploadedAt }, now) };
@@ -124,31 +124,6 @@ async function changeOfExercise(
     return changeScope;
   });
   logOwnerChange(c, log, scope);
-  return c.body(null, 204);
-}
-
-/**
- * As `changeOfExercise`, for a change of the exercise's video that answers the uploaded video it
- * let go of: once the change has committed, the owner's line is logged and that video's file is
- * removed.
- */
-async function changeOfVideo(
-  c: Context<AppEnv>,
-  { db, log }: SignedInDependencies,
-  store: VideoStore,
-  actor: Actor,
-  reader: PractitionerScope,
-  work: (ctx: OrganisationContext, scope: ExerciseChangeScope) => Promise<string | null>,
-): Promise<Response> {
-  const { scope, letGo } = await db.inOrganisation(actor, async (ctx) => {
-    const exercise = await open(ctx, reader, c.req.param('exerciseId') ?? '');
-    const changeScope = authorise.exerciseChange(actor, exercise);
-    return { scope: changeScope, letGo: await work(ctx, changeScope) };
-  });
-  logOwnerChange(c, log, scope);
-  if (letGo !== null) {
-    await removeVideoFile(c, log, store, actor.organisation, scope.exerciseId, letGo);
-  }
   return c.body(null, 204);
 }
 
@@ -229,6 +204,31 @@ export function logOwnerChange(
  * from it.
  */
 export function exercisesRoutes({ store }: VideoParts) {
+  /**
+   * As `changeOfExercise`, for a change of the exercise's video that answers the uploaded video it
+   * let go of: once the change has committed and the owner's line is logged, that video's file is
+   * removed.
+   */
+  const changeOfVideo = async (
+    c: Context<AppEnv>,
+    deps: SignedInDependencies,
+    actor: Actor,
+    reader: PractitionerScope,
+    work: (ctx: OrganisationContext, scope: ExerciseChangeScope) => Promise<string | null>,
+  ): Promise<Response> => {
+    const letGo: { exerciseId: string; videoId: string }[] = [];
+    const answer = await changeOfExercise(c, deps, actor, reader, async (ctx, scope) => {
+      const videoId = await work(ctx, scope);
+      if (videoId !== null) {
+        letGo.push({ exerciseId: scope.exerciseId, videoId });
+      }
+    });
+    for (const { exerciseId, videoId } of letGo) {
+      await removeVideoFile(c, deps.log, store, actor.organisation, exerciseId, videoId);
+    }
+    return answer;
+  };
+
   return defineRoutes()
     .full('GET', '/exercises', async (c, { db }, actor) => {
       const scope = authorise.practitioner(actor);
@@ -279,7 +279,7 @@ export function exercisesRoutes({ store }: VideoParts) {
         archived: exercise.archivedAt !== null,
         favourite: exercise.favourite,
         canChange: mayChange(actor, exercise),
-        video: videoOf(exercise, clock.now()),
+        video: videoAnswerOf(exercise, clock.now()),
       };
       return c.json(body);
     })
@@ -300,12 +300,10 @@ export function exercisesRoutes({ store }: VideoParts) {
       const reader = authorise.practitioner(actor);
       const { address } = await requestBody(c, videoLinkRequestSchema);
       const link = linkOfAddress(address);
-      return changeOfVideo(c, deps, store, actor, reader, (ctx, scope) =>
-        setVideoLink(ctx, scope, link),
-      );
+      return changeOfVideo(c, deps, actor, reader, (ctx, scope) => setVideoLink(ctx, scope, link));
     })
     .full('DELETE', '/exercises/:exerciseId/video', async (c, deps, actor) =>
-      changeOfVideo(c, deps, store, actor, authorise.practitioner(actor), removeVideo),
+      changeOfVideo(c, deps, actor, authorise.practitioner(actor), removeVideo),
     )
     .full('PUT', '/exercises/:exerciseId/favourite', async (c, { db, clock }, actor) => {
       const scope = authorise.practitioner(actor);

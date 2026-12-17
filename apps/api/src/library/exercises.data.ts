@@ -349,7 +349,8 @@ export async function storeUpload(
 /**
  * Sets the video of the exercise `exerciseId` to `state` while it is still the video `videoId`,
  * still being prepared, and uploaded no earlier than `uploadedFrom`; whether it did. An exercise
- * the context cannot read changes nothing.
+ * the context cannot read changes nothing, and an id not in the database's form answers false
+ * before any query.
  */
 export async function finishPreparation(
   ctx: OrganisationContext,
@@ -365,6 +366,9 @@ export async function finishPreparation(
     readonly uploadedFrom: Date;
   },
 ): Promise<boolean> {
+  if (!isIdInTheDatabasesForm(exerciseId) || !isIdInTheDatabasesForm(videoId)) {
+    return false;
+  }
   const changed = await ctx.tx
     .update(exercises)
     .set({ videoState: state })
