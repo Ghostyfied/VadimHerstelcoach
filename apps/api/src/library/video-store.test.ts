@@ -8,11 +8,14 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  readlinkSync,
   rmSync,
   statfsSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
+import { type FileHandle, open, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Readable } from 'node:stream';
@@ -27,6 +30,13 @@ import { createVideoStore, type Upload, type VideoStore } from './video-store.ts
 vi.mock('node:crypto', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:crypto')>();
   return { ...actual, randomUUID: vi.fn(actual.randomUUID) };
+});
+
+// Node's own stat, through a spy that calls it unless a test stands in for one answer: the one way
+// to put incoming/ on another file system without mounting one, which takes privileges.
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:fs/promises')>();
+  return { ...actual, stat: vi.fn(actual.stat) };
 });
 
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -51,6 +61,9 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  vi.mocked(stat).mockReset();
   // A test may have left a folder without write permission.
   for (const path of [dir, join(dir, 'incoming'), join(dir, organisationId)]) {
     if (existsSync(path) && !lstatSync(path).isSymbolicLink()) {
@@ -95,6 +108,7 @@ const incoming = (): string => join(dir, 'incoming');
 const incomingEntries = (): string[] => readdirSync(incoming());
 const videoPath = (id: string, videoId: string): string => join(dir, id, `${videoId}.mp4`);
 const never = (): AbortSignal => new AbortController().signal;
+const timedOut = { name: 'AbortError', cause: { message: 'No byte arrived in time.' } };
 const contentOf = async (stream: Readable | undefined): Promise<string> =>
   stream === undefined ? 'no stream' : text(stream);
 
@@ -104,6 +118,56 @@ async function stored(ref: OrganisationRef, videoId: string, content: string): P
   writeFileSync(upload.output, content);
   await store.place(upload, ref, videoId);
   await store.discard(upload);
+}
+
+/** The files under `path` this process holds open, read from its open file descriptors. */
+function openUnder(path: string): string[] {
+  return readdirSync('/proc/self/fd').flatMap((fd) => {
+    try {
+      const target = readlinkSync(join('/proc/self/fd', fd));
+      return target.startsWith(path) ? [target] : [];
+    } catch {
+      return []; // the descriptor readdir itself used, closed by now
+    }
+  });
+}
+
+/** Waits, in real time, until `done` answers true; fails after two seconds. */
+async function until(done: () => boolean): Promise<void> {
+  const startedAt = performance.now();
+  while (!done()) {
+    if (performance.now() - startedAt > 2000) {
+      throw new Error('What was waited for never happened.');
+    }
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+}
+
+/** Lets real time pass while timers are fake: I/O and promises settle, no timer runs. */
+async function settle(ms: number): Promise<void> {
+  const startedAt = performance.now();
+  await until(() => performance.now() - startedAt >= ms);
+}
+
+/** Whether `promise` has settled, followed from now on. */
+function settledOf(promise: Promise<unknown>): () => boolean {
+  let settled = false;
+  promise.then(
+    () => {
+      settled = true;
+    },
+    () => {
+      settled = true;
+    },
+  );
+  return () => settled;
+}
+
+/** What the one upload folder's input holds; nothing while there is no such file. */
+function onlyInput(): string | undefined {
+  const [id] = existsSync(incoming()) ? incomingEntries() : [];
+  const input = join(incoming(), id ?? '', 'input');
+  return id !== undefined && existsSync(input) ? readFileSync(input, 'utf8') : undefined;
 }
 
 /** Every path under the video directory, relative to it, folders included. */
@@ -175,6 +239,33 @@ describe('checkWritable', () => {
       expect(readdirSync(dir)).toEqual([]);
     },
   );
+
+  it.skipIf(process.getuid?.() === 0)(
+    'answers false when the directory cannot be written though incoming/ can, and makes nothing',
+    async () => {
+      mkdirSync(incoming());
+      chmodSync(dir, 0o500);
+
+      expect(await store.checkWritable()).toBe(false);
+
+      expect(readdirSync(dir)).toEqual(['incoming']);
+      expect(incomingEntries()).toEqual([]);
+    },
+  );
+
+  it('answers false when incoming/ is on another file system than the directory', async () => {
+    mkdirSync(incoming());
+    const actual = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises');
+    // Stands in for incoming/ being a mount point: its stat answers another device.
+    vi.mocked(stat).mockImplementation((async (path: string) => {
+      const real = await actual.stat(path);
+      return path === incoming() ? { ...real, dev: real.dev + 1 } : real;
+    }) as typeof stat);
+
+    expect(await store.checkWritable()).toBe(false);
+
+    expect(vi.mocked(stat).mock.calls.map(([path]) => path)).toContain(incoming());
+  });
 });
 
 describe('clearIncoming', () => {
@@ -212,6 +303,18 @@ describe('clearIncoming', () => {
     expect(readdirSync(elsewhere)).toEqual(['kept']);
   });
 
+  it('leaves an incoming/ that is a symbolic link alone, and what it points to', async () => {
+    const elsewhere = join(root, 'elsewhere');
+    mkdirSync(elsewhere);
+    writeFileSync(join(elsewhere, 'kept'), 'kept');
+    symlinkSync(elsewhere, incoming());
+
+    await store.clearIncoming();
+
+    expect(lstatSync(incoming()).isSymbolicLink()).toBe(true);
+    expect(readdirSync(elsewhere)).toEqual(['kept']);
+  });
+
   it('does nothing when incoming/ does not exist', async () => {
     await store.clearIncoming();
 
@@ -244,6 +347,7 @@ describe('receive', () => {
     );
 
     expect(incomingEntries()).toEqual([]);
+    expect(openUnder(dir)).toEqual([]);
   });
 
   it('removes its folder when the body is aborted part-way, and cancels the body', async () => {
@@ -257,15 +361,18 @@ describe('receive', () => {
     });
     abort.abort();
 
-    await expect(received).rejects.toThrow();
+    await expect(received).rejects.toMatchObject({ name: 'AbortError' });
     expect(incomingEntries()).toEqual([]);
+    expect(openUnder(dir)).toEqual([]);
     expect(cancelled()).toBe(true);
   });
 
   it('makes nothing for a body already aborted', async () => {
     await store.checkWritable();
 
-    await expect(store.receive(bodyOf('a video'), 1000, AbortSignal.abort())).rejects.toThrow();
+    await expect(store.receive(bodyOf('a video'), 1000, AbortSignal.abort())).rejects.toMatchObject(
+      { name: 'AbortError' },
+    );
 
     expect(incomingEntries()).toEqual([]);
   });
@@ -281,6 +388,47 @@ describe('receive', () => {
     await expect(store.receive(failing, 1000, never())).rejects.toThrow('connection reset');
 
     expect(incomingEntries()).toEqual([]);
+    expect(openUnder(dir)).toEqual([]);
+  });
+
+  it.each([
+    [
+      'locked by a reader',
+      async () => {
+        const body = bodyOf('a video');
+        body.getReader();
+        return body;
+      },
+    ],
+    [
+      'already read',
+      async () => {
+        const body = bodyOf('a video');
+        await new Response(body).arrayBuffer();
+        return body;
+      },
+    ],
+  ])('refuses a body %s at once, and removes its folder', async (_what, made) => {
+    const body = await made();
+
+    await expect(store.receive(body, 1000, never())).rejects.toMatchObject({
+      code: 'ERR_INVALID_STATE',
+    });
+
+    expect(incomingEntries()).toEqual([]);
+    expect(openUnder(dir)).toEqual([]);
+  });
+
+  it('refuses an incoming/ that is a symbolic link, and writes nothing through it', async () => {
+    const elsewhere = join(root, 'elsewhere');
+    mkdirSync(elsewhere);
+    symlinkSync(elsewhere, incoming());
+
+    await expect(store.receive(bodyOf('a video'), 1000, never())).rejects.toMatchObject({
+      code: 'EEXIST',
+    });
+
+    expect(readdirSync(elsewhere)).toEqual([]);
   });
 
   it('gives up a body that sends nothing for its idle time, cancels it and removes its folder', async () => {
@@ -288,35 +436,58 @@ describe('receive', () => {
     const { body, cancelled } = stallingBody('the first part');
 
     const startedAt = performance.now();
-    await expect(store.receive(body, 1000, never(), idleMs)).rejects.toThrow();
+    await expect(store.receive(body, 1000, never(), idleMs)).rejects.toMatchObject(timedOut);
     const tookMs = performance.now() - startedAt;
 
     expect(tookMs).toBeGreaterThanOrEqual(idleMs - 20);
-    expect(tookMs).toBeLessThan(idleMs + 1000);
+    expect(cancelled()).toBe(true);
+    expect(incomingEntries()).toEqual([]);
+    expect(openUnder(dir)).toEqual([]);
+  });
+
+  it('gives up a body after 60 seconds without a byte by default, and not a moment before', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const { body, cancelled } = stallingBody('the first part');
+
+    const received = store.receive(body, 1000, never());
+    const settled = settledOf(received);
+    await until(() => vi.getTimerCount() === 1 && onlyInput() === 'the first part');
+    vi.advanceTimersByTime(59_999);
+    await settle(50);
+
+    expect(settled()).toBe(false);
+    expect(cancelled()).toBe(false);
+
+    vi.advanceTimersByTime(1);
+
+    await expect(received).rejects.toMatchObject(timedOut);
     expect(cancelled()).toBe(true);
     expect(incomingEntries()).toEqual([]);
   });
 
-  it('keeps a body whose bytes arrive slowly, each within the idle time', async () => {
-    const idleMs = 150;
-    let sent = 0;
+  it('keeps a body whose bytes arrive slowly, each within the idle time, longer in all', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    let sender: ReadableStreamDefaultController<Uint8Array> | undefined;
     const slow = new ReadableStream<Uint8Array>({
-      async pull(controller) {
-        await new Promise((resolve) => setTimeout(resolve, 60));
-        if (sent === 5) {
-          controller.close();
-          return;
-        }
-        sent += 1;
-        controller.enqueue(bytes(String(sent)));
+      start(controller) {
+        sender = controller;
       },
     });
 
-    const startedAt = performance.now();
-    const upload = await store.receive(slow, 1000, never(), idleMs);
+    const received = store.receive(slow, 1000, never());
+    const settled = settledOf(received);
+    await until(() => vi.getTimerCount() === 1);
+    // Three bytes 50 seconds apart: 150 seconds in all, against an idle time of 60.
+    for (const sent of ['1', '12', '123']) {
+      vi.advanceTimersByTime(50_000);
+      sender?.enqueue(bytes(sent.slice(-1)));
+      await until(() => onlyInput() === sent);
+    }
+    sender?.close();
 
-    expect(performance.now() - startedAt).toBeGreaterThan(idleMs);
-    expect(readFileSync(upload.input, 'utf8')).toBe('12345');
+    const upload = await received;
+    expect(settled()).toBe(true);
+    expect(readFileSync(upload.input, 'utf8')).toBe('123');
   });
 
   it('refuses a folder name that already exists, and leaves that folder as it was', async () => {
@@ -325,7 +496,9 @@ describe('receive', () => {
     writeFileSync(join(incoming(), taken, 'input'), 'an earlier upload');
     vi.mocked(randomUUID).mockReturnValueOnce(taken);
 
-    await expect(store.receive(bodyOf('a video'), 1000, never())).rejects.toThrow();
+    await expect(store.receive(bodyOf('a video'), 1000, never())).rejects.toMatchObject({
+      code: 'EEXIST',
+    });
 
     expect(incomingEntries()).toEqual([taken]);
     expect(readFileSync(join(incoming(), taken, 'input'), 'utf8')).toBe('an earlier upload');
@@ -351,9 +524,27 @@ describe('place', () => {
     const upload = await store.receive(bodyOf('a video'), 1000, never());
     writeFileSync(upload.output, 'a video');
 
-    await expect(store.place(upload, organisation, randomUUID())).rejects.toThrow();
+    await expect(store.place(upload, organisation, randomUUID())).rejects.toMatchObject({
+      code: 'EEXIST',
+    });
 
     expect(readdirSync(elsewhere)).toEqual([]);
+  });
+
+  it('replaces a symbolic link planted where the video goes, and writes nothing through it', async () => {
+    const videoId = randomUUID();
+    const target = join(root, 'secret');
+    writeFileSync(target, 'kept');
+    mkdirSync(join(dir, organisationId));
+    symlinkSync(target, videoPath(organisationId, videoId));
+    const upload = await store.receive(bodyOf('as received'), 1000, never());
+    writeFileSync(upload.output, 'as converted');
+
+    await store.place(upload, organisation, videoId);
+
+    expect(lstatSync(videoPath(organisationId, videoId)).isFile()).toBe(true);
+    expect(readFileSync(videoPath(organisationId, videoId), 'utf8')).toBe('as converted');
+    expect(readFileSync(target, 'utf8')).toBe('kept');
   });
 
   it("keeps an upper-case organisation id's files in the lower-case folder, the same for either case", async () => {
@@ -404,6 +595,35 @@ describe('open', () => {
     expect(await contentOf(opened?.stream)).toBe('2345');
   });
 
+  it.each([
+    ['the first byte', { start: 0, end: 0 }, '0'],
+    ['the last byte', { start: 9, end: 9 }, '9'],
+    ['the whole file', { start: 0, end: 9 }, '0123456789'],
+  ])('opens a range of %s', async (_what, range, part) => {
+    const videoId = randomUUID();
+    await stored(organisation, videoId, '0123456789');
+
+    const opened = await store.open(organisation, videoId, () => range);
+
+    expect(opened?.size).toBe(10);
+    expect(await contentOf(opened?.stream)).toBe(part);
+  });
+
+  it('opens a file of no bytes: size 0, and an empty stream when the range answers none', async () => {
+    const videoId = randomUUID();
+    await stored(organisation, videoId, '');
+    const sizes: number[] = [];
+
+    const opened = await store.open(organisation, videoId, (size) => {
+      sizes.push(size);
+      return undefined;
+    });
+
+    expect(sizes).toEqual([0]);
+    expect(opened?.size).toBe(0);
+    expect(await contentOf(opened?.stream)).toBe('');
+  });
+
   it('opens the whole file when the range answers none', async () => {
     const videoId = randomUUID();
     await stored(organisation, videoId, '0123456789');
@@ -422,7 +642,10 @@ describe('open', () => {
     const videoId = randomUUID();
     await stored(organisation, videoId, '0123456789');
 
-    await expect(store.open(organisation, videoId, () => range)).rejects.toThrow();
+    await expect(store.open(organisation, videoId, () => range)).rejects.toThrow(
+      'The range is not within the file.',
+    );
+    expect(openUnder(dir)).toEqual([]);
   });
 
   it('answers nothing for a video with no file', async () => {
@@ -460,6 +683,50 @@ describe('open', () => {
   });
 });
 
+describe('size', () => {
+  it("answers a placed video's size, and holds nothing open", async () => {
+    const videoId = randomUUID();
+    await stored(organisation, videoId, '0123456789');
+
+    expect(await store.size(organisation, videoId)).toBe(10);
+    expect(openUnder(dir)).toEqual([]);
+  });
+
+  it('answers nothing for a video with no file', async () => {
+    expect(await store.size(organisation, randomUUID())).toBeUndefined();
+  });
+
+  it('answers nothing for a symbolic link planted where a video would be, and opens nothing through it', async () => {
+    const videoId = randomUUID();
+    const target = join(root, 'secret');
+    writeFileSync(target, 'not a video');
+    mkdirSync(join(dir, organisationId));
+    symlinkSync(target, videoPath(organisationId, videoId));
+
+    expect(await store.size(organisation, videoId)).toBeUndefined();
+    expect(openUnder(root)).toEqual([]);
+  });
+
+  it('answers nothing for a folder or a named pipe where a video would be, and holds nothing open', async () => {
+    const folderId = randomUUID();
+    const pipeId = randomUUID();
+    mkdirSync(videoPath(organisationId, folderId), { recursive: true });
+    execFileSync('mkfifo', [videoPath(organisationId, pipeId)]);
+
+    expect(await store.size(organisation, folderId)).toBeUndefined();
+    expect(await store.size(organisation, pipeId)).toBeUndefined();
+    expect(openUnder(dir)).toEqual([]);
+  });
+
+  it("answers nothing when the organisation's folder is a symbolic link to another's", async () => {
+    const videoId = randomUUID();
+    await stored(other, videoId, "the other's video");
+    symlinkSync(join(dir, otherId), join(dir, organisationId));
+
+    expect(await store.size(organisation, videoId)).toBeUndefined();
+  });
+});
+
 describe('copy', () => {
   it("copies a video to a new video id in the same organisation's folder, as a separate file", async () => {
     const from = randomUUID();
@@ -481,7 +748,7 @@ describe('copy', () => {
     // A folder where the copy would go: the copy is written in full, and moving it there fails.
     mkdirSync(videoPath(organisationId, to));
 
-    await expect(store.copy(organisation, from, to)).rejects.toThrow();
+    await expect(store.copy(organisation, from, to)).rejects.toMatchObject({ code: 'EISDIR' });
 
     expect(readdirSync(join(dir, organisationId)).sort()).toEqual(
       [`${from}.mp4`, `${to}.mp4`].sort(),
@@ -490,10 +757,87 @@ describe('copy', () => {
     expect(incomingEntries()).toEqual([]);
   });
 
+  it("leaves nothing in the organisation's folder when reading the original fails part-way, and writes the copy only in an upload folder", async () => {
+    const from = randomUUID();
+    const to = randomUUID();
+    mkdirSync(join(dir, organisationId));
+    // Read in chunks of 64 KiB: the third read comes after the first chunk is written.
+    writeFileSync(videoPath(organisationId, from), Buffer.alloc(300_000, 1));
+    const probe = await open(videoPath(organisationId, from));
+    const fileHandle: FileHandle = Object.getPrototypeOf(probe);
+    await probe.close();
+    const read = fileHandle.read;
+    let reads = 0;
+    let seen: { destination: boolean; uploads: string[]; written: number } | undefined;
+    // Stands in for a disk that fails a read part-way through the original, which a real file
+    // system cannot be made to do without privileges: every handle's third read fails.
+    vi.spyOn(fileHandle, 'read').mockImplementation(function (
+      this: FileHandle,
+      ...args: unknown[]
+    ) {
+      reads += 1;
+      if (reads === 3) {
+        const uploads = incomingEntries().flatMap((id) =>
+          readdirSync(join(incoming(), id)).map((name) => join(id, name)),
+        );
+        seen = {
+          destination: existsSync(videoPath(organisationId, to)),
+          uploads,
+          written: uploads.reduce((sum, path) => sum + statSync(join(incoming(), path)).size, 0),
+        };
+        return Promise.reject(Object.assign(new Error('EIO: i/o error, read'), { code: 'EIO' }));
+      }
+      return Reflect.apply(read, this, args);
+    } as FileHandle['read']);
+
+    await expect(store.copy(organisation, from, to)).rejects.toMatchObject({ code: 'EIO' });
+
+    expect(seen?.destination).toBe(false);
+    expect(seen?.uploads).toEqual([expect.stringMatching(/^[0-9a-f-]{36}\/output\.mp4$/)]);
+    expect(seen?.written).toBeGreaterThan(0);
+    expect(readdirSync(join(dir, organisationId))).toEqual([`${from}.mp4`]);
+    expect(incomingEntries()).toEqual([]);
+    expect(openUnder(dir)).toEqual([]);
+  });
+
+  it('replaces a symbolic link planted where the copy goes, and writes nothing through it', async () => {
+    const from = randomUUID();
+    const to = randomUUID();
+    const target = join(root, 'secret');
+    writeFileSync(target, 'kept');
+    await stored(organisation, from, 'the original');
+    symlinkSync(target, videoPath(organisationId, to));
+
+    await store.copy(organisation, from, to);
+
+    expect(lstatSync(videoPath(organisationId, to)).isFile()).toBe(true);
+    expect(readFileSync(videoPath(organisationId, to), 'utf8')).toBe('the original');
+    expect(readFileSync(target, 'utf8')).toBe('kept');
+  });
+
+  it('refuses an incoming/ that is a symbolic link, writes nothing through it, and closes the original', async () => {
+    const from = randomUUID();
+    await stored(organisation, from, 'the original');
+    rmSync(incoming(), { recursive: true });
+    const elsewhere = join(root, 'elsewhere');
+    mkdirSync(elsewhere);
+    symlinkSync(elsewhere, incoming());
+
+    await expect(store.copy(organisation, from, randomUUID())).rejects.toMatchObject({
+      code: 'EEXIST',
+    });
+
+    expect(readdirSync(elsewhere)).toEqual([]);
+    expect(readdirSync(join(dir, organisationId))).toEqual([`${from}.mp4`]);
+    expect(openUnder(dir)).toEqual([]);
+  });
+
   it('fails, leaving nothing, when the original has no file', async () => {
     await store.checkWritable();
 
-    await expect(store.copy(organisation, randomUUID(), randomUUID())).rejects.toThrow();
+    await expect(store.copy(organisation, randomUUID(), randomUUID())).rejects.toThrow(
+      'No video file to copy.',
+    );
 
     expect(everything()).toEqual(['incoming']);
   });
@@ -507,7 +851,7 @@ describe('copy', () => {
     symlinkSync(target, videoPath(organisationId, from));
     const before = everything();
 
-    await expect(store.copy(organisation, from, to)).rejects.toThrow();
+    await expect(store.copy(organisation, from, to)).rejects.toThrow('No video file to copy.');
 
     expect(everything()).toEqual(before);
   });
@@ -582,7 +926,9 @@ describe('two organisations', () => {
     const before = everything();
 
     expect(await store.open(organisation, videoId)).toBeUndefined();
-    await expect(store.copy(organisation, videoId, randomUUID())).rejects.toThrow();
+    await expect(store.copy(organisation, videoId, randomUUID())).rejects.toThrow(
+      'No video file to copy.',
+    );
     await store.remove(organisation, videoId);
 
     expect(everything()).toEqual(before);

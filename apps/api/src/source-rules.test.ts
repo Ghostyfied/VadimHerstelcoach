@@ -2410,10 +2410,6 @@ describe('findSourceViolations, on a database library imported as a value (rule 
 });
 
 describe('findSourceViolations, on the video files within library (rule 27)', () => {
-  it('lets library/video-store.ts alone, within library, import node:fs and name organisationIdOf', () => {
-    expect(videoStoreFile).toBe('library/video-store.ts');
-  });
-
   const otherLibraryFiles = [
     'library/exercises.service.ts',
     'library/exercises.routes.ts',
