@@ -1,6 +1,6 @@
 # Tasks: schema-and-training
 
-Built on `foundation` as it stands on `origin/feature/foundation/phase-hosting` (all four phases, read 2026-12-17) and on `exercise-library` as planned on `feature/exercise-library`. `/implement` starts only once both have shipped (feature.md, Entry criteria), so their code is on the branch these tasks build on. Migration numbers follow the library's last migration.
+Built on `main` as it stands with `foundation` and `exercise-library` shipped (read 2026-12-17, after the plan was corrected against their code: `decisions.md` [2026-12-17][c]). Migration numbers follow the library's last pair, `0008`/`0009`. Tasks are built in the order they appear here: Task 20, added by that correction, sits after Task 12, before the screens that use it.
 
 ## Backward-traceability tables (M+ only)
 **Coverage map: spec P1 requirements → tasks**
@@ -11,7 +11,7 @@ Built on `foundation` as it stands on `origin/feature/foundation/phase-hosting` 
 | 3 — a line's prescription and what it records | 1, 6, 10, 17 |
 | 4 — limits; `invalid_input` | 1, 6, 10 |
 | 5 — a version per save, never changed | 3, 4, 8, 10 |
-| 6 — only the treatment team changes or opens the schema | 10 |
+| 6 — only the treatment team changes or opens the schema | 5, 10 |
 | 7 — the editor's actions; nothing reaches the client before Save | 16, 17 |
 | 8 — archived exercises; kept and added lines | 6, 10, 17 |
 | 9 — `conflict` and the way out of it | 8, 10, 17 |
@@ -21,7 +21,7 @@ Built on `foundation` as it stands on `origin/feature/foundation/phase-hosting` 
 | 13 — what changed, until marked seen | 9, 11, 13 |
 | 14 — no schema yet | 11, 13 |
 | 15 — any workout on any day | 11, 12, 13 |
-| 16 — the training flow, instructions and video after a tap | 1, 8, 11, 14 |
+| 16 — the training flow, instructions and video after a tap | 1, 8, 11, 14, 20 |
 | 17 — change values, mark not done, nothing more | 7, 12, 14 |
 | 18 — effort, pain and note, optional | 1, 7, 12, 14 |
 | 19 — what "done" stores | 7, 9, 12, 14 |
@@ -30,10 +30,10 @@ Built on `foundation` as it stands on `origin/feature/foundation/phase-hosting` 
 | 22 — the list of trainings | 12, 15 |
 | 23 — editing a training; conflict | 7, 9, 12, 15 |
 | 24 — a training never changes afterwards | 3, 12 |
-| 25 — the client's own routes, kind E | 2, 9, 11, 12 |
+| 25 — the client's own routes, kind E | 2, 9, 11, 12, 20 |
 | 26 — "Schema" entry; PC and phone | 13, 14, 15, 17, 18 |
 | 27 — translations | 13, 14, 15, 17 |
-| 28 — organisation isolation | 3, 8, 9 |
+| 28 — organisation isolation | 3, 8, 9, 20 |
 | 29 — allow-listed responses; no note or pain in logs | 1, 12 |
 
 **Design-stage verification map: V-fixtures → tasks**
@@ -57,17 +57,22 @@ Built on `foundation` as it stands on `origin/feature/foundation/phase-hosting` 
 - `packages/shared/src/training.ts` (new)
 - `packages/shared/src/training.test.ts` (new)
 - `packages/shared/src/index.ts` (modified: re-exports)
+- `apps/api/src/access/access.rules.test.ts` (modified: the parity table)
 
 **Acceptance criteria:**
-- Every id and key in both files goes through one shared id schema that accepts only a UUID in the database's own form (lower case, with hyphens), the form `isAccountId` accepts; an upper-case UUID is refused.
-- `SchemaInput` holds exactly the fields in design.md (Shared contracts). It trims names and refuses an empty name or one over 80 characters. It refuses a repeated weekday, more than 14 workouts, 20 blocks or 30 lines, sets outside 1–10, an amount that is not a whole number, a weight outside 0–500 or not a multiple of 0.5, and a key used twice anywhere in the document.
-- `SchemaDocument`, `SchemaView`, `TodayView`, `WorkoutForTraining`, `TrainingView` and `TrainingSummary` hold exactly the fields design.md lists, and parse with `z.strictObject` at every level. `SchemaView` lines carry their own `recording`, with `exercise` holding only `id`, `name` and `archived`. `WorkoutForTraining` carries the library's `Video` value: provider, id and Vimeo hash.
-- `TrainingInput` refuses: effort outside 0–10 or not whole; a pain other than `less`, `same`, `more` or `null`; a note over 2,000 characters; an amount outside 1–3,600 or not whole; a weight outside 0–500 or not a multiple of 0.5. A set's amount and weight may be `null`.
+- Every id and key in both files goes through one shared id schema, `idSchema`, that accepts only a UUID in the database's own form (lower case, with hyphens), the pattern of `apps/api/src/access/access.rules.ts#isAccountId`, and never `z.uuid()`: an upper-case UUID is refused, and a lower-case one of any version is accepted. A parity test runs one table of cases — lower case of versions 1, 4 and 7 and of none, upper case, mixed case, no hyphens, braces, a trailing line break, too short — through `idSchema` and `isAccountId` and finds them agreeing on every case.
+- **Text.** Every name goes through `plainName` — trimmed, 1–80 characters, well-formed, no control character (U+0000–U+001F, U+007F–U+009F) — and the note through `plainNote` — at most 2,000 characters, well-formed, no control character but a line break — the library's `storableText` rule (`packages/shared/src/library.ts`) made stricter. A NUL, a lone surrogate, a tab or another control character in a name, and any control character but a line break in the note, are refused.
+- `SchemaInput` holds exactly the fields in design.md (Shared contracts). It trims names and refuses an empty name or one over 80 characters. It refuses a repeated weekday, more than 14 workouts, more than 10 blocks or 100 lines in a workout, more than 30 lines in a block, more than 200 lines in the schema (the totals in a `superRefine`), sets outside 1–10, an amount that is not a whole number, a weight outside 0–500 or not a multiple of 0.5, and a key used twice anywhere in the document.
+- `SchemaDocument`, `SchemaView`, `TodayView`, `WorkoutForTraining`, `TrainingView` and `TrainingSummary` hold exactly the fields design.md lists, and parse with `z.strictObject` at every level. `SchemaDocument`, `SchemaView`, `WorkoutForTraining` and `TrainingView` lines carry their own `measure`, the library's `Measure`; `SchemaView`'s `exercise` holds only `id`, `name`, `archived` and the exercise's current `measure`. `WorkoutForTraining`'s `exercise` holds `id`, `name`, `instructions` and a `ClientVideo` or `null`: the library's flat link shape without a state — `{ kind: 'link', site, ref, key? }`, the fields of its `videoLinkSchema` beside `kind`, as `exerciseResponseSchema`'s link — or `{ kind: 'upload' }`.
+- **Size.** `JSON.stringify` of a `SchemaInput` at every limit — 14 workouts, 140 blocks (10 a workout), 200 lines spread over them, every weekday on every workout, every name 80 characters of a three-byte character such as `€` (with control characters refused, the most bytes `JSON.stringify` writes for one UTF-16 unit of a name) — is under 100 KiB (102,400 bytes) in UTF-8, as is a `TrainingInput` for a workout of 100 lines (the most a workout holds) of 10 sets, every set with an amount and a weight, effort and pain on every line and a 2,000-character note of the same character. Measured on 2026-12-17: 75,505 and 59,751 bytes (`decisions.md` [2026-12-17][c] (4)); each test also asserts at least 20,000 bytes to spare, so a later field that eats the margin fails here first.
+- `TrainingInput` refuses: effort outside 0–10 or not whole; a pain other than `less`, `same`, `more` or `null`; a note over 2,000 characters or one `plainNote` refuses; an amount outside 1–3,600 or not whole; a weight outside 0–500 or not a multiple of 0.5. A set's amount and weight may be `null`.
 - `TrainingEdit` carries `basedOnEditedAt` as an ISO time or `null`.
 - `UpdatesSeenInput` is `{ upTo }`, an ISO time.
 
 **Test plan:**
 - Unit tests per schema, with one table of accepted and refused inputs for each.
+- The two size tests, built with the schemas' own `parse`.
+- The `idSchema`/`isAccountId` parity table in `apps/api/src/access/access.rules.test.ts`, which imports `idSchema` from `@herstelcoach/shared` (the shared package imports nothing of `apps/api`).
 - A test that each response schema refuses an unknown key. These are the allow-lists the route tests of tasks 11 and 12 compare against.
 - No external call.
 
@@ -81,17 +86,17 @@ Built on `foundation` as it stands on `origin/feature/foundation/phase-hosting` 
 **Files affected:**
 - `apps/api/src/access/authorise.ts` (modified: `clientSelf`, `ClientSelfScope`, `isClientSelfScope`)
 - `apps/api/src/access/authorise.test.ts` (modified)
-- `apps/api/test-support/source-rules.ts` (modified: the scope classes; the `authorise` names allowed outside `access/` and the pattern that tells them from the owner check)
-- `apps/api/src/source-rules.test.ts` (modified: its exact list of scope classes and its tests of the allowed `authorise` names)
+- `apps/api/test-support/source-rules.ts` (modified: `scopeClasses` gains `ClientSelfScope`; `openChecks` gains `clientSelf`)
+- `apps/api/src/source-rules.test.ts` (modified: its exact list of scope classes, "names the six scope classes", and rule 19's tests, "more than its three open checks")
 
 **Acceptance criteria:**
 - `authorise.clientSelf(actor)` gives a `ClientSelfScope` `{ organisation, clientId }` to a client, with `clientId` the actor's own account. It refuses a practitioner, the owner included, with `NotAllowedError('Only the client may do this.')`, and it runs no query.
 - `isClientSelfScope` is true only for a scope that `clientSelf` made. A plain object with the same fields is not one.
-- The source rules list `ClientSelfScope` among the scope classes, and accept `authorise.clientSelf` outside `access/` without taking it for an owner check.
+- `scopeClasses` lists seven classes, `ClientSelfScope` the seventh, and `authorise.ts` still exports exactly those. `openChecks` gains `clientSelf`, so both of rule 19's patterns — `ownerCheckPattern` and, for `library/`, `ownerCheckBesideExerciseChangePattern` — accept `authorise.clientSelf` in any module, `library/` included, without taking it for an owner check; the tests' titles say seven scope classes and four open checks.
 
 **Test plan:**
 - Unit tests beside the existing ones for `practitioner(actor)`: a client, a practitioner, the owner, and a forged object.
-- `apps/api/src/source-rules.test.ts` updated for the two lists, with a case for `authorise.clientSelf`.
+- `apps/api/src/source-rules.test.ts` updated for the two lists, with a case for `authorise.clientSelf` in a file of `training/` and one of `library/`.
 
 ---
 
@@ -102,28 +107,32 @@ Built on `foundation` as it stands on `origin/feature/foundation/phase-hosting` 
 **Reviewers (declared):** tqg, pg, sc, sr
 **Files affected:**
 - `apps/api/src/db/schema.ts` (modified: `schemaVersions`, `trainings`, `trainingLines`, `trainingSets`, `clientUpdatesSeen`)
-- `apps/api/src/db/migrations/` (new: one generated migration and one hand-written grants migration, and the journal)
+- `apps/api/src/db/migrations/` (new: `0010_…`, generated, and `0011_…`, the hand-written grants, and the journal `meta/_journal.json`)
+- `apps/api/src/db/migrations.test.ts` (modified: the pair pinned statement by statement, as `the library migrations` are)
+- `apps/api/src/db/training-tables.int.test.ts` (new)
 - `apps/api/src/db/schema-checks.expected.ts` (modified)
 - `apps/api/test-support/factories.ts` (modified: a schema version, a training with lines and sets)
 - `apps/api/test-support/route-tests.ts` (modified: `stateOf` lists the five tables)
 
 **Acceptance criteria:**
 - The tables hold the columns, keys, composite references and checks in design.md (Data model). These include the client columns on every training table, `saved_by_role` checked `'practitioner'`, and `request_id` unique per client.
+- `training_lines.measure` is checked against the library's three values, `repetitions`, `weighted_repetitions` and `seconds`.
+- Every primary key is made by the database (`defaultRandom()`).
 - Range checks cover `prescribed_sets`, `prescribed_amount` (1–3,600), `prescribed_weight_kg` (0–500), a set's `amount` (1–3,600) and `weight_kg` (0–500), `position` (1–10), `effort` (0–10), and the note (at most 2,000 characters).
 - `as_prescribed` is checked false unless `done`.
 - `numeric(5,1)` columns are read in number mode, and `logged_on` in string mode.
 - Every table has `isolationPolicy` and row-level security.
-- The grants are exactly those in design.md. No `DELETE` is granted on any table. `expectedSchema` pins the five tables and their grants, and the schema checks pass.
-- An integration test against PostgreSQL shows the composite references in action:
+- The grants are exactly those in design.md. No `DELETE` is granted on any table. `expectedSchema` pins the five tables and their grants — seventeen tables in all — and the schema checks pass. `migrations.test.ts` pins the new pair.
+- `apps/api/src/db/training-tables.int.test.ts`, against PostgreSQL, shows the composite references in action:
   - a training line pointing at another client's training is refused;
   - a training pointing at another client's version is refused;
   - a version saved by a client account is refused.
 - `drizzle-kit generate` produces nothing new after the migrations.
 
 **Test plan:**
-- The existing schema checks and migration tests, with the expected list extended.
-- One integration test of the composite references.
-- Factories make ids with `crypto.randomUUID()`.
+- The existing schema checks and migration tests, with the expected list extended and the new pair pinned.
+- `training-tables.int.test.ts` for the composite references.
+- Factories let the database make row ids, as the existing ones do, and make document keys and request ids with `crypto.randomUUID()`.
 
 ---
 
@@ -137,7 +146,7 @@ Built on `foundation` as it stands on `origin/feature/foundation/phase-hosting` 
 - `apps/api/src/source-rules.test.ts` (modified)
 
 **Acceptance criteria:**
-- **Honest-record scan.** It fails on a Drizzle `.delete(` of `schemaVersions`, `trainings`, `trainingLines` or `trainingSets`, or a `delete from` naming one of their tables, in any server file. It keeps the list of client-record tables in one place for later features.
+- **Honest-record scan.** As `.ndf/project/testing.md` (Other required tests) describes it: it fails on a Drizzle `.delete(` of `schemaVersions`, `trainings`, `trainingLines` or `trainingSets`, or a `delete from` naming one of their tables, in any file under `apps/api/src` that is not a test (`*.test.ts`, `*.int.test.ts`). It keeps the list of client-record tables, and the list of allowed removals as the only exceptions — empty until a feature builds one of the two — in one place for later features. It is the next free rule number after 29.
 - The rule names no file that does not exist yet; the two rules that name `training/` files arrive with those files (tasks 8 and 9).
 - The rule fails on a planted example and passes on the tree as it stands.
 
@@ -149,13 +158,13 @@ Built on `foundation` as it stands on `origin/feature/foundation/phase-hosting` 
 ## Task 5: Today in the organisation's time zone
 
 **Status:** NOT STARTED
-**Class:** C3
-**Reviewers (declared):** tqg, pg, sc
+**Class:** C3 +security
+**Reviewers (declared):** tqg, pg, sc, sr
 **Files affected:**
 - `apps/api/src/training/today.rules.ts` (new)
 - `apps/api/src/training/today.rules.test.ts` (new)
-- `apps/api/test-support/source-rules.ts` (modified: the directions table gains `training`, which may import `access/`, `db/`, `http/`, `accounts/` and `packages/shared`)
-- `apps/api/src/source-rules.test.ts` (modified: its copy of the directions table)
+- `apps/api/test-support/source-rules.ts` (modified: the directions table gains `training`, which may import `db`, `access`, `http` and `accounts`, and the `app.ts` and `server.ts` rows name `training`; the file-level allowance of `training/` to `library/videos.rules.ts`; `mayNotReadTheDatabaseClock` gains `training/`)
+- `apps/api/src/source-rules.test.ts` (modified: its copy of the directions table and its list of modules; the allowance's planted examples)
 
 **Acceptance criteria:**
 - `localDay(now, 'Europe/Amsterdam')` reads the weekday and date from `Intl.DateTimeFormat('en-US', …).formatToParts`. Around each clock change it gives:
@@ -166,9 +175,13 @@ Built on `foundation` as it stands on `origin/feature/foundation/phase-hosting` 
   These are the values in spec.md (Research findings).
 - `workoutsOn(document, weekday)` gives the workouts of that weekday in document order. A workout with no weekday is never among them.
 - `nextTrainingDay(document, today)` gives the first later date within seven days whose weekday has a workout, or `null` when no workout has a weekday. It counts on the date string through `Date.UTC`.
+- **Directions.** `training` may import `db`, `access`, `http` and `accounts`; the `app.ts` and `server.ts` rows name it in this same task, since the test builds its expectation of those rows from its list of modules. No entry is made for `packages/shared`, which names no part. The directions test shows `cli/` and `background.ts`, where job code lives, refused when they import `training`: the test that no scheduled job has a path to changing a schema (`.ndf/project/testing.md`, Other required tests; spec.md Requirement 6).
+- **What `training/` takes of `library/`.** Beside rule 29's `libraryMayTakeOfAccounts`, a file-level allowance lets a file of `training/` import from `library/` only `linkOf` and `stateOf` of `library/videos.rules.ts`, by an import that lists them in braces and nothing beside them. A planted import of `library/exercises.data.ts`, of another name of `videos.rules.ts`, a whole-file or default import, and passing one on, are each reported. (`linkOf` arrives in `videos.rules.ts` with task 8; the allowance names the file, which exists, and the test plants the import.)
+- **Database clock.** Rule 9 refuses a read of the database's clock under `training/` too; it fails on a planted example there.
 
 **Test plan:**
 - Unit tests with fixed instants. No clock and no database.
+- The directions, allowance and rule 9 cases in `apps/api/src/source-rules.test.ts`.
 
 ---
 
@@ -182,14 +195,14 @@ Built on `foundation` as it stands on `origin/feature/foundation/phase-hosting` 
 - `apps/api/src/training/client-schema.rules.test.ts` (new)
 
 **Acceptance criteria:**
-- `settleLines(input, newest, exercises)` keeps a line when `newest` has its key with the same exercise. A kept line keeps that line's `recording`, also when the exercise is now archived or recorded differently.
+- `settleLines(input, newest, exercises)` keeps a line when `newest` has its key with the same exercise. A kept line keeps that line's `measure`, also when the exercise is now archived or its measure changed in the library.
 - Any other line is added:
-  - it takes its `recording` from `exercises`;
+  - it takes its `measure` from `exercises`;
   - an exercise not in the map answers `NotFoundError`;
   - an archived exercise answers `ConflictError`.
 - It throws `InvalidInputError` in three cases:
-  - an amount outside its recording's range (repetitions 1–300 for `repetitions` and `weight`, seconds 1–3,600 for `seconds`);
-  - a weight missing on a `weight` line, or present on another;
+  - an amount outside its measure's range (repetitions 1–300 for `repetitions` and `weighted_repetitions`, seconds 1–3,600 for `seconds`);
+  - a weight missing on a `weighted_repetitions` line, or present on another;
   - a key used twice in the document.
 - `exerciseCount(workout)` counts the workout's lines.
 
@@ -209,10 +222,10 @@ Built on `foundation` as it stands on `origin/feature/foundation/phase-hosting` 
 - `apps/api/src/training/trainings.rules.test.ts` (new)
 
 **Acceptance criteria:**
-- `buildTraining` copies these from the version it is built against: the workout's name, each exercise's name at this moment, each line's recording, and each line's prescription.
+- `buildTraining` copies these from the version it is built against: the workout's name, each exercise's name at this moment, each line's measure, and each line's prescription.
 - It requires every line of the workout exactly once, by key, each with the workout's set count. An unknown workout or line key answers `NotFoundError`, and any other difference answers `InvalidInputError`.
-- A done set needs an amount within its line's range, and a weight exactly when the line records weight (0–500, in steps of 0.5).
-- A set that is not done carries an amount and a weight only when the client entered them. They are held to the same ranges, and a weight is refused on a line that does not record weight.
+- A done set needs an amount within its line's range, and a weight exactly when the line's measure is `weighted_repetitions` (0–500, in steps of 0.5).
+- A set that is not done carries an amount and a weight only when the client entered them. They are held to the same ranges, and a weight is refused on a line whose measure is not `weighted_repetitions`.
 - `asPrescribed` is set only on a done set whose amount and weight equal the prescription.
 - The training's `loggedAt` is `now`, and its `loggedOn` is the date of the `today` it is given (`localDay`), never the UTC date of `now`.
 - Effort, pain and the note are kept as sent, and `null` stays `null`.
@@ -240,6 +253,10 @@ Built on `foundation` as it stands on `origin/feature/foundation/phase-hosting` 
 - `apps/api/src/training/schema-versions.data.int.test.ts` (new)
 - `apps/api/src/training/exercise-reads.data.ts` (new)
 - `apps/api/src/training/exercise-reads.data.int.test.ts` (new)
+- `apps/api/src/training/exercise-facts.rules.ts` (new)
+- `apps/api/src/training/exercise-facts.rules.test.ts` (new)
+- `apps/api/src/library/videos.rules.ts` (modified: gains `linkOf`) and its test (modified)
+- `apps/api/src/library/exercises.service.ts` and `apps/api/src/library/exercises.routes.ts` (modified: `linkOf` moved out; they import it from `videos.rules.ts`)
 - `apps/api/src/accounts/organisations.data.ts` (modified: `organisationTimeZone`)
 - `apps/api/src/accounts/organisations.data.int.test.ts` (modified)
 - `apps/api/test-support/source-rules.ts` and `apps/api/src/source-rules.test.ts` (modified: the reader rule for `exercises`)
@@ -247,7 +264,9 @@ Built on `foundation` as it stands on `origin/feature/foundation/phase-hosting` 
 **Acceptance criteria:**
 - `newestVersion`, `versionByNumber` and `versionsSavedAfter` return the client's versions only. Each version's stored document is parsed with `SchemaDocument`, and a document that does not parse throws rather than reading as empty.
 - `insertVersion` uses `insert … on conflict (organisation_id, client_account_id, number) do nothing returning`. It answers `ConflictError` when no row comes back, without catching an error inside the transaction.
-- `exercisesByIds` returns the organisation's exercises by id, with name, recording, instructions, `Video` (provider, id and Vimeo hash) and archived.
+- `linkOf` moves, unchanged, from `library/exercises.service.ts` to `library/videos.rules.ts`; the library's callers import it from there and the library's tests pass unchanged.
+- `exercisesByIds` returns the organisation's exercises by id as stored — `id`, `name`, `measure`, `instructions`, `archived_at` and the six video columns — and decides nothing about a video. An id not in the database's form is left out before any query.
+- `exerciseFacts(row, now)` gives `archived` (from `archived_at`) and a `ClientVideo` or `null`: a linked video made with `linkOf`, in the flat shape; an upload only when `stateOf(row, now)` gives `ready` — not while being prepared, not failed, not one still being prepared 15 minutes after upload (tested on both sides of the 15 minutes).
 - `organisationTimeZone` returns the stored zone.
 - **Reader of `exercises`.** A source rule lets only files under `library/` and `training/exercise-reads.data.ts` use the `exercises` table imported from `db/schema` (aliased imports included), not the word `exercises`, so the rules' `exercises` parameters do not trip it. `db/schema.ts`, the migrations, `schema-checks.expected.ts` and test support are exempt, written like the existing rules' exemptions. It fails on a planted example.
 - Each module's isolation test shows two things:
@@ -257,6 +276,7 @@ Built on `foundation` as it stands on `origin/feature/foundation/phase-hosting` 
 **Test plan:**
 - Integration tests against PostgreSQL with the factories of task 3.
 - One test of two inserts of the same number, where the second answers `conflict`.
+- Unit tests of `exerciseFacts` with fixed instants.
 
 ---
 
@@ -299,8 +319,8 @@ Built on `foundation` as it stands on `origin/feature/foundation/phase-hosting` 
 - `apps/api/src/training/client-schema.service.ts` (new)
 - `apps/api/src/training/client-schema.routes.ts` (new)
 - `apps/api/src/training/client-schema.routes.int.test.ts` (new)
-- `apps/api/src/app.ts` (modified: `appRouteSets`)
-- `apps/api/test-support/source-rules.ts` and `apps/api/src/source-rules.test.ts` (modified: the `app.ts` and `server.ts` rows name `training`, as the rows list modules)
+- `apps/api/src/app.ts` (modified: `appRouteSets(videoParts)` gains the schema routes)
+- `apps/api/src/app.int.test.ts` (modified: its pinned list of routes gains the two schema routes)
 
 **Acceptance criteria:**
 - `GET` and `PUT /clients/:clientId/schema` answer every caller of kind B as `.ndf/project/testing.md`'s access matrix lists, through `authorise.clientAsPractitioner`. A refused call changes nothing (`stateOf`).
@@ -313,6 +333,8 @@ Built on `foundation` as it stands on `origin/feature/foundation/phase-hosting` 
 - An earlier version reads back unchanged.
 - An archived exercise on an added line answers `conflict`, while a kept line whose exercise was archived later stays and reads back marked.
 - A `basedOn` older than the newest, or past it, answers `conflict` and stores nothing.
+- `GET /clients/:clientId/schema` answers each line's exercise with its current `measure` beside the line's own; after the exercise's measure is changed in the library (`PUT /api/exercises/:exerciseId`), a kept line keeps its measure and the two differ.
+- `app.int.test.ts`'s list of routes names `GET` and `PUT /api/clients/:clientId/schema` as `.full` routes.
 
 **Test plan:**
 - Integration tests through the HTTP API.
@@ -330,10 +352,11 @@ Built on `foundation` as it stands on `origin/feature/foundation/phase-hosting` 
 - `apps/api/src/training/me.routes.ts` (new)
 - `apps/api/src/training/me.today.routes.int.test.ts` (new)
 - `apps/api/src/app.ts` (modified)
-- `apps/api/test-support/route-tests.ts` (modified: the callers of kind E)
+- `apps/api/src/app.int.test.ts` (modified: the three routes of this task in its pinned list)
+- `apps/api/test-support/route-tests.ts` (modified: a list of the callers of kind E, beside `notOwners` and `notPractitioners`)
 
 **Acceptance criteria:**
-- Each route allows the client themself alone. It answers:
+- Each route allows the client themself alone, on their own record. It answers:
   - a practitioner (on the team, not on it, and the owner): `not_allowed`;
   - nobody signed in: `not_signed_in`;
   - a user of another organisation: never one of this organisation's rows.
@@ -346,11 +369,12 @@ Built on `foundation` as it stands on `origin/feature/foundation/phase-hosting` 
   - each version saved since the client's mark, with who saved it and when.
 - The "logged today" mark follows the organisation's day. A training logged at `2026-12-16T23:30Z` (00:30 on the 17th in Amsterdam) marks the workout done on the 17th's today screen, not the 16th's. One logged at `2026-06-16T22:30Z` (00:30 on the 17th, summer time) does the same.
 - `POST /me/updates/seen { upTo }` keeps a version saved after `upTo` on the list. A `upTo` after now answers `invalid_input`.
-- `GET /me/workouts/:workoutKey` answers the newest version's workout with each exercise's name, instructions and video. A key that is not in the database's form, or unknown, answers `not_found`.
+- `GET /me/workouts/:workoutKey` answers the newest version's workout with each exercise's id, name, instructions and `ClientVideo` (through `exerciseFacts` with the injected clock): a linked video in the flat shape, a ready upload as `{ kind: 'upload' }`, and `null` for no video or an upload not ready. A key that is not in the database's form, or unknown, answers `not_found`.
+- `app.int.test.ts`'s list of routes names `GET /api/me/today`, `POST /api/me/updates/seen` and `GET /api/me/workouts/:workoutKey`.
 - Each response's keys match the shared schema's allow-list and nothing else.
 
 **Test plan:**
-- Integration tests through the HTTP API, with the kind E callers added to `route-tests.ts` beside the other kinds.
+- Integration tests through the HTTP API, with the kind E callers added to `route-tests.ts` as a list of their own, beside `notOwners` and `notPractitioners`.
 
 ---
 
@@ -363,14 +387,14 @@ Built on `foundation` as it stands on `origin/feature/foundation/phase-hosting` 
 - `apps/api/src/training/me.service.ts` (modified: `logTraining`, `listTrainings`, `trainingView`, `editTraining`)
 - `apps/api/src/training/me.routes.ts` (modified)
 - `apps/api/src/training/me.trainings.routes.int.test.ts` (new)
-- `apps/api/test-support/log-capture.ts` (modified: a note text and a pain value)
+- `apps/api/src/app.int.test.ts` (modified: the four trainings routes in its pinned list)
 
 **Acceptance criteria:**
 - **Logging.** `POST /me/trainings` answers 201 with the training, and a second send of the same request id answers 200 with the same training, which is stored once. Another client's equal request id stores that client's own training, and the same request id for another workout answers `conflict`.
 - **What a stored training reads back.** Untouched sets read back with the prescribed values and are marked "as prescribed"; changed sets carry the entered values; a not-done set has no amount or weight unless one was sent. Effort, pain and note are empty when not sent. A training logged at `2026-12-16T23:30Z` reads back with `loggedOn` `2026-12-17`, and one logged at `2026-06-16T22:30Z` with `2026-06-17`.
 - **Version and later changes.**
   - A training logged against an older version keeps that version's prescription.
-  - Changing the exercise's name and recording in the library, and saving a new version, leave a logged training unchanged.
+  - Changing the exercise's name and measure in the library (`PUT /api/exercises/:exerciseId`), and saving a new version, leave a logged training unchanged.
   - A workout with no weekday, and one of another weekday, can be logged.
   - Mismatched lines or set counts answer `invalid_input`.
 - **Listing and reading.** `GET /me/trainings` lists newest first. `GET /me/trainings/:id` answers `not_found` for another client's or another organisation's training, and for an id not in the database's form.
@@ -378,12 +402,44 @@ Built on `foundation` as it stands on `origin/feature/foundation/phase-hosting` 
   - stores the changes, sets edited-at, and clears "as prescribed" on a changed set;
   - deletes no row;
   - answers `conflict` and changes nothing when the edit's `basedOnEditedAt` is stale.
-- **Access and logs.** Every route answers the kind E callers as in task 11. Each response's keys match the allow-list, and the log-capture test shows no note text or pain value.
+- **Access and logs.** Every route answers the kind E callers as in task 11. Each response's keys match the allow-list. The log, captured with `apps/api/test-support/log-capture.ts#captureLog` while a training with a note and a pain value is logged and edited, contains neither. `app.int.test.ts`'s list of routes names `POST` and `GET /api/me/trainings`, and `GET` and `PUT /api/me/trainings/:id`.
 
 **Test plan:**
 - Integration tests through the HTTP API.
 - The kind E access-matrix test.
-- The extended log-capture test.
+- The log check with `captureLog`, in this test file, as the built route tests do theirs.
+
+---
+
+## Task 20: A client plays an uploaded instruction video
+
+**Status:** NOT STARTED
+**Class:** C3 +security
+**Reviewers (declared):** tqg, pg, sc, sr
+**Files affected:**
+- `apps/api/src/library/exercises.data.ts` (modified: `exerciseVideoForClient`)
+- `apps/api/src/library/exercises.data.int.test.ts` (modified)
+- `apps/api/src/library/video-file.routes.ts` (modified: `answerVideoFile` taken out of the practitioner route; `GET /me/exercises/:exerciseId/video-file`)
+- `apps/api/src/library/video-file.int.test.ts` (modified)
+- `apps/api/src/app.int.test.ts` (modified: the client's video route in its pinned list)
+- `apps/web/src/ui/uploaded-video-player.tsx` (modified: a required `src`)
+- `apps/web/src/ui/uploaded-video-player.test.tsx` (modified)
+- `apps/web/src/screens/library/exercise-page.tsx` (modified: passes the practitioner route's address) and `apps/web/src/screens/library/exercise-page.test.tsx` (modified)
+
+**Acceptance criteria:**
+- `exerciseVideoForClient(ctx, scope, id)` checks its scope with `isClientSelfScope` first, answers `null` for an id not in the database's form before any query, and otherwise selects only `video_id`, `video_state` and `video_uploaded_at` of the organisation's exercise, archived or not. Its contract says the scope proves only a signed-in client of this organisation; its `clientId` filters nothing.
+- The practitioner route's file answer is taken out once into `answerVideoFile` (design.md, Module contracts), and `readyVideoOf` takes the three upload columns. The practitioner route calls it and answers exactly as before — the existing `video-file.int.test.ts` cases pass unchanged.
+- `GET /me/exercises/:exerciseId/video-file` (kind E, any client of the organisation) calls `authorise.clientSelf`, `exerciseVideoForClient` and `answerVideoFile`, and serves a ready uploaded video to any client of the organisation: an exercise in their schema, one in no schema of theirs, and an archived one. The answer is the same as the practitioner route's: the same headers, 206 with `Content-Range` for one range, 416 for a range outside the file, the whole file for several ranges or a bad header, headers only for `HEAD`, and `not_found` logged as `video file missing` when the file is gone.
+- It answers `not_found` for an exercise with no upload, one being prepared, a failed one, one of another organisation, and an id not in the database's form — with one fixed message, so the bodies of all five are identical, which the test asserts; every practitioner, the owner included, `not_allowed`; nobody signed in `not_signed_in`. A refused call changes nothing.
+- The practitioner route is unchanged, and a client still gets `not_allowed` there.
+- `UploadedVideoPlayer` takes the file's address as a required `src`; the library's exercise page passes the practitioner route's address, and its test still finds it there.
+- `app.int.test.ts`'s list of routes names `GET /api/me/exercises/:exerciseId/video-file` as a `.full` route.
+- `exercises.data.ts`'s isolation test shows `exerciseVideoForClient` never reads a second organisation's exercise.
+
+**Test plan:**
+- Integration tests through the HTTP API in `video-file.int.test.ts`, with the planted files of `apps/api/test-support/video-files.ts` and the kind E callers of task 11.
+- The isolation case in `exercises.data.int.test.ts`.
+- A component test of the player with a given `src`; the library page's test with the practitioner address.
 
 ---
 
@@ -399,6 +455,7 @@ Built on `foundation` as it stands on `origin/feature/foundation/phase-hosting` 
 - `apps/web/src/screens/client-home/` (new components and tests)
 - `apps/web/src/router.test.tsx` and `e2e/protected-addresses.json` (modified)
 - `e2e/client-home.spec.ts` (modified)
+- `e2e/look.spec.ts`, `e2e/invitation.spec.ts`, `e2e/password-reset.spec.ts` and `e2e/settings.spec.ts` (modified only where they assert the client home's heading, `home.greeting`, or its team texts and the today screen moves them)
 - `packages/shared/src/translations/nl.json`, `en.json` (modified)
 
 **Acceptance criteria:**
@@ -417,12 +474,13 @@ Built on `foundation` as it stands on `origin/feature/foundation/phase-hosting` 
 **Test plan:**
 - Component tests with mocked responses built through the shared schemas' `parse`, so a mock cannot carry a field the contract lacks.
 - The router test with the new protected addresses.
-- `e2e/client-home.spec.ts` updated for the new home, and `pnpm e2e` run once.
+- `e2e/client-home.spec.ts` updated for the new home, the other four specs kept passing, and `pnpm e2e` run once, in its phone and desktop projects.
 
 ---
 
 ## Task 14: The training screen
 
+**Needs:** Task 20 (the client's video route and `UploadedVideoPlayer`'s `src`), built before this task.
 **Status:** NOT STARTED
 **Class:** C3 +security
 **Reviewers (declared):** tqg, pg, sc, sr
@@ -434,17 +492,17 @@ Built on `foundation` as it stands on `origin/feature/foundation/phase-hosting` 
 **Acceptance criteria:**
 - The page shows the blocks as headings. Each line is an expandable row with its prescription (`3 × 10 @ 12,5 kg`, `3 × 30 sec`). Opened, a row shows:
   - the instructions as text, never as HTML;
-  - `VideoPanel`, with no player before the tap;
+  - a linked video in `LinkedVideoPlayer` with `load="tap"`, so no player before the tap; a ready upload in `UploadedVideoPlayer` with `src` set to the client's address, `/api/me/exercises/:exerciseId/video-file`; no video otherwise; a linked video's `VideoLink` is the flat `ClientVideo` without its `kind` (not the library's `linkIn`, whose input type carries an upload `state`), so `pnpm typecheck` passes;
   - one row per set, filled with the prescription.
 - The client can change a set's values and mark a set or a whole line not done. A set marked not done is sent with no amount or weight unless the client typed one.
 - Effort 0–10 and pain less/same/more start unset, can be cleared, and are sent only for lines where the client set them. There is one note.
-- The page is keyed by `workoutKey`. It makes a request id with `crypto.randomUUID()` when it opens, and a new one after a successful save. The id and the draft are never written to the browser's storage.
+- The page is keyed by `workoutKey`. It makes a request id with `crypto.randomUUID()` when it opens, and a new one after a successful save. The id and the draft are never written to the browser's storage, as `apps/web/test-support/kept-in-browser.ts#keptInBrowser` shows.
 - A failed save keeps every value, and shows `ErrorNotice` with "Try again", which sends the same request id.
 - The look matches the concept.
   - Verification: rendered-output check — `Herstelcoach-concept-v0.2.html`, `pTraining`; binding and incidental parts as listed in design.md (Verification ground truth)
 
 **Test plan:**
-- Component tests: no player before the tap; values kept with a retry after a failed save; the same request id on the retry and a new one after success; effort and pain only where set; the not-done set's body.
+- Component tests: no linked video's player before the tap; the uploaded player's address; no video for a line whose `video` is `null`; values kept with a retry after a failed save; the same request id on the retry and a new one after success; effort and pain only where set; the not-done set's body.
 - `pnpm e2e` run once.
 
 ---
@@ -463,7 +521,7 @@ Built on `foundation` as it stands on `origin/feature/foundation/phase-hosting` 
 - The list shows trainings newest first, each with its workout name, its date and an "edited" mark when edited.
 - A training shows its stored values, with what was prescribed beside what was done, and "edited at <time>" when edited.
 - "Change" opens the training form with the stored values. "Save changes" sends the edit with the `editedAt` it opened with.
-- On a `conflict` the form is kept, `trainings.editConflict` is shown, and the client is offered two choices: "Save mine over it", which resends with the newer `editedAt`, and "Discard mine".
+- The save runs through `useChange` (`apps/web/src/session/use-change.ts`). On a `conflict` the form is kept, `trainings.editConflict` is shown, and the client is offered two choices: "Save mine over it", which resends with the newer `editedAt`, and "Discard mine".
 
 **Test plan:**
 - Component tests of the list, the detail, an edit, and both conflict choices.
@@ -504,10 +562,10 @@ Built on `foundation` as it stands on `origin/feature/foundation/phase-hosting` 
 
 **Acceptance criteria:**
 - "Schema" on the client's summary opens the editor.
-- The editor shows the workouts as sections, with weekday toggles, blocks and lines. Each line shows its sets, its amount with its unit, kg when the line records weight, and an archived mark. The editor also shows "saved by <name>, <time>" for the version it opened.
-- "Add exercise" opens a picker over the library's unarchived exercises, with search.
+- The editor shows the workouts as sections, with weekday toggles, blocks and lines. Each line shows its sets, its amount with its unit, kg when the line's measure is `weighted_repetitions`, an archived mark, and a "measure changed" mark (`schemaEditor.measureChanged`) on a line whose `measure` differs from its exercise's current one, telling the practitioner to replace the line to use the new measure. The editor also shows "saved by <name>, <time>" for the version it opened.
+- "Add exercise" opens a picker over the library's unarchived exercises, with search, from `GET /api/exercises?filter=all&search=…`; a picked exercise's line takes the item's `measure`.
 - "Save" sends the whole schema once. Nothing reaches the client before the save.
-- When a save answers `conflict`, the draft is always kept, and the editor reads the schema again:
+- When a save answers `conflict`, the draft is always kept, and the editor reads the schema again (the save runs through `useChange`, whose reload is that read):
   - With a newer version, it names who saved it and when. It offers "Save mine over it", which resends the draft based on the newer number, and "Discard mine and open the newest".
   - Without a newer version, it reads the library's unarchived exercises again and marks each added line whose exercise is no longer among them.
 - The editor is designed for a PC and usable on a phone.
@@ -518,27 +576,29 @@ Built on `foundation` as it stands on `origin/feature/foundation/phase-hosting` 
 - Component tests:
   - adding, renaming, reordering and removing, then one save;
   - both conflict causes and both choices on a newer version;
-  - the archived mark.
+  - the archived mark;
+  - the "measure changed" mark, shown for a line whose measure differs from its exercise's and not for one whose measure matches.
 - `pnpm e2e` run once.
 
 ---
 
 ## Task 18: A browser test of critical paths 2 and 3
 
+**Needs:** Tasks 13, 14, 17 and 20 built before it.
 **Status:** NOT STARTED
 **Class:** C1
 **Reviewers (declared):** tqg
 **Files affected:**
 - `e2e/schema-and-training.spec.ts` (new)
-- `e2e/fixtures.ts` (modified only if `makePractice` needs a client with a team member and an exercise)
+- `e2e/fixtures.ts` (modified only if `makePractice` needs more; exercises are made with `apps/api/test-support/factories.ts#makeExercise`, as `e2e/library.spec.ts` does)
 
 **Acceptance criteria:**
-- At phone size, a practitioner opens the client's page, follows "Schema", and saves a schema with a workout on today's weekday.
+- In both the phone and the desktop project of `e2e/playwright.config.ts`, a practitioner opens the client's page, follows "Schema", and saves a schema with a workout on today's weekday.
 - The client opens the app and reaches today's training in at most two taps. They tap "done", and the training appears in their list.
 - The practitioner changes the schema, and the client's next training shows the change.
 
 **Test plan:**
-- `pnpm e2e`.
+- `pnpm e2e`. When the test's exercise has a linked video and the client taps it, the provider's address is answered with `e2e/fixtures.ts#answerWithEmptyPage`, since the page watch fails a test on any request to another host.
 
 ---
 
@@ -552,11 +612,12 @@ Built on `foundation` as it stands on `origin/feature/foundation/phase-hosting` 
 - `.ndf/project/conventions.md` (modified)
 
 **Acceptance criteria:**
-- `testing.md`'s access matrix gains kind E, "the client's own action", with its callers as spec.md Requirement 25 states them.
+- `testing.md`'s access matrix gains kind E, "the client's own action", with its callers as spec.md Requirement 25 states them; its opening sentence, "one of the four kinds A to D or an account route", says five kinds, and the matrix tells the kind E routes under `/me` from the account routes there, which every caller with a full session may call. The client's video route is kind E, with the one difference that it admits any client of the organisation, not only one acting on their own record: its row expects another client of the same organisation to be served (`decisions.md` [2026-12-17][c] (1)).
 - The schema read is listed as kind B.
 - Critical paths 2 and 3 name the browser test of task 18.
 - The honest-record scan is described as built, with its list of tables.
-- `conventions.md` adds the domain words "schema version" and "exercise line". This task starts from `foundation`'s version of each file, once it is on this branch.
+- The rule that no scheduled job can change a schema names its test, the directions case of task 5.
+- `conventions.md` adds the domain words "schema version" and "exercise line".
 
 **Test plan:**
 - None: planning documents only; `planning-quality` reads them.
