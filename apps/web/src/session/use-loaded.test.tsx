@@ -73,6 +73,22 @@ function asks(fake: ReturnType<typeof fakeApi>): number {
 
 const page = () => screen.getByTestId('page');
 
+type Respond = (response: Response) => void;
+
+/**
+ * The way to answer a held request, once it has been sent. The page shows loading before its
+ * effect sends the request, so a test answers only after this, and fails if it is never sent.
+ */
+function sent(held: () => Respond | undefined): Promise<Respond> {
+  return waitFor(() => {
+    const respond = held();
+    if (respond === undefined) {
+      throw new Error('The held request has not been sent yet');
+    }
+    return respond;
+  });
+}
+
 beforeEach(() => {
   localStorage.clear();
   loadAgain = undefined;
@@ -84,7 +100,7 @@ afterEach(() => {
 
 describe('useLoaded', () => {
   it('gives loading while the answer is awaited, then the loaded value, having asked once', async () => {
-    let answer: ((response: Response) => void) | undefined;
+    let answer: Respond | undefined;
     const held: Answer = () =>
       new Promise<Response>((resolve) => {
         answer = resolve;
@@ -93,9 +109,8 @@ describe('useLoaded', () => {
     renderPage();
 
     await waitFor(() => expect(page()).toHaveTextContent('loading'));
-    await act(async () => {
-      answer?.(await clientListAnswer(one)());
-    });
+    const respond = await sent(() => answer);
+    await act(async () => respond(await clientListAnswer(one)()));
 
     await waitFor(() => expect(page()).toHaveTextContent('loaded Chris Cliënt'));
     expect(asks(fake)).toBe(1);
@@ -178,7 +193,7 @@ describe('useLoaded', () => {
   });
 
   it('loads again on request while a value is shown, keeping it until the new answer comes', async () => {
-    let answer: ((response: Response) => void) | undefined;
+    let answer: Respond | undefined;
     const fake = fakeApi(
       sessionAnswer({ kind: 'second-step' }),
       clientListAnswer(one),
@@ -194,14 +209,13 @@ describe('useLoaded', () => {
     await waitFor(() => expect(asks(fake)).toBe(2));
     expect(page()).toHaveTextContent('loaded Chris Cliënt');
 
-    await act(async () => {
-      answer?.(await clientListAnswer(two)());
-    });
+    const respond = await sent(() => answer);
+    await act(async () => respond(await clientListAnswer(two)()));
     await waitFor(() => expect(page()).toHaveTextContent('loaded Chris Cliënt, Dana Nieuw'));
   });
 
   it('gives the answer to the latest request, also when an earlier one is answered after it', async () => {
-    let first: ((response: Response) => void) | undefined;
+    let first: Respond | undefined;
     fakeApi(
       sessionAnswer({ kind: 'second-step' }),
       clientListAnswer({ clients: [] }),
@@ -218,9 +232,8 @@ describe('useLoaded', () => {
     await act(async () => loadAgain?.());
     await waitFor(() => expect(page()).toHaveTextContent('loaded Chris Cliënt, Dana Nieuw'));
 
-    await act(async () => {
-      first?.(await clientListAnswer(one)());
-    });
+    const answerFirst = await sent(() => first);
+    await act(async () => answerFirst(await clientListAnswer(one)()));
     expect(page()).toHaveTextContent('loaded Chris Cliënt, Dana Nieuw');
   });
 });
