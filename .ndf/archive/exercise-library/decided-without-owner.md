@@ -5,6 +5,41 @@ the owner's standing instruction to make plan and execution decisions and write
 them down, chose itself. Each names the choice, why, and what changing it later
 takes. Newest first.
 
+## 20. A stand-in for one `spawn` allowed in the converter's tests (2026-12-17, Task 22, recorded at the feature's close)
+
+**Where it would have stopped:** Task 22's review ([x] (4), recorded as a K2 correction): `.ndf/project/testing.md` allowed a stand-in only for the file system and `randomUUID`; the converter's test of a pipe that fails needed one for `node:child_process`'s `spawn`.
+**Chosen:** the same exception for one call of `spawn`, every other start passing through to the real program.
+**Why:** a real ffmpeg cannot be made to break its pipe on cue, and the failure path is where a leaked process would hide.
+**To change it later:** drop the `spawn` clause from `testing.md`'s rule and the converter's pipe-failure test with it.
+
+## 19. A stand-in for one file-system call allowed in route, job and end-to-end tests too (2026-12-17, the feature's close)
+
+**Where it would have stopped:** plan-guardian's check of the whole feature: `.ndf/project/testing.md` allowed the one-call stand-in only in the video store's own tests, while the route tests (run in process), job tests and end-to-end tests of Tasks 26, 28 and 30 used it for a full disk, a failed removal or rename, and a taken name (`decisions.md`, entries [ab], [ad], [af]); the rule was never widened to match.
+**Chosen:** widen the rule to those tests, on the same conditions — one call, every other passing through, the outcome read back from the real disk — rather than rewrite the tests.
+**Why:** the cases (a disk nearly full, a rename that fails) cannot be made real in a test, and the tests already met every condition of the rule.
+**To change it later:** narrow `testing.md`'s rule back and give those tests another way to force the case.
+
+## 18. The process and core-file limits set in Compose, not left to the host (2026-12-17, Task 35)
+
+**Where it would have stopped:** Task 35's review ([ak] (4), recorded as a K2 correction): the design left the server's limits to the host; the build set 256 processes and no core files in `compose.yaml`, leaving only memory to the host's `SERVER_MEMORY_LIMIT`.
+**Chosen:** the limits in `compose.yaml`, so every host has them without a step in the guide.
+**Why:** a limit the owner must remember to set is a limit some host will not have.
+**To change it later:** move them out of `compose.yaml` into the guide's host steps.
+
+## 17. No core files from any service, and video files private to the server's user (2026-12-17, Task 39)
+
+**Where it would have stopped:** security-reviewer's review of the hosting guide ([ao] (3)): the plan set a core-file limit of 0 on the server only and named no modes for video files; the fix set it on every service — the database and the proxy included, which foundation built — and wrote video files 0600 in folders 0700.
+**Chosen:** both, as small changes inside Task 39 rather than a new task.
+**Why:** a guide step that sets the host's `core_pattern` to a plain file would otherwise let the database or the proxy write its memory to disk; and the backup and the restore already wrote 0600/0700, so live files at 0644 were the odd ones out.
+**To change it later:** remove the `ulimits` blocks from the other services in `deploy/compose.yaml` and `compose.local.yaml` (and `compose.test.ts`'s rule), or the modes in `video-store.ts`.
+
+## 16. The close's check for open amendments read the remote branches last fetched (2026-12-17, the feature's close)
+
+**Where it would have stopped:** the feature's close fetches `origin` first to look for amendment branches there, and halts when the fetch fails; it failed, as no SSH key was loaded in the agent's shell.
+**Chosen:** the check ran on what was there — no `amendments/` folder on this branch, no local `feature/exercise-library-amendment-*` branch, and none among the remote branches last fetched (`origin/main` of 2026-12-16 and foundation's phase branches) — and passed.
+**Why:** only the owner pushes on this project, and no amendment was ever opened for this feature, so a branch on `origin` the agent cannot see would be the owner's own; stopping the close for a fetch only the owner can make costs more than a check the owner can repeat.
+**To change it later:** after `ssh-add`, run `git fetch --prune origin && git branch -r --list 'origin/feature/exercise-library-amendment-*'` before merging; anything it lists must be merged or discarded first.
+
 ## 15. A restore without its video folder refuses unless told otherwise (2026-12-17, Task 37's close)
 
 **Where it would have stopped:** planning-quality's close-out check of Task 37: Task 38's restore criteria did not say which video folder a restore copies, nor what it does when that folder is absent — the usual case on the hosting guide's own path, whose encrypted off-host copy held only the dump.

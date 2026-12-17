@@ -46,10 +46,10 @@ The organisation's practitioners, its clients and their treatment teams: the rou
 - No client exists without a first team member: the client's account and the creating practitioner's membership are written in one transaction.
 - No team is changed without the client's row held: every write of a membership is in `apps/api/src/people/team-members.data.ts`, which only the teams and the clients service import (source rule 24) and whose functions take a `LockedClient` or a `NewClient` of their own transaction and refuse anything else; and the lock is named only where it is written and in the teams service (source rule 21).
 - A membership is ended, never deleted, and the organisation, the client and the acting account of a write come from the locked row or the scope, never from the request.
-- No team change of the owner is kept without its audit entry, and no other route writes one: only the teams service imports the audit file (source rules 25 and 26), and the route tests of the practitioners and the clients routes fail any test after which the table holds a row (`apps/api/test-support/route-tests.ts`).
+- No team change of the owner is kept without its audit entry, and no other route writes one: only the teams service imports the audit file (source rules 25 and 26), and the route tests of the practitioners, the clients and the library's JSON routes fail any test after which the table holds a row — the tests of the stream upload route do not check it (`apps/api/test-support/route-tests.ts#expectNoAuditEntryAfterEachTest`).
 - Every time written here — a start, an end, an audit entry — is the injected clock's, read once for a change.
 - A `GET` of this module changes nothing: an owner's read is asked no fresh code and passes the cross-site request check.
 
 ## Code
 - `apps/api/src/people/` — the three route sets, the practitioners, clients and teams services, the team rule, and the writes of a team's memberships.
-- `apps/api/test-support/route-tests.ts` — the set-up the route tests of this module share.
+- `apps/api/test-support/route-tests.ts` — the set-up the route tests of this module and of the library share: the app with its routes, the callers each kind of route refuses, and the snapshot of the rows a refused request must leave unchanged.

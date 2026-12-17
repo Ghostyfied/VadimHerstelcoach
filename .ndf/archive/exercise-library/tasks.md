@@ -32,10 +32,10 @@ changes a screen or a browser test.
 | 10 Accepted links | 2, 9, 13 |
 | 11 Played inside the app | 2, 13, 14 |
 | 12 One exception to the web app's policy | 13, 14, 15 |
-| 13 Uploading | 32 |
+| 13 Uploading | 27, 28, 31, 32 |
 | 14 Limits, checked at the door | 16, 18, 21, 22, 27, 28, 32, 36 |
 | 15 Conversion | 22, 28, 30 |
-| 16 While a video is being converted | 21, 23, 25, 28, 33 |
+| 16 While a video is being converted | 21, 23, 24, 25, 28, 33 |
 | 17 Playing | 29, 33 |
 | 18 Removing and replacing | 9, 25, 26 |
 | 19 Where the files are | 20, 35, 37, 38 |
