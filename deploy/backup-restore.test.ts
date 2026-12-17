@@ -112,6 +112,14 @@ function run(file: string, args: readonly string[], env: Record<string, string>)
   });
 }
 
+/**
+ * Runs `backup.sh` with `env` under the umask 022, the common default, so that what the script
+ * leaves owner-only it makes so itself, whatever umask the shell running the tests has.
+ */
+function runBackupScript(env: Record<string, string>): Promise<Run> {
+  return run('/bin/sh', ['-c', 'umask 022 && exec "$0"', backupScript], env);
+}
+
 /** The video folder of a backup run that names none: an empty one, made once for the file. */
 let noVideos: string;
 
@@ -122,9 +130,7 @@ function videoFolderOf(name: string): string {
 
 /** Runs `backup.sh` against the source database into `folder`. */
 function runBackup(folder: string, changes: Readonly<Record<string, string>> = {}): Promise<Run> {
-  return run(
-    backupScript,
-    [],
+  return runBackupScript(
     scriptEnvironment(BACKUP_SOURCE_DATABASE, {
       BACKUP_DIR: folder,
       VIDEO_DIR: noVideos,
@@ -153,9 +159,7 @@ async function writeTool(tools: string, name: string, script: string): Promise<v
  * `videos`.
  */
 function runBackupWith(tools: string, backups: string, videos: string = noVideos): Promise<Run> {
-  return run(
-    backupScript,
-    [],
+  return runBackupScript(
     scriptEnvironment(BACKUP_SOURCE_DATABASE, {
       BACKUP_DIR: backups,
       VIDEO_DIR: videos,
@@ -579,9 +583,7 @@ describe('backup.sh', () => {
     // The version check reads pg_dump's line with sed, the one tool it needs besides pg_dump.
     await symlink(onPath('sed'), join(tools, 'sed'));
 
-    const result = await run(
-      backupScript,
-      [],
+    const result = await runBackupScript(
       scriptEnvironment(BACKUP_SOURCE_DATABASE, {
         BACKUP_DIR: backups,
         VIDEO_DIR: noVideos,
@@ -764,6 +766,9 @@ function runNames(stamp: string): { dump: string; videos: string } {
   return { dump: `herstelcoach-${stamp}.dump`, videos: `herstelcoach-${stamp}.videos` };
 }
 
+/** Whether the tests run as root, which reads files and folders whatever their mode. */
+const asRoot = process.getuid?.() === 0;
+
 describe('backup.sh, the video files', () => {
   let tools: string;
   let backups: string;
@@ -871,9 +876,9 @@ describe('backup.sh, the video files', () => {
 
     expect(result).toMatchObject({ code: 0, stderr: '' });
     const dumpPartial = basename(await readFile(join(tools, fileArgument), 'utf8'));
-    const process = /^\.herstelcoach-20300101T000000Z\.([0-9]+)\.partial$/.exec(dumpPartial)?.[1];
-    expect(process).toBeDefined();
-    const folderPartial = `.herstelcoach-20300101T000000Z.${process}.videos.partial`;
+    const pid = /^\.herstelcoach-20300101T000000Z\.([0-9]+)\.partial$/.exec(dumpPartial)?.[1];
+    expect(pid).toBeDefined();
+    const folderPartial = `.herstelcoach-20300101T000000Z.${pid}.videos.partial`;
     expect((await readFile(listing, 'utf8')).trimEnd().split('\n').sort()).toEqual(
       [dumpPartial, folderPartial].sort(),
     );
@@ -1027,17 +1032,143 @@ exec '${onPath('cp')}' "$@"
     expect(await filesBelow(join(backups, runNames('20300101T000000Z').videos))).toEqual([held]);
   });
 
-  it('fails, leaving nothing behind and naming the file, when a video cannot be read', async () => {
-    const unreadable = await putVideo(videos, randomUUID());
-    await chmod(join(videos, unreadable), 0o000);
+  it.each([
+    { mode: 0o755, shown: '0755' },
+    { mode: 0o400, shown: '0400' },
+  ])('gives a copy of a video of mode $shown the mode 0600', async ({ mode }) => {
+    const video = await putVideo(videos, randomUUID());
+    await chmod(join(videos, video), mode);
+
+    const result = await runAt('20300101T000000Z');
+
+    expect(result).toMatchObject({ code: 0, stderr: '' });
+    const copy = await lstat(join(backups, runNames('20300101T000000Z').videos, video));
+    expect(copy.mode & 0o777).toBe(0o600);
+  });
+
+  it('links from the newest completed run, not an older one', async () => {
+    const organisation = randomUUID();
+    await putVideo(videos, organisation);
+    expect((await runAt('20300101T000000Z')).code).toBe(0);
+    const added = await putVideo(videos, organisation);
+    expect((await runAt('20300102T000000Z')).code).toBe(0);
+
+    const result = await runAt('20300103T000000Z');
+
+    expect(result).toMatchObject({ code: 0, stderr: '' });
+    const linked = await lstat(join(backups, runNames('20300103T000000Z').videos, added));
+    const second = await lstat(join(backups, runNames('20300102T000000Z').videos, added));
+    expect(linked.ino).toBe(second.ino);
+    expect(linked.nlink).toBe(2);
+  });
+
+  it('fails when its folder cannot be named, removing its dump and leaving no partial folder', async () => {
+    const names = runNames('20300101T000000Z');
+    // A folder of the run's name with no dump beside it, which the rename cannot replace.
+    const taken = join(backups, names.videos, randomUUID());
+    await mkdir(taken, { recursive: true });
+    await writeFile(join(taken, 'left.mp4'), 'left there');
+    await putVideo(videos, randomUUID());
 
     const result = await runAt('20300101T000000Z');
 
     expect(result.code).not.toBe(0);
     expect(result.stdout).toBe('');
-    expect(result.stderr).toContain(unreadable);
-    expect(await readdir(backups)).toEqual([]);
+    expect(result.stderr).toContain(`could not name the video folder ${names.videos}`);
+    expect(await readdir(backups)).toEqual([names.videos]);
+    expect(await readFile(join(taken, 'left.mp4'), 'utf8')).toBe('left there');
   });
+
+  it('removes, after the rotation, a stamped folder whose dump is gone, and keeps any other', async () => {
+    const orphan = join(backups, 'herstelcoach-20200101T000000Z.videos');
+    await mkdir(join(orphan, randomUUID()), { recursive: true });
+    const kept = stampedNames(Date.UTC(2020, 0, 2), 1)[0] ?? '';
+    await writeFile(join(backups, kept), 'an older backup', { mode: 0o600 });
+    await mkdir(join(backups, videoFolderOf(kept)));
+    await mkdir(join(backups, 'herstelcoach-before-upgrade.videos'));
+    const names = runNames('20300101T000000Z');
+
+    const result = await runAt('20300101T000000Z');
+
+    expect(result).toMatchObject({ code: 0, stderr: '' });
+    expect((await readdir(backups)).sort()).toEqual(
+      [
+        kept,
+        videoFolderOf(kept),
+        'herstelcoach-before-upgrade.videos',
+        names.dump,
+        names.videos,
+      ].sort(),
+    );
+  });
+
+  // A pass-through stand-in for `cp`: a link put in the video's place by a server taken over,
+  // between the script's check and the copy, which a real run cannot be timed to produce.
+  it('leaves out a video a link replaced while it is copied, and copies nothing it points to', async () => {
+    const organisation = randomUUID();
+    const held = await putVideo(videos, organisation);
+    const replaced = await putVideo(videos, organisation);
+    const secret = join(folder, 'secret');
+    await writeFile(secret, 'a secret the backup container can read');
+    await writeTool(
+      tools,
+      'cp',
+      `#!/bin/sh
+for argument do
+  if [ "$argument" = '${join(videos, replaced)}' ]; then
+    rm -f -- "$argument"
+    ln -s '${secret}' "$argument"
+  fi
+done
+exec '${onPath('cp')}' "$@"
+`,
+    );
+
+    const result = await runAt('20300101T000000Z');
+
+    expect(result).toMatchObject({ code: 0, stderr: '' });
+    expect(await filesBelow(join(backups, runNames('20300101T000000Z').videos))).toEqual([held]);
+    for (const path of await filesBelow(backups)) {
+      expect(await readFile(join(backups, path), 'utf8'), path).not.toContain('a secret');
+    }
+  });
+
+  it("copies a video afresh when the previous run's file is a link, and links nothing it points to", async () => {
+    const organisation = randomUUID();
+    const video = await putVideo(videos, organisation);
+    expect((await runAt('20300101T000000Z')).code).toBe(0);
+    const secret = join(folder, 'secret');
+    await writeFile(secret, 'a secret the backup container can read');
+    const earlier = join(backups, runNames('20300101T000000Z').videos, video);
+    await rm(earlier);
+    await symlink(secret, earlier);
+
+    const result = await runAt('20300102T000000Z');
+
+    expect(result).toMatchObject({ code: 0, stderr: '' });
+    const path = join(backups, runNames('20300102T000000Z').videos, video);
+    const copy = await lstat(path);
+    expect(copy.isFile()).toBe(true);
+    expect(copy.nlink).toBe(1);
+    expect(await readFile(path, 'utf8')).toBe(`the video ${video}`);
+  });
+
+  // Root reads a file or folder of mode 0000 all the same, so these three mean nothing when the
+  // tests run as root, and are skipped there.
+  it.skipIf(asRoot)(
+    'fails, leaving nothing behind and naming the file, when a video cannot be read',
+    async () => {
+      const unreadable = await putVideo(videos, randomUUID());
+      await chmod(join(videos, unreadable), 0o000);
+
+      const result = await runAt('20300101T000000Z');
+
+      expect(result.code).not.toBe(0);
+      expect(result.stdout).toBe('');
+      expect(result.stderr).toContain(unreadable);
+      expect(await readdir(backups)).toEqual([]);
+    },
+  );
 
   it.each([
     ['empty', async () => ''],
@@ -1047,13 +1178,6 @@ exec '${onPath('cp')}' "$@"
       async () => {
         await writeFile(join(folder, 'a-file'), '');
         return join(folder, 'a-file');
-      },
-    ],
-    [
-      'a folder that cannot be read',
-      async () => {
-        await mkdir(join(folder, 'closed'), { mode: 0o000 });
-        return join(folder, 'closed');
       },
     ],
   ])('stops before writing anything when VIDEO_DIR is %s', async (_, videoDir) => {
@@ -1067,21 +1191,39 @@ exec '${onPath('cp')}' "$@"
     expect(await readdir(backups)).toEqual([]);
   });
 
-  it("fails, leaving nothing behind and naming it, when an organisation's folder cannot be read", async () => {
-    const organisation = randomUUID();
-    await putVideo(videos, organisation);
-    await chmod(join(videos, organisation), 0o000);
-    try {
+  it.skipIf(asRoot)(
+    'stops before writing anything when VIDEO_DIR is a folder that cannot be read',
+    async () => {
+      videos = join(folder, 'closed');
+      await mkdir(videos, { mode: 0o000 });
+
       const result = await runAt('20300101T000000Z');
 
       expect(result.code).not.toBe(0);
       expect(result.stdout).toBe('');
-      expect(result.stderr).toContain(join(videos, organisation));
+      expect(result.stderr).toContain('VIDEO_DIR');
       expect(await readdir(backups)).toEqual([]);
-    } finally {
-      await chmod(join(videos, organisation), 0o700);
-    }
-  });
+    },
+  );
+
+  it.skipIf(asRoot)(
+    "fails, leaving nothing behind and naming it, when an organisation's folder cannot be read",
+    async () => {
+      const organisation = randomUUID();
+      await putVideo(videos, organisation);
+      await chmod(join(videos, organisation), 0o000);
+      try {
+        const result = await runAt('20300101T000000Z');
+
+        expect(result.code).not.toBe(0);
+        expect(result.stdout).toBe('');
+        expect(result.stderr).toContain(join(videos, organisation));
+        expect(await readdir(backups)).toEqual([]);
+      } finally {
+        await chmod(join(videos, organisation), 0o700);
+      }
+    },
+  );
 });
 
 /** The four tables whose `ended_at` the restore sets. */

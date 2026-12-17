@@ -59,8 +59,9 @@ done
 # Puts in the run's folder each video file it does not hold yet: the regular files named
 # <organisation id>/<video id>.mp4 in VIDEO_DIR, so never incoming/, and nothing through a link. A
 # file the previous completed run holds is a hard link to that run's file; any other is copied
-# (-P: a link that took the file's place meanwhile is copied as a link, then removed). A video
-# removed while it is copied is left out, as one removed before.
+# (-P: a link that took the file's place meanwhile is copied as a link, then removed) and given the
+# dumps' mode, whatever the source's was. A video removed while it is copied is left out, as one
+# removed before.
 copy_videos() {
   for folder in "$VIDEO_DIR"/$uuid; do
     if [ -L "$folder" ] || [ ! -d "$folder" ]; then
@@ -90,6 +91,8 @@ copy_videos() {
         fi
       elif [ -L "$copy" ] || [ ! -f "$copy" ]; then
         rm -f -- "$copy"
+      else
+        chmod 0600 -- "$copy"
       fi
     done
   done
@@ -127,6 +130,13 @@ for file do
     rm -f -- "$file"
     rm -rf -- "${file%.dump}.videos"
     excess=$((excess - 1))
+  fi
+done
+# A folder whose dump is gone — a run stopped between the two removals above — goes too. Only
+# names in the stamp format count.
+for folder in "$BACKUP_DIR"/$stamped.videos; do
+  if [ -d "$folder" ] && [ ! -e "${folder%.videos}.dump" ]; then
+    rm -rf -- "$folder"
   fi
 done
 
