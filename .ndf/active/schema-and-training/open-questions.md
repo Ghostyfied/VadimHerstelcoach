@@ -9,6 +9,8 @@
 
 ## Parked findings (planning-quality)
 
+- [2026-12-17] LOW — [r] (7) gives no reason for testing only the owner on the team; design.md's `TodayView` does not say `nextTrainingDate` is also answered on training days, as [r] (1) and Task 13 now say (decisions.md [2026-12-17][r]; design.md, Components and interfaces `TodayView`)
+
 - [2026-12-17] LOW — Task 8's test plan does not name its two new checks (a deactivated saver by the stored name; an earlier version read back after a later save), and design.md's `schema-versions.data.ts` contract leaves `StoredVersion`'s fields (number, `savedAt`, saver `{ id, name }`) unstated (decisions.md [2026-12-17][m]; design.md, Module contracts `schema-versions.data.ts`; .ndf/active/schema-and-training/tasks.md, Task 8)
 
 - [2026-12-17] LOW — Task 12's "Parse, then build" leaves two gaps: the access check before the body's parse (a refused caller is `not_allowed` whatever the body holds), and what an unknown or another client's `versionNumber` answers; Tasks 14 and 15 do not say what an empty note field sends, or that a no-op save from a stale copy answers 200 with the stored training (decisions.md [2026-12-17][l]; .ndf/active/schema-and-training/tasks.md, Task 12, Task 14, Task 15)
