@@ -53,6 +53,7 @@
     "restDay": "Rustdag",
     "nextTraining": "Volgende training: {{day}}",
     "noTrainingDays": "Je schema heeft geen vaste trainingsdagen.",
+    "logTraining": "Training loggen",
     "restDayHint": "Toch getraind? Je kunt het altijd loggen.",
     "logAnother": "Andere training loggen",
     "myTrainings": "Mijn trainingen",

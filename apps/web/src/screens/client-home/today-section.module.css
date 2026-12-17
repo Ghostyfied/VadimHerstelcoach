@@ -7,47 +7,49 @@
   gap: 12px;
 }
 
-/* A card of today: a small line above the heading, the heading, a small line below, then its action. */
+/* A card of today: a small line above the heading, the heading, the lines below it, then its action. */
 .hero {
   display: grid;
   gap: 6px;
+  padding: 18px;
+  border-radius: var(--radius-panel);
+  background: var(--colour-brand-tint);
 }
 
-.eyebrow,
-.sub {
+.eyebrow {
   font-size: var(--font-size-button);
+  font-weight: var(--font-weight-strong);
+  color: var(--colour-brand-ink);
 }
 
+/* The heading, with the check of a workout done today beside it. */
 .title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   margin: 0;
   overflow-wrap: anywhere;
   font-size: var(--font-size-heading);
+  font-weight: var(--font-weight-strong);
+  line-height: var(--line-height-heading);
 }
 
-.done {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin: 0;
-  font-weight: var(--font-weight-strong);
+.sub {
+  font-size: var(--font-size-small);
+  line-height: var(--line-height-body);
+  color: var(--colour-ink-2);
 }
 
 .icon {
-  width: 20px;
-  height: 20px;
+  width: 16px;
+  height: 16px;
   flex: none;
-  color: var(--colour-brand);
 }
 
-/* The card's one action, across the card's width, its words in the middle. */
+/* The card's one action, across the card's width. */
 .action {
   display: grid;
   margin-top: 8px;
-}
-
-.action > a {
-  justify-content: center;
-  padding-block: 12px;
 }
 
 .more {
@@ -64,4 +66,8 @@
 .name {
   overflow-wrap: anywhere;
   font-weight: var(--font-weight-strong);
+}
+
+.count {
+  font-size: var(--font-size-button);
 }

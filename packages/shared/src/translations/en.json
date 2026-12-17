@@ -53,6 +53,7 @@
     "restDay": "Rest day",
     "nextTraining": "Next training: {{day}}",
     "noTrainingDays": "Your schema has no set training days.",
+    "logTraining": "Log a training",
     "restDayHint": "Trained anyway? You can always log it.",
     "logAnother": "Log another workout",
     "myTrainings": "My trainings",

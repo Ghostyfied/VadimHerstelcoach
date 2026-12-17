@@ -49,6 +49,26 @@ describe('Button', () => {
     expect(button).not.toHaveAttribute('aria-expanded');
   });
 
+  it('is of the default size unless the large one is asked for', () => {
+    render(
+      <>
+        <Button variant="primary" onClick={() => {}}>
+          {label}
+        </Button>
+        <Button variant="secondary" size="large" onClick={() => {}}>
+          {nextPage}
+        </Button>
+      </>,
+    );
+
+    expect(screen.getByRole('button', { name: label })).not.toHaveClass(styles.large ?? '');
+    expect(screen.getByRole('button', { name: nextPage })).toHaveClass(
+      styles.button ?? '',
+      styles.secondary ?? '',
+      styles.large ?? '',
+    );
+  });
+
   it.each([true, false])(
     'says whether the part of the page it shows and hides is shown: %s',
     (expanded) => {
@@ -182,6 +202,26 @@ describe('LinkButton', () => {
     expect(link).toHaveClass(styles.button ?? '', styles[variant] ?? '');
     expect(link).not.toHaveClass(styles[other] ?? '');
     expect(link).not.toHaveAttribute('style');
+  });
+
+  it('is of the large size when asked for, and of the default one otherwise', () => {
+    renderAt(
+      <>
+        <LinkButton variant="primary" to="/next">
+          {label}
+        </LinkButton>
+        <LinkButton variant="primary" size="large" to="/next">
+          {nextPage}
+        </LinkButton>
+      </>,
+    );
+
+    expect(screen.getByRole('link', { name: label })).not.toHaveClass(styles.large ?? '');
+    expect(screen.getByRole('link', { name: nextPage })).toHaveClass(
+      styles.button ?? '',
+      styles.primary ?? '',
+      styles.large ?? '',
+    );
   });
 
   it('opens its address on a click, within the app', async () => {

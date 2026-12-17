@@ -1,5 +1,5 @@
 import { type TodayView, todayViewSchema, type UpdatesSeenInput } from '@herstelcoach/shared';
-import { useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { apiRequest } from '../../api/api-client.ts';
@@ -118,7 +118,8 @@ function Updates({ updates, reload }: { updates: Update[]; reload: () => Promise
 
 /**
  * Today's workouts as cards, or the rest day's card when no workout is marked today; then "log
- * another workout", which shows every workout, and "my trainings".
+ * another workout", which shows every workout, and "my trainings". The rest day's "log a training"
+ * opens the same list and moves to it.
  */
 function Workouts({
   schema,
@@ -129,14 +130,31 @@ function Workouts({
 }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
+  const [moveToList, setMoveToList] = useState(false);
+  const list = useRef<HTMLUListElement>(null);
   const todays = schema.workouts.filter((workout) => workout.today);
+
+  useEffect(() => {
+    if (moveToList && open) {
+      list.current?.focus();
+      setMoveToList(false);
+    }
+  }, [moveToList, open]);
+
+  function openList() {
+    setOpen(true);
+    setMoveToList(true);
+  }
 
   return (
     <>
       {todays.length > 0 ? (
         todays.map((workout) => <WorkoutCard key={workout.key} workout={workout} />)
       ) : (
-        <RestDayCard nextTrainingDate={nextTrainingDate} canLog={schema.workouts.length > 0} />
+        <RestDayCard
+          nextTrainingDate={nextTrainingDate}
+          onLog={schema.workouts.length > 0 ? openList : null}
+        />
       )}
       <div className={styles.more}>
         {schema.workouts.length > 0 && (
@@ -150,12 +168,17 @@ function Workouts({
       </div>
       {open && (
         <Panel>
-          <ul aria-label={t('today.logAnother')} className={listStyles.list}>
+          <ul
+            ref={list}
+            tabIndex={-1}
+            aria-label={t('today.logAnother')}
+            className={listStyles.list}
+          >
             {schema.workouts.map((workout) => (
               <li key={workout.key} className={listStyles.item}>
                 <Link className={styles.workout} to={trainingAddress(workout.key)}>
                   <span className={styles.name}>{workout.name}</span>
-                  <span className={styles.sub}>
+                  <span className={styles.count}>
                     {t('today.exercises', { count: workout.exerciseCount })}
                   </span>
                 </Link>
@@ -168,82 +191,92 @@ function Workouts({
   );
 }
 
-/** A workout of today: its name and number of exercises, and "start training" — or, logged today, when, and "log again". */
+/**
+ * A workout of today: its name and number of exercises, and "start training" — or, logged today,
+ * a check beside its name, when, and "log again".
+ */
 function WorkoutCard({ workout }: { workout: Workout }) {
   const { t } = useTranslation();
   const { language } = useLanguage();
   const headingId = useId();
 
   return (
-    <section aria-labelledby={headingId}>
-      <Panel>
-        <div className={styles.hero}>
-          <span className={styles.eyebrow}>{t('today.todaysWorkout')}</span>
-          <h2 id={headingId} className={styles.title}>
-            {workout.name}
-          </h2>
-          <span className={styles.sub}>
-            {t('today.exercises', { count: workout.exerciseCount })}
-          </span>
-          {workout.loggedTodayAt !== null && (
-            <p className={styles.done}>
-              <svg
-                className={styles.icon}
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.4"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                <path d="M5 12.5l4.5 4.5L19 7.5" />
-              </svg>
-              {t('today.doneAt', { time: timeOf(workout.loggedTodayAt, language) })}
-            </p>
-          )}
-          <div className={styles.action}>
-            {workout.loggedTodayAt === null ? (
-              <LinkButton variant="primary" to={trainingAddress(workout.key)}>
-                {t('today.start')}
-              </LinkButton>
-            ) : (
-              <LinkButton variant="secondary" to={trainingAddress(workout.key)}>
-                {t('today.logAgain')}
-              </LinkButton>
-            )}
-          </div>
-        </div>
-      </Panel>
+    <section aria-labelledby={headingId} className={styles.hero}>
+      <span className={styles.eyebrow}>{t('today.todaysWorkout')}</span>
+      <h2 className={styles.title}>
+        <span id={headingId}>{workout.name}</span>
+        {workout.loggedTodayAt !== null && (
+          <svg
+            className={styles.icon}
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2.4"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M5 12.5l4.5 4.5L19 7.5" />
+          </svg>
+        )}
+      </h2>
+      <span className={styles.sub}>{t('today.exercises', { count: workout.exerciseCount })}</span>
+      {workout.loggedTodayAt !== null && (
+        <span className={styles.sub}>
+          {t('today.doneAt', { time: timeOf(workout.loggedTodayAt, language) })}
+        </span>
+      )}
+      <div className={styles.action}>
+        {workout.loggedTodayAt === null ? (
+          <LinkButton variant="primary" size="large" to={trainingAddress(workout.key)}>
+            <svg className={styles.icon} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path d="M7 4.5v15l13-7.5z" />
+            </svg>
+            {t('today.start')}
+          </LinkButton>
+        ) : (
+          <LinkButton variant="secondary" size="large" to={trainingAddress(workout.key)}>
+            {t('today.logAgain')}
+          </LinkButton>
+        )}
+      </div>
     </section>
   );
 }
 
-/** A day with no workout of its own: the next training day, or that the schema sets none. */
+/**
+ * A day with no workout of its own: the next training day, or that the schema sets none; and, when
+ * the schema has a workout, that one can be logged anyway, with `onLog` behind "log a training".
+ */
 function RestDayCard({
   nextTrainingDate,
-  canLog,
+  onLog,
 }: {
   nextTrainingDate: string | null;
-  canLog: boolean;
+  onLog: (() => void) | null;
 }) {
   const { t } = useTranslation();
   const { language } = useLanguage();
   const headingId = useId();
 
   return (
-    <section aria-labelledby={headingId}>
-      <Panel>
-        <div className={styles.hero}>
-          <span className={styles.eyebrow}>{t('today.restDay')}</span>
-          <h2 id={headingId} className={styles.title}>
-            {nextTrainingDate === null
-              ? t('today.noTrainingDays')
-              : t('today.nextTraining', { day: dayOf(nextTrainingDate, language) })}
-          </h2>
-          {canLog && <span className={styles.sub}>{t('today.restDayHint')}</span>}
-        </div>
-      </Panel>
+    <section aria-labelledby={headingId} className={styles.hero}>
+      <span className={styles.eyebrow}>{t('today.restDay')}</span>
+      <h2 id={headingId} className={styles.title}>
+        {nextTrainingDate === null
+          ? t('today.noTrainingDays')
+          : t('today.nextTraining', { day: dayOf(nextTrainingDate, language) })}
+      </h2>
+      {onLog !== null && (
+        <>
+          <span className={styles.sub}>{t('today.restDayHint')}</span>
+          <div className={styles.action}>
+            <Button variant="secondary" size="large" onClick={onLog}>
+              {t('today.logTraining')}
+            </Button>
+          </div>
+        </>
+      )}
     </section>
   );
 }

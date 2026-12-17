@@ -2,12 +2,21 @@ import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 import styles from './button.module.css';
 
+/** A button's size: the default, or the large one of a card's one action, across its width. */
+type Size = 'default' | 'large';
+
+function classOf(variant: 'primary' | 'secondary', size: Size): string {
+  const base = `${styles.button} ${styles[variant]}`;
+  return size === 'large' ? `${base} ${styles.large}` : base;
+}
+
 type ButtonProps = {
   variant: 'primary' | 'secondary';
   /** Whether it is out of use for now, as while what it started is still under way. */
   disabled?: boolean;
   /** For a button that shows and hides a part of the page: whether that part is shown. */
   expanded?: boolean;
+  size?: Size;
   children: ReactNode;
 } & (
   | { type?: 'button'; onClick: () => void }
@@ -20,13 +29,14 @@ export function Button({
   type = 'button',
   disabled = false,
   expanded,
+  size = 'default',
   onClick,
   children,
 }: ButtonProps) {
   return (
     <button
       type={type}
-      className={`${styles.button} ${styles[variant]}`}
+      className={classOf(variant, size)}
       disabled={disabled}
       aria-expanded={expanded}
       onClick={onClick}
@@ -42,13 +52,14 @@ interface LinkButtonProps {
   to: string;
   /** The history state it hands the page it opens. */
   state?: unknown;
+  size?: Size;
   children: ReactNode;
 }
 
 /** A link that looks like the button of `variant`, for an action that opens another page. */
-export function LinkButton({ variant, to, state, children }: LinkButtonProps) {
+export function LinkButton({ variant, to, state, size = 'default', children }: LinkButtonProps) {
   return (
-    <Link className={`${styles.button} ${styles[variant]}`} to={to} state={state}>
+    <Link className={classOf(variant, size)} to={to} state={state}>
       {children}
     </Link>
   );

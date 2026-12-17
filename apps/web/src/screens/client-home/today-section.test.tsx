@@ -22,7 +22,8 @@ import {
   todayAnswer,
 } from '../../../test-support/fake-api.ts';
 import { renderApp } from '../../../test-support/render-app.tsx';
-import { timeOf } from './when.ts';
+import buttonStyles from '../../ui/button.module.css';
+import { dayOf, timeOf } from './when.ts';
 
 const leakedMessage = 'A developer message that must never reach the screen';
 
@@ -137,10 +138,13 @@ describe('the today screen', () => {
       const card = await cardOf(main, 'Training A');
       expect(within(card).getByText(t('today.todaysWorkout'))).toBeVisible();
       expect(within(card).getByText(t('today.exercises', { count: 3 }))).toBeVisible();
-      expect(within(card).getByRole('link', { name: t('today.start') })).toHaveAttribute(
-        'href',
-        `/training/${keys.a}`,
-      );
+      const start = within(card).getByRole('link', { name: t('today.start') });
+      expect(start).toHaveAttribute('href', `/training/${keys.a}`);
+      expect(start).toHaveClass(buttonStyles.large ?? '', buttonStyles.primary ?? '');
+      // The play icon before the words, hidden from a screen reader.
+      expect(start.firstElementChild?.tagName.toLowerCase()).toBe('svg');
+      expect(start.firstElementChild).toHaveAttribute('aria-hidden', 'true');
+      expect(within(card).getByRole('heading', { level: 2 }).querySelector('svg')).toBeNull();
       expect(within(card).queryByText(t('today.logAgain'))).toBeNull();
       // The workout of another day is no card of today.
       expect(within(main).queryByRole('heading', { name: 'Training B' })).toBeNull();
@@ -202,11 +206,13 @@ describe('the today screen', () => {
       const done = within(card).getByText(t('today.doneAt', { time: timeOf(loggedAt, language) }));
       expect(done).toBeVisible();
       expect(done).toHaveTextContent(/\d\d:\d\d/);
-      expect(card.querySelector('svg')).not.toBeNull();
-      expect(within(card).getByRole('link', { name: t('today.logAgain') })).toHaveAttribute(
-        'href',
-        `/training/${keys.a}`,
-      );
+      // The check stands in the heading's line, beside the name, which stays the heading's name.
+      const heading = within(card).getByRole('heading', { level: 2, name: 'Training A' });
+      expect(heading.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
+      expect(done.querySelector('svg')).toBeNull();
+      const again = within(card).getByRole('link', { name: t('today.logAgain') });
+      expect(again).toHaveAttribute('href', `/training/${keys.a}`);
+      expect(again).toHaveClass(buttonStyles.large ?? '', buttonStyles.secondary ?? '');
       expect(within(card).queryByRole('link', { name: t('today.start') })).toBeNull();
     },
   );
@@ -224,6 +230,42 @@ describe('the today screen', () => {
       expect(within(main).queryByRole('link', { name: t('today.start') })).toBeNull();
       expect(within(main).queryByText(t('today.noTrainingDays'))).toBeNull();
       expect(within(main).getByText(t('today.restDayHint'))).toBeVisible();
+      expect(within(main).getByRole('button', { name: t('today.logTraining') })).toBeVisible();
+    },
+  );
+
+  it.each(['nl', 'en'] as const)(
+    'opens the list of every workout from the rest day’s "log a training", and moves to it, in %s',
+    async (language) => {
+      const user = userEvent.setup();
+      const { main, t } = await home(language, todayAnswer(todayWith([workoutB, workoutC])));
+      const card = await cardOf(
+        main,
+        t('today.nextTraining', { day: dayOf('2026-12-18', language) }),
+      );
+      const logTraining = within(card).getByRole('button', { name: t('today.logTraining') });
+      expect(logTraining).toHaveClass(buttonStyles.large ?? '', buttonStyles.secondary ?? '');
+      expect(within(main).queryByRole('list', { name: t('today.logAnother') })).toBeNull();
+
+      await user.click(logTraining);
+
+      const list = within(main).getByRole('list', { name: t('today.logAnother') });
+      expect(list).toHaveFocus();
+      expect(
+        within(list)
+          .getAllByRole('link')
+          .map((link) => link.getAttribute('href')),
+      ).toEqual([`/training/${keys.b}`, `/training/${keys.c}`]);
+      expect(within(main).getByRole('button', { name: t('today.logAnother') })).toHaveAttribute(
+        'aria-expanded',
+        'true',
+      );
+
+      // Closed with the toggle, the list opens again from "log a training", which moves to it once more.
+      await user.click(within(main).getByRole('button', { name: t('today.logAnother') }));
+      expect(within(main).queryByRole('list', { name: t('today.logAnother') })).toBeNull();
+      await user.click(logTraining);
+      expect(within(main).getByRole('list', { name: t('today.logAnother') })).toHaveFocus();
     },
   );
 
@@ -251,6 +293,7 @@ describe('the today screen', () => {
         within(main).getByRole('heading', { level: 2, name: t('today.noTrainingDays') }),
       ).toBeVisible();
       expect(within(main).getByText(t('today.restDayHint'))).toBeVisible();
+      expect(within(main).getByRole('button', { name: t('today.logTraining') })).toBeVisible();
     },
   );
 
@@ -312,6 +355,7 @@ describe('the today screen', () => {
     expect(await within(main).findByText(t('today.restDay'))).toBeVisible();
     expect(within(main).queryByRole('button', { name: t('today.logAnother') })).toBeNull();
     expect(within(main).queryByText(t('today.restDayHint'))).toBeNull();
+    expect(within(main).queryByRole('button', { name: t('today.logTraining') })).toBeNull();
     expect(within(main).getByRole('link', { name: t('today.myTrainings') })).toBeVisible();
   });
 
