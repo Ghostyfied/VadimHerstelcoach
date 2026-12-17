@@ -1,5 +1,14 @@
 <!-- Append new entries at top. Newest first. -->
 
+## [2026-12-17][q] — Task 10: the schema routes, as built
+
+**Author:** task-implementer and main agent (ghosty session)
+**Decision.** (1) `bodyOf` — read and parse the body before the transaction, release it only after the access check, so a refused caller is answered `not_found`/`not_allowed` whatever it sent — moved unchanged from `apps/api/src/people/clients.routes.ts` into `apps/api/src/http/request-body.ts` beside `requestBody`, so the training routes use the same helper (`training` may not import `people`); `people/clients.routes.ts` imports it from there. (2) One fixed `conflict` message for the two `basedOn` cases, older than the newest and ahead of it; a save that loses the insert to a concurrent one answers `insertVersion`'s own `conflict` text. (3) `saveSchema` builds its answer from the exercises it read for the save, in its one transaction, rather than reading the schema again. (4) A stored line whose exercise is not found when the view is built is a server fault (500): exercises are archived, never deleted, so it cannot happen. (5) A save on a newest version already at 2,147,483,647 would fail as a server fault; two billion saves are not reached. (6) The scope-first test calls `schemaView` and `saveSchema` directly in the route test file; a second test holds one save's insert open to show that a save which read the same newest version waits for it and answers `conflict`.
+**Rationale.** (1) One helper for one rule; the alternative was a copy. (3) Same transaction, same exercise rows, one read fewer.
+**Alternatives considered.** (1) A copy of `bodyOf` in `training/`.
+**Impact.** `.ndf/project/architecture/people.md` names `bodyOf` as the clients routes file's helper, and `.ndf/project/architecture/access.md` lists the files of `apps/api/src/http/` without `request-body.ts` — both brought to the built state at this feature's close (the design's Description gains them then).
+**Open questions created.** none
+
 ## [2026-12-17][p] — K1 correction: tasks.md — Task 10's view of who saved, an earlier version read back, and `basedOn` past the cap
 
 **Author:** main agent (ghosty session)

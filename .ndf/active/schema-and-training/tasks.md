@@ -326,7 +326,8 @@ Built on `main` as it stands with `foundation` and `exercise-library` shipped (r
 
 ## Task 10: The schema routes
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
+**Cost:** class=C3+security · reviewers=tqg,pg,sc,sr · promotions=0 · waivers=0 · dispatches=7 · runtime=n/a
 **Class:** C3 +security
 **Reviewers (declared):** tqg, pg, sc, sr
 **Files affected:**
