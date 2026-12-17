@@ -1,5 +1,21 @@
 <!-- Append new entries at top. Newest first. -->
 
+## [2026-12-17][aa] — Task 25: storing an upload as built; K1 correction: tasks.md
+
+**Author:** task-implementer and /implement (ghosty session)
+**Decision.** What `[exercise-library][task-25]` settled where the plan left the detail open.
+(1) One data function, `replaceVideo`, serves `updateVideoLink` and `storeUpload`: it selects the exercise's row `for update` while it is not archived, reads the video id the locked row holds, and writes the new video columns, clearing the upload's with a link's and a link's with an upload's; nothing back means the exercise is archived, which the service answers `conflict` ("The exercise is archived."). `finishPreparation` is one conditional update — this exercise, this video, still *being prepared*, uploaded at or after `earliestStillPrepared(now)` — and answers false before any query for an id not in the database's form, as `exerciseById` does ([2026-12-16][e] item (4)); it does not look at whether the exercise is archived, since an exercise may be archived while its video is prepared.
+(2) `earliestStillPrepared(now)` in `videos.rules.ts` is the one line of the 15 minutes, shared by `stateOf` and `finishUpload`; at exactly 15 minutes a video is still being prepared and can still finish.
+(3) `acceptUpload` takes the video id and `uploadedAt` from its caller; Task 28's route makes the id with `randomUUID` and passes the time it accepts, after the body and the probe, so the 15 minutes run from acceptance (Task 28's criterion, corrected here).
+(4) The video routes go through `changeOfExercise`, whose work collects the video ids let go; after it returns — the change committed, the owner's line written — the files are removed one by one, a failed removal logged as `video file not removed` with the ids, the error's class and its code, and the request still answers. The opened exercise answers its upload's state through `videoAnswerOf`.
+(5) [2026-12-16][i] item (2): its first half — `conflict` on `PUT …/video-link` and `DELETE …/video` for an exercise with an uploaded video — is lifted here; its second half — a new exercise from an original with a ready upload made without a video, `videoCopied: false` — stays until Task 26.
+(6) The video tests share `test-support/video-files.ts` (a temporary video directory, a planted file, an exercise's upload id), which Task 26's copy tests use too; `appWithRecordingMailer` takes a real video store.
+**Rationale.** (1) The replaced id read from the locked row is what makes a concurrent upload unable to make a removal take the wrong file. (4) The authorisation and the owner's line stay written once.
+**Alternatives considered.** (4) Removing the file without awaiting it, so a hanging disk does not delay the answer (security-reviewer, low) — kept awaited: simpler, and a removal never outlives the request into a stop.
+**Review.** security-reviewer passed with lows: the id form in `finishPreparation`, acted on; the removal awaited, kept; the removal log carrying ids only, to be kept so. simplicity-challenger flagged the video routes repeating `changeOfExercise` and the test helpers copied between two files, both fixed with the shadowed `videoOf` renamed. test-quality-gate flagged `finishUpload`'s exercise condition untested on its own, fixed with a test of an archived exercise holding an upload. plan-guardian's medium was this entry and the file list. The fixes are `[exercise-library][task-25][fix] …`; the notes are in the task's reviewer-set log.
+**Impact.** `apps/api/src/library/exercises.service.ts`, `exercises.data.ts`, `exercises.routes.ts`, `videos.rules.ts`; `video-state.int.test.ts` (new), `exercises.routes.int.test.ts`, `video-link.int.test.ts`, `exercises.data.int.test.ts`; `apps/api/test-support/route-tests.ts`, `video-files.ts` (new). Records: `tasks.md` Task 25 (status, files; the video routes through `changeOfExercise`, in place of leaving it), Task 9 (the owner's line through `changeOfExercise`), Task 26 (files: the shared helpers), Task 28 (the id and `uploadedAt` given to `acceptUpload`).
+**Open questions created.** none
+
 ## [2026-12-17][z] — Task 24: the video parts, start and stop as built; K1 correction: design.md, tasks.md
 
 **Author:** task-implementer and /implement (ghosty session)
