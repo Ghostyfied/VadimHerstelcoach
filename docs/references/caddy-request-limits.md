@@ -78,8 +78,14 @@ Caddy still reads these as below.
   signed in: a drip of 100 bytes a second ended at 66.5 seconds, one of 500 at
   116.8 seconds. The client was answered `HTTP/1.1 499` with no body, and the
   server saw its request aborted (`AbortError`, logged as a 500 after 66,467
-  and 116,841 ms). Task 36 measured a drip of 200 bytes a second ended at about
-  66 seconds behind a stand-in server.
+  and 116,841 ms). So only a drip up to about 500 bytes a second is ended
+  within two minutes; closer to 1,024 bytes a second it lasts longer, up to
+  `read_body`'s 30 minutes, holding one of the server's two upload places
+  meanwhile. Task 36 recorded a dripped body on `/api` ended near 66 seconds
+  behind a stand-in server, and its decision gives the drip as 200 bytes a
+  second; by the rule above 200 bytes a second ends at about 75 seconds, and
+  66 seconds fits about 100 bytes a second, as measured here, so that rate is
+  likely mistaken (Task 36's own commit records the time, not the rate).
 - **A body that stops.** 100,000 bytes and then silence: the server's request
   was ended 60.0 seconds after the last byte (`AbortError`, a 500 after 60,007
   ms). The client was told nothing until it wrote again, at 90 seconds; the
@@ -106,11 +112,15 @@ Caddy still reads these as below.
   carry `Server: Caddy`, an empty body, and none of the site's security
   headers.
 - **A body is passed on when it starts.** A signed-out `PUT` to the upload's
-  path declaring 524,288,000 bytes got no answer while no byte of its body was
-  sent (1 and 3 seconds); after its first byte, the server's 401 arrived at
-  once with `Connection: close`, and the connection ended. The server logged
-  only the request's line (401, 0 ms). Caddy holds the request until its body
-  begins, so a browser, which sends the body at once, meets no delay.
+  path declaring 524,288,000 bytes (500 MiB) got no answer while no byte of its
+  body was sent — for 1 second in one try and 3 in the other, after which the
+  client sent its first bytes; how long Caddy would hold such a request was
+  not measured. After its first byte, the server's 401 arrived at once with
+  `Connection: close`, and the connection ended, the rest of the body never
+  sent. The server logged only the request's line (401, 0 ms) and no upload
+  line. Caddy holds the request until its body begins. Inferred, not
+  measured: a browser, which sends the body at once, meets no delay from
+  this.
 - **`write_idle 1m` and a reader.** A reader that took the first 32 KB of a
   23.4 MB video file and then read nothing: the server's open file was closed
   about 60 seconds later, and Caddy logged `aborting with incomplete response`.

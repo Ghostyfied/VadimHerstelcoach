@@ -286,6 +286,28 @@ with Ctrl-X:
 sudo nano /etc/fstab
 ```
 
+Some hosts make swap another way, from a service of the system, such as swap
+in memory ("zram", a device named `/dev/zram0`). This lists every swap the
+system manages, one line per unit ending in `.swap`:
+
+```sh
+systemctl list-units --type swap --all
+```
+
+Switch off each unit it lists, with its name in place of `<UNIT-NAME>`, such as
+`dev-zram0.swap`:
+
+```sh
+sudo systemctl mask --now <UNIT-NAME>
+```
+
+If you switched any swap off, restart the host, log in again, and run
+`swapon --show` once more. It must print nothing:
+
+```sh
+sudo reboot
+```
+
 **Never copy `local.env` to the host.** The repository holds a file
 `deploy/local.env`, for running the app on a developer's own computer. It
 switches the app to development settings, which are not safe on a host. The
@@ -645,6 +667,20 @@ An upload also needs memory while it is converted: that is the setting
 others wait their turn, up to five, and a practitioner who uploads while five
 are waiting is asked to try again in a few minutes.
 
+**A known gap: a very slow upload.** The server receives two uploads at a
+time; a third waits its turn. The proxy ends an upload that stops for more than
+a minute, and one sent slower than 1 KB a second once it has fallen a minute
+behind that speed: after 60 / (1 − speed / 1024) seconds, the speed in bytes a
+second. An upload trickling at 100 bytes a second is ended after about 67
+seconds, one at 500 after about 2 minutes; but closer to 1 KB a second it can
+last up to the 30 minutes any upload may take, and meanwhile it holds one of
+the two places. An honest phone sends far faster. Someone signed in could hold
+both places this way and make every other upload wait. The server writes a
+line `upload place held long` when an upload has held its place for 10
+minutes, with the account that sent it (`accountId`). The weekly check
+(section 7) looks for it. A slow phone connection can cause it too, so treat it
+as a lead to look into, not proof.
+
 **A known gap of this version.** Nothing in front of the app limits how many
 requests one visitor sends to sign-in, to the password reset and to the links
 in emails. Someone who floods those addresses can slow the app down or keep
@@ -1001,6 +1037,30 @@ sudo crontab -l
    When the disk is more than about three-quarters full, or the second command
    prints a line, give the host a larger disk at your provider.
 
+5. Uploads that held a place for 10 minutes (section 4, "A known gap: a very
+   slow upload"). The command prints one line per such upload, and nothing
+   when there is none:
+
+   ```sh
+   docker compose logs server | grep 'upload place held long'
+   ```
+
+   Each line names the account by its number after `"accountId":`. This shows
+   that account's name and email address, with the number in place of
+   `<ACCOUNT-ID>`:
+
+   ```sh
+   docker compose exec db psql -U postgres -d herstelcoach -c "select name, email from accounts where id = '<ACCOUNT-ID>'"
+   ```
+
+   Ask that practitioner whether they were uploading over a slow connection
+   then; if so, nothing is wrong. If they were not, or it keeps happening,
+   choose "Deactivate" for them on the practitioners page: they are signed out
+   everywhere and cannot sign in. An upload of theirs still running holds its
+   place until it ends; to free the places at once, restart the server with
+   `docker compose up -d --force-recreate --wait server`, which also breaks off
+   everyone else's uploads in progress.
+
 **Volumes you must never remove.** Docker keeps the database in the volume
 that `DB_VOLUME` in `.env` names (`herstelcoach-db` until a restore), the
 uploaded videos in the volume `herstelcoach_videos`, and the proxy's HTTPS
@@ -1033,6 +1093,14 @@ sudo chown root:root /root/herstelcoach-backup-passphrase
 
 ```sh
 sudo chmod 0600 /root/herstelcoach-backup-passphrase
+```
+
+Check that it holds a passphrase. The command prints `PASSPHRASE-OK`; if it
+prints nothing, the file is empty: stop and ask for help before you make any
+copy, because a copy made with an empty passphrase is not protected:
+
+```sh
+sudo test -s /root/herstelcoach-backup-passphrase && echo PASSPHRASE-OK
 ```
 
 Show it once, and copy it into your password manager. Without it, no copy can
@@ -1068,11 +1136,30 @@ Its name holds the backup's date and time, such as `20261217T030001Z` in
 `herstelcoach-20261217T030001Z.dump`. In the commands below, put that in place
 of `<STAMP>`, everywhere it appears.
 
-Encrypt the dump into your copies folder:
+The copies need room on the host's disk, in your home folder: about the size
+of the backup's videos folder, plus the dump. The first command shows the
+folder's size, the second how much room the disk has left (the column
+`Avail`); if the first is near the second, free room first or give the host a
+larger disk:
 
 ```sh
-sudo gpg --symmetric --batch --passphrase-file /root/herstelcoach-backup-passphrase --pinentry-mode loopback --output ~/herstelcoach-copies/herstelcoach-<STAMP>.dump.gpg /var/backups/herstelcoach/herstelcoach-<STAMP>.dump
+sudo du -sh /var/backups/herstelcoach/herstelcoach-<STAMP>.videos
 ```
+
+```sh
+df -h ~
+```
+
+Encrypt the dump into your copies folder. The command ends by printing
+`ENCRYPTED-OK`, and only when it worked:
+
+```sh
+sudo gpg --symmetric --batch --passphrase-file /root/herstelcoach-backup-passphrase --pinentry-mode loopback --output ~/herstelcoach-copies/herstelcoach-<STAMP>.dump.gpg /var/backups/herstelcoach/herstelcoach-<STAMP>.dump && echo ENCRYPTED-OK
+```
+
+If the last line is not `ENCRYPTED-OK`, delete what it wrote
+(`sudo rm -f ~/herstelcoach-copies/herstelcoach-<STAMP>.dump.gpg`) and run it
+again.
 
 Make the encrypted copy yours, so you can download it:
 
@@ -1093,6 +1180,23 @@ If the last line is not `ENCRYPTED-OK`, delete what it wrote
 (`rm ~/herstelcoach-copies/herstelcoach-<STAMP>.videos.tar.gpg`) and run it
 again. This copy is already yours. It holds every video of that backup, so it
 can be large: about the size of all the videos together.
+
+Before you take the copies off the host, check that each can be read back with
+the passphrase, whole and unchanged. Nothing is written; the first command
+prints `VERIFIED` for the dump's copy, the second for the videos' copy, each
+only when it decrypted whole and, for the videos, unpacked as a whole:
+
+```sh
+sudo gpg --decrypt --batch --passphrase-file /root/herstelcoach-backup-passphrase --pinentry-mode loopback ~/herstelcoach-copies/herstelcoach-<STAMP>.dump.gpg > /dev/null && echo VERIFIED
+```
+
+```sh
+sudo bash -o pipefail -c "gpg --decrypt --batch --passphrase-file /root/herstelcoach-backup-passphrase --pinentry-mode loopback $HOME/herstelcoach-copies/herstelcoach-<STAMP>.videos.tar.gpg | tar --list --file - > /dev/null" && echo VERIFIED
+```
+
+If either does not print `VERIFIED`, or gpg prints a line with `WARNING`,
+`failed` or `bad` in it, delete that copy and make it again; never keep a copy
+that did not verify.
 
 On your own computer, download both into the current folder. Choose a folder
 that no cloud service copies for you (not iCloud, OneDrive, Dropbox or the
@@ -1236,6 +1340,14 @@ and does not show what you type; paste it from your password manager:
 sudo bash -c 'umask 077 && set -C && read -r -s -p "Backup passphrase: " p && echo && printf "%s\n" "$p" > /root/herstelcoach-backup-passphrase'
 ```
 
+Check that it holds the passphrase. The command prints `PASSPHRASE-OK`; if it
+prints nothing, the file is empty: remove it (`sudo rm
+/root/herstelcoach-backup-passphrase`) and put the passphrase back again:
+
+```sh
+sudo test -s /root/herstelcoach-backup-passphrase && echo PASSPHRASE-OK
+```
+
 First look whether the backup folder still holds the backup this copy was
 made from, under the same names without `.gpg`:
 
@@ -1249,19 +1361,25 @@ the list, do not decrypt the videos. Delete each copy you uploaded whose
 original is there (`rm ~/herstelcoach-<STAMP>.dump.gpg`,
 `rm ~/herstelcoach-<STAMP>.videos.tar.gpg`), and decrypt only what is missing.
 
+Each command below first makes sure nothing of its name is there yet, and
+then prints `DECRYPTING`. If it prints nothing at all, something of that name
+is already there and the command did nothing: do not remove anything, and go
+back to the list above.
+
 To decrypt the dump straight into the backup folder, which only its owner can
 open: the command ends by printing `DECRYPTED-OK`, and only when the copy
 decrypted whole and unchanged:
 
 ```sh
-sudo gpg --decrypt --batch --passphrase-file /root/herstelcoach-backup-passphrase --pinentry-mode loopback --output /var/backups/herstelcoach/herstelcoach-<STAMP>.dump ~/herstelcoach-<STAMP>.dump.gpg && echo DECRYPTED-OK
+sudo test ! -e /var/backups/herstelcoach/herstelcoach-<STAMP>.dump && echo DECRYPTING && sudo gpg --decrypt --batch --passphrase-file /root/herstelcoach-backup-passphrase --pinentry-mode loopback --output /var/backups/herstelcoach/herstelcoach-<STAMP>.dump ~/herstelcoach-<STAMP>.dump.gpg && echo DECRYPTED-OK
 ```
 
-**If the last line is not `DECRYPTED-OK`, or gpg prints a line with `WARNING`,
-`failed` or `bad` in it, stop.** The copy is damaged, was changed, or the
-passphrase is not the one it was made with. Do not restore it. Remove what the
-command wrote, and take another copy. (You checked above that no file of this
-name was there before, so what is there now is only what this command wrote.)
+**If it printed `DECRYPTING` but the last line is not `DECRYPTED-OK`, or gpg
+prints a line with `WARNING`, `failed` or `bad` in it, stop.** The copy is
+damaged, was changed, or the passphrase is not the one it was made with. Do
+not restore it. Remove what the command wrote, and take another copy. (The
+command ran only because no file of this name was there, so what is there now
+is only what it wrote.)
 
 ```sh
 sudo rm -f /var/backups/herstelcoach/herstelcoach-<STAMP>.dump
@@ -1281,23 +1399,44 @@ sudo chmod 0600 /var/backups/herstelcoach/herstelcoach-<STAMP>.dump
 rm ~/herstelcoach-<STAMP>.dump.gpg
 ```
 
-To decrypt the videos and unpack them beside their dump, as the folder
-`herstelcoach-<STAMP>.videos` with its owner and rights as they were: the
-command ends by printing `DECRYPTED-OK`, and only when both steps worked:
+The videos come back in two steps: first the copy is decrypted into one file in
+`root`'s own folder, and only when that worked is it unpacked beside its dump.
+That needs room for the videos twice over for a moment; check with
+`df -h /` that the disk has it. The first command ends by printing
+`DECRYPTED-OK`, and only when the copy decrypted whole and unchanged:
 
 ```sh
-sudo bash -o pipefail -c "gpg --decrypt --batch --passphrase-file /root/herstelcoach-backup-passphrase --pinentry-mode loopback $HOME/herstelcoach-<STAMP>.videos.tar.gpg | tar --extract --numeric-owner --directory /var/backups/herstelcoach" && echo DECRYPTED-OK
+sudo test ! -e /root/herstelcoach-<STAMP>.videos.tar && echo DECRYPTING && sudo gpg --decrypt --batch --passphrase-file /root/herstelcoach-backup-passphrase --pinentry-mode loopback --output /root/herstelcoach-<STAMP>.videos.tar ~/herstelcoach-<STAMP>.videos.tar.gpg && echo DECRYPTED-OK
 ```
 
-**If the last line is not `DECRYPTED-OK`, or gpg prints a line with `WARNING`,
-`failed` or `bad` in it, stop** for the same reasons, and remove what it
-unpacked (you checked above that no folder of this name was there before):
+**If it printed `DECRYPTING` but the last line is not `DECRYPTED-OK`, or gpg
+prints a line with `WARNING`, `failed` or `bad` in it, stop** for the same
+reasons. Remove what it wrote, and take another copy:
+
+```sh
+sudo rm -f /root/herstelcoach-<STAMP>.videos.tar
+```
+
+Only after `DECRYPTED-OK`, unpack it beside its dump, as the folder
+`herstelcoach-<STAMP>.videos` with its owner and rights as they were. The
+command ends by printing `UNPACKED-OK`:
+
+```sh
+sudo test ! -e /var/backups/herstelcoach/herstelcoach-<STAMP>.videos && echo UNPACKING && sudo tar --extract --numeric-owner --file /root/herstelcoach-<STAMP>.videos.tar --directory /var/backups/herstelcoach && echo UNPACKED-OK
+```
+
+If it printed `UNPACKING` but not `UNPACKED-OK`, tar says why; usually the disk
+is full. Remove what it unpacked, make room, and run it again:
 
 ```sh
 sudo rm -rf /var/backups/herstelcoach/herstelcoach-<STAMP>.videos
 ```
 
-Only after `DECRYPTED-OK`, delete the uploaded copy:
+After `UNPACKED-OK`, remove the decrypted file and the uploaded copy:
+
+```sh
+sudo rm /root/herstelcoach-<STAMP>.videos.tar
+```
 
 ```sh
 rm ~/herstelcoach-<STAMP>.videos.tar.gpg
@@ -1316,10 +1455,13 @@ sudo sh -c 'ls /var/backups/herstelcoach/*.dump'
 ```
 
 Each name holds its backup's date and time, such as `20261217T030001Z` in
-`herstelcoach-20261217T030001Z.dump`. In the commands below, put the one you
-restore in place of `<STAMP>`, everywhere it appears. See whether its videos
-folder is there; the command prints the folder's name when it is, and
-`No such file or directory` when it is not:
+`herstelcoach-20261217T030001Z.dump`. Usually you restore the newest. **After
+someone broke in, or when you suspect it, choose the newest backup made before
+the break-in**, never one made after it: a later backup may hold what they
+changed. In the commands below, put the one you restore in place of `<STAMP>`,
+everywhere it appears. See whether its videos folder is there; the command
+prints the folder's name when it is, and `No such file or directory` when it
+is not. Its answer decides whether the videos volume may be removed below:
 
 ```sh
 sudo ls -d /var/backups/herstelcoach/herstelcoach-<STAMP>.videos
@@ -1332,20 +1474,33 @@ fills it from the backup's videos folder, or leaves it exactly as it is. To
 fill it, the restore needs it empty: it refuses a videos volume holding any
 video, and changes nothing then. So choose one of two ways:
 
-- **With the videos — the usual way.** The backup's videos folder is there.
-  You remove the videos volume below, and the restore fills a new, empty one
-  from the folder. Videos uploaded after the backup are lost with it, as are
-  their exercises, which the backup does not hold either. **Always take this
-  way after someone broke into the server, or when you suspect it**: a video
-  file in the old volume may have been changed, and a kept file plays for its
+- **With the videos — the usual way.** Only when the `ls -d` command above
+  printed the folder's name. You remove the videos volume below, and the
+  restore fills a new, empty one from the folder. Videos uploaded after the
+  backup was made are in the volume alone: removing it loses them, as the
+  restore loses their exercises, which the backup does not hold either. Copy
+  the volume aside first (below) if you may need them. **Always take this way
+  after someone broke into the server, or when you suspect it**: a video file
+  in the old volume may have been changed, and a kept file plays for its
   exercise as it is.
 - **Without the videos.** The restore brings back the database alone and
   leaves the videos volume as it is. Take this way when the backup's videos
   folder is lost, or when only the database was lost and the videos volume is
-  intact and you trust what is in it. Never after a break-in.
+  intact and you trust what is in it. Never keep the volume after a break-in:
+  if the backup's videos folder is lost then too, copy the volume aside, remove
+  it, and restore without the videos into the new, empty one; every uploaded
+  video is then listed, to be uploaded again from the practitioners' own
+  recordings.
 
 Whichever way you take, the restore then lists every exercise left without its
 video (below).
+
+**A break-in on the host itself.** Everything above is about a break-in into
+the app. If someone got into the host — logged in over SSH, or ran commands on
+it — nothing on it can be trusted any more, its backups included: rent a new
+host, and restore there ("On a new host", above) from a copy you kept off the
+host, made before the break-in. Keep the old host switched off but not
+deleted, in case it must be looked into.
 
 Stop the app:
 
@@ -1364,10 +1519,47 @@ and change the line `DB_VOLUME=herstelcoach-db` to a name not used before,
 such as `DB_VOLUME=herstelcoach-db-2` (and `-3` the next time). Save with
 Ctrl-O and Enter, and close with Ctrl-X.
 
-**With the videos only**: remove the videos volume. This deletes the videos on
-the host for good; the backup's videos folder, which you saw above, holds them.
-On a new host there is no such volume yet, and the command says so; that is
-fine:
+**Copy the videos volume aside, if you may need it.** Removing the volume
+below deletes its videos for good. Copy it aside first when it may hold videos
+you need — uploaded since the backup was made — or after a break-in, when it
+may have to be looked into; removing it destroys that evidence. The copy needs
+as much room on the disk as the volume holds. The first command shows the
+volume's size (its last column), the second how much room the disk has left
+(the column `Avail`):
+
+```sh
+docker system df -v | grep herstelcoach_videos
+```
+
+```sh
+df -h /
+```
+
+Make a folder for the copy, closed to everyone but the app's user, then copy
+the volume into it, read-only, with the app's own image. The copy prints
+nothing when it worked, and `echo $?` right after it prints `0`:
+
+```sh
+sudo install -d -m 0700 -o 1000 -g 1000 /var/backups/herstelcoach-videos-kept
+```
+
+```sh
+docker run --rm --network none -v herstelcoach_videos:/from:ro -v /var/backups/herstelcoach-videos-kept:/to herstelcoach-server cp -a /from/. /to/
+```
+
+It holds personal data, as the volume did. Remove it once you no longer need
+it, at the latest a week after the restore, unless it must be kept for a
+break-in being looked into:
+`sudo rm -r /var/backups/herstelcoach-videos-kept`.
+
+**With the videos only**: remove the videos volume — **only if the `ls -d`
+command above printed the folder's name.** If it printed `No such file or
+directory`, do not remove it: the backup has no videos to fill a new one, and
+the volume holds the only copy; restore without the videos instead. (After a
+break-in, as said above, copy it aside first and then remove it.) Removing it
+deletes the videos on the host for good; the backup's videos folder holds those
+made before the backup. On a new host there is no such volume yet, and the
+command says so; that is fine:
 
 ```sh
 docker volume rm herstelcoach_videos
@@ -1441,9 +1633,12 @@ the same restore command again, into the same database volume:
 - `restore refused: the video directory /videos is not empty; it holds` and a
   name. If the name begins `.herstelcoach-restore.`, an earlier restore was
   stopped halfway and left its holding folder: remove it with the command
-  below. Any other name means the videos volume still holds videos: remove the
-  volume with `docker volume rm herstelcoach_videos`, or restore without the
-  videos if you trust them.
+  below. Any other name means the videos volume still holds videos. This
+  refusal comes before the check that the backup's videos folder is there, so
+  check that first, with the `ls -d` command of "The steps". Only if it printed
+  the folder's name, copy the volume aside if you may need it, and remove it as
+  "With the videos only" above says; if it printed `No such file or
+  directory`, keep the volume and restore without the videos.
 - `restore refused: the backup's video folder` … `is not there as a folder`:
   the backup's videos folder is missing. Bring it back from its encrypted copy
   (above), or restore without the videos.
@@ -1730,8 +1925,10 @@ server ran in development mode, over plain HTTP, at `http://localhost:8480` in
 place of your domain name, publishing its port on the computer itself only,
 with a mail viewer in place of an email service. Each run started from a fresh
 copy of the code, with nothing of the app left on Docker. Every step passed
-both times, and no file needed a fix. Where a command did something this guide
-had not said, the section that gives the command now says it. What ran and
+both times, and no file needed a fix. After the second run, this guide's size
+of a converted video was widened, in the text only, without running the check
+again. Where a command did something this guide had not said, the section that
+gives the command now says it. What ran and
 what it showed, in this order:
 
 1. **The stack starts.** `pnpm stack:init`, then `pnpm stack:up`: the
@@ -1754,8 +1951,11 @@ what it showed, in this order:
    came compressed, and a request with an oversized header was refused (431).
    A page's answer carried the rules for what it may load: the two video
    players' addresses, and the camera, microphone and the like switched off
-   (section 4). The proxy refused every request with a body over 100 KB (413)
-   before it reached the server, but let a video upload through.
+   (section 4). The proxy refused a body over 100 KiB (413) before it reached
+   the server — tried with a `POST` and a `PUT` to the upload's address, a
+   `PUT` to another of the app's addresses, the upload's address written with
+   capitals, and the app's own data (JSON) of just over 100 KiB — but let a
+   video upload (a `PUT` to the upload's address) through.
    With the server stopped, the proxy answered `502 Bad Gateway` with an empty
    body, without the security headers and with a line `Server: Caddy`; the
    app's first page, reloaded, showed its general error message with a button
@@ -1810,10 +2010,14 @@ what it showed, in this order:
 10. **The videos** (2026-12-17). Through the proxy, an uploaded video was
     converted and played; a part of it was sent as asked and marked never to
     be stored. An upload sent slowly, with pauses under a minute, went
-    through; one that stopped for over a minute, or crept along at below
-    about 1 KB a second, was ended within one to two minutes. Someone not
-    signed in who announced a 500 MB upload was turned away before the upload
-    was sent. A video paused for over a minute played on. The server ran with
+    through; one that stopped for over a minute was ended a minute in. One
+    that crept along was ended once it was a minute behind 1 KB a second: at
+    100 bytes a second after 67 seconds, at 500 after 117; closer to 1 KB a
+    second it would last longer (section 4, "A known gap"). Someone not signed
+    in who announced a 500 MiB upload was turned away as soon as the first
+    byte of it arrived; the rest was never sent, and the server logged no
+    upload. (The proxy passes a request on to the server only once its body
+    begins.) A video paused for over a minute played on. The server ran with
     the limits section 1 describes — no core files, 256 processes, its memory
     and no swap beyond it — and stopped within a second, also in the middle of
     a conversion, whose exercise then showed its video could not be used.

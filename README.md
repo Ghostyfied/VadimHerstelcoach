@@ -732,10 +732,11 @@ git ignores all three.
 A `deploy/.env` made before the video library came in lacks the setting
 `SERVER_MEMORY_LIMIT`, and `pnpm stack:init` leaves an existing file as it is:
 every `docker compose` command then stops and names the setting. This adds the
-line from `deploy/local.env` when it is missing, and does nothing otherwise:
+line `deploy/local.env` has, `SERVER_MEMORY_LIMIT=1g`, when it is missing, and
+does nothing otherwise:
 
 ```sh
-grep -q '^SERVER_MEMORY_LIMIT=' deploy/.env || grep '^SERVER_MEMORY_LIMIT=' deploy/local.env >> deploy/.env
+grep -q '^SERVER_MEMORY_LIMIT=' deploy/.env || printf '\nSERVER_MEMORY_LIMIT=1g\n' >> deploy/.env
 ```
 
 On Linux, the stack's backup runs as user number 1000, the server image's user,
