@@ -133,7 +133,9 @@ function reasonOf(
  * The job that converts an accepted upload, inside its folder, and removes the folder whatever the
  * conversion ends in. A converted video is moved into the organisation's folder and marked ready
  * while the exercise still has it, being prepared, within its 15 minutes; otherwise the file just
- * moved is removed. A conversion refused, crashed, timed out, killed or not started, and a
+ * moved is removed — but kept when the mark itself failed, since it may have committed. A move into
+ * place or a mark that fails is logged and the video marked failed where that can be written. A
+ * conversion refused, crashed, timed out, killed or not started, and a
  * rejected call of the converter, mark the video failed; one cancelled by the queue's stop leaves
  * it being prepared, which its 15 minutes turn into failed. Each is logged with the exercise's id,
  * the account's and a reason, never a program's output.
@@ -200,9 +202,10 @@ async function convertAndFinish(
   try {
     kept = await finish('ready');
   } catch (error) {
-    // The file just moved into place is not recorded as ready, and never will be.
+    // The mark may have committed with only its answer lost: the file stays, so a ready video
+    // never lacks it. Still being prepared, the video is marked failed now or by its 15 minutes,
+    // and the file is left behind, named by this line.
     notConverted({ reason: 'record_failed', ...errorFields(error) });
-    await removeVideoFile(log, store, organisation, videoId, ids);
     await markFailed();
     return;
   }

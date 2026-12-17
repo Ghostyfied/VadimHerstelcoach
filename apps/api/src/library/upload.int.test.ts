@@ -1756,7 +1756,7 @@ describe('the conversion job, when a step after the conversion fails', { timeout
     await expectNextUploadConverted(s, w.plain.id, w.bo.cookie);
   });
 
-  it('removes the placed file when the database fails as the video is marked ready, logs the ids and the reason, and removes the folder; the next upload converts', async () => {
+  it('keeps the placed file when the database fails as the video is marked ready — the mark may have committed — logs the ids and the reason, and removes the folder; the next upload converts', async () => {
     const clock = testClock(moment);
     const w = await practice(clock);
     // A transaction of another connection holds the exercise's row while the job records its end.
@@ -1803,12 +1803,38 @@ describe('the conversion job, when a step after the conversion fails', { timeout
           code: '55P03',
         },
       ]);
-      expect(await videosOf(s.dir, w.first)).toEqual([]);
+      expect(await videosOf(s.dir, w.first)).toEqual([`${videoId}.mp4`]);
       expect(await videoColumnsOf(w.plain.id)).toMatchObject({ video_state: 'being_prepared' });
     } finally {
       await holder.query('rollback');
       holder.release();
     }
+    await expectNextUploadConverted(s, w.plain.id, w.bo.cookie);
+  });
+
+  it("logs a failed removal of a converted upload's folder with the job's ids, and leaves the video ready; the next upload converts", async () => {
+    const clock = testClock(moment);
+    const w = await practice(clock);
+    const s = await serve(clock);
+    removalFails((path) => /\/incoming\/[0-9a-f-]{36}$/.test(path));
+
+    const response = await put(s, w.plain.id, w.bo.cookie);
+
+    expect(response.status).toBe(202);
+    const videoId = await untilVideoIs(w.plain.id, 'ready');
+    await expect.poll(() => linesOf(s, 'upload folder not removed')).toHaveLength(1);
+    expect(linesBesideRequests(s)).toEqual([
+      {
+        event: 'upload folder not removed',
+        requestId: response.headers.get('X-Request-Id'),
+        exerciseId: w.plain.id,
+        videoId,
+        accountId: w.bo.account.id,
+        error: 'Error',
+        code: 'EACCES',
+      },
+    ]);
+    expect(await videoColumnsOf(w.plain.id)).toMatchObject({ video_state: 'ready' });
     await expectNextUploadConverted(s, w.plain.id, w.bo.cookie);
   });
 
