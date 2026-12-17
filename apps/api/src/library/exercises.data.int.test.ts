@@ -623,7 +623,7 @@ describe('insertExercise', () => {
     expect(await ownerRows('exercises', s.second)).toEqual(beforeSecond);
   });
 
-  it("stores a copied video as the exercise's uploaded video, ready, with the time the copy was made", async () => {
+  it("stores a copied video as the exercise's uploaded video, ready, with the upload time it is given", async () => {
     const s = await libraryScene();
     const videoId = randomUUID();
 
@@ -636,7 +636,7 @@ describe('insertExercise', () => {
           measure: 'seconds',
           instructions: null,
           link: null,
-          copiedVideo: { videoId, uploadedAt: moment },
+          copiedVideo: { videoId, uploadedAt: archivedAt },
         },
         moment,
       ),
@@ -648,7 +648,7 @@ describe('insertExercise', () => {
       video_key: null,
       video_id: videoId,
       video_state: 'ready',
-      video_uploaded_at: moment,
+      video_uploaded_at: archivedAt,
     });
   });
 

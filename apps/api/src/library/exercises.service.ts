@@ -88,9 +88,10 @@ export type VideoCopier = (original: {
   readonly videoId: string;
 }) => Promise<string | null>;
 
-type NewVideo = Pick<ExerciseToStore, 'link' | 'copiedVideo'>;
+/** A new exercise's video, and whether it was copied from the exercise `videoOf` names. */
+type NewVideo = Pick<ExerciseToStore, 'link' | 'copiedVideo'> & { readonly copied: boolean };
 
-const noVideo: NewVideo = { link: null, copiedVideo: null };
+const noVideo: NewVideo = { link: null, copiedVideo: null, copied: false };
 
 /**
  * The video a copy of the exercise `id` starts with: its link, or a copy of its uploaded video
@@ -110,15 +111,15 @@ async function videoToCopy(
   }
   const link = linkOf(original);
   if (link !== null) {
-    return { link, copiedVideo: null };
+    return { link, copiedVideo: null, copied: true };
   }
   if (original.videoId === null || original.videoState !== 'ready') {
     return noVideo;
   }
-  const copied = await copyVideo({ exerciseId: original.id, videoId: original.videoId });
-  return copied === null
+  const copyId = await copyVideo({ exerciseId: original.id, videoId: original.videoId });
+  return copyId === null
     ? noVideo
-    : { link: null, copiedVideo: { videoId: copied, uploadedAt: now } };
+    : { link: null, copiedVideo: { videoId: copyId, uploadedAt: now }, copied: true };
 }
 
 /**
@@ -136,11 +137,11 @@ export async function create(
   copyVideo: VideoCopier,
 ): Promise<{ id: string; videoCopied: boolean }> {
   const now = clock.now();
-  const start =
+  const { copied, ...start } =
     video === undefined
       ? noVideo
       : 'link' in video
-        ? { link: video.link, copiedVideo: null }
+        ? { link: video.link, copiedVideo: null, copied: false }
         : await videoToCopy(ctx, scope, video.copyOf, now, copyVideo);
   const id = await insertExercise(
     ctx,
@@ -148,8 +149,7 @@ export async function create(
     { name, measure, instructions: instructions ?? null, ...start },
     now,
   );
-  const copied = start.link !== null || start.copiedVideo !== null;
-  return { id, videoCopied: video !== undefined && 'copyOf' in video && copied };
+  return { id, videoCopied: copied };
 }
 
 /** Changes the name, measure and instructions of the scope's exercise; `conflict` when it is archived. */

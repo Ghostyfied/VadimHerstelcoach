@@ -130,9 +130,9 @@ async function changeOfExercise(
 }
 
 /**
- * Removes the file of the organisation's uploaded video `videoId`, which a committed change of
- * the exercise let go of, or which was copied from it for a new exercise not stored. A removal
- * that fails is logged — the exercise's and the video's ids, the error's class and code — and the
+ * Removes the file of the organisation's uploaded video `videoId`: one a committed change of the
+ * exercise `exerciseId` let go of, or one copied from the exercise `copiedFrom` for a new exercise
+ * not stored. A removal that fails is logged — the ids, the error's class and code — and the
  * request goes on: the file is left on disk, never served.
  */
 async function removeVideoFile(
@@ -140,8 +140,8 @@ async function removeVideoFile(
   log: SignedInDependencies['log'],
   store: VideoStore,
   organisation: OrganisationRef,
-  exerciseId: string,
   videoId: string,
+  of: { readonly exerciseId: string } | { readonly copiedFrom: string },
 ): Promise<void> {
   try {
     await store.remove(organisation, videoId);
@@ -150,7 +150,7 @@ async function removeVideoFile(
     log({
       event: 'video file not removed',
       requestId: c.get('requestId'),
-      exerciseId,
+      ...of,
       videoId,
       error: errorClass(error),
       ...(code === undefined ? {} : { code }),
@@ -162,7 +162,8 @@ async function removeVideoFile(
  * Copies the file of the organisation's uploaded video `videoId`, of the exercise `exerciseId`,
  * under a new video id the server makes, and answers that id. Null, and logged with the ids and a
  * reason, when the video has no file (`no_file`), when the copy would leave less than the disk's
- * floor free (`no_room`), or when the copy fails (`failed`, with the error's class and code).
+ * floor free (`no_room`), or when the copy fails (`failed`, with the copy's id, the error's class
+ * and code); a copy that failed after its file was moved into place has that file removed.
  */
 async function copyVideoFile(
   c: Context<AppEnv>,
@@ -171,19 +172,24 @@ async function copyVideoFile(
   organisation: OrganisationRef,
   { exerciseId, videoId }: { readonly exerciseId: string; readonly videoId: string },
 ): Promise<string | null> {
-  const notCopied = (reason: 'no_file' | 'no_room' | 'failed', error?: unknown) => {
-    const code = errorCode(error);
+  const notCopied = (
+    reason: 'no_file' | 'no_room' | 'failed',
+    failure?: { readonly copyId: string | undefined; readonly error: unknown },
+  ) => {
+    const code = errorCode(failure?.error);
     log({
       event: 'video not copied',
       requestId: c.get('requestId'),
       reason,
       exerciseId,
       videoId,
-      ...(error === undefined ? {} : { error: errorClass(error) }),
+      ...(failure?.copyId === undefined ? {} : { copyId: failure.copyId }),
+      ...(failure === undefined ? {} : { error: errorClass(failure.error) }),
       ...(code === undefined ? {} : { code }),
     });
     return null;
   };
+  let copyId: string | undefined;
   try {
     const bytes = await store.size(organisation, videoId);
     if (bytes === undefined) {
@@ -192,11 +198,15 @@ async function copyVideoFile(
     if (!keepsFreeSpaceFloor({ freeBytes: await store.freeBytes(), bytes })) {
       return notCopied('no_room');
     }
-    const copyId = randomUUID();
+    copyId = randomUUID();
     await store.copy(organisation, videoId, copyId);
     return copyId;
   } catch (error) {
-    return notCopied('failed', error);
+    if (copyId !== undefined) {
+      // The copy may have failed after its file was moved into place, as on its clean-up.
+      await removeVideoFile(c, log, store, organisation, copyId, { copiedFrom: exerciseId });
+    }
+    return notCopied('failed', { copyId, error });
   }
 }
 
@@ -271,7 +281,7 @@ export function exercisesRoutes({ store }: VideoParts) {
       }
     });
     for (const { exerciseId, videoId } of letGo) {
-      await removeVideoFile(c, deps.log, store, actor.organisation, exerciseId, videoId);
+      await removeVideoFile(c, deps.log, store, actor.organisation, videoId, { exerciseId });
     }
     return answer;
   };
@@ -305,13 +315,11 @@ export function exercisesRoutes({ store }: VideoParts) {
           : videoOf !== undefined
             ? { copyOf: videoOf }
             : undefined;
-      // The copies made in the actor's organisation, removed when the exercise is not stored.
-      const copies: { exerciseId: string; videoId: string }[] = [];
+      // The copy made in the actor's organisation, if any: removed when the exercise is not stored.
+      let copy = null as { readonly videoId: string; readonly copiedFrom: string } | null;
       const copyVideo: VideoCopier = async (original) => {
         const copyId = await copyVideoFile(c, log, store, actor.organisation, original);
-        if (copyId !== null) {
-          copies.push({ exerciseId: original.exerciseId, videoId: copyId });
-        }
+        copy = copyId === null ? null : { videoId: copyId, copiedFrom: original.exerciseId };
         return copyId;
       };
       try {
@@ -321,8 +329,9 @@ export function exercisesRoutes({ store }: VideoParts) {
         const body: ExerciseCreateResponse = { id, videoCopied };
         return c.json(body, 201);
       } catch (error) {
-        for (const { exerciseId, videoId } of copies) {
-          await removeVideoFile(c, log, store, actor.organisation, exerciseId, videoId);
+        if (copy !== null) {
+          const { videoId, copiedFrom } = copy;
+          await removeVideoFile(c, log, store, actor.organisation, videoId, { copiedFrom });
         }
         throw error;
       }

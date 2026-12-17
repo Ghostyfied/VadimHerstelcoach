@@ -20,6 +20,7 @@ import {
   cookieOf,
   expectNoAuditEntryAfterEachTest,
   expectRefused,
+  linesBesideRequests,
   notPractitioners,
 } from '../../test-support/route-tests.ts';
 import { signInAs } from '../../test-support/sign-in.ts';
@@ -203,10 +204,6 @@ function withExercise(state: State, id: string, fields: Record<string, unknown>)
     },
   };
 }
-
-/** The lines the app logged beside the request log's own, which every request writes. */
-const linesBesideRequests = (routes: Routes) =>
-  routes.capture.entries.filter((entry) => !('durationMs' in entry));
 
 function expectNoLinkIn(text: string, more: readonly string[] = []): void {
   for (const part of [...linkParts, ...more]) {

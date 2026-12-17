@@ -1,12 +1,13 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import type { PathLike } from 'node:fs';
+import { readdir, readFile, rm, stat, statfs, writeFile } from 'node:fs/promises';
+import { join, sep } from 'node:path';
 import {
   errorEnvelopeSchema,
   exerciseCreateResponseSchema,
   exerciseResponseSchema,
 } from '@herstelcoach/shared';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { type TestClock, testClock } from '../../test-support/clock.ts';
 import { ownerRow } from '../../test-support/databases.ts';
 import { makeExercise, twoOrganisations } from '../../test-support/factories.ts';
@@ -15,10 +16,69 @@ import {
   bothOf,
   expectNoAuditEntryAfterEachTest,
   expectRefused,
+  linesBesideRequests,
 } from '../../test-support/route-tests.ts';
 import { signInAs } from '../../test-support/sign-in.ts';
 import { plantVideo, uploadedVideoIdOf, videoDirectory } from '../../test-support/video-files.ts';
-import { createVideoStore, type VideoStore } from './video-store.ts';
+import { errorCode } from '../log.ts';
+import { createVideoStore } from './video-store.ts';
+
+// Node's randomUUID, statfs and rm, each through a spy that calls Node's own unless a test stands
+// in for one answer: the copy's id a row already holds, the free space a test cannot give the
+// real disk, and a removal that fails.
+vi.mock('node:crypto', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:crypto')>();
+  return { ...actual, randomUUID: vi.fn(actual.randomUUID) };
+});
+
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:fs/promises')>();
+  return { ...actual, statfs: vi.fn(actual.statfs), rm: vi.fn(actual.rm) };
+});
+
+const actualCrypto = await vi.importActual<typeof import('node:crypto')>('node:crypto');
+const actualFs = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises');
+
+afterEach(() => {
+  // Drops a stand-in a test set; each spy calls Node's own again.
+  vi.mocked(randomUUID).mockReset();
+  vi.mocked(statfs).mockReset();
+  vi.mocked(rm).mockReset();
+});
+
+/**
+ * Stands in for the copy's id: the request's id is the first `randomUUID` of a request, the copy's
+ * the second, which answers `taken`; every other call is Node's own.
+ */
+function copyIdWillBe(taken: string): void {
+  vi.mocked(randomUUID)
+    .mockImplementationOnce(actualCrypto.randomUUID)
+    .mockReturnValueOnce(taken as ReturnType<typeof randomUUID>);
+}
+
+/** Stands in for the free space `statfs` reads: `freeBytes`, every other field Node's own. */
+function freeSpaceWillBe(freeBytes: number): void {
+  vi.mocked(statfs).mockImplementation((async (path: PathLike) => ({
+    ...(await actualFs.statfs(path)),
+    bavail: freeBytes,
+    bsize: 1,
+  })) as typeof statfs);
+}
+
+/**
+ * Makes the first `rm` of a path `matches` accepts fail as a removal without permission does;
+ * every other call is Node's own.
+ */
+function removalFails(matches: (path: string) => boolean): void {
+  let failed = false;
+  vi.mocked(rm).mockImplementation(async (path, options) => {
+    if (!failed && matches(String(path))) {
+      failed = true;
+      throw Object.assign(new Error('Permission denied.'), { code: 'EACCES' });
+    }
+    return actualFs.rm(path, options);
+  });
+}
 
 // No route of this file writes to the audit log.
 expectNoAuditEntryAfterEachTest();
@@ -76,15 +136,10 @@ async function practice(clock: TestClock) {
 
 type World = Awaited<ReturnType<typeof practice>>;
 
-/**
- * The app on a real video store on a temporary directory; `adapt` may give some of the store's
- * functions a stand-in, every other call going to the real store.
- */
-async function withVideos(clock: TestClock, adapt: (store: VideoStore) => VideoStore = (s) => s) {
+/** The app on a real video store on a temporary directory. */
+async function withVideos(clock: TestClock) {
   const dir = await videoDirectory();
-  const routes = await appWithRecordingMailer(clock, {
-    videoStore: adapt(createVideoStore(dir)),
-  });
+  const routes = await appWithRecordingMailer(clock, { videoStore: createVideoStore(dir) });
   return { dir, routes };
 }
 
@@ -103,14 +158,13 @@ async function created(response: Response) {
 async function namesIn(path: string): Promise<string[]> {
   try {
     return (await readdir(path)).sort();
-  } catch {
-    return [];
+  } catch (error) {
+    if (errorCode(error) === 'ENOENT') {
+      return [];
+    }
+    throw error;
   }
 }
-
-/** The lines the app logged beside the request log's own, which every request writes. */
-const linesBesideRequests = (routes: Routes) =>
-  routes.capture.entries.filter((entry) => !('durationMs' in entry));
 
 type State = Awaited<ReturnType<typeof bothOf>>;
 
@@ -233,8 +287,6 @@ describe('POST /api/exercises copying an uploaded video', () => {
     ]);
   });
 
-  // Stand-in: the store's `freeBytes`, the free space a test cannot make the real disk have; every
-  // other call of the store goes to the real one.
   it.each([
     ['one byte less than 5 gigabytes', floor + plantedBytes - 1, false],
     ['exactly 5 gigabytes', floor + plantedBytes, true],
@@ -243,10 +295,8 @@ describe('POST /api/exercises copying an uploaded video', () => {
     async (_what, freeBytes, copies) => {
       const clock = testClock(moment);
       const w = await practice(clock);
-      const { dir, routes } = await withVideos(clock, (store) => ({
-        ...store,
-        freeBytes: async () => freeBytes,
-      }));
+      const { dir, routes } = await withVideos(clock);
+      freeSpaceWillBe(freeBytes);
       const source = await plantVideo(dir, w.first.id, uploadedVideoIdOf(w.ready));
 
       const response = await createCopyOf(routes, w.cas.cookie, w.ready.id);
@@ -297,10 +347,66 @@ describe('POST /api/exercises copying an uploaded video', () => {
         reason: 'failed',
         exerciseId: w.ready.id,
         videoId: uploadedVideoIdOf(w.ready),
+        copyId: expect.stringMatching(uuidPattern),
         error: 'Error',
         code: 'EEXIST',
       },
     ]);
+  });
+
+  it("removes the file of a copy that fails after it was moved into place, and logs the failure with the copy's id", async () => {
+    const clock = testClock(moment);
+    const w = await practice(clock);
+    const { dir, routes } = await withVideos(clock);
+    const source = await plantVideo(dir, w.first.id, uploadedVideoIdOf(w.ready));
+    const taken = randomUUID();
+    copyIdWillBe(taken);
+    // The copy's own clean-up of its folder in incoming/, after the file was moved into place.
+    removalFails((path) => path.startsWith(`${join(dir, 'incoming')}${sep}`));
+
+    const response = await createCopyOf(routes, w.cas.cookie, w.ready.id);
+
+    const { id, videoCopied } = await created(response);
+    expect(videoCopied).toBe(false);
+    expect(await ownerRow('exercises', id)).toMatchObject(noVideo);
+    expect(vi.mocked(rm).mock.calls.map(([path]) => path)).toContain(
+      join(dir, w.first.id, `${taken}.mp4`),
+    );
+    expect(await namesIn(join(dir, w.first.id))).toEqual([source]);
+    expect(linesBesideRequests(routes)).toEqual([
+      {
+        event: 'video not copied',
+        requestId: response.headers.get('X-Request-Id'),
+        reason: 'failed',
+        exerciseId: w.ready.id,
+        videoId: uploadedVideoIdOf(w.ready),
+        copyId: taken,
+        error: 'Error',
+        code: 'EACCES',
+      },
+    ]);
+  });
+
+  it('answers conflict for an archived exercise with a ready video, copying no file and logging nothing', async () => {
+    const clock = testClock(moment);
+    const w = await practice(clock);
+    const { dir, routes } = await withVideos(clock);
+    const archived = await makeExercise(w.bo.account, {
+      name: 'Plank',
+      archivedAt: uploadedAt,
+      videoId: randomUUID(),
+      videoState: 'ready',
+      videoUploadedAt: uploadedAt,
+    });
+    const source = await plantVideo(dir, w.first.id, uploadedVideoIdOf(archived));
+    const before = await bothOf(w.first, w.second);
+
+    await expectRefused(await createCopyOf(routes, w.cas.cookie, archived.id), 409, 'conflict');
+
+    expect(await bothOf(w.first, w.second)).toEqual(before);
+    expect(await namesIn(join(dir, w.first.id))).toEqual([source]);
+    expect(await namesIn(join(dir, 'incoming'))).toEqual([]);
+    expect(linesBesideRequests(routes)).toEqual([]);
   });
 
   it("answers not_found for another organisation's ready video, stores nothing and copies no file", async () => {
@@ -322,97 +428,66 @@ describe('POST /api/exercises copying an uploaded video', () => {
   });
 });
 
-/**
- * A store whose `copy` makes the real copy, records where it was asked to copy, and then has
- * `afterCopy` act on the copy: the stand-in a test needs to make the insert, or the removal of the
- * copy, fail after a copy that succeeded. Every other call goes to the real store.
- */
-function recordingCopies(
-  copies: { organisation: unknown; from: string; to: string }[],
-  afterCopy: (to: string) => Promise<void>,
-) {
-  return (store: VideoStore): VideoStore => ({
-    ...store,
-    async copy(organisation, from, to) {
-      await store.copy(organisation, from, to);
-      copies.push({ organisation, from, to });
-      await afterCopy(to);
-    },
-  });
-}
-
 describe('POST /api/exercises when the insert fails after a copy', () => {
+  // The copy's id stands in for one another organisation's row holds: the copy lands in the
+  // caller's own folder, and the table's unique index refuses the insert.
   it("removes the copy's file, answers an unexpected error and stores nothing", async () => {
     const clock = testClock(moment);
     const w = await practice(clock);
-    const copies: { organisation: unknown; from: string; to: string }[] = [];
-    let copiedFile = '';
-    const { dir, routes } = await withVideos(
-      clock,
-      recordingCopies(copies, async (to) => {
-        copiedFile = (await stat(join(dir, w.first.id, `${to}.mp4`))).isFile() ? to : '';
-        // A row of the other organisation holding the copy's id, committed before the insert:
-        // the table refuses the insert, which `video_id` being unique across organisations does.
-        await makeExercise(w.elsewhere.account, {
-          name: 'Botsing',
-          videoId: to,
-          videoState: 'ready',
-          videoUploadedAt: uploadedAt,
-        });
-      }),
-    );
+    const { dir, routes } = await withVideos(clock);
     const source = await plantVideo(dir, w.first.id, uploadedVideoIdOf(w.ready));
+    const taken = uploadedVideoIdOf(w.elsewhereReady);
+    const elsewhere = await plantVideo(dir, w.second.id, taken);
     const before = await bothOf(w.first, w.second);
+    copyIdWillBe(taken);
 
     const response = await createCopyOf(routes, w.cas.cookie, w.ready.id);
 
     expect(response.status).toBe(500);
     expect(errorEnvelopeSchema.parse(await response.json()).error.code).toBe('unexpected');
-    expect(copies).toEqual([
-      {
-        organisation: expect.anything(),
-        from: uploadedVideoIdOf(w.ready),
-        to: expect.stringMatching(uuidPattern),
-      },
-    ]);
-    expect(copiedFile).toBe(copies[0]?.to);
+    // The refusal was the unique index's: PostgreSQL's code for a unique violation.
+    expect(routes.capture.entries).toContainEqual({
+      requestId: response.headers.get('X-Request-Id'),
+      error: 'DrizzleQueryError',
+      code: '23505',
+    });
+    expect(vi.mocked(rm).mock.calls.map(([path]) => path)).toContain(
+      join(dir, w.first.id, `${taken}.mp4`),
+    );
     expect(await namesIn(join(dir, w.first.id))).toEqual([source]);
-    const after = await bothOf(w.first, w.second);
-    expect(after.first).toEqual(before.first);
+    expect(await namesIn(join(dir, w.second.id))).toEqual([elsewhere]);
+    expect(await bothOf(w.first, w.second)).toEqual(before);
   });
 
-  it('logs a removal of the copy that fails, by ids, class and code, and still answers the unexpected error', async () => {
+  it("logs a removal of the copy that fails, by the copy's id and the original's, class and code, and still answers the unexpected error", async () => {
     const clock = testClock(moment);
     const w = await practice(clock);
-    const copies: { organisation: unknown; from: string; to: string }[] = [];
-    const { dir, routes } = await withVideos(
-      clock,
-      recordingCopies(copies, async (to) => {
-        // A folder in place of the copy's file: the store's removal of a file fails on it.
-        const file = join(dir, w.first.id, `${to}.mp4`);
-        await rm(file);
-        await mkdir(file);
-        await makeExercise(w.elsewhere.account, {
-          name: 'Botsing',
-          videoId: to,
-          videoState: 'ready',
-          videoUploadedAt: uploadedAt,
-        });
-      }),
-    );
+    const { dir, routes } = await withVideos(clock);
     await plantVideo(dir, w.first.id, uploadedVideoIdOf(w.ready));
+    const taken = uploadedVideoIdOf(w.elsewhereReady);
+    const copyFile = join(dir, w.first.id, `${taken}.mp4`);
+    copyIdWillBe(taken);
+    removalFails((path) => path === copyFile);
 
     const response = await createCopyOf(routes, w.cas.cookie, w.ready.id);
 
     expect(response.status).toBe(500);
-    expect(linesBesideRequests(routes)).toContainEqual({
-      event: 'video file not removed',
-      requestId: response.headers.get('X-Request-Id'),
-      exerciseId: w.ready.id,
-      videoId: copies[0]?.to,
-      error: 'SystemError',
-      code: 'ERR_FS_EISDIR',
-    });
+    expect((await stat(copyFile)).isFile()).toBe(true);
+    expect(linesBesideRequests(routes)).toEqual([
+      {
+        event: 'video file not removed',
+        requestId: response.headers.get('X-Request-Id'),
+        copiedFrom: w.ready.id,
+        videoId: taken,
+        error: 'Error',
+        code: 'EACCES',
+      },
+      {
+        requestId: response.headers.get('X-Request-Id'),
+        error: 'DrizzleQueryError',
+        code: '23505',
+      },
+    ]);
   });
 });
 

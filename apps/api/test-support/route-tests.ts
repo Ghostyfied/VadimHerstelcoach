@@ -14,7 +14,7 @@ import type { TestClock } from './clock.ts';
 import { ownerRows, workerAppPool, workerDatabase, workerOwnerPool } from './databases.ts';
 import { fromOwnApp, testDependencies, testSettings } from './dependencies.ts';
 import type { Organisation } from './factories.ts';
-import { captureLog } from './log-capture.ts';
+import { captureLog, type LogCapture } from './log-capture.ts';
 import { errorCodeOf } from './responses.ts';
 import { signInAs } from './sign-in.ts';
 
@@ -140,6 +140,10 @@ export async function stateOf(organisation: { readonly id: string }) {
 export async function bothOf(first: Organisation, second: Organisation) {
   return { first: await stateOf(first), second: await stateOf(second) };
 }
+
+/** The lines the app logged beside the request log's own, which every request writes. */
+export const linesBesideRequests = ({ capture }: { readonly capture: LogCapture }) =>
+  capture.entries.filter((entry) => !('durationMs' in entry));
 
 /** That the response is a refusal with this status and this error code. */
 export async function expectRefused(
