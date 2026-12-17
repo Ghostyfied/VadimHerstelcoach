@@ -206,6 +206,10 @@ export const databaseLibraries = [
   { library: 'drizzle-orm/node-postgres', mayImportAsValue: ['db/', 'cli/'] },
 ];
 
+// Within library, the one file that imports the file system module and reads an organisation's
+// id, so that every path to a video is built there.
+export const videoStoreFile = 'library/video-store.ts';
+
 // An import by this name, followed by a path, names a file under apps/api.
 export const apiPackageName = '@herstelcoach/api';
 
@@ -228,6 +232,9 @@ const hostContextCastPattern = /\bas\s+HostContext(?![\w$])/g;
 const hostOrganisationSourcePattern = /\bhostOrganisationSource\b/g;
 const insertInvitedAccountPattern = /\binsertInvitedAccount\b/g;
 const databaseLibraryPattern = /^(?:pg|drizzle-orm)(?:\/|$)/;
+// Node's file system module, by either name, or one of its parts.
+const fileSystemModulePattern = /^(?:node:)?fs(?:\/|$)/;
+const organisationIdOfPattern = /(?<![\w$])organisationIdOf(?![\w$])/g;
 // A statement written out, or the transaction of a context, in a host command.
 const statementInCommandPattern = /\bsql`|\.query\(|\.tx\b/g;
 const errorClassPattern = /\bexport\s+class\s+([A-Za-z_$][\w$]*)/g;
@@ -420,6 +427,7 @@ function violationsIn(file: SourceFile, errorClasses: readonly string[]): Source
     checkImportedOnlyBy(path, imports, auditDataFile, mayImportAuditData, 25, report);
     checkWords(file.text, auditLogPattern, path, mayNameTheAuditLog, 26, report);
     checkDatabaseLibraries(file.text, path, imports, report);
+    checkVideoFiles(file.text, path, imports, report);
     if (isUnder(path, ownerRouteFiles)) {
       checkWords(file.text, otherRegistrationPattern, path, [], 23, report);
     }
@@ -542,6 +550,33 @@ function checkDatabaseLibraries(
       continue;
     }
     report(18, index, `imports ${specifier} as a value, where no pool may be made`);
+  }
+}
+
+/**
+ * Rule 27: within library, the file system module — imported in any form — and `organisationIdOf`
+ * — by its name, which also catches it imported, renamed or handed on — belong to the video store.
+ */
+function checkVideoFiles(
+  text: string,
+  path: string,
+  imports: readonly Import[],
+  report: Report,
+): void {
+  if (!path.startsWith('library/') || path === videoStoreFile) {
+    return;
+  }
+  for (const { index, specifier, resolved } of imports) {
+    if (resolved === undefined && fileSystemModulePattern.test(specifier)) {
+      report(
+        27,
+        index,
+        `imports ${specifier}, which within library only ${videoStoreFile} imports`,
+      );
+    }
+  }
+  for (const match of text.matchAll(organisationIdOfPattern)) {
+    report(27, match.index, `holds "${match[0]}"`);
   }
 }
 

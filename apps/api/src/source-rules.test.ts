@@ -47,6 +47,7 @@ import {
   scopeClasses,
   scopeFile,
   teamMembersDataFile,
+  videoStoreFile,
 } from '../test-support/source-rules.ts';
 import { defineRoutes } from './http/routes.ts';
 
@@ -204,6 +205,7 @@ describe('the source rules, on the files under apps/api/src', () => {
     auditDataFile,
     ...mayImportAuditData,
     ...mayNameTheAuditLog,
+    videoStoreFile,
   ];
 
   it.each(pathsNamed)('reads %s, which a rule names', (path) => {
@@ -227,6 +229,7 @@ describe('the source rules, on the files under apps/api/src', () => {
     ['accounts/accounts.data.ts', 'lockClient'],
     [teamMembersDataFile, 'addFirstMember'],
     [auditDataFile, 'appendAuditEntry'],
+    [organisationRefFile, 'organisationIdOf'],
     ...bareIdAccountFunctions.map(({ file: path, name }) => [path, name]),
   ])('finds %s exporting %s, which its rule is about', (path, name) => {
     const text = files.find((source) => source.path === `apps/api/src/${path}`)?.text ?? '';
@@ -2404,6 +2407,103 @@ describe('findSourceViolations, on a database library imported as a value (rule 
       expect(rulesBroken(file('http/routes.ts', importing(module)))).toEqual([]);
     },
   );
+});
+
+describe('findSourceViolations, on the video files within library (rule 27)', () => {
+  it('lets library/video-store.ts alone, within library, import node:fs and name organisationIdOf', () => {
+    expect(videoStoreFile).toBe('library/video-store.ts');
+  });
+
+  const otherLibraryFiles = [
+    'library/exercises.service.ts',
+    'library/exercises.routes.ts',
+    'library/video-converter.ts',
+    'library/video-file.routes.ts',
+  ];
+  const fileSystemModules = ['node:fs', 'node:fs/promises', 'fs', 'fs/promises'];
+
+  describe.each(importForms)('in the form "%s"', (_form, form) => {
+    it.each(fileSystemModules)('reports %s in any other file of library', (module) => {
+      for (const path of otherLibraryFiles) {
+        expect(rulesBroken(file(path, form(module))), path).toEqual([27]);
+      }
+    });
+
+    it.each(fileSystemModules)('reports nothing for %s in the video store', (module) => {
+      expect(rulesBroken(file(videoStoreFile, form(module)))).toEqual([]);
+    });
+  });
+
+  const namings = [
+    ['imported', "import { organisationIdOf } from '../db/organisation-ref.ts';"],
+    [
+      'imported beside the reference',
+      "import { type OrganisationRef, organisationIdOf } from '../db/organisation-ref.ts';",
+    ],
+    [
+      'imported under another name',
+      "import { organisationIdOf as idOf } from '../db/organisation-ref.ts';",
+    ],
+    [
+      'imported by the name of the api package',
+      "import { organisationIdOf } from '@herstelcoach/api/src/db/organisation-ref.ts';",
+    ],
+    ['passed on', "export { organisationIdOf } from '../db/organisation-ref.ts';"],
+    ['called', 'const id = organisationIdOf(scope.organisation);'],
+    ['handed on', 'const read = organisationIdOf;'],
+  ] as const;
+
+  it.each(namings)('reports organisationIdOf %s in any other file of library', (_how, text) => {
+    for (const path of otherLibraryFiles) {
+      expect(rulesBroken(file(path, text)), path).toEqual([27]);
+    }
+  });
+
+  it.each(namings)('reports nothing for organisationIdOf %s in the video store', (_how, text) => {
+    expect(rulesBroken(file(videoStoreFile, text))).toEqual([]);
+  });
+
+  it('reports nothing for either in a test file of library', () => {
+    const text = [
+      "import { readdirSync } from 'node:fs';",
+      "import { organisationIdOf } from '../db/organisation-ref.ts';",
+      'const id = organisationIdOf(ref);',
+    ].join('\n');
+
+    for (const path of ['library/exercises.routes.int.test.ts', 'library/video-store.test.ts']) {
+      expect(rulesBroken(file(path, text)), path).toEqual([]);
+    }
+  });
+
+  it('reports nothing for either outside library, where the rule does not reach', () => {
+    const text = [
+      "import { readFile } from 'node:fs/promises';",
+      "import { organisationIdOf } from '../db/organisation-ref.ts';",
+      'const id = organisationIdOf(ref);',
+    ].join('\n');
+
+    for (const path of ['accounts/sessions.service.ts', 'audit/audit.data.ts']) {
+      expect(rulesBroken(file(path, text)), path).toEqual([]);
+    }
+  });
+
+  it.each(['node:stream', 'node:path', 'fs-extra', 'node:fsx', './fs.ts'])(
+    'reports nothing for %s, which is not the file system module',
+    (module) => {
+      expect(rulesBroken(file('library/exercises.service.ts', importing(module)))).toEqual([]);
+    },
+  );
+
+  it('reports nothing for a longer name that holds organisationIdOf', () => {
+    const text =
+      'const organisationIdOfExercise = row.organisationId; const myorganisationIdOf = 1;';
+
+    expect(rulesBroken(file('library/exercises.service.ts', text))).toEqual([]);
+  });
+
+  it('reports node:fs loaded with import( by the rule on imports the scan cannot follow (rule 6)', () => {
+    expect(rulesBroken(file('library/exercises.service.ts', loading('node:fs')))).toEqual([6]);
+  });
 });
 
 describe('findSourceViolations, on test files', () => {

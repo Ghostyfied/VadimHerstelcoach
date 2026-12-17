@@ -1,6 +1,4 @@
-import { mkdtemp, rmdir } from 'node:fs/promises';
 import type { Server } from 'node:http';
-import { join } from 'node:path';
 import { serve } from '@hono/node-server';
 import type { Hono } from 'hono';
 import type { Pool } from 'pg';
@@ -14,6 +12,7 @@ import { createIdentity } from './db/identity.ts';
 import { type AppPool, createAppPool } from './db/pool.ts';
 import type { AppEnv, RouteDependencies } from './http/routes.ts';
 import { answersVersion } from './library/video-converter.ts';
+import { createVideoStore } from './library/video-store.ts';
 import { errorClass, errorCode, type Log, writeLog } from './log.ts';
 import { mailerFor } from './mail/mailer.ts';
 
@@ -174,23 +173,13 @@ export function serveApp(
   );
 }
 
-/** Whether a folder can be made, and removed again, inside `dir`. */
-async function canWriteIn(dir: string): Promise<boolean> {
-  try {
-    await rmdir(await mkdtemp(join(dir, '.start-check-')));
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 /**
  * The names of the video settings that fail the start check: a directory that does not exist or
  * cannot be written, a program that does not answer its version.
  */
 async function failingVideoSettings(video: VideoConfig): Promise<string[]> {
   const [dir, ffmpeg, ffprobe] = await Promise.all([
-    canWriteIn(video.dir),
+    createVideoStore(video.dir).checkWritable(),
     answersVersion(video.ffmpegPath, 'ffmpeg'),
     answersVersion(video.ffprobePath, 'ffprobe'),
   ]);

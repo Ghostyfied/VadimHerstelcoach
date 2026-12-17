@@ -230,8 +230,9 @@ describe('server.ts, started with node', { timeout: 30_000 }, () => {
 
     expect(response.status).toBe(200);
     expect(healthResponseSchema.parse(await response.json())).toEqual({ database: 'reachable' });
-    // The start check's probe of the video directory leaves nothing behind.
-    expect(readdirSync(server.videoDir)).toEqual([]);
+    // The start check makes the store's incoming/, and its probe leaves nothing behind in it.
+    expect(readdirSync(server.videoDir)).toEqual(['incoming']);
+    expect(readdirSync(join(server.videoDir, 'incoming'))).toEqual([]);
 
     server.child.kill('SIGTERM');
 
