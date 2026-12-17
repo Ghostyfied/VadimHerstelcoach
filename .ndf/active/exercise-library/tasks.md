@@ -815,7 +815,7 @@ changes a screen or a browser test.
 
 **Acceptance criteria:**
 - The exercise handed to `authorise.exerciseChange` is the row the data access returned in the request's transaction, as Task 7's routes do (`decisions.md`, entry [2026-12-16][d]).
-- One function decides whether an upload is admitted, in this order, and is the only place these numbers are applied, each written once — here, or for the waiting limit in `conversion-queue.ts`, or for the free-space floor in `keepsFreeSpaceFloor` of `videos.rules.ts`, which a copy (Task 26) applies too (`decisions.md`, entry [2026-12-17][ab]): the exercise exists (`not_found`) and is not archived (`conflict`); `authorise.exerciseChange` (`not_allowed`); the content type starts with `video/` or is `application/octet-stream` (`not_allowed`), judged by `acceptsContentType` of `http/cross-site-check.ts` with the declared types this file writes and exports beside the largest size — `{ prefix: 'video/', exact: ['application/octet-stream'] }` — which Task 28 registers the stream route with, so the check and the upload route read a type alike (`decisions.md`, entry [2026-12-16][q]); the size is at most 524,288,000 bytes (`video_too_large`); fewer than 2 uploads are being received and none by this account, and fewer conversions wait — the conversions counted before a place is taken, so a full queue takes none — than `waitingLimit` of `conversion-queue.ts` (Task 23), read through the queue's `waiting()` and imported, never written again here (`conflict`); the store would keep 5 gigabytes free after this size, judged by `keepsFreeSpaceFloor` with `freeBytes()`, imported and never written again (`conflict`, and one log line).
+- One function decides whether an upload is admitted, in this order, and is the only place these numbers are applied, each written once — here (the declared types), in `packages/shared` for the largest size, or for the waiting limit in `conversion-queue.ts`, or for the free-space floor in `keepsFreeSpaceFloor` of `videos.rules.ts`, which a copy (Task 26) applies too (`decisions.md`, entry [2026-12-17][ab]): the exercise exists (`not_found`) and is not archived (`conflict`); `authorise.exerciseChange` (`not_allowed`); the content type starts with `video/` or is `application/octet-stream` (`not_allowed`), judged by `acceptsContentType` of `http/cross-site-check.ts` with the declared types this file writes and exports beside the largest size (`VIDEO_UPLOAD_MAX_BYTES` of `packages/shared` since Task 32, which the web form reads too; `decisions.md`, entry [2026-12-17][ah]) — `{ prefix: 'video/', exact: ['application/octet-stream'] }` — which Task 28 registers the stream route with, so the check and the upload route read a type alike (`decisions.md`, entry [2026-12-16][q]); the size is at most 524,288,000 bytes (`video_too_large`); fewer than 2 uploads are being received and none by this account, and fewer conversions wait — the conversions counted before a place is taken, so a full queue takes none — than `waitingLimit` of `conversion-queue.ts` (Task 23), read through the queue's `waiting()` and imported, never written again here (`conflict`); the store would keep 5 gigabytes free after this size, judged by `keepsFreeSpaceFloor` with `freeBytes()`, imported and never written again (`conflict`, and one log line).
 - Places for uploads being received are counted in the same step that takes one, with nothing awaited between, and are handed back when the holder ends.
 - `POST /exercises/:exerciseId/video-upload/check` `{ bytes, contentType }` answers 204 or the refusal; it stores nothing, takes no place and writes no file.
 
@@ -934,10 +934,16 @@ changes a screen or a browser test.
 
 ## Task 32: The video field's upload controls and the upload flow
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
 **Class:** C3
 **Reviewers (declared):** tqg, pg, sc
+**Cost:** class=C3 · reviewers=tqg,pg,sc,pq · promotions=0 · waivers=0 · dispatches=13 · runtime=n/a
 **Files affected:**
+- `apps/web/src/screens/library/video-field.module.css` (new) — the progress row and the help line
+- `apps/web/src/ui/button.tsx`, `button.module.css`, `button.test.tsx` (modified) — `FileButton`, a file control styled as a button; `Button`'s `disabled`
+- `apps/web/src/api/api-client.ts` (modified) — `uploadContentTypeOf`, shared by the check and the upload
+- `packages/shared/src/library.ts`, `index.ts` (modified) — `VIDEO_UPLOAD_MAX_BYTES`
+- `apps/api/src/library/upload-admission.ts` (modified) — `largestUploadBytes` read from shared
 - `apps/web/src/screens/library/video-field.tsx`, `video-field.test.tsx` (modified)
 - `apps/web/src/screens/library/exercise-form.tsx`, `exercise-form.test.tsx` (modified)
 - `packages/shared/src/translations/en.json`, `nl.json` (modified)
@@ -952,10 +958,12 @@ changes a screen or a browser test.
 - After a successful upload the exercise's page opens. A link and an upload are never both sent: choosing one clears the other.
 - A `conflict` from the check or the upload — the server busy, no room, the queue full after the body, or the exercise archived meanwhile, which the server answers alike — shows the one "try again in a few minutes" text; a `not_signed_in` after a long upload goes the way every signed-out answer goes (`decisions.md`, entry [2026-12-17][ad]).
 - On a copy of an exercise with an uploaded video, the field says that the original's video will be copied and offers to leave it out; left in, the save sends `videoOf`; left out, or replaced by a link or a chosen file, it does not (`decided-without-owner.md`, entry 8).
+- An empty file is refused by the form as not a video, before the check. While a file is under way the save button is disabled, and a reload or a closed tab asks first (`decided-without-owner.md`, entry 14). Removing a chosen file, or emptying a link typed over a kept video, brings back what it replaced — the edit's link, or a copy's or an edit's uploaded video — except on a copy already created, whose original cannot come back.
+- On an edit of an exercise with an uploaded video, in any state, the field says the exercise has one and offers to remove it: removed and saved, the form sends `DELETE …/video` (Task 25), as for a link; left in place, nothing about the video is sent; replaced by a link or a file, those flows run (spec requirement 18; `decisions.md`, entry [2026-12-17][ah]).
 - The field works at 390 pixels wide.
 
 **Test plan:**
-- Component tests with the fake API and a fake upload: the order save, check, upload; each refusal's text; progress; an upload ending `unreachable`, and one ending `unexpected`, each showing the "did not arrive" text with a retry and the entered values kept; progress at its end not showing the upload as done until `apiUpload` resolves; no upload after a refused check; retry, which on a new exercise sends no second `POST /exercises`; the two controls' attributes. The upload controls in the form's 390-pixel look test. On a copy of an exercise with an uploaded video: the field names the video; left in, the save sends `videoOf`; left out, or replaced by a link or a chosen file, it sends no `videoOf`, and no "not copied" notice shows.
+- Component tests with the fake API and a fake upload: the order save, check, upload; each refusal's text; progress; an upload ending `unreachable`, and one ending `unexpected`, each showing the "did not arrive" text with a retry and the entered values kept; progress at its end not showing the upload as done until `apiUpload` resolves; an empty file refused before the check; the save button disabled while a file is under way; the browser's question on leaving only then; a removed file and an emptied link (or one of spaces) bringing back what they replaced, but not a created copy's original; on an edit, an uploaded video in each state shown, removed with `DELETE …/video`, kept with nothing sent, or replaced by a link or a file; no upload after a refused check; retry, which on a new exercise sends no second `POST /exercises`; the two controls' attributes. The upload controls in the form's 390-pixel look test. On a copy of an exercise with an uploaded video: the field names the video; left in, the save sends `videoOf`; left out, or replaced by a link or a chosen file, it sends no `videoOf`, and no "not copied" notice shows.
 
 ---
 
@@ -992,7 +1000,7 @@ changes a screen or a browser test.
 - `.ndf/project/testing.md` (modified)
 
 **Acceptance criteria:**
-- At the phone's and the desktop's width a practitioner creates an exercise, chooses a short sample video in the form, sees the progress, lands on the exercise's page, sees "being prepared" turn into the player without reloading, and the video plays: its current time moves past zero, which also shows that the browser sends the session with its requests for parts of the file.
+- At the phone's and the desktop's width a practitioner creates an exercise, chooses a short sample video in the form, sees the progress (the progress bar or the "being checked" text, never a percentage, which a small sample on one machine passes too fast to read), lands on the exercise's page, sees "being prepared" turn into the player without reloading, and the video plays: its current time moves past zero, which also shows that the browser sends the session with its requests for parts of the file.
 - `.ndf/project/testing.md` (Known testing gaps) says that real phones' files and real players are checked by the owner, not by the suite.
 
 **Test plan:**

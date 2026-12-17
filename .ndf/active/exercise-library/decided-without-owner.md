@@ -5,6 +5,13 @@ the owner's standing instruction to make plan and execution decisions and write
 them down, chose itself. Each names the choice, why, and what changing it later
 takes. Newest first.
 
+## 14. Closing the page during an upload asks first; leaving within the app does not (2026-12-17, Task 32)
+
+**Where it would have stopped:** simplicity-challenger and plan-guardian on Task 32: the form asks the browser to confirm a reload or a closed tab while an upload is under way, which no criterion asked for; moving within the app — the form's Cancel, the back button — leaves without asking, and the upload goes on unseen: it holds one of the server's two receiving places until it ends, and if it fails no one is told, leaving a saved exercise without its video.
+**Chosen:** keep the browser's question for a reload or a closed tab, which would lose the file; leave moving within the app unguarded; the upload carries on and its end opens no page.
+**Why:** a closed tab is the likeliest way a practitioner loses a minute-long upload from a phone, and the browser's own question costs nothing; a question on every in-app move would be clumsy. A conversion that fails after the server accepted the upload is seen on the exercise's page as *could not be used* (Task 33); an upload that broke off or was refused after the person moved away leaves the exercise as it was, with no word of it — that is the part accepted here. The owner ranks usability high.
+**To change it later:** drop the `beforeunload` effect in `exercise-form.tsx`; or guard in-app moves with React Router's blocker, or stop the upload on leaving by giving `apiUpload` a signal (decisions.md, entry [2026-12-17][ag] item (1)).
+
 ## 13. A slow upload may hold one of the server's two places for up to 30 minutes (2026-12-17, Task 27)
 
 **Where it would have stopped:** security-reviewer's medium on Task 27: a practitioner who sends an upload a byte at a time keeps the store's 60-second idle limit from ending it, and holds one of the server's 2 receiving places until Node ends the request at 30 minutes; two such accounts — of any organisations — block every upload on the server meanwhile. Nothing is read or changed across organisations; only uploads wait.
