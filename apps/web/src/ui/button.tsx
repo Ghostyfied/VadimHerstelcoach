@@ -89,7 +89,7 @@ export function FileButton({
   children,
 }: FileButtonProps) {
   return (
-    <label className={`${styles.button} ${styles[variant]} ${styles.file}`}>
+    <label className={`${classOf(variant, 'default')} ${styles.file}`}>
       <input
         type="file"
         className={styles.fileInput}

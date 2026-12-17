@@ -213,6 +213,7 @@ describe('the today screen', () => {
       const again = within(card).getByRole('link', { name: t('today.logAgain') });
       expect(again).toHaveAttribute('href', `/training/${keys.a}`);
       expect(again).toHaveClass(buttonStyles.large ?? '', buttonStyles.secondary ?? '');
+      expect(again.querySelector('svg')).toBeNull();
       expect(within(card).queryByRole('link', { name: t('today.start') })).toBeNull();
     },
   );
@@ -268,6 +269,41 @@ describe('the today screen', () => {
       expect(within(main).getByRole('list', { name: t('today.logAnother') })).toHaveFocus();
     },
   );
+
+  it('keeps the list open and moves to it again when "log a training" is pressed with the list already open', async () => {
+    const user = userEvent.setup();
+    const { main, t } = await home('en', todayAnswer(todayWith([workoutB, workoutC])));
+    const logTraining = await within(main).findByRole('button', { name: t('today.logTraining') });
+    const toggle = within(main).getByRole('button', { name: t('today.logAnother') });
+    await user.click(logTraining);
+    expect(within(main).getByRole('list', { name: t('today.logAnother') })).toHaveFocus();
+    // The focus moves on, away from the list.
+    await user.tab();
+    expect(within(main).getByRole('list', { name: t('today.logAnother') })).not.toHaveFocus();
+
+    await user.click(logTraining);
+
+    expect(within(main).getByRole('list', { name: t('today.logAnother') })).toHaveFocus();
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  it('leaves the focus on "log another workout" when the list is opened with it, also after an open from "log a training"', async () => {
+    const user = userEvent.setup();
+    const { main, t } = await home('en', todayAnswer(todayWith([workoutB, workoutC])));
+    const logTraining = await within(main).findByRole('button', { name: t('today.logTraining') });
+    const toggle = within(main).getByRole('button', { name: t('today.logAnother') });
+    await user.click(logTraining);
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(within(main).queryByRole('list', { name: t('today.logAnother') })).toBeNull();
+
+    await user.click(toggle);
+
+    const list = within(main).getByRole('list', { name: t('today.logAnother') });
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(toggle).toHaveFocus();
+    expect(list).not.toHaveFocus();
+  });
 
   it('takes a day with a workout marked today for no rest day, though the next training day is answered too', async () => {
     const { main, t } = await home(
@@ -330,6 +366,7 @@ describe('the today screen', () => {
       await user.click(toggle);
 
       expect(within(main).queryByRole('list', { name: t('today.logAnother') })).toBeNull();
+      expect(toggle).toHaveAttribute('aria-expanded', 'false');
     },
   );
 

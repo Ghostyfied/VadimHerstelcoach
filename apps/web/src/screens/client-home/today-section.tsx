@@ -1,5 +1,5 @@
 import { type TodayView, todayViewSchema, type UpdatesSeenInput } from '@herstelcoach/shared';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { apiRequest } from '../../api/api-client.ts';
@@ -130,20 +130,26 @@ function Workouts({
 }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
-  const [moveToList, setMoveToList] = useState(false);
-  const list = useRef<HTMLUListElement>(null);
+  const shown = useRef<HTMLUListElement | null>(null);
+  const focusOnShow = useRef(false);
   const todays = schema.workouts.filter((workout) => workout.today);
 
-  useEffect(() => {
-    if (moveToList && open) {
-      list.current?.focus();
-      setMoveToList(false);
+  // The list as it is shown and taken away; shown after "log a training", it takes the focus.
+  const listRef = useCallback((node: HTMLUListElement | null) => {
+    shown.current = node;
+    if (node !== null && focusOnShow.current) {
+      focusOnShow.current = false;
+      node.focus();
     }
-  }, [moveToList, open]);
+  }, []);
 
   function openList() {
+    if (shown.current !== null) {
+      shown.current.focus();
+      return;
+    }
+    focusOnShow.current = true;
     setOpen(true);
-    setMoveToList(true);
   }
 
   return (
@@ -169,7 +175,7 @@ function Workouts({
       {open && (
         <Panel>
           <ul
-            ref={list}
+            ref={listRef}
             tabIndex={-1}
             aria-label={t('today.logAnother')}
             className={listStyles.list}
@@ -203,8 +209,8 @@ function WorkoutCard({ workout }: { workout: Workout }) {
   return (
     <section aria-labelledby={headingId} className={styles.hero}>
       <span className={styles.eyebrow}>{t('today.todaysWorkout')}</span>
-      <h2 className={styles.title}>
-        <span id={headingId}>{workout.name}</span>
+      <h2 id={headingId} className={styles.title}>
+        {workout.name}
         {workout.loggedTodayAt !== null && (
           <svg
             className={styles.icon}
