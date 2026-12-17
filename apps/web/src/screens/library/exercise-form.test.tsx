@@ -2056,7 +2056,7 @@ describe('uploading a video with the form', () => {
       expect(within(main).queryByText(t('exerciseForm.video.uploaded'))).toBeNull();
     };
 
-    it.each(['ready', 'failed'] as const)(
+    it.each(['ready', 'being_prepared', 'failed'] as const)(
       'removes a %s uploaded video removed in the field: the exercise’s change, then `DELETE …/video`',
       async (state) => {
         const form = await editAndSave(
@@ -2117,6 +2117,43 @@ describe('uploading a video with the form', () => {
       );
 
       expect(afterSession(form.fake)).toEqual([loadOriginal, putKneeBend, loadOriginal]);
+    });
+
+    it('names it again when only spaces are typed in its place, and then sends nothing about the video', async () => {
+      const form = await editAndSave(
+        uploadedIn('ready'),
+        async ({ main, t, user }) => {
+          await user.type(videoField(main, t), '   ');
+          expect(within(main).getByText(t('exerciseForm.video.uploaded'))).toBeVisible();
+          expect(videoField(main, t)).toHaveValue('');
+        },
+        noContentAnswer(204),
+      );
+
+      expect(afterSession(form.fake)).toEqual([loadOriginal, putKneeBend, loadOriginal]);
+    });
+
+    it('takes a link typed after a space in its place, and sends it', async () => {
+      const form = await editAndSave(
+        uploadedIn('ready'),
+        async ({ main, t, user }) => {
+          await user.type(videoField(main, t), ` ${otherYoutube}`);
+          expect(within(main).queryByText(t('exerciseForm.video.uploaded'))).toBeNull();
+        },
+        noContentAnswer(204),
+        noContentAnswer(204),
+      );
+
+      expect(afterSession(form.fake)).toEqual([
+        loadOriginal,
+        putKneeBend,
+        {
+          method: 'PUT',
+          path: `/api/exercises/${originalId}/video-link`,
+          body: { address: otherYoutube },
+        },
+        loadOriginal,
+      ]);
     });
 
     it('names it again when a link typed in its place is removed with the link’s own control', async () => {

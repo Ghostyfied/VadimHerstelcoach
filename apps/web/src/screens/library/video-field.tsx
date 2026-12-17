@@ -254,12 +254,13 @@ export function VideoField({ choice, onChange, originalName, progress, problem }
         autoComplete="off"
         value={text}
         onChange={(typed) => {
-          // Emptied, the field brings back the kept video the link was typed over.
+          // Emptied, or left with spaces only, the field brings back the kept video the link was
+          // typed over.
           const over = keptUnder(choice);
           onChange(
             over === undefined
               ? { kind: 'link', text: typed }
-              : typed === ''
+              : typed.trim() === ''
                 ? over
                 : { kind: 'link', text: typed, over },
           );
