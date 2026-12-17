@@ -27,6 +27,7 @@ import {
   insertVersion,
   newestVersion,
   type StoredVersion,
+  type VersionSummary,
   versionByNumber,
   versionsSavedAfter,
 } from './schema-versions.data.ts';
@@ -46,6 +47,12 @@ function asStored(version: SchemaVersion, saver: Pick<Account, 'id' | 'name'>): 
     savedBy: { id: saver.id, name: saver.name },
     savedAt: version.savedAt,
   };
+}
+
+/** `asStored` without the document, as `versionsSavedAfter` lists a version. */
+function asSummary(version: SchemaVersion, saver: Pick<Account, 'id' | 'name'>): VersionSummary {
+  const { document: _document, ...summary } = asStored(version, saver);
+  return summary;
 }
 
 /** The scope `authorise.clientAsPractitioner` gives `practitioner` on `client`. */
@@ -230,7 +237,7 @@ describe('versionsSavedAfter', () => {
       versionsSavedAfter(ctx, selfScopeOf(s.ana), null),
     );
 
-    expect(read).toEqual([asStored(s.anaSecond, s.bo.account), asStored(s.anaFirst, s.kim)]);
+    expect(read).toEqual([asSummary(s.anaSecond, s.bo.account), asSummary(s.anaFirst, s.kim)]);
   });
 
   it('reads only the versions saved after the time given, not one saved at it', async () => {
@@ -245,8 +252,8 @@ describe('versionsSavedAfter', () => {
     ]);
 
     const [anaFirst, anaSecond] = [
-      asStored(s.anaFirst, s.kim),
-      asStored(s.anaSecond, s.bo.account),
+      asSummary(s.anaFirst, s.kim),
+      asSummary(s.anaSecond, s.bo.account),
     ];
     expect(read).toEqual([[anaSecond, anaFirst], [anaSecond], [anaSecond], []]);
   });
@@ -261,8 +268,8 @@ describe('versionsSavedAfter', () => {
 
     expect(read).toEqual([
       [
-        asStored(s.benVersions[2] as SchemaVersion, s.bo.account),
-        asStored(s.benVersions[1] as SchemaVersion, s.bo.account),
+        asSummary(s.benVersions[2] as SchemaVersion, s.bo.account),
+        asSummary(s.benVersions[1] as SchemaVersion, s.bo.account),
       ],
       [],
     ]);
@@ -418,8 +425,6 @@ describe('a stored document that does not parse', () => {
       (ctx) => newestVersion(ctx, s.anaTeam),
       (ctx) => newestVersion(ctx, scope),
       (ctx) => versionByNumber(ctx, scope, 3),
-      (ctx) => versionsSavedAfter(ctx, scope, null),
-      (ctx) => versionsSavedAfter(ctx, scope, secondSaved),
     ];
 
     for (const read of reads) {
@@ -438,6 +443,37 @@ describe('a stored document that does not parse', () => {
     );
 
     expect(read).toEqual(asStored(s.anaSecond, s.bo.account));
+  });
+
+  it('leaves the list of versions saved since readable, which reads no document', async () => {
+    const s = await versionsScene();
+    const broken = { workouts: 'geen' } as unknown as SchemaDocument;
+    const third = await makeSchemaVersion(s.ana.account, s.bo.account, {
+      number: 3,
+      document: broken,
+      savedAt: thirdSaved,
+    });
+
+    const read = await inOrganisation(s.first, (ctx) =>
+      versionsSavedAfter(ctx, selfScopeOf(s.ana), secondSaved),
+    );
+
+    expect(read).toEqual([asSummary(third, s.bo.account)]);
+  });
+});
+
+describe('insertVersion, given a document that does not parse', () => {
+  it('stores nothing, since a version is never changed afterwards, and the message holds nothing of it', async () => {
+    const s = await versionsScene();
+    const before = await versionsOf(s);
+    const broken = { workouts: [{ name: 'Geheim', blocks: 'geen' }] } as unknown as SchemaDocument;
+
+    const outcome = inOrganisation(s.first, (ctx) =>
+      insertVersion(ctx, s.anaTeam, 3, broken, moment),
+    );
+
+    await expect(outcome).rejects.toThrow(new Error('A schema document to store does not parse.'));
+    expect(await versionsOf(s)).toEqual(before);
   });
 });
 

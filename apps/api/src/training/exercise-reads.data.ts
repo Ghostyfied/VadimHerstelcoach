@@ -23,7 +23,8 @@ export type ExerciseRowFacts = Pick<
 /**
  * The organisation's exercises `ids`, archived or not, by id, with their columns as stored; an id
  * the context reads no exercise of is left out, and so, before any query, is a text that is not an
- * id in the database's form.
+ * id in the database's form. The ids come from a stored schema document the caller's scope reached,
+ * never from a request, and what a client sees of a row goes through `exerciseFacts`.
  */
 export async function exercisesByIds(
   ctx: OrganisationContext,

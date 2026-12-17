@@ -916,6 +916,13 @@ describe('linkOf', () => {
     });
   });
 
+  it('gives a YouTube link no key, even one stored beside it', () => {
+    expect(linkOf({ videoSite: 'youtube', videoRef: 'dQw4w9WgXcQ', videoKey: 'abc123' })).toEqual({
+      site: 'youtube',
+      ref: 'dQw4w9WgXcQ',
+    });
+  });
+
   it('gives a Vimeo link its key only when the row holds one', () => {
     expect(linkOf({ videoSite: 'vimeo', videoRef: '76979871', videoKey: null })).toEqual({
       site: 'vimeo',

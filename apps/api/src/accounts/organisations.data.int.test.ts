@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { inHostContext, inOrganisation, workerOwnerPool } from '../../test-support/databases.ts';
 import { makeOrganisation, twoOrganisations } from '../../test-support/factories.ts';
@@ -85,6 +86,16 @@ describe('organisationTimeZone', () => {
 
     expect(read).toEqual(['Europe/London', 'Asia/Tokyo']);
     expect(await allOrganisations()).toEqual(before);
+  });
+
+  it('throws, rather than answer any zone, for a context that reads no organisation', async () => {
+    await makeOrganisation({ timeZone: 'Europe/London' });
+
+    const outcome = inOrganisation({ id: randomUUID() }, (ctx) => organisationTimeZone(ctx));
+
+    await expect(outcome).rejects.toThrow(
+      new Error('The context does not read its one organisation.'),
+    );
   });
 
   it('is refused by the compiler for a host context', async () => {

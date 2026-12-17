@@ -19,6 +19,15 @@ export type StoredVersion = {
   readonly savedAt: Date;
 };
 
+/** A version without its document: what a list of what changed shows. */
+export type VersionSummary = Omit<StoredVersion, 'document'>;
+
+/** A version's saver, joined in the same statement: deactivated or not, by the name the account holds. */
+const saverJoin = and(
+  eq(accounts.organisationId, schemaVersions.organisationId),
+  eq(accounts.id, schemaVersions.savedBy),
+);
+
 function teamScopeChecked(scope: ClientTeamScope): ClientTeamScope {
   if (!isClientTeamScope(scope)) {
     throw new Error('Not a client team scope.');
@@ -62,13 +71,7 @@ async function versionsOf(
       savedAt: schemaVersions.savedAt,
     })
     .from(schemaVersions)
-    .innerJoin(
-      accounts,
-      and(
-        eq(accounts.organisationId, schemaVersions.organisationId),
-        eq(accounts.id, schemaVersions.savedBy),
-      ),
-    )
+    .innerJoin(accounts, saverJoin)
     .where(and(eq(schemaVersions.clientAccountId, clientId), condition))
     .orderBy(desc(schemaVersions.number));
   const rows = limit === undefined ? await query : await query.limit(limit);
@@ -111,16 +114,39 @@ export async function versionByNumber(
 }
 
 /**
- * The scope's client's versions saved after `since`, every one for null, the highest number first.
- * A value that is not a real `ClientSelfScope` is refused before any query.
+ * The scope's client's versions saved strictly after `since`, every one for null, the highest number
+ * first, without their documents: what the list of what changed shows, so an old document that does
+ * not parse cannot break it. A value that is not a real `ClientSelfScope` is refused before any query.
  */
 export async function versionsSavedAfter(
   ctx: OrganisationContext,
   scope: ClientSelfScope,
   since: Date | null,
-): Promise<StoredVersion[]> {
+): Promise<VersionSummary[]> {
   const { clientId } = selfScopeChecked(scope);
-  return versionsOf(ctx, clientId, since === null ? undefined : gt(schemaVersions.savedAt, since));
+  const rows = await ctx.tx
+    .select({
+      id: schemaVersions.id,
+      number: schemaVersions.number,
+      saverId: schemaVersions.savedBy,
+      saverName: accounts.name,
+      savedAt: schemaVersions.savedAt,
+    })
+    .from(schemaVersions)
+    .innerJoin(accounts, saverJoin)
+    .where(
+      and(
+        eq(schemaVersions.clientAccountId, clientId),
+        since === null ? undefined : gt(schemaVersions.savedAt, since),
+      ),
+    )
+    .orderBy(desc(schemaVersions.number));
+  return rows.map(({ id, number, saverId, saverName, savedAt }) => ({
+    id,
+    number,
+    savedBy: { id: saverId, name: saverName },
+    savedAt,
+  }));
 }
 
 /**
@@ -136,6 +162,10 @@ export async function insertVersion(
   now: Date,
 ): Promise<StoredVersion> {
   const { clientId, practitionerId } = teamScopeChecked(scope);
+  // A version is never changed or removed, so one that would not parse is never stored.
+  if (!schemaDocumentSchema.safeParse(document).success) {
+    throw new Error('A schema document to store does not parse.');
+  }
   const [row] = await ctx.tx
     .insert(schemaVersions)
     .values({
