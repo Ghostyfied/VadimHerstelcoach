@@ -348,9 +348,16 @@ async function writeCounted(
 
 /**
  * Copies the file open as `source` to a new file at `path`; the copy's stream closes `source`.
- * The pipeline destroys both streams when either fails, and each then closes its file.
+ * The pipeline destroys both streams when either fails, and each then closes its file; the output
+ * is destroyed here when the pipeline never ran.
  */
 async function writeFrom(source: FileHandle, path: string): Promise<void> {
   const output = (await open(path, 'wx')).createWriteStream();
-  await pipeline(source.createReadStream({ start: 0 }), output);
+  try {
+    await pipeline(source.createReadStream({ start: 0 }), output);
+  } catch (error) {
+    // Closes the file when the source's stream could not be made; otherwise it does nothing.
+    output.destroy();
+    throw error;
+  }
 }

@@ -64,6 +64,8 @@ afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
   vi.mocked(stat).mockReset();
+  // Drops a name a test asked for and did not use; the spy calls Node's randomUUID again.
+  vi.mocked(randomUUID).mockReset();
   // A test may have left a folder without write permission.
   for (const path of [dir, join(dir, 'incoming'), join(dir, organisationId)]) {
     if (existsSync(path) && !lstatSync(path).isSymbolicLink()) {
@@ -795,6 +797,39 @@ describe('copy', () => {
     expect(seen?.destination).toBe(false);
     expect(seen?.uploads).toEqual([expect.stringMatching(/^[0-9a-f-]{36}\/output\.mp4$/)]);
     expect(seen?.written).toBeGreaterThan(0);
+    expect(readdirSync(join(dir, organisationId))).toEqual([`${from}.mp4`]);
+    expect(incomingEntries()).toEqual([]);
+    expect(openUnder(dir)).toEqual([]);
+  });
+
+  it('leaves no open file and no upload folder when the stream of the original cannot be made', async () => {
+    const from = randomUUID();
+    const to = randomUUID();
+    await stored(organisation, from, 'the original');
+    const probe = await open(videoPath(organisationId, from));
+    const fileHandle: FileHandle = Object.getPrototypeOf(probe);
+    await probe.close();
+    const createReadStream = fileHandle.createReadStream;
+    let made = 0;
+    // Stands in for making a read stream that throws at once, as Node does for a handle it will
+    // not stream from, which the store's own open handle cannot be brought to: the first call
+    // throws, every other passes through to Node's own.
+    vi.spyOn(fileHandle, 'createReadStream').mockImplementation(function (
+      this: FileHandle,
+      ...args: unknown[]
+    ) {
+      made += 1;
+      if (made === 1) {
+        throw Object.assign(new Error('The stream cannot be made.'), { code: 'ERR_INVALID_STATE' });
+      }
+      return Reflect.apply(createReadStream, this, args);
+    } as FileHandle['createReadStream']);
+
+    await expect(store.copy(organisation, from, to)).rejects.toMatchObject({
+      code: 'ERR_INVALID_STATE',
+    });
+
+    expect(made).toBe(1);
     expect(readdirSync(join(dir, organisationId))).toEqual([`${from}.mp4`]);
     expect(incomingEntries()).toEqual([]);
     expect(openUnder(dir)).toEqual([]);
