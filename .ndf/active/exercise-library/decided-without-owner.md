@@ -5,6 +5,13 @@ the owner's standing instruction to make plan and execution decisions and write
 them down, chose itself. Each names the choice, why, and what changing it later
 takes. Newest first.
 
+## 12. The converter decodes only H.264, HEVC and AAC (2026-12-17, Task 22)
+
+**Where it would have stopped:** Task 22 was to take the decision whether a codec allowlist applies; its implementer halted the task on the plan (a test that could not work) and recommended one. Applying it changes the converter's command line, the design, the spec's requirement 14 and Task 21's rules — a design-shaped correction.
+**Chosen:** `allowedCodecs` — H.264, HEVC, AAC — written once in `videos.rules.ts`, passed as `-codec_whitelist` on every ffprobe and ffmpeg run, which they enforce when they open a decoder; `checkProbe` refusing as `not_a_video` a first video stream or first sound off the list, and judging no other stream, since an iPhone's file carries data tracks. AV1 is left out: ffmpeg decodes it under another name, so listing it would admit a file the converter cannot open. The `not_a_video` text now asks for a video a phone's camera filmed, MP4 or MOV.
+**Why:** the picture size and rate the rules read come from the file and bound nothing against a crafted one, and the risk that a crafted file takes over the converter is accepted (`decisions.md`, entry [2026-12-11][f]); reaching only the decoders phones record by is the cheapest narrowing of it. The cost: a phone file in another codec is refused, which the owner's phone check at the close (Task 32) shows.
+**To change it later:** widen or drop `allowedCodecs` and the `not_a_video` text; `design.md` (Library, #fm-dense, #fm-takeover, #verify), `spec.md` (requirement 14; Upload limits), Tasks 22 and 32; the tests of a refused codec.
+
 ## 11. The video store's tests may stand in for one call of Node's file system or `randomUUID` (2026-12-17, Task 20)
 
 **Where it would have stopped:** the rule written in `testing.md` at Task 20 says the store is never faked in its own tests, and tests the review asked for cannot be made with the real calls: a copy whose read fails part-way, a copy whose original's stream cannot be made, `incoming/` on another device than the video directory, and an upload folder's name already taken. The database's like exception was the owner's ruling (foundation [2026-12-11][j]).
