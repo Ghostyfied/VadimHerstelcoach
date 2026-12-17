@@ -1,0 +1,12 @@
+/* The player: the column's width, as high as the video's own shape makes it, never taller than most
+   of the screen, so that a video filmed upright on a phone keeps its controls in view. */
+.video {
+  display: block;
+  width: 100%;
+  max-height: 75vh;
+  background: var(--colour-ink);
+}
+
+.unplayable {
+  margin: 0;
+}

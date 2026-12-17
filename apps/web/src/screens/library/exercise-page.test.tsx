@@ -5,7 +5,7 @@ import {
   type Language,
   type MeResponse,
 } from '@herstelcoach/shared';
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -617,6 +617,201 @@ describe('the way back, and an exercise that does not load', () => {
       ).toBeVisible();
       expect(within(main).queryByRole('alert')).toBeNull();
       expect(afterSession(fake)).toEqual([load, load]);
+    },
+  );
+});
+
+const preparing: ExerciseResponse = {
+  ...kneeBend,
+  video: { kind: 'upload', state: 'being_prepared' },
+};
+const ready: ExerciseResponse = { ...kneeBend, video: { kind: 'upload', state: 'ready' } };
+const failed: ExerciseResponse = { ...kneeBend, video: { kind: 'upload', state: 'failed' } };
+
+const videoFile = `${exercisePath}/video-file`;
+
+/**
+ * As `opened`, in English, with the two timers the page's asking again is made of faked, so that a
+ * test lets the time pass itself. Testing Library's own waits rest on the same timer, so a test
+ * with this clock waits for nothing: `settle` lets the answers already given arrive.
+ */
+async function openedWithClock(...answers: Answer[]) {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const fake = fakeApi(sessionAnswer({ kind: 'full' }), meAnswer(practitionerIn('en')), ...answers);
+  const { router } = renderApp(`/library/${exerciseId}`, { preferred: 'nl' });
+  await settle();
+  return { router, fake, main: screen.getByRole('main'), t: createTranslator('en').t };
+}
+
+/** Lets every answer already given arrive, and what the page does with it, with no time passing. */
+async function settle() {
+  for (let turn = 0; turn < 10; turn += 1) {
+    await act(() => vi.advanceTimersByTimeAsync(0));
+  }
+}
+
+/** Lets `ms` milliseconds pass on the faked clock, and the answers that come meanwhile arrive. */
+async function pass(ms: number) {
+  await act(() => vi.advanceTimersByTimeAsync(ms));
+  await settle();
+}
+
+describe('an uploaded video on the exercise page', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it.each([
+    ['an exercise', ready],
+    ['an archived exercise, which keeps its video', { ...ready, archived: true }],
+  ])(
+    'shows the player of %s whose uploaded video is ready, and no frame',
+    async (_case, exercise) => {
+      const { main, t } = await opened('en', exerciseAnswer(exercise));
+
+      await within(main).findByRole('heading', { level: 1, name: 'Kniebuiging' });
+      const videos = main.querySelectorAll('video');
+      expect(videos).toHaveLength(1);
+      expect(videos[0]?.getAttribute('src')).toBe(videoFile);
+      expect(videos[0]).toHaveAttribute('controls');
+      expect(videos[0]).toHaveAttribute('playsinline');
+      expect(videos[0]).toHaveAttribute('preload', 'metadata');
+      expect(main.querySelector('iframe')).toBeNull();
+      expect(within(main).queryByText(t('exercise.video.preparing'))).toBeNull();
+    },
+  );
+
+  it('says the video cannot be played, in place of the player, when its file cannot be loaded, and keeps the rest of the exercise', async () => {
+    const { main, t } = await opened('en', exerciseAnswer(ready));
+    await within(main).findByRole('heading', { level: 1, name: 'Kniebuiging' });
+
+    fireEvent.error(main.querySelector('video') as HTMLVideoElement);
+
+    expect(within(main).getByText(t('videoPlayer.cannotPlay'))).toBeVisible();
+    expect(main.querySelector('video')).toBeNull();
+    expect(within(main).getByText(t('measures.weighted_repetitions'))).toBeVisible();
+    expect(within(main).getByRole('link', { name: t('exercise.edit') })).toBeVisible();
+  });
+
+  it.each(['nl', 'en'] as const)(
+    'says, in %s, that the video is being prepared, with no player',
+    async (language) => {
+      const { main, t } = await opened(language, exerciseAnswer(preparing));
+
+      expect(await within(main).findByText(t('exercise.video.preparing'))).toBeVisible();
+      expect(main.querySelector('video')).toBeNull();
+      expect(within(main).queryByText(t('exercise.video.failed'))).toBeNull();
+    },
+  );
+
+  it('asks for the exercise again every 5 seconds while its video is being prepared, and shows the player as soon as it is ready, without an action', async () => {
+    const { main, fake, t } = await openedWithClock(
+      exerciseAnswer(preparing),
+      exerciseAnswer(preparing),
+      exerciseAnswer(ready),
+    );
+    expect(within(main).getByText(t('exercise.video.preparing'))).toBeVisible();
+    expect(afterSession(fake)).toEqual([load]);
+
+    await pass(4_999);
+    expect(afterSession(fake)).toEqual([load]);
+
+    await pass(1);
+    expect(afterSession(fake)).toEqual([load, load]);
+    expect(within(main).getByText(t('exercise.video.preparing'))).toBeVisible();
+
+    await pass(5_000);
+    expect(afterSession(fake)).toEqual([load, load, load]);
+    expect(main.querySelector('video')?.getAttribute('src')).toBe(videoFile);
+    expect(within(main).queryByText(t('exercise.video.preparing'))).toBeNull();
+  });
+
+  it.each([
+    ['a ready video', ready],
+    ['a video that could not be used', failed],
+    ['no video', { ...kneeBend, video: null }],
+  ])('asks no more once the answer holds %s', async (_case, now) => {
+    const { fake } = await openedWithClock(exerciseAnswer(preparing), exerciseAnswer(now));
+
+    await pass(5_000);
+    expect(afterSession(fake)).toEqual([load, load]);
+
+    await pass(30_000);
+    expect(afterSession(fake)).toEqual([load, load]);
+  });
+
+  it.each([
+    ['a ready video', ready],
+    ['a video that could not be used', failed],
+  ])('never asks again for an exercise that opens with %s', async (_case, exercise) => {
+    const { fake } = await openedWithClock(exerciseAnswer(exercise));
+
+    await pass(30_000);
+
+    expect(afterSession(fake)).toEqual([load]);
+  });
+
+  it('asks no more once the page is left', async () => {
+    const { router, fake } = await openedWithClock(
+      exerciseAnswer(preparing),
+      exerciseListAnswer({ exercises: [] }),
+    );
+
+    await act(async () => {
+      await router.navigate('/library');
+    });
+    await pass(30_000);
+
+    expect(afterSession(fake)).toEqual([
+      load,
+      { method: 'GET', path: '/api/exercises?filter=all', body: undefined },
+    ]);
+  });
+
+  it.each(['nl', 'en'] as const)(
+    'says, in %s, that the video could not be used, and offers uploading again to who may change the exercise, on its form',
+    async (language) => {
+      const { main, t } = await opened(language, exerciseAnswer(failed));
+
+      expect(await within(main).findByText(t('exercise.video.failed'))).toBeVisible();
+      expect(main.querySelector('video')).toBeNull();
+      expect(
+        within(main).getByRole('link', { name: t('exercise.video.uploadAgain') }),
+      ).toHaveAttribute('href', `/library/${exerciseId}/edit`);
+    },
+  );
+
+  it('hands uploading again the library’s address it was opened from', async () => {
+    const library = '/library?filter=mine&search=knie';
+    const { main, router, t, user } = await openedFrom(
+      { library },
+      exerciseAnswer(failed),
+      pendingAnswer,
+    );
+
+    await user.click(
+      await within(main).findByRole('link', { name: t('exercise.video.uploadAgain') }),
+    );
+
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/library/${exerciseId}/edit`));
+    expect(router.state.location.state).toEqual({ library });
+  });
+
+  it.each([
+    ['who may not change it', { canChange: false, archived: false }],
+    [
+      'who may change it, while it is archived and cannot be edited',
+      { canChange: true, archived: true },
+    ],
+  ])(
+    'offers %s no uploading again, and says the video could not be used',
+    async (_case, exercise) => {
+      const { main, t } = await opened('en', exerciseAnswer({ ...failed, ...exercise }));
+
+      expect(await within(main).findByText(t('exercise.video.failed'))).toBeVisible();
+      expect(
+        within(main).queryByRole('link', { name: t('exercise.video.uploadAgain') }),
+      ).toBeNull();
     },
   );
 });

@@ -158,6 +158,18 @@ describe('the library page', () => {
     },
   );
 
+  it('marks an exercise with an uploaded video, in whatever state, with the same mark as one with a link', async () => {
+    const { main, t } = await library(
+      'en',
+      exerciseListAnswer({ exercises: [kneeBend, { ...plank, video: 'upload' }] }),
+    );
+    await within(main).findAllByRole('listitem');
+
+    const markOf = (name: string) =>
+      within(cardOf(main, name)).getByText(t('library.hasVideo')).outerHTML;
+    expect(markOf('Plank')).toBe(markOf('Kniebuiging'));
+  });
+
   it('holds no player and no frame in the list, a video’s mark being all it shows of one', async () => {
     const { main } = await library(
       'en',

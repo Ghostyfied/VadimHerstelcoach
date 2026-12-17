@@ -216,6 +216,11 @@
     "unarchive": "Uit het archief halen",
     "copy": "Kopiëren en aanpassen",
     "videoNotCopied": "De kopie is opgeslagen, maar zonder de video van de oefening waarvan ze is gekopieerd: die video kon niet worden gekopieerd.",
+    "video": {
+      "preparing": "De video wordt klaargemaakt. Hij verschijnt hier zodra hij klaar is; je hoeft de pagina niet te vernieuwen.",
+      "failed": "De geüploade video kon niet worden gebruikt.",
+      "uploadAgain": "Opnieuw een video uploaden"
+    },
     "conflict": {
       "archive": "De oefening is niet gearchiveerd: ze was intussen al gearchiveerd. De pagina toont haar nu zoals ze is.",
       "unarchive": "De oefening is niet uit het archief gehaald: ze was intussen niet meer gearchiveerd. De pagina toont haar nu zoals ze is.",
@@ -269,7 +274,8 @@
   },
   "videoPlayer": {
     "title": "Instructievideo",
-    "play": "Video afspelen"
+    "play": "Video afspelen",
+    "cannotPlay": "Deze video kan niet worden afgespeeld."
   },
   "reconfirm": {
     "heading": "Bevestig met je code",
