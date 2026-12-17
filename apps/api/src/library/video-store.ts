@@ -26,6 +26,10 @@ const idleLimitMs = 60_000;
 
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+// The start check's probe folder: `mkdtemp` adds six characters to the prefix.
+const startCheckPrefix = 'start-check-';
+const startCheckPattern = /^start-check-[A-Za-z0-9]{6}$/;
+
 const inputName = 'input';
 const outputName = 'output.mp4';
 
@@ -97,7 +101,10 @@ export type VideoStore = {
   discard(upload: Upload): Promise<void>;
   /** The bytes free on the directory's file system for an unprivileged user. */
   freeBytes(): Promise<number>;
-  /** Removes everything in `incoming/`. */
+  /**
+   * Removes from `incoming/` what the store makes there — upload folders, named by a lower-case
+   * UUID, and the start check's probe folders — and leaves any other name alone.
+   */
   clearIncoming(): Promise<void>;
 };
 
@@ -136,7 +143,7 @@ export function createVideoStore(dir: string): VideoStore {
         // Probed without making anything at the root, which only organisations' folders fill.
         await access(dir, constants.W_OK);
         await folderMade(incoming);
-        await rmdir(await mkdtemp(join(incoming, 'start-check-')));
+        await rmdir(await mkdtemp(join(incoming, startCheckPrefix)));
         // A file is moved into place by rename, which cannot cross to another file system.
         const [root, inside] = await Promise.all([stat(dir), stat(incoming)]);
         return root.dev === inside.dev;
@@ -229,12 +236,17 @@ export function createVideoStore(dir: string): VideoStore {
       if (!(await isFolder(incoming))) {
         return;
       }
-      const names = await readdir(incoming);
+      const names = (await readdir(incoming)).filter(madeByTheStore);
       await Promise.all(
         names.map((name) => rm(join(incoming, name), { recursive: true, force: true })),
       );
     },
   };
+}
+
+/** Whether `name` in `incoming/` is one the store makes: an upload's id, or a probe folder. */
+function madeByTheStore(name: string): boolean {
+  return (uuidPattern.test(name) && name === name.toLowerCase()) || startCheckPattern.test(name);
 }
 
 /** `id` in lower case when it is a UUID; refused with `refusal` before any path is made of it. */

@@ -109,11 +109,16 @@ function run(command: Command, { limitMs, readOutput, cwd, signal }: RunOptions)
       stop();
       end({ kind: 'failed', reason: 'cancelled' });
     };
+    // The program leads a group of its own, which would outlive the server: when the server's
+    // process ends while the program runs, the group is killed with it. Synchronous, as an exit
+    // listener must be.
+    const killOnExit = (): void => killGroup(child?.pid);
     const end = (result: Run): void => {
       if (!ended) {
         ended = true;
         clearTimeout(limit);
         signal?.removeEventListener('abort', cancel);
+        process.removeListener('exit', killOnExit);
         resolve(result);
       }
     };
@@ -141,6 +146,7 @@ function run(command: Command, { limitMs, readOutput, cwd, signal }: RunOptions)
       end({ kind: 'failed', reason: 'not_started' });
       return;
     }
+    process.on('exit', killOnExit);
 
     const chunks: Buffer[] = [];
     let readBytes = 0;

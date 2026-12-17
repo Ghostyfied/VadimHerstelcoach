@@ -37,7 +37,7 @@ export function exitOnUncaught(log: Log): void {
 /**
  * What every handler is given, each part made once: the application pool, the database context,
  * the identity lookups and the attempt store on it, the clock, the mailer the settings choose and
- * the queue; and the video parts — the store on the video directory, the converter on the two
+ * the background queue; and the video parts — the store on the video directory, the converter on the two
  * programs and the conversion queue. Nothing here touches the database or the video directory; the
  * pool connects on first use. Returns the pool too, for `drainThenClose`.
  */
@@ -72,7 +72,10 @@ export function createDependencies(
   };
 }
 
-/** Waits for the queued and running work to end, then closes the pool: the server's last steps. */
+/**
+ * Waits for the background queue's queued and running work to end, then closes the pool: the
+ * server's last steps.
+ */
 export async function drainThenClose(background: Background, pool: Pool): Promise<void> {
   await background.drain();
   await pool.end();
@@ -163,7 +166,8 @@ export function startServer(
 /**
  * Serves `app` with the dependencies made for it: on a stop, once the server has closed, the
  * conversion queue is stopped — a running conversion's program killed, the waiting ones forgotten —
- * then the queued work is waited for and the pool closed. `stopDeadlineMs` goes to `startServer`.
+ * then the background queue's work is waited for and the pool closed. `stopDeadlineMs` goes to
+ * `startServer`.
  */
 export function serveApp(
   app: Hono<AppEnv>,
@@ -226,6 +230,7 @@ async function main(env: NodeJS.ProcessEnv): Promise<void> {
   }
   const made = createDependencies(config, writeLog);
   // What was being received or converted when the server last stopped belongs to no request now.
+  // This assumes one server per VIDEO_DIR: a second would remove the first's uploads in progress.
   try {
     await made.deps.videoParts.store.clearIncoming();
   } catch {

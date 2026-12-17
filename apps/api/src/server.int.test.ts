@@ -1,4 +1,5 @@
 import { type ChildProcess, execFile, spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import {
   accessSync,
   chmodSync,
@@ -427,23 +428,31 @@ describe('the start check of a started server', { timeout: 30_000 }, () => {
     );
   });
 
-  /** Plants, in `videoDir`'s `incoming/`, a file and an upload's folder a killed run left there. */
+  // What a killed run left in incoming/: an upload's folder and a start check's probe folder, both
+  // named as the store names them, and a file the store did not make.
+  const uploadLeft = randomUUID();
+  const probeLeft = 'start-check-a1B2c3';
+  const foreign = 'not-made-by-the-store';
+
+  /** Plants in `videoDir`'s `incoming/` what a killed run left there, and a foreign file. */
   function plantLeftovers(videoDir: string): string {
     const incoming = join(videoDir, 'incoming');
-    mkdirSync(join(incoming, 'left-by-a-killed-run'), { recursive: true });
-    writeFileSync(join(incoming, 'left-by-a-killed-run', 'input'), 'part of an upload');
-    writeFileSync(join(incoming, 'output.mp4'), 'part of a conversion');
+    mkdirSync(join(incoming, uploadLeft), { recursive: true });
+    writeFileSync(join(incoming, uploadLeft, 'input'), 'part of an upload');
+    writeFileSync(join(incoming, uploadLeft, 'output.mp4'), 'part of a conversion');
+    mkdirSync(join(incoming, probeLeft));
+    writeFileSync(join(incoming, foreign), 'kept');
     return incoming;
   }
 
-  it('empties incoming/ before it listens', async () => {
+  it('empties incoming/ at start, after the checks, of what the store made, and leaves a foreign file', async () => {
     const settings = await serverSettings(workerAppUrl());
     const incoming = plantLeftovers(settings.videoDir);
 
     const started = startEntry(serverEntry, settings.env);
     await untilListening(started, settings.hostname, settings.port);
 
-    expect(readdirSync(incoming)).toEqual([]);
+    expect(readdirSync(incoming)).toEqual([foreign]);
     started.child.kill('SIGTERM');
     expect(await started.exited).toBe(0);
   });
@@ -458,7 +467,8 @@ describe('the start check of a started server', { timeout: 30_000 }, () => {
     });
 
     expect(await started.exited).toBe(1);
-    expect(readdirSync(incoming).sort()).toEqual(['left-by-a-killed-run', 'output.mp4']);
+    expect(readdirSync(incoming).sort()).toEqual([foreign, probeLeft, uploadLeft].sort());
+    expect(readdirSync(join(incoming, uploadLeft)).sort()).toEqual(['input', 'output.mp4']);
   });
 
   // A folder without write permission still lets root remove what is in it, so this test means
@@ -467,7 +477,7 @@ describe('the start check of a started server', { timeout: 30_000 }, () => {
     'stops, naming VIDEO_DIR, when what is in incoming/ cannot be removed',
     async () => {
       await expectRefused('VIDEO_DIR', (videoDir) => {
-        const folder = join(plantLeftovers(videoDir), 'left-by-a-killed-run');
+        const folder = join(plantLeftovers(videoDir), uploadLeft);
         chmodSync(folder, 0o500);
         // Made writable again before the test's directory is removed, however the test ends.
         videoRemovals.unshift(() => chmodSync(folder, 0o700));
@@ -751,6 +761,20 @@ describe('a started server stopped during a conversion', { timeout: 30_000 }, ()
       ],
       { env: {} },
     );
+  }, 60_000);
+
+  // A test that failed may leave an ffmpeg running on the sample, which no longer has a server.
+  afterEach(() => {
+    if (sample === '') {
+      return;
+    }
+    for (const pid of processesNaming(sample)) {
+      try {
+        process.kill(pid, 'SIGKILL');
+      } catch {
+        // It ended meanwhile.
+      }
+    }
   });
 
   afterAll(() => {
@@ -762,9 +786,13 @@ describe('a started server stopped during a conversion', { timeout: 30_000 }, ()
    * server's own queue, with the converter `converter` names; asks for it, and waits until the
    * job has started.
    */
-  async function serverConverting(converter: 'held' | 'real') {
+  async function serverConverting(
+    converter: 'held' | 'real',
+    more: { env?: Record<string, string>; nodeOptions?: readonly string[] } = {},
+  ) {
     const server = await startServing(testServerEntry, workerAppUrl(), {
-      env: { CONVERTER: converter, CONVERT_INPUT: sample },
+      env: { CONVERTER: converter, CONVERT_INPUT: sample, ...more.env },
+      nodeOptions: more.nodeOptions,
     });
     const response = await fetch(`${server.base}/api/convert`, {
       method: 'POST',
@@ -813,6 +841,29 @@ describe('a started server stopped during a conversion', { timeout: 30_000 }, ()
       { event: 'test conversion started' },
       { event: 'test conversion ended', outcome: 'cancelled', answered: 1 },
       { event: 'process exit', poolEnded: 'yes' },
+    ]);
+  });
+
+  it('kills a running ffmpeg when the server ends on an error nothing caught, past the stop', async () => {
+    // The test entry with a preload that throws, where nothing catches it, when it is signalled:
+    // the server logs the error's class and leaves with process.exit, never reaching the queue.
+    const server = await serverConverting('real', {
+      env: { THROW_ON_SIGNAL: 'exception', THROW_MARKER: 'MARKER-CONVERTING-4e1a' },
+      nodeOptions: ['--import', throwOnSignal],
+    });
+    await expect
+      .poll(() => processesNaming(sample).length, { interval: 5, timeout: 10_000 })
+      .toBeGreaterThan(0);
+
+    server.child.kill('SIGUSR2');
+
+    expect(await server.exited).toBe(1);
+    // Left alone, the conversion would run on for seconds.
+    await expect.poll(() => processesNaming(sample), { timeout: 2000 }).toEqual([]);
+    expect(events(server)).toEqual([
+      { event: 'test conversion started' },
+      { event: 'uncaught exception', error: 'MarkerCarryingError' },
+      { event: 'process exit', poolEnded: 'no' },
     ]);
   });
 });

@@ -73,7 +73,8 @@ const noVideoParts: VideoParts = {
 /**
  * The server's dependencies for a test, from the settings, the database and the log it gives,
  * and any other part it names. The parts it does not name fail when called, except the clock,
- * which stands at a fixed time, and the queue, a real one of the server's size on the given log.
+ * which stands at a fixed time, and the background queue, a real one of the server's size on the
+ * given log.
  */
 export function testDependencies(
   given: Pick<RouteDependencies, 'config' | 'db' | 'log'> & Partial<ServerDependencies>,

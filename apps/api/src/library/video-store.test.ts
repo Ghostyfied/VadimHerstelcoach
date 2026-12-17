@@ -271,16 +271,35 @@ describe('checkWritable', () => {
 });
 
 describe('clearIncoming', () => {
-  it('empties incoming/: an upload folder, a probe folder a killed start left, a stray file', async () => {
+  it('removes the upload folders and the probe folders a killed start left', async () => {
     await store.checkWritable();
     const upload = await store.receive(bodyOf('half a video'), 1000, never());
-    mkdirSync(join(incoming(), 'start-check-a1b2c3'));
-    writeFileSync(join(incoming(), 'stray'), '');
+    writeFileSync(upload.output, 'part of a conversion');
+    mkdirSync(join(incoming(), 'start-check-a1B2c3'));
 
     await store.clearIncoming();
 
     expect(existsSync(upload.folder)).toBe(false);
     expect(incomingEntries()).toEqual([]);
+  });
+
+  it('leaves alone every name in incoming/ the store does not make', async () => {
+    await store.checkWritable();
+    const foreign = [
+      'stray',
+      randomUUID().toUpperCase(),
+      `${randomUUID()}.mp4`,
+      'start-check-a1b2c',
+      'start-check-a1b2c3d',
+      'start-check-a1-b2c',
+    ];
+    for (const name of foreign) {
+      writeFileSync(join(incoming(), name), 'kept');
+    }
+
+    await store.clearIncoming();
+
+    expect(incomingEntries().sort()).toEqual([...foreign].sort());
   });
 
   it("leaves the organisations' folders as they are", async () => {
@@ -292,12 +311,12 @@ describe('clearIncoming', () => {
     expect(readFileSync(videoPath(organisationId, videoId), 'utf8')).toBe('a video');
   });
 
-  it('removes a symbolic link in incoming/, not what it points to', async () => {
+  it('removes a symbolic link in incoming/ named as an upload, not what it points to', async () => {
     await store.checkWritable();
     const elsewhere = join(root, 'elsewhere');
     mkdirSync(elsewhere);
     writeFileSync(join(elsewhere, 'kept'), 'kept');
-    symlinkSync(elsewhere, join(incoming(), 'a-link'));
+    symlinkSync(elsewhere, join(incoming(), randomUUID()));
 
     await store.clearIncoming();
 
