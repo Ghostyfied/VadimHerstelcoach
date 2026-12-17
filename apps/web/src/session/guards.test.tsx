@@ -1,6 +1,7 @@
-import type { MeResponse } from '@herstelcoach/shared';
+import type { MeResponse, TodayView } from '@herstelcoach/shared';
 import { screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
+import type { RouteObject } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   type Answer,
@@ -15,9 +16,11 @@ import {
   sessionAnswer,
   signedOutAnswer,
   teamOverviewAnswer,
+  todayAnswer,
 } from '../../test-support/fake-api.ts';
 import { renderApp } from '../../test-support/render-app.tsx';
-import { addressFor, isFor } from './guards.tsx';
+import { routes } from '../router.tsx';
+import { addressFor, isFor, RequireRole } from './guards.tsx';
 
 const person: MeResponse = {
   id: '3c5e0a7d-2b1f-4e8a-9d6c-7f0b1a2c3d4e',
@@ -52,10 +55,50 @@ function fullSessionOf(who: Who): Answer[] {
   return [
     sessionAnswer({ kind: 'full' }),
     meAnswer(people[who]),
-    who === 'client'
-      ? clientSummaryAnswer({ name: people.client.name, state: 'active', team: [] })
-      : clientListAnswer({ clients: [] }),
+    ...(who === 'client'
+      ? [
+          todayAnswer(noSchemaToday),
+          clientSummaryAnswer({ name: people.client.name, state: 'active', team: [] }),
+        ]
+      : [clientListAnswer({ clients: [] })]),
   ];
+}
+
+/** A client's today with no schema. */
+const noSchemaToday: TodayView = {
+  date: '2026-12-17',
+  weekday: 4,
+  schema: null,
+  nextTrainingDate: null,
+  updates: [],
+};
+
+/** The marker of a client's page in `withClientPage`. */
+const clientPageMarker = 'a-client-page';
+
+/**
+ * The app's route table with one more page beside the start page, for the client audience alone:
+ * its address is `/for-clients`.
+ */
+function withClientPage(table: RouteObject[]): RouteObject[] {
+  return table.map((route): RouteObject => {
+    if (route.index === true) {
+      return route;
+    }
+    if (route.children?.some((child) => child.index === true)) {
+      return {
+        ...route,
+        children: [
+          ...route.children,
+          {
+            element: <RequireRole audience="client" />,
+            children: [{ path: 'for-clients', element: <span data-testid={clientPageMarker} /> }],
+          },
+        ],
+      };
+    }
+    return { ...route, children: route.children && withClientPage(route.children) };
+  });
 }
 
 beforeEach(() => {
@@ -79,6 +122,9 @@ describe('addressFor', () => {
 
 describe('isFor', () => {
   it.each([
+    ['client', 'client', true],
+    ['client', 'practitioner', false],
+    ['client', 'owner', false],
     ['practitioner', 'client', false],
     ['practitioner', 'practitioner', true],
     ['practitioner', 'owner', true],
@@ -174,13 +220,36 @@ describe('the guards by role', () => {
       }),
     ).toBeVisible();
     expect(await screen.findByText(t('home.noTeam'))).toBeVisible();
+    expect(await screen.findByText(t('today.noSchema'))).toBeVisible();
     expect(router.state.location.pathname).toBe('/');
     expect(requestsTo(fake).map(({ path }) => path)).toEqual([
       '/api/auth/session',
       '/api/me',
+      '/api/me/today',
       `/api/clients/${people.client.id}`,
     ]);
   });
+
+  it('leave a client at a page for clients', async () => {
+    fakeApi(sessionAnswer({ kind: 'full' }), meAnswer(people.client));
+
+    const { router } = renderApp('/for-clients', { table: withClientPage(routes) });
+
+    expect(await screen.findByTestId(clientPageMarker)).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/for-clients');
+  });
+
+  it.each(['practitioner', 'owner'] as const)(
+    'send a %s from a page for clients to the client list, never showing it',
+    async (who) => {
+      fakeApi(...fullSessionOf(who));
+
+      const { router } = renderApp('/for-clients', { table: withClientPage(routes) });
+
+      await waitFor(() => expect(router.state.location.pathname).toBe('/clients'));
+      expect(screen.queryByTestId(clientPageMarker)).toBeNull();
+    },
+  );
 
   it.each([
     ['client', '/clients', '/'],

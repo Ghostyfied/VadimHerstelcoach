@@ -1,0 +1,67 @@
+.text {
+  margin: 0;
+}
+
+.section {
+  display: grid;
+  gap: 12px;
+}
+
+/* A card of today: a small line above the heading, the heading, a small line below, then its action. */
+.hero {
+  display: grid;
+  gap: 6px;
+}
+
+.eyebrow,
+.sub {
+  font-size: var(--font-size-button);
+}
+
+.title {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-size: var(--font-size-heading);
+}
+
+.done {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-weight: var(--font-weight-strong);
+}
+
+.icon {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  color: var(--colour-brand);
+}
+
+/* The card's one action, across the card's width, its words in the middle. */
+.action {
+  display: grid;
+  margin-top: 8px;
+}
+
+.action > a {
+  justify-content: center;
+  padding-block: 12px;
+}
+
+.more {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* A workout to log: its name, and its number of exercises below it. */
+.workout {
+  display: grid;
+}
+
+.name {
+  overflow-wrap: anywhere;
+  font-weight: var(--font-weight-strong);
+}

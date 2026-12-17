@@ -41,6 +41,25 @@
     "inactive": "Currently unavailable",
     "retry": "Try again"
   },
+  "today": {
+    "loading": "Loading today's training…",
+    "noSchema": "Your team has not set your schema yet.",
+    "todaysWorkout": "Today's training",
+    "exercises_one": "{{count}} exercise",
+    "exercises_other": "{{count}} exercises",
+    "start": "Start training",
+    "doneAt": "Done at {{time}}",
+    "logAgain": "Log again",
+    "restDay": "Rest day",
+    "nextTraining": "Next training: {{day}}",
+    "noTrainingDays": "Your schema has no set training days.",
+    "restDayHint": "Trained anyway? You can always log it.",
+    "logAnother": "Log another workout",
+    "myTrainings": "My trainings",
+    "updates": "Your schema was changed",
+    "updateBy": "By {{name}}, {{when}}",
+    "gotIt": "Got it"
+  },
   "rail": {
     "label": "Main menu",
     "clients": "Clients",

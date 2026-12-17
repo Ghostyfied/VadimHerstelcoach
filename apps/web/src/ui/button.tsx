@@ -6,6 +6,8 @@ type ButtonProps = {
   variant: 'primary' | 'secondary';
   /** Whether it is out of use for now, as while what it started is still under way. */
   disabled?: boolean;
+  /** For a button that shows and hides a part of the page: whether that part is shown. */
+  expanded?: boolean;
   children: ReactNode;
 } & (
   | { type?: 'button'; onClick: () => void }
@@ -17,6 +19,7 @@ export function Button({
   variant,
   type = 'button',
   disabled = false,
+  expanded,
   onClick,
   children,
 }: ButtonProps) {
@@ -25,6 +28,7 @@ export function Button({
       type={type}
       className={`${styles.button} ${styles[variant]}`}
       disabled={disabled}
+      aria-expanded={expanded}
       onClick={onClick}
     >
       {children}

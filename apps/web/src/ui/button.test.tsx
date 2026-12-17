@@ -46,7 +46,24 @@ describe('Button', () => {
     expect(button.tagName).toBe('BUTTON');
     expect(button).toHaveAttribute('type', 'button');
     expect(button).not.toHaveAttribute('style');
+    expect(button).not.toHaveAttribute('aria-expanded');
   });
+
+  it.each([true, false])(
+    'says whether the part of the page it shows and hides is shown: %s',
+    (expanded) => {
+      render(
+        <Button variant="secondary" expanded={expanded} onClick={() => {}}>
+          {label}
+        </Button>,
+      );
+
+      expect(screen.getByRole('button', { name: label })).toHaveAttribute(
+        'aria-expanded',
+        String(expanded),
+      );
+    },
+  );
 
   it('acts on a click', async () => {
     const onClick = vi.fn();

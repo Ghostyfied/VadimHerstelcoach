@@ -9,11 +9,12 @@ import { Panel } from '../../ui/panel.tsx';
 import headingStyles from '../../ui/section-heading.module.css';
 import listStyles from '../../ui/separated-list.module.css';
 import styles from './client-home-page.module.css';
+import { TodaySection } from './today-section.tsx';
 
 /**
- * A client's start page: a greeting by name, and the practitioners of their treatment team with
- * their role labels, from the client's own summary. A session that is over when the summary is
- * asked for is asked for again, and the guards send the person on.
+ * A client's start page: a greeting by name, the client's today, and below it the practitioners of
+ * their treatment team with their role labels, from the client's own summary. A session that is
+ * over when either is asked for is asked for again, and the guards send the person on.
  */
 export function ClientHomePage() {
   const { t } = useTranslation();
@@ -25,6 +26,7 @@ export function ClientHomePage() {
   return (
     <div className={styles.page}>
       <PageHeading>{t('home.greeting', { name: me.name })}</PageHeading>
+      <TodaySection />
       <Panel>
         <div className={styles.team}>
           <h2 className={headingStyles.heading}>{t('home.team')}</h2>

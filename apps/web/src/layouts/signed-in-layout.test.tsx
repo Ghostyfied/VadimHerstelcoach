@@ -14,6 +14,7 @@ import {
   requestsTo,
   sessionAnswer,
   signedOutAnswer,
+  todayAnswer,
 } from '../../test-support/fake-api.ts';
 import { renderApp } from '../../test-support/render-app.tsx';
 import styles from './signed-in-layout.module.css';
@@ -110,6 +111,14 @@ describe('SignedInLayout', () => {
     fakeApi(
       sessionAnswer({ kind: 'full' }),
       meAnswer({ ...me, role: 'client', isOwner: false }),
+      // The client's start page asks for the client's today, then for their own summary.
+      todayAnswer({
+        date: '2026-12-17',
+        weekday: 4,
+        schema: null,
+        nextTrainingDate: null,
+        updates: [],
+      }),
       clientSummaryAnswer({ name: me.name, state: 'active', team: [] }),
     );
     renderApp('/');

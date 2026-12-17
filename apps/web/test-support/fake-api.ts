@@ -51,7 +51,9 @@ import {
   setupStartResponseSchema,
   signInResponseSchema,
   type TeamOverviewResponse,
+  type TodayView,
   teamOverviewResponseSchema,
+  todayViewSchema,
 } from '@herstelcoach/shared';
 import { type Mock, vi } from 'vitest';
 
@@ -184,6 +186,11 @@ export function teamOverviewAnswer(body: TeamOverviewResponse): Answer {
   return jsonAnswer(200, teamOverviewResponseSchema.parse(body));
 }
 
+/** `GET /api/me/today`, parsed with `todayViewSchema`. */
+export function todayAnswer(body: TodayView): Answer {
+  return jsonAnswer(200, todayViewSchema.parse(body));
+}
+
 /** `GET /api/exercises`, parsed with `exerciseListResponseSchema`. */
 export function exerciseListAnswer(body: ExerciseListResponse): Answer {
   return jsonAnswer(200, exerciseListResponseSchema.parse(body));
@@ -202,8 +209,9 @@ export function exerciseCreateAnswer(body: ExerciseCreateResponse): Answer {
 /**
  * A success without a body — `POST /api/auth/sign-out`, a team change, the owner's included, an
  * owner's change of a practitioner's state, `POST /api/me/reconfirm`, the marking and unmarking
- * of a favourite exercise, the change, archiving and unarchiving of one answer 204; a reset request
- * and `PUT /api/exercises/:exerciseId/video-upload` 202.
+ * of a favourite exercise, the change, archiving and unarchiving of one, and
+ * `POST /api/me/updates/seen` answer 204; a reset request and
+ * `PUT /api/exercises/:exerciseId/video-upload` 202.
  */
 export function noContentAnswer(status: 202 | 204): Answer {
   return async () => new Response(null, { status });

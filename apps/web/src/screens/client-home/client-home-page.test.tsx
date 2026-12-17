@@ -5,6 +5,7 @@ import {
   type Language,
   type MeResponse,
   roleLabels,
+  type TodayView,
 } from '@herstelcoach/shared';
 import { screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
@@ -20,6 +21,7 @@ import {
   requestsTo,
   sessionAnswer,
   signedOutAnswer,
+  todayAnswer,
 } from '../../../test-support/fake-api.ts';
 import { renderApp } from '../../../test-support/render-app.tsx';
 
@@ -49,12 +51,29 @@ const team: ClientSummaryResponse = {
   ],
 };
 
+/** A client's today with no schema; the today screen's own states are tested beside it. */
+const noSchemaToday: TodayView = {
+  date: '2026-12-17',
+  weekday: 4,
+  schema: null,
+  nextTrainingDate: null,
+  updates: [],
+};
+
+const todayPath = '/api/me/today';
+
 /**
  * The start page of a client whose account is in `language`, for a browser that prefers the other
- * language, once the session is known; `t` gives the texts in the account's language.
+ * language, once the session is known and today is answered, with no schema; `answers` answer the
+ * requests after those. `t` gives the texts in the account's language.
  */
 async function clientHome(language: Language, me: MeResponse, ...answers: Answer[]) {
-  const fake = fakeApi(sessionAnswer({ kind: 'full' }), meAnswer(me), ...answers);
+  const fake = fakeApi(
+    sessionAnswer({ kind: 'full' }),
+    meAnswer(me),
+    todayAnswer(noSchemaToday),
+    ...answers,
+  );
   const { router } = renderApp('/', { preferred: language === 'nl' ? 'en' : 'nl' });
   const main = await screen.findByRole('main');
   return { router, fake, main, t: createTranslator(language).t };
@@ -96,6 +115,7 @@ describe('the client home screen', () => {
       expect(within(kees).getByText(t('home.inactive'))).toBeVisible();
       expect(within(main).getByRole('heading', { level: 2, name: t('home.team') })).toBeVisible();
       expect(requestsTo(fake).slice(2)).toEqual([
+        { method: 'GET', path: todayPath, body: undefined },
         { method: 'GET', path: `/api/clients/${clientId}`, body: undefined },
       ]);
     },
@@ -125,7 +145,7 @@ describe('the client home screen', () => {
     const { fake } = await clientHome('en', clientIn('en', 'a/b?c#d'), clientSummaryAnswer(team));
 
     await waitFor(() =>
-      expect(requestsTo(fake).slice(2)).toEqual([
+      expect(requestsTo(fake).slice(3)).toEqual([
         { method: 'GET', path: '/api/clients/a%2Fb%3Fc%23d', body: undefined },
       ]),
     );
@@ -206,20 +226,21 @@ describe('the client home screen', () => {
 
     await waitFor(() => expect(router.state.location.pathname).toBe('/sign-in'));
     expect(screen.queryByRole('alert')).toBeNull();
-    expect(requestsTo(fake).slice(2)).toEqual([
+    expect(requestsTo(fake).slice(3)).toEqual([
       { method: 'GET', path: `/api/clients/${clientId}`, body: undefined },
       { method: 'GET', path: '/api/auth/session', body: undefined },
     ]);
   });
 
   // In development React runs a mounting component's effects twice; the built app never does.
-  it('asks for the team once where React runs effects twice, and shows what was answered', async () => {
+  it('asks for today and the team once each where React runs effects twice, and shows what was answered', async () => {
     const me = clientIn('en');
     const fake = fakeApi(
       sessionAnswer({ kind: 'full' }),
       sessionAnswer({ kind: 'full' }),
       meAnswer(me),
       meAnswer(me),
+      todayAnswer(noSchemaToday),
       clientSummaryAnswer(team),
       clientSummaryAnswer({ ...team, team: [] }),
     );
@@ -230,5 +251,6 @@ describe('the client home screen', () => {
     expect(requestsTo(fake).filter(({ path }) => path === `/api/clients/${clientId}`)).toHaveLength(
       1,
     );
+    expect(requestsTo(fake).filter(({ path }) => path === todayPath)).toHaveLength(1);
   });
 });

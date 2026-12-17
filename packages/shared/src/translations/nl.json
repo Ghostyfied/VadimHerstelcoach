@@ -41,6 +41,25 @@
     "inactive": "Op dit moment niet beschikbaar",
     "retry": "Opnieuw proberen"
   },
+  "today": {
+    "loading": "Je training van vandaag wordt geladen…",
+    "noSchema": "Je team heeft je schema nog niet klaargezet.",
+    "todaysWorkout": "Training van vandaag",
+    "exercises_one": "{{count}} oefening",
+    "exercises_other": "{{count}} oefeningen",
+    "start": "Start training",
+    "doneAt": "Gedaan om {{time}}",
+    "logAgain": "Nog een keer loggen",
+    "restDay": "Rustdag",
+    "nextTraining": "Volgende training: {{day}}",
+    "noTrainingDays": "Je schema heeft geen vaste trainingsdagen.",
+    "restDayHint": "Toch getraind? Je kunt het altijd loggen.",
+    "logAnother": "Andere training loggen",
+    "myTrainings": "Mijn trainingen",
+    "updates": "Je schema is aangepast",
+    "updateBy": "Door {{name}}, {{when}}",
+    "gotIt": "Begrepen"
+  },
   "rail": {
     "label": "Hoofdmenu",
     "clients": "Cliënten",

@@ -14,6 +14,7 @@ import {
   sessionAnswer,
   signedOutAnswer,
   signInAnswer,
+  todayAnswer,
 } from '../../../test-support/fake-api.ts';
 import { renderApp } from '../../../test-support/render-app.tsx';
 import { passwordResetDone } from './sign-in-page.tsx';
@@ -93,7 +94,14 @@ describe('the sign-in screen', () => {
       signInAnswer({ next: 'home' }),
       sessionAnswer({ kind: 'full' }),
       meAnswer(client),
-      // The client's start page asks for the client's own summary.
+      // The client's start page asks for the client's today, then for their own summary.
+      todayAnswer({
+        date: '2026-12-17',
+        weekday: 4,
+        schema: null,
+        nextTrainingDate: null,
+        updates: [],
+      }),
       clientSummaryAnswer({ name: client.name, state: 'active', team: [] }),
     );
 
@@ -106,6 +114,7 @@ describe('the sign-in screen', () => {
         { method: 'POST', path: '/api/auth/sign-in', body: { email, password } },
         { method: 'GET', path: '/api/auth/session', body: undefined },
         { method: 'GET', path: '/api/me', body: undefined },
+        { method: 'GET', path: '/api/me/today', body: undefined },
         { method: 'GET', path: `/api/clients/${client.id}`, body: undefined },
       ]),
     );
