@@ -25,7 +25,9 @@ const controlCharacterButLineBreak = /[\p{Cc}--\n]/v;
 
 /**
  * A training's note: at most 2,000 UTF-16 units, well-formed, with no control character but a line
- * break, kept as typed.
+ * break, kept as typed. Unlike a name, it may hold the line and paragraph separators and the
+ * direction controls: a note is shown as a block of its own, so they reach no text around it, and a
+ * client's pasted text is kept rather than refused.
  */
 export const plainNote = z
   .string()

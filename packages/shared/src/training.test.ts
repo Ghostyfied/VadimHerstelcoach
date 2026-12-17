@@ -29,6 +29,10 @@ import {
 describe('plainNote', () => {
   it.each([
     ['a note with Dutch and French letters', 'Cliënt één café'],
+    ['a note holding the line separator, which a name refuses', 'Fine\u2028thanks'],
+    ['a note holding the paragraph separator', 'Fine\u2029thanks'],
+    ['a note holding the right-to-left override, which a name refuses', 'Fine \u202Esknaht'],
+    ['a note holding a direction isolate, which a name refuses', 'Fine \u2066thanks\u2069'],
     ['a note with the character before the delete character', 'Fine~'],
     ['a note with the first character after the C1 controls', 'Fine\u00A0thanks'],
     ['an empty note', ''],
