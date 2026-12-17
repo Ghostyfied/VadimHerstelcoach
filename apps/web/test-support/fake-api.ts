@@ -52,8 +52,12 @@ import {
   signInResponseSchema,
   type TeamOverviewResponse,
   type TodayView,
+  type TrainingView,
   teamOverviewResponseSchema,
   todayViewSchema,
+  trainingViewSchema,
+  type WorkoutForTraining,
+  workoutForTrainingSchema,
 } from '@herstelcoach/shared';
 import { type Mock, vi } from 'vitest';
 
@@ -189,6 +193,19 @@ export function teamOverviewAnswer(body: TeamOverviewResponse): Answer {
 /** `GET /api/me/today`, parsed with `todayViewSchema`. */
 export function todayAnswer(body: TodayView): Answer {
   return jsonAnswer(200, todayViewSchema.parse(body));
+}
+
+/** `GET /api/me/workouts/:workoutKey`, parsed with `workoutForTrainingSchema`. */
+export function workoutAnswer(body: WorkoutForTraining): Answer {
+  return jsonAnswer(200, workoutForTrainingSchema.parse(body));
+}
+
+/**
+ * `POST /api/me/trainings`, parsed with `trainingViewSchema`: 201 for a training stored now, 200
+ * for one already stored with the request's id.
+ */
+export function trainingAnswer(status: 200 | 201, body: TrainingView): Answer {
+  return jsonAnswer(status, trainingViewSchema.parse(body));
 }
 
 /** `GET /api/exercises`, parsed with `exerciseListResponseSchema`. */

@@ -17,6 +17,7 @@ import { SetupPage } from './screens/setup/setup-page.tsx';
 import { SetupLinkPage } from './screens/setup-link/setup-link-page.tsx';
 import { SignInPage } from './screens/sign-in/sign-in-page.tsx';
 import { TeamOverviewPage } from './screens/team-overview/team-overview-page.tsx';
+import { TrainingPage } from './screens/training/training-page.tsx';
 import { RequireRole, RequireSession, StartPage } from './session/guards.tsx';
 import { ErrorNotice } from './ui/error-notice.tsx';
 
@@ -63,6 +64,10 @@ export const routes: RouteObject[] = [
             children: [
               { index: true, element: <StartPage /> },
               { path: 'settings', element: <SettingsPage /> },
+              {
+                element: <RequireRole audience="client" />,
+                children: [{ path: 'training/:workoutKey', element: <TrainingPage /> }],
+              },
               {
                 element: <RequireRole audience="practitioner" />,
                 children: [

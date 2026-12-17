@@ -38,6 +38,7 @@ export {
   tokenRequestSchema,
 } from './auth.ts';
 export {
+  amountSchema,
   idSchema,
   PLAIN_NAME_MAX_LENGTH,
   plainName,
@@ -47,6 +48,7 @@ export {
   schemaDocumentSchema,
   schemaInputSchema,
   schemaViewSchema,
+  weightKgSchema,
 } from './client-schema.ts';
 export { type ErrorCode, type ErrorEnvelope, errorCodes, errorEnvelopeSchema } from './errors.ts';
 export { type HealthResponse, healthResponseSchema } from './health.ts';

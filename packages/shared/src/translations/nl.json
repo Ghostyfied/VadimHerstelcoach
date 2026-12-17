@@ -61,6 +61,60 @@
     "updateBy": "Door {{name}}, {{when}}",
     "gotIt": "Begrepen"
   },
+  "training": {
+    "heading": "Training",
+    "loading": "Je training wordt geladen…",
+    "retry": "Opnieuw proberen",
+    "toToday": "Terug naar vandaag",
+    "prescription": {
+      "repetitions": "{{sets}} × {{amount}}",
+      "weighted_repetitions": "{{sets}} × {{amount}} @ {{weight}} kg",
+      "seconds": "{{sets}} × {{amount}} sec"
+    },
+    "set": "Set {{number}}",
+    "units": {
+      "repetitions": "herh.",
+      "seconds": "sec",
+      "kg": "kg"
+    },
+    "fields": {
+      "repetitions": "Set {{number}}, herhalingen",
+      "seconds": "Set {{number}}, seconden",
+      "kg": "Set {{number}}, kilo"
+    },
+    "setNotDone": "Niet gedaan",
+    "setNotDoneLabel": "Set {{number}} niet gedaan",
+    "lineNotDone": "Oefening niet gedaan",
+    "effort": "Hoe zwaar voelde het?",
+    "effortReading": "/10 · {{label}}",
+    "effortNotSet": "nog niet ingevuld",
+    "noValue": "–",
+    "effortScale": {
+      "0": "rust",
+      "1": "heel licht",
+      "2": "heel licht",
+      "3": "licht",
+      "4": "licht",
+      "5": "gemiddeld",
+      "6": "best zwaar",
+      "7": "zwaar",
+      "8": "heel zwaar",
+      "9": "bijna maximaal",
+      "10": "maximaal"
+    },
+    "pain": "Pijn vergeleken met vorige keer",
+    "pains": {
+      "less": "Minder",
+      "same": "Gelijk",
+      "more": "Meer"
+    },
+    "note": "Notitie voor je team",
+    "optional": "(mag leeg)",
+    "notePlaceholder": "Wat viel je op?",
+    "save": "Training opslaan",
+    "tryAgain": "Opnieuw proberen",
+    "checkValues": "Niet opgeslagen: een set heeft een waarde die niet klopt. Die staat rood omrand."
+  },
   "rail": {
     "label": "Hoofdmenu",
     "clients": "Cliënten",

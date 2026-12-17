@@ -76,34 +76,6 @@ const noSchemaToday: TodayView = {
   updates: [],
 };
 
-/** The marker of a client's page in `withClientPage`. */
-const clientPageMarker = 'a-client-page';
-
-/**
- * The app's route table with one more page beside the start page, for the client audience alone:
- * its address is `/for-clients`.
- */
-function withClientPage(table: RouteObject[]): RouteObject[] {
-  return table.map((route): RouteObject => {
-    if (route.index === true) {
-      return route;
-    }
-    if (route.children?.some((child) => child.index === true)) {
-      return {
-        ...route,
-        children: [
-          ...route.children,
-          {
-            element: <RequireRole audience="client" />,
-            children: [{ path: 'for-clients', element: <span data-testid={clientPageMarker} /> }],
-          },
-        ],
-      };
-    }
-    return { ...route, children: route.children && withClientPage(route.children) };
-  });
-}
-
 /**
  * The address of every page of the table that sits under a `RequireRole` for `audience`, at any
  * depth, with the paths of the routes above it joined in front of its own.
@@ -143,6 +115,7 @@ const protectedAddresses: string[] = JSON.parse(
 // The pages of a full session open to every role, and those of the other kinds of session.
 const forEveryRole = ['/', '/settings', '/setup', '/sign-in/code'];
 
+const clientAddresses = addressesFor('client', routes);
 const practitionerAddresses = addressesFor('practitioner', routes);
 const ownerAddresses = addressesFor('owner', routes);
 
@@ -275,24 +248,36 @@ describe('the guards by role', () => {
     ]);
   });
 
-  it('leave a client at a page for clients', async () => {
-    fakeApi(sessionAnswer({ kind: 'full' }), meAnswer(people.client));
+  it.each(clientAddresses)('leave a client at %s, which is for clients', async (address) => {
+    const fake = fakeApi(sessionAnswer({ kind: 'full' }), meAnswer(people.client), pendingAnswer);
 
-    const { router } = renderApp('/for-clients', { table: withClientPage(routes) });
+    const { router } = renderApp(filledIn(address));
 
-    expect(await screen.findByTestId(clientPageMarker)).toBeInTheDocument();
-    expect(router.state.location.pathname).toBe('/for-clients');
+    await waitFor(() => expect(requestsTo(fake)).toHaveLength(3));
+    expect(router.state.location.pathname).toBe(filledIn(address));
+    // The page asked for what it shows; the client's home, which asks for today, was not shown.
+    expect(requestsTo(fake).map(({ path }) => path)).not.toContain('/api/me/today');
   });
 
-  it.each(['practitioner', 'owner'] as const)(
-    'send a %s from a page for clients to the client list, never showing it',
-    async (who) => {
-      fakeApi(...fullSessionOf(who));
+  it.each(
+    clientAddresses.flatMap((address) => [
+      ['practitioner', address] as const,
+      ['owner', address] as const,
+    ]),
+  )(
+    'send a %s from %s, which is for clients, to the client list, never opening it',
+    async (who, address) => {
+      const fake = fakeApi(...fullSessionOf(who));
 
-      const { router } = renderApp('/for-clients', { table: withClientPage(routes) });
+      const { router } = renderApp(filledIn(address));
 
       await waitFor(() => expect(router.state.location.pathname).toBe('/clients'));
-      expect(screen.queryByTestId(clientPageMarker)).toBeNull();
+      await waitFor(() => expect(requestsTo(fake)).toHaveLength(3));
+      expect(requestsTo(fake).map(({ path }) => path)).toEqual([
+        '/api/auth/session',
+        '/api/me',
+        '/api/clients',
+      ]);
     },
   );
 
@@ -317,10 +302,14 @@ describe('the guards by role', () => {
     expect(addressesFor('client', table)).toEqual([]);
   });
 
-  it('keep every page that needs a full session under the practitioners’ guard, but for those open to every role', () => {
+  it('keep every page that needs a full session under the clients’ or the practitioners’ guard, but for those open to every role', () => {
     expect([...practitionerAddresses].sort()).toEqual(
-      protectedAddresses.filter((address) => !forEveryRole.includes(address)).sort(),
+      protectedAddresses
+        .filter((address) => !forEveryRole.includes(address) && !clientAddresses.includes(address))
+        .sort(),
     );
+    expect(clientAddresses).toContain('/training/:workoutKey');
+    expect(protectedAddresses).toEqual(expect.arrayContaining(clientAddresses));
     expect(ownerAddresses.length).toBeGreaterThan(0);
     expect(practitionerAddresses).toEqual(expect.arrayContaining(ownerAddresses));
   });

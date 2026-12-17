@@ -61,6 +61,60 @@
     "updateBy": "By {{name}}, {{when}}",
     "gotIt": "Got it"
   },
+  "training": {
+    "heading": "Training",
+    "loading": "Your training is loading…",
+    "retry": "Try again",
+    "toToday": "Back to today",
+    "prescription": {
+      "repetitions": "{{sets}} × {{amount}}",
+      "weighted_repetitions": "{{sets}} × {{amount}} @ {{weight}} kg",
+      "seconds": "{{sets}} × {{amount}} sec"
+    },
+    "set": "Set {{number}}",
+    "units": {
+      "repetitions": "reps",
+      "seconds": "sec",
+      "kg": "kg"
+    },
+    "fields": {
+      "repetitions": "Set {{number}}, repetitions",
+      "seconds": "Set {{number}}, seconds",
+      "kg": "Set {{number}}, kilograms"
+    },
+    "setNotDone": "Not done",
+    "setNotDoneLabel": "Set {{number}} not done",
+    "lineNotDone": "Exercise not done",
+    "effort": "How hard did it feel?",
+    "effortReading": "/10 · {{label}}",
+    "effortNotSet": "not filled in yet",
+    "noValue": "–",
+    "effortScale": {
+      "0": "rest",
+      "1": "very light",
+      "2": "very light",
+      "3": "light",
+      "4": "light",
+      "5": "moderate",
+      "6": "fairly hard",
+      "7": "hard",
+      "8": "very hard",
+      "9": "nearly maximal",
+      "10": "maximal"
+    },
+    "pain": "Pain compared with last time",
+    "pains": {
+      "less": "Less",
+      "same": "Same",
+      "more": "More"
+    },
+    "note": "Note for your team",
+    "optional": "(optional)",
+    "notePlaceholder": "What did you notice?",
+    "save": "Save training",
+    "tryAgain": "Try again",
+    "checkValues": "Not saved: a set holds a value that is not right. It is outlined in red."
+  },
   "rail": {
     "label": "Main menu",
     "clients": "Clients",

@@ -8,6 +8,12 @@
   --colour-brand-tint: rgb(221, 233, 234);
   --colour-brand-ink: rgb(12, 76, 82);
   --colour-ink-2: rgb(74, 83, 92);
+  --colour-ink-3: rgb(100, 108, 117);
+  --colour-surface-2: rgb(245, 246, 247);
+  --colour-good: rgb(6, 118, 71);
+  --colour-good-soft: rgb(236, 253, 243);
+  --colour-crit: rgb(180, 35, 24);
+  --colour-crit-soft: rgb(254, 243, 242);
 
   --font-family: "Figtree", system-ui, sans-serif;
   --font-size-body: 15px;
@@ -17,12 +23,19 @@
   --font-size-button-large: 15px;
   --font-size-small: 14px;
   --font-size-heading: 22px;
+  --font-size-unit: 12px;
+  --font-size-entry: 16px;
+  --font-size-reading: 24px;
   --line-height-heading: 1.25;
+  --font-weight-medium: 500;
   --font-weight-strong: 600;
+  --font-weight-bold: 700;
 
   --border-width: 1px;
   --radius-button: 9px;
   --radius-button-large: 12px;
+  --radius-field: 10px;
+  --radius-icon: 7px;
   --radius-panel: 16px;
   --panel-padding-block: 18px;
   --panel-padding-inline: 20px;

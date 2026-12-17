@@ -3,6 +3,7 @@
   "/settings",
   "/setup",
   "/sign-in/code",
+  "/training/:workoutKey",
   "/clients",
   "/clients/:clientId",
   "/library",
