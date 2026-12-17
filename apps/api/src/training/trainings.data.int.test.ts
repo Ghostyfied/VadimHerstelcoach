@@ -612,6 +612,23 @@ describe('trainingsLoggedOn', () => {
 
     expect(read).toEqual([]);
   });
+
+  it("lists a training by the day it was logged on in the organisation's time zone, not by the UTC date of its time", async () => {
+    const s = await trainingsScene();
+    // 23:30 UTC on the 3rd is half past midnight on the 4th in Amsterdam.
+    const { id } = await anaTrained(s, {
+      loggedAt: new Date('2026-03-03T23:30:00.000Z'),
+      loggedOn: '2026-03-04',
+    });
+
+    const [onTheFourth, onTheThird] = await inOrganisation(s.first, async (ctx) => [
+      await trainingsLoggedOn(ctx, selfScopeOf(s.ana), '2026-03-04'),
+      await trainingsLoggedOn(ctx, selfScopeOf(s.ana), '2026-03-03'),
+    ]);
+
+    expect(onTheFourth?.map((training) => training.id)).toEqual([id]);
+    expect(onTheThird).toEqual([]);
+  });
 });
 
 /**
@@ -697,6 +714,27 @@ describe('updateTraining', () => {
       expect.objectContaining({ id, edited_at: firstEdit }),
     );
     expect(othersOf(await rowsOf(s), s.ana.account.id)).toEqual(othersBefore);
+  });
+
+  it("leaves the client's other training of the same version as it was, though its line keys are the same", async () => {
+    const s = await trainingsScene();
+    const { id, training } = await anaTrained(s);
+    const other = await anaTrained(s);
+    const otherBefore = await inOrganisation(s.first, (ctx) =>
+      trainingById(ctx, selfScopeOf(s.ana), other.id),
+    );
+
+    await inOrganisation(s.first, (ctx) =>
+      updateTraining(ctx, selfScopeOf(s.ana), id, null, changesTo(training, firstEdit), firstEdit),
+    );
+
+    const [edited, untouched] = await inOrganisation(s.first, async (ctx) => [
+      await trainingById(ctx, selfScopeOf(s.ana), id),
+      await trainingById(ctx, selfScopeOf(s.ana), other.id),
+    ]);
+    expect(edited).toEqual(changed(id, training, firstEdit));
+    expect(untouched).toEqual(otherBefore);
+    expect(untouched).toEqual(asLogged(other.id, other.training));
   });
 
   it('changes only the note and edited_at when no line or set changed, leaving the lines and sets as they were', async () => {

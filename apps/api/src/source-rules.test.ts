@@ -3502,6 +3502,10 @@ describe('findSourceViolations, on updating the tables of a training (rule 33)',
       'an insert whose statement holds a semicolon before its update on a conflict',
       "await tx.insert(trainings).values({ note: 'a;b' }).onConflictDoUpdate(change);",
     ],
+    [
+      'an insert whose values come from a callback with a body, before its update on a conflict',
+      'await tx\n  .insert(trainingSets)\n  .values(rows.flatMap((row) => {\n    const sets = row.sets;\n    return sets;\n  }))\n  .onConflictDoUpdate(change);',
+    ],
   ])('does not catch an update through %s', (_how, text) => {
     expect(rulesBroken(file('training/me.service.ts', text))).toEqual([]);
   });
