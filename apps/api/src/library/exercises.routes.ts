@@ -33,7 +33,6 @@ import {
   archive,
   change,
   create,
-  linkOf,
   list,
   markFavourite,
   open,
@@ -55,7 +54,7 @@ import {
 import type { Converter } from './video-converter.ts';
 import { discardUpload, removeVideoFile } from './video-removal.ts';
 import type { VideoStore } from './video-store.ts';
-import { keepsFreeSpaceFloor, stateOf } from './videos.rules.ts';
+import { keepsFreeSpaceFloor, linkOf, stateOf } from './videos.rules.ts';
 
 /**
  * The video store, the converter and the conversion queue: what the library's routes that handle

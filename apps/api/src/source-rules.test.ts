@@ -15,6 +15,7 @@ import {
   databaseLibraries,
   errorClassesIn,
   errorsFile,
+  exercisesTable,
   findSourceViolations,
   guardedValueClasses,
   hostCommandsMayImportOfAccounts,
@@ -41,6 +42,7 @@ import {
   mayNotReadTheDatabaseClock,
   mayReachPasswordHashing,
   mayReadTheOwnerMark,
+  mayUseTheExercisesTable,
   organisationRefFile,
   ownerPool,
   ownerRouteFiles,
@@ -49,6 +51,7 @@ import {
   programLibraries,
   routeSetMethods,
   type SourceFile,
+  schemaFile,
   scopeClasses,
   scopeFile,
   teamMembersDataFile,
@@ -219,6 +222,8 @@ describe('the source rules, on the files under apps/api/src', () => {
     libraryMayTakeOfAccounts.file,
     trainingMayTakeOfLibrary.file,
     ...allowedClientRecordRemovals.map(({ file: path }) => path),
+    schemaFile,
+    ...mayUseTheExercisesTable,
   ];
 
   it.each(pathsNamed)('reads %s, which a rule names', (path) => {
@@ -245,8 +250,7 @@ describe('the source rules, on the files under apps/api/src', () => {
     [organisationRefFile, 'organisationIdOf'],
     ...bareIdAccountFunctions.map(({ file: path, name }) => [path, name]),
     ...libraryMayTakeOfAccounts.names.map((name) => [libraryMayTakeOfAccounts.file, name]),
-    // linkOf joins with the task that moves it into this file.
-    [trainingMayTakeOfLibrary.file, 'stateOf'],
+    ...trainingMayTakeOfLibrary.names.map((name) => [trainingMayTakeOfLibrary.file, name]),
   ])('finds %s exporting %s, which its rule is about', (path, name) => {
     const text = files.find((source) => source.path === `apps/api/src/${path}`)?.text ?? '';
 
@@ -280,6 +284,14 @@ describe('the source rules, on the files under apps/api/src', () => {
       );
     },
   );
+
+  it('finds db/schema.ts declaring the table of exercises by the identifier the rule on its use names', () => {
+    const text = files.find((source) => source.path === `apps/api/src/${schemaFile}`)?.text ?? '';
+
+    expect(text).toMatch(
+      new RegExp(`\\bexport const ${exercisesTable} = pgTable\\(\\s*'exercises'`),
+    );
+  });
 
   it.each(guardedValueClasses)(
     'finds $file exporting the class $name, which the rule on scopes and locked values names',
@@ -3119,6 +3131,167 @@ describe('findSourceViolations, on deleting from a client record (rule 30)', () 
   });
 });
 
+describe('findSourceViolations, on using the table of exercises (rule 32)', () => {
+  it('lets the files of library, the one reader in training, the schema, the migrations and the expected grants use it, and no other file', () => {
+    expect(schemaFile).toBe('db/schema.ts');
+    expect(exercisesTable).toBe('exercises');
+    expect(mayUseTheExercisesTable).toEqual([
+      'library/',
+      'training/exercise-reads.data.ts',
+      'db/schema.ts',
+      'db/migrations/',
+      'db/schema-checks.expected.ts',
+    ]);
+  });
+
+  /** The path from the file at `path` under apps/api/src to the schema. */
+  const schemaFrom = (path: string): string =>
+    path.includes('/')
+      ? `${'../'.repeat(path.split('/').length - 1)}db/schema.ts`
+      : './db/schema.ts';
+
+  const uses: readonly (readonly [string, (path: string) => string])[] = [
+    ['imported', (path) => `import { exercises } from '${schemaFrom(path)}';`],
+    [
+      'imported beside other tables',
+      (path) => `import { accounts, exercises, schemaVersions } from '${schemaFrom(path)}';`,
+    ],
+    [
+      'imported over several lines',
+      (path) => `import {\n  accounts,\n  exercises,\n} from '${schemaFrom(path)}';`,
+    ],
+    [
+      'imported under another name',
+      (path) => `import { exercises as libraryExercises } from '${schemaFrom(path)}';`,
+    ],
+    [
+      'imported under another name, over several lines',
+      (path) => `import {\n  schemaVersions,\n  exercises as rows,\n} from '${schemaFrom(path)}';`,
+    ],
+    ['imported as a type', (path) => `import type { exercises } from '${schemaFrom(path)}';`],
+    [
+      'marked as a type in the list',
+      (path) => `import { accounts, type exercises } from '${schemaFrom(path)}';`,
+    ],
+    [
+      'imported by the name of the api package',
+      () => "import { exercises } from '@herstelcoach/api/src/db/schema.ts';",
+    ],
+    ['passed on', (path) => `export { exercises } from '${schemaFrom(path)}';`],
+    [
+      'passed on under another name',
+      (path) => `export { exercises as library } from '${schemaFrom(path)}';`,
+    ],
+    [
+      'reached through the schema taken whole',
+      (path) =>
+        `import * as schema from '${schemaFrom(path)}';\nawait tx.select().from(schema.exercises);`,
+    ],
+    [
+      'reached through the schema taken whole, on an optional chain',
+      (path) => `import * as tables from '${schemaFrom(path)}';\nconst t = tables?.exercises;`,
+    ],
+    [
+      'reached through the schema taken whole, by a quoted key',
+      (path) => `import * as $db from '${schemaFrom(path)}';\nconst t = $db['exercises'];`,
+    ],
+    [
+      'reached through the schema taken whole as types',
+      (path) =>
+        `import type * as schema from '${schemaFrom(path)}';\ntype Row = typeof schema.exercises.$inferSelect;`,
+    ],
+  ];
+
+  it.each(uses)('reports the table %s outside those files', (_how, text) => {
+    for (const path of [
+      'training/me.service.ts',
+      'training/exercise-facts.rules.ts',
+      'training/trainings.data.ts',
+      'training/a/b.ts',
+      'people/clients.service.ts',
+      'accounts/accounts.data.ts',
+      'db/database.ts',
+      'app.ts',
+    ]) {
+      expect(rulesBroken(file(path, text(path))), path).toEqual([32]);
+    }
+  });
+
+  it.each(uses)('reports nothing for the table %s in those files or a test file', (_how, text) => {
+    for (const path of [
+      'library/exercises.data.ts',
+      'library/a/b.ts',
+      'training/exercise-reads.data.ts',
+      'db/schema.ts',
+      'db/migrations/0012_more.sql',
+      'db/schema-checks.expected.ts',
+      'training/exercise-reads.data.int.test.ts',
+      'training/me.service.int.test.ts',
+      'people/clients.service.test.ts',
+    ]) {
+      expect(rulesBroken(file(path, text(path))), path).toEqual([]);
+    }
+  });
+
+  it('names the file, the rule and the line', () => {
+    const text = [
+      '// first line',
+      "import { exercises as rows } from '../db/schema.ts';",
+      "import * as schema from '../db/schema.ts';",
+      'const table = schema.exercises;',
+    ].join('\n');
+
+    expect(findSourceViolations([file('training/me.service.ts', text)])).toEqual([
+      {
+        rule: 32,
+        path: 'apps/api/src/training/me.service.ts',
+        detail: 'line 2: takes exercises of ../db/schema.ts, a table this file may not use',
+      },
+      {
+        rule: 32,
+        path: 'apps/api/src/training/me.service.ts',
+        detail: 'line 4: reaches exercises of ../db/schema.ts, a table this file may not use',
+      },
+    ]);
+  });
+
+  it('reports nothing for the word alone — a parameter, a field, a name of another file — or another table or a longer name', () => {
+    const text = [
+      "import { exercisesByIds } from './exercise-reads.data.ts';",
+      "import { exercises } from './exercise-names.ts';",
+      "import { exerciseFavourites, schemaVersions } from '../db/schema.ts';",
+      "import * as schema from '../db/schema.ts';",
+      'const favourites = schema.exerciseFavourites;',
+      'const older = schema.exercisesArchive;',
+      "const keyed = schema['exercisesArchive'];",
+      'const mine = other.exercises;',
+      'export function settle(exercises: ExerciseMeasures): number {',
+      '  const { exercises: known } = input;',
+      '  return exercises.size + known.size;',
+      '}',
+      '// Reads the exercises of the library through its one reader.',
+    ].join('\n');
+
+    expect(rulesBroken(file('training/client-schema.rules.ts', text))).toEqual([]);
+  });
+
+  // Known limits of a scan of the text, which follows the schema's names and not values made of
+  // them. Each case here fails on purpose if the rule starts catching it.
+  it.each([
+    [
+      'the schema taken whole and handed on',
+      "import * as schema from '../db/schema.ts';\nconst tables = schema;\nconst t = tables.exercises;",
+    ],
+    [
+      'a rename by destructuring the schema taken whole',
+      "import * as schema from '../db/schema.ts';\nconst { exercises: t } = schema;",
+    ],
+    ['the schema passed on whole', "export * from '../db/schema.ts';"],
+  ])('does not catch the table used through %s', (_how, text) => {
+    expect(rulesBroken(file('training/me.service.ts', text))).toEqual([]);
+  });
+});
+
 describe('findSourceViolations, on test files', () => {
   const errors = file('errors.ts', 'export class NotFoundError extends Error {}');
 
@@ -3181,6 +3354,7 @@ describe('findSourceViolations, on test files', () => {
       'a deletion from a client record in SQL (rule 30)',
       "await pool.query('delete from trainings');",
     ],
+    ['the table of exercises (rule 32)', "import { exercises } from '../db/schema.ts';"],
   ])('reports nothing for %s', (_what, text) => {
     expect(rulesBroken(file('http/routes.test.ts', text))).toEqual([]);
     expect(rulesBroken(file('http/routes.int.test.ts', text))).toEqual([]);

@@ -20,7 +20,7 @@ import {
   type VideoLetGo,
 } from './exercises.data.ts';
 import { deleteFavourite, insertFavourite } from './favourites.data.ts';
-import { earliestStillPrepared } from './videos.rules.ts';
+import { earliestStillPrepared, linkOf } from './videos.rules.ts';
 
 /** An exercise's fields as a request gives them, new or changed; `instructions` is absent for none. */
 export type NewExercise = {
@@ -28,23 +28,6 @@ export type NewExercise = {
   readonly measure: Measure;
   readonly instructions?: string | undefined;
 };
-
-/** The link an exercise's row holds; null for none. */
-export function linkOf({
-  videoSite,
-  videoRef,
-  videoKey,
-}: Pick<ExerciseRow, 'videoSite' | 'videoRef' | 'videoKey'>): VideoLink | null {
-  if (videoSite === null || videoRef === null) {
-    return null;
-  }
-  if (videoSite === 'youtube') {
-    return { site: 'youtube', ref: videoRef };
-  }
-  return videoKey === null
-    ? { site: 'vimeo', ref: videoRef }
-    : { site: 'vimeo', ref: videoRef, key: videoKey };
-}
 
 /** The organisation's exercises of the query, each with the scope's practitioner's favourite mark. */
 export async function list(

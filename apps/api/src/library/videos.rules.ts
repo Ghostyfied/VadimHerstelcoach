@@ -1,7 +1,27 @@
+import type { VideoLink } from '@herstelcoach/shared';
 import { z } from 'zod';
 import type { exercises } from '../db/schema.ts';
 
-export type VideoState = NonNullable<(typeof exercises.$inferSelect)['videoState']>;
+type ExerciseTableRow = typeof exercises.$inferSelect;
+
+export type VideoState = NonNullable<ExerciseTableRow['videoState']>;
+
+/** The link an exercise's row holds; null for none. */
+export function linkOf({
+  videoSite,
+  videoRef,
+  videoKey,
+}: Pick<ExerciseTableRow, 'videoSite' | 'videoRef' | 'videoKey'>): VideoLink | null {
+  if (videoSite === null || videoRef === null) {
+    return null;
+  }
+  if (videoSite === 'youtube') {
+    return { site: 'youtube', ref: videoRef };
+  }
+  return videoKey === null
+    ? { site: 'vimeo', ref: videoRef }
+    : { site: 'vimeo', ref: videoRef, key: videoKey };
+}
 
 const preparationLimitMs = 15 * 60_000;
 

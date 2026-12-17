@@ -3,6 +3,7 @@ import {
   allowedCodecs,
   checkProbe,
   keepsFreeSpaceFloor,
+  linkOf,
   needsToneMapping,
   type Probe,
   stateOf,
@@ -904,6 +905,33 @@ describe('stateOf', () => {
     expect(stateOf({ videoState: 'failed', videoUploadedAt: uploadedAt }, uploadedAt)).toBe(
       'failed',
     );
+  });
+});
+
+describe('linkOf', () => {
+  it('gives a YouTube link its site and video, and no key', () => {
+    expect(linkOf({ videoSite: 'youtube', videoRef: 'dQw4w9WgXcQ', videoKey: null })).toEqual({
+      site: 'youtube',
+      ref: 'dQw4w9WgXcQ',
+    });
+  });
+
+  it('gives a Vimeo link its key only when the row holds one', () => {
+    expect(linkOf({ videoSite: 'vimeo', videoRef: '76979871', videoKey: null })).toEqual({
+      site: 'vimeo',
+      ref: '76979871',
+    });
+    expect(linkOf({ videoSite: 'vimeo', videoRef: '76979871', videoKey: 'abc123' })).toEqual({
+      site: 'vimeo',
+      ref: '76979871',
+      key: 'abc123',
+    });
+  });
+
+  it('gives null for a row with no link, or with a site but no video', () => {
+    expect(linkOf({ videoSite: null, videoRef: null, videoKey: null })).toBeNull();
+    expect(linkOf({ videoSite: 'youtube', videoRef: null, videoKey: null })).toBeNull();
+    expect(linkOf({ videoSite: null, videoRef: 'dQw4w9WgXcQ', videoKey: null })).toBeNull();
   });
 });
 

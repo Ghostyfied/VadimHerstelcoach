@@ -245,6 +245,21 @@ export const trainingMayTakeOfLibrary = {
   names: ['linkOf', 'stateOf'],
 } as const;
 
+// The schema's file, whose tables a file takes by their identifiers.
+export const schemaFile = 'db/schema.ts';
+// The library's table of exercises is used by the library and by the one reader of it in training,
+// beside where the table and its grants are made: the schema, the migrations, and the schema
+// checks' expected description of the grants. A file that names the word for another reason, such
+// as a parameter, uses no table.
+export const exercisesTable = 'exercises';
+export const mayUseTheExercisesTable = [
+  'library/',
+  'training/exercise-reads.data.ts',
+  'db/schema.ts',
+  'db/migrations/',
+  'db/schema-checks.expected.ts',
+];
+
 // The tables of a client's record, by the schema's identifier and the SQL name, which no file but a
 // test deletes from; the grants give no DELETE on them either.
 export const clientRecordTables = [
@@ -484,6 +499,7 @@ function violationsIn(file: SourceFile, errorClasses: readonly string[]): Source
     checkVideoFiles(file.text, path, imports, report);
     checkProgramLibraries(path, imports, report);
     checkClientRecordRemovals(file, report);
+    checkTableTaken(file.text, path, imports, exercisesTable, mayUseTheExercisesTable, 32, report);
     if (isUnder(path, ownerRouteFiles)) {
       checkWords(file.text, otherRegistrationPattern, path, [], 23, report);
     }
@@ -725,6 +741,49 @@ function checkWhatIsTaken(
       names.every((name) => allowed.includes(name));
     if (!takesListedNames) {
       report(rule, index, `takes of ${specifier} more than ${allowed.join(', ')} of ${file}`);
+    }
+  }
+}
+
+/**
+ * Rule 32: the schema's table `table`, used by a file not on `mayUse` — named in the list of an
+ * import or a re-export of the schema, under another name or as a type included, or reached through
+ * the schema taken whole (`import * as schema`), after a dot or by a quoted key. The word alone, such
+ * as a parameter of that name, is no use of the table.
+ */
+function checkTableTaken(
+  text: string,
+  path: string,
+  imports: readonly Import[],
+  table: string,
+  mayUse: readonly string[],
+  rule: number,
+  report: Report,
+): void {
+  if (isUnder(path, mayUse)) {
+    return;
+  }
+  for (const { index, specifier, resolved } of imports) {
+    if (!landsOn(resolved, schemaFile)) {
+      continue;
+    }
+    const statement = text.slice(statementStart(text, index), index);
+    if (namesTakenIn(statement).includes(table)) {
+      report(rule, index, `takes ${table} of ${specifier}, a table this file may not use`);
+    }
+    const namespace = /\*\s*as\s+([\w$]+)/.exec(statement)?.[1]?.replaceAll('$', '\\$');
+    if (namespace === undefined) {
+      continue;
+    }
+    const reached = new RegExp(
+      [
+        String.raw`(?<![\w$.])${namespace}\s*\??\.\s*${table}(?![\w$])`,
+        String.raw`(?<![\w$.])${namespace}\s*(?:\?\.)?\[\s*(['"\`])${table}\1\s*\]`,
+      ].join('|'),
+      'g',
+    );
+    for (const match of text.matchAll(reached)) {
+      report(rule, match.index, `reaches ${table} of ${specifier}, a table this file may not use`);
     }
   }
 }
