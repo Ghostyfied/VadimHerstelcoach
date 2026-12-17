@@ -23,6 +23,16 @@ const serverDockerfile = join(import.meta.dirname, 'server.Dockerfile');
 const proxyDockerfile = join(import.meta.dirname, 'proxy.Dockerfile');
 const caddyfile = join(import.meta.dirname, 'proxy', 'Caddyfile');
 const viteConfig = join(repositoryRoot, 'apps', 'web', 'vite.config.ts');
+const exercisesRoutes = join(
+  repositoryRoot,
+  'apps',
+  'api',
+  'src',
+  'library',
+  'exercises.routes.ts',
+);
+const createAppSource = join(repositoryRoot, 'apps', 'api', 'src', 'http', 'create-app.ts');
+const sharedLibrary = join(repositoryRoot, 'packages', 'shared', 'src', 'library.ts');
 const hostingGuide = join(import.meta.dirname, 'HOSTING.md');
 const runScript = join(import.meta.dirname, 'scripts', 'run.sh');
 const composeFile = join(import.meta.dirname, 'compose.yaml');
@@ -161,6 +171,15 @@ async function headerValue(name: string): Promise<string> {
     throw new Error(`the Caddyfile's header block sets ${name} ${values.length} times`);
   }
   return values[0] ?? '';
+}
+
+/** The bytes a Caddyfile size in KiB or MiB stands for: Caddy reads those units as powers of 1,024. */
+function caddySize(size: string): number {
+  const parsed = size.match(/^(\d+)(KiB|MiB)$/);
+  if (parsed?.[1] === undefined) {
+    throw new Error(`not a size in KiB or MiB: ${size}`);
+  }
+  return Number(parsed[1]) * 1024 ** (parsed[2] === 'KiB' ? 1 : 2);
 }
 
 /** The Caddyfile's Permissions-Policy: each feature and its allowlist; throws on a member it cannot read or a feature listed twice. */
@@ -393,14 +412,58 @@ describe('the Caddyfile', () => {
     expect(tokens).not.toContain('trusted_proxies');
   });
 
-  it('limits a header to 16KiB, the headers to 10s, the body to 30s and an idle connection to 2m', async () => {
+  it('limits a header to 16KiB, the headers to 10s, a body to 1m between two reads and 30m in all, an answer to 1m between two writes, and an idle connection to 2m', async () => {
     const source = await text(caddyfile);
 
     expect(source.split('\n')[0]).toBe('{');
     expect(children(source, 'servers {')).toEqual(['max_header_size 16KiB', 'timeouts {']);
     expect(block(source, 'timeouts {').sort()).toEqual(
-      ['idle 2m', 'read_body 30s', 'read_header 10s'].sort(),
+      ['idle 2m', 'read_body 30m', 'read_body_idle 1m', 'read_header 10s', 'write_idle 1m'].sort(),
     );
+  });
+
+  it('names an upload by a PUT on the upload route’s path under /api, and everything else by the negation of those same two conditions', async () => {
+    const source = await text(caddyfile);
+    const routes = await text(exercisesRoutes);
+    const streamRoutes = [...routes.matchAll(/\.fullStream\(\s*'([A-Z]+)',\s*'([^']+)'/g)];
+    const prefix = (await text(createAppSource)).match(/^const apiPrefix = '([^']+)';$/m)?.[1];
+
+    expect(streamRoutes, 'stream routes in exercises.routes.ts').toHaveLength(1);
+    expect(prefix, 'no apiPrefix in create-app.ts').toBeDefined();
+    const [, method, path] = streamRoutes[0] ?? [];
+    const upload = block(source, '@upload {');
+
+    expect(upload).toEqual([
+      `method ${method}`,
+      `path ${prefix}${path?.replaceAll(/\/:[A-Za-z]+/g, '/*')}`,
+    ]);
+    expect(upload).toEqual(['method PUT', 'path /api/exercises/*/video-upload']);
+    expect(children(source, '@notUpload {')).toEqual(['not {']);
+    expect(block(source, 'not {')).toEqual(upload);
+  });
+
+  it('holds an upload’s body to 500MiB, the server’s largest upload, and every other body to 100KiB, the server’s limit on any other body', async () => {
+    const source = await text(caddyfile);
+    const largestUpload = (await text(sharedLibrary)).match(
+      /^export const VIDEO_UPLOAD_MAX_BYTES = ([\d_]+);$/m,
+    )?.[1];
+    const otherBodyKiB = (await text(createAppSource)).match(
+      /^const maxBodyBytes = (\d+) \* 1024;$/m,
+    )?.[1];
+
+    expect(largestUpload, 'no VIDEO_UPLOAD_MAX_BYTES in packages/shared').toBeDefined();
+    expect(otherBodyKiB, 'no maxBodyBytes in create-app.ts').toBeDefined();
+    expect(block(source, 'request_body @upload {')).toEqual(['max_size 500MiB']);
+    expect(block(source, 'request_body @notUpload {')).toEqual(['max_size 100KiB']);
+    expect(caddySize('500MiB')).toBe(Number(largestUpload?.replaceAll('_', '')));
+    expect(caddySize('100KiB')).toBe(Number(otherBodyKiB) * 1024);
+  });
+
+  it('passes a body on as it arrives: no request_buffers', async () => {
+    const tokens = (await text(caddyfile)).split(/\s+/);
+
+    expect(tokens).not.toContain('request_buffers');
+    expect(tokens).not.toContain('buffer_requests');
   });
 
   it('sets the five headers and removes Server in one deferred header block', async () => {
@@ -467,8 +530,12 @@ describe('the Caddyfile', () => {
     }
   });
 
-  it('gives the site that header block and the two handles, in that order, and nothing else', async () => {
+  it('gives the site the two matchers, their two body limits, that header block and the two handles, in that order, and nothing else', async () => {
     expect(children(await text(caddyfile), '{$SITE_ADDRESS} {')).toEqual([
+      '@upload {',
+      '@notUpload {',
+      'request_body @upload {',
+      'request_body @notUpload {',
       'header {',
       'handle /api/* {',
       'handle {',

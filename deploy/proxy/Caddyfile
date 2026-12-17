@@ -3,13 +3,32 @@
 		max_header_size 16KiB
 		timeouts {
 			read_header 10s
-			read_body 30s
+			read_body 30m
+			read_body_idle 1m
+			write_idle 1m
 			idle 2m
 		}
 	}
 }
 
 {$SITE_ADDRESS} {
+	@upload {
+		method PUT
+		path /api/exercises/*/video-upload
+	}
+	@notUpload {
+		not {
+			method PUT
+			path /api/exercises/*/video-upload
+		}
+	}
+	request_body @upload {
+		max_size 500MiB
+	}
+	request_body @notUpload {
+		max_size 100KiB
+	}
+
 	header {
 		defer
 		Content-Security-Policy "default-src 'self'; base-uri 'self'; form-action 'self'; frame-src https://www.youtube-nocookie.com https://player.vimeo.com; frame-ancestors 'none'"
