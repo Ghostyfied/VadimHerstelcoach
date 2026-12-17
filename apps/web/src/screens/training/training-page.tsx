@@ -1,8 +1,8 @@
 import {
-  type Language,
   NOTE_MAX_LENGTH,
   type Pain,
   pains,
+  plainNote,
   type TrainingInput,
   trainingViewSchema,
   type WorkoutForTraining,
@@ -26,10 +26,14 @@ import {
   type DraftLine,
   type DraftSet,
   draftLineOf,
+  fieldText,
   isLineNotDone,
   isWeighed,
+  type PrescribedTexts,
   type Prescription,
   performedLine,
+  prescribedTexts,
+  weightText,
   withLineNotDone,
   withSet,
 } from './training-draft.ts';
@@ -42,18 +46,12 @@ type Exercise = Line['exercise'];
 const todayAddress = '/';
 
 /** The address of the file of an exercise's ready uploaded video, on the client's own route. */
-export function clientVideoAddress(exerciseId: string): string {
+function clientVideoAddress(exerciseId: string): string {
   return `/api/me/exercises/${encodeURIComponent(exerciseId)}/video-file`;
 }
 
-function prescriptionOf(line: Line): Prescription {
-  return { measure: line.measure, sets: line.sets, amount: line.amount, weightKg: line.weightKg };
-}
-
-/** A weight as the client reads and writes it in `language`: `12,5` in Dutch, `12.5` in English. */
-function weightText(weightKg: number, language: Language): string {
-  return new Intl.NumberFormat(language, { maximumFractionDigits: 1 }).format(weightKg);
-}
+/** Why a save was not sent: a set holds a wrong value, or the note a character it may not hold. */
+type Refusal = 'sets' | 'note';
 
 /**
  * A workout of the client's newest schema, to train and log: its blocks as headings, each exercise a
@@ -96,50 +94,54 @@ function Opened({ workoutKey }: { workoutKey: string }) {
 }
 
 /**
- * The training's form. The request id is made once, as the page opens, and kept only in the page's
- * memory with what the client fills in: a failed save keeps both, and trying again sends the same
- * id, so the server stores the training once however often it is sent. Saved, the page goes back
- * to today, and the next training opened makes an id of its own.
+ * The training's form, with its first exercise open. The request id is made once, as the page opens,
+ * and kept only in the page's memory with what the client fills in: a failed save keeps both, and
+ * trying again sends the same id, so the server stores the training once however often it is sent.
+ * An answer that the values are refused offers no retry, which would send them unchanged. Saved,
+ * the page goes back to today, and the next training opened makes an id of its own.
  */
 function Training({ opened }: { opened: WorkoutForTraining }) {
   const { t } = useTranslation();
+  const { language } = useLanguage();
   const navigate = useNavigate();
   const { failure, submit } = useSubmit();
   const { workout, versionNumber } = opened;
   const lines = workout.blocks.flatMap((block) => block.lines);
   const [requestId] = useState(() => crypto.randomUUID());
   const [draft, setDraft] = useState<Record<string, DraftLine>>(() =>
-    Object.fromEntries(lines.map((line) => [line.key, draftLineOf(prescriptionOf(line))])),
+    Object.fromEntries(lines.map((line) => [line.key, draftLineOf(line)])),
   );
   const [note, setNote] = useState('');
-  const [openLine, setOpenLine] = useState<string | null>(null);
-  const [refused, setRefused] = useState(false);
-
-  const performed = lines.map((line) => ({
-    key: line.key,
-    sent: performedLine(line.key, draft[line.key], prescriptionOf(line)),
-  }));
-  const wrongLine = performed.find(({ sent }) => sent === null)?.key ?? null;
+  const [openLine, setOpenLine] = useState<string | null>(lines[0]?.key ?? null);
+  const [refused, setRefused] = useState<Refusal | null>(null);
 
   function change(key: string, next: (line: DraftLine) => DraftLine) {
     setDraft((held) => ({ ...held, [key]: next(held[key]) }));
   }
 
   function save() {
-    const sent = performed.flatMap((line) => (line.sent === null ? [] : [line.sent]));
-    if (wrongLine !== null) {
+    const performed = lines.map((line) => ({
+      key: line.key,
+      sent: performedLine(line.key, draft[line.key], line, prescribedTexts(line, language)),
+    }));
+    const wrong = performed.find(({ sent }) => sent === null);
+    if (wrong !== undefined) {
       // The exercise with the wrong value is opened, so the client sees what to correct.
-      setRefused(true);
-      setOpenLine(wrongLine);
+      setRefused('sets');
+      setOpenLine(wrong.key);
       return;
     }
-    setRefused(false);
+    if (!plainNote.safeParse(note).success) {
+      setRefused('note');
+      return;
+    }
+    setRefused(null);
     const body: TrainingInput = {
       requestId,
       versionNumber,
       workoutKey: workout.key,
       note: note === '' ? null : note,
-      lines: sent,
+      lines: performed.flatMap(({ sent }) => (sent === null ? [] : [sent])),
     };
     void submit(async () => {
       await apiRequest(trainingViewSchema, '/me/trainings', { method: 'POST', body });
@@ -168,9 +170,10 @@ function Training({ opened }: { opened: WorkoutForTraining }) {
         </div>
       ))}
       <div className={styles.card}>
-        <NoteField value={note} onChange={setNote} />
-        {refused && wrongLine !== null && <Notice>{t('training.checkValues')}</Notice>}
-        {failure !== null && (
+        <NoteField value={note} refused={refused === 'note'} onChange={setNote} />
+        {refused === 'sets' && <Notice>{t('training.checkValues')}</Notice>}
+        {failure === 'invalid_input' && <Notice>{t('training.notAccepted')}</Notice>}
+        {failure !== null && failure !== 'invalid_input' && (
           <div className={styles.failed}>
             <ErrorNotice code={failure} />
             <div>
@@ -228,7 +231,7 @@ function LineRow({
   onToggle: () => void;
   onChange: (next: (line: DraftLine) => DraftLine) => void;
 }) {
-  const prescription = prescriptionOf(line);
+  const { language } = useLanguage();
 
   return (
     <div className={styles.row}>
@@ -265,7 +268,7 @@ function LineRow({
           </span>
           <span className={styles.name}>{line.exercise.name}</span>{' '}
           <span className={styles.prescription}>
-            <PrescriptionText prescription={prescription} />
+            <PrescriptionText prescription={line} />
           </span>
         </button>
       </h3>
@@ -273,7 +276,12 @@ function LineRow({
         <div className={styles.rowBody}>
           <ExerciseVideo exercise={line.exercise} />
           <Instructions text={line.exercise.instructions} />
-          <LineEntry prescription={prescription} line={entry} onChange={onChange} />
+          <LineEntry
+            prescription={line}
+            prescribed={prescribedTexts(line, language)}
+            line={entry}
+            onChange={onChange}
+          />
         </div>
       )}
     </div>
@@ -290,7 +298,11 @@ function ExerciseVideo({ exercise }: { exercise: Exercise }) {
     return null;
   }
   if (video.kind === 'upload') {
-    return <UploadedVideoPlayer src={clientVideoAddress(exercise.id)} />;
+    return (
+      <div className={styles.media}>
+        <UploadedVideoPlayer src={clientVideoAddress(exercise.id)} />
+      </div>
+    );
   }
   const { kind: _kind, ...link } = video;
   // Held in a block of its own, so the play control keeps its size until the player takes the width.
@@ -323,10 +335,12 @@ function Instructions({ text }: { text: string | null }) {
 /** What the client fills in for an exercise: its sets, the exercise not done, effort and pain. */
 function LineEntry({
   prescription,
+  prescribed,
   line,
   onChange,
 }: {
   prescription: Prescription;
+  prescribed: PrescribedTexts;
   line: DraftLine;
   onChange: (next: (line: DraftLine) => DraftLine) => void;
 }) {
@@ -342,6 +356,7 @@ function LineEntry({
             number={index + 1}
             set={set}
             prescription={prescription}
+            prescribed={prescribed}
             onChange={(change) => onChange((held) => withSet(held, index, change))}
           />
         ))}
@@ -373,21 +388,19 @@ function SetRow({
   number,
   set,
   prescription,
+  prescribed,
   onChange,
 }: {
   number: number;
   set: DraftSet;
   prescription: Prescription;
+  prescribed: PrescribedTexts;
   onChange: (change: Partial<DraftSet>) => void;
 }) {
   const { t } = useTranslation();
-  const { language } = useLanguage();
   const weighed = isWeighed(prescription.measure);
-  const { amountWrong, weightWrong } = checkSet(set, prescription);
+  const { amountWrong, weightWrong } = checkSet(set, prescription, prescribed);
   const amountUnit = prescription.measure === 'seconds' ? 'seconds' : 'repetitions';
-  const prescribedAmount = String(prescription.amount);
-  const prescribedWeight =
-    prescription.weightKg === null ? '' : weightText(prescription.weightKg, language);
 
   return (
     <div className={weighed ? styles.set : `${styles.set} ${styles.single}`}>
@@ -397,8 +410,8 @@ function SetRow({
           label={t('training.fields.kg', { number })}
           unit={t('training.units.kg')}
           inputMode="decimal"
-          value={set.weightKg ?? (set.done ? prescribedWeight : '')}
-          hint={prescribedWeight}
+          value={fieldText(set, 'weightKg', prescribed.weightKg)}
+          hint={prescribed.weightKg}
           wrong={weightWrong}
           onChange={(weightKg) => onChange({ weightKg })}
         />
@@ -407,8 +420,8 @@ function SetRow({
         label={t(`training.fields.${amountUnit}`, { number })}
         unit={t(`training.units.${amountUnit}`)}
         inputMode="numeric"
-        value={set.amount ?? (set.done ? prescribedAmount : '')}
-        hint={prescribedAmount}
+        value={fieldText(set, 'amount', prescribed.amount)}
+        hint={prescribed.amount}
         wrong={amountWrong}
         onChange={(amount) => onChange({ amount })}
       />
@@ -540,10 +553,22 @@ function PainChoice({
   );
 }
 
-/** The one note of the training, which may stay empty. */
-function NoteField({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+/**
+ * The one note of the training, which may stay empty. A tab, which the note may not hold, becomes a
+ * space as it is typed or pasted; `refused` says the note still holds a character it may not.
+ */
+function NoteField({
+  value,
+  refused,
+  onChange,
+}: {
+  value: string;
+  refused: boolean;
+  onChange: (value: string) => void;
+}) {
   const { t } = useTranslation();
   const id = useId();
+  const messageId = useId();
 
   return (
     <div className={styles.question}>
@@ -553,12 +578,19 @@ function NoteField({ value, onChange }: { value: string; onChange: (value: strin
       </label>
       <textarea
         id={id}
-        className={styles.textarea}
+        className={refused ? `${styles.textarea} ${styles.wrong}` : styles.textarea}
         value={value}
         maxLength={NOTE_MAX_LENGTH}
         placeholder={t('training.notePlaceholder')}
-        onChange={(event) => onChange(event.target.value)}
+        aria-invalid={refused}
+        aria-describedby={refused ? messageId : undefined}
+        onChange={(event) => onChange(event.target.value.replaceAll('\t', ' '))}
       />
+      {refused && (
+        <p id={messageId} role="alert" className={styles.noteRefused}>
+          {t('training.noteRefused')}
+        </p>
+      )}
     </div>
   );
 }

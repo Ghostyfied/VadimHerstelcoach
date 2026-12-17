@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { measures } from './library.ts';
+import { type Measure, measures } from './library.ts';
 
 export const PLAIN_NAME_MAX_LENGTH = 80;
 const MAX_WORKOUTS = 14;
@@ -50,8 +50,15 @@ export const weightKgSchema = z.number().min(0).max(500).multipleOf(0.5);
 
 export const setsSchema = z.int().min(1).max(MAX_SETS);
 
+/** The largest amount a line of each measure takes: 300 repetitions, or 3,600 seconds. */
+export const maxAmountOf: Readonly<Record<Measure, number>> = {
+  repetitions: 300,
+  weighted_repetitions: 300,
+  seconds: 3600,
+};
+
 /** Repetitions or seconds; which of the two, and its own limit, follow from the line's measure. */
-export const amountSchema = z.int().min(1).max(3600);
+export const amountSchema = z.int().min(1).max(maxAmountOf.seconds);
 
 export const versionNumberSchema = z.int().min(1).max(MAX_VERSION_NUMBER);
 

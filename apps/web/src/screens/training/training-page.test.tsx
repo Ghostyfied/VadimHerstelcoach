@@ -7,9 +7,10 @@ import {
   type TodayView,
   type TrainingInput,
   type TrainingView,
+  trainingInputSchema,
   type WorkoutForTraining,
 } from '@herstelcoach/shared';
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -28,6 +29,7 @@ import {
 import { keptInBrowser } from '../../../test-support/kept-in-browser.ts';
 import { renderApp } from '../../../test-support/render-app.tsx';
 import buttonStyles from '../../ui/button.module.css';
+import trainingStyles from './training-page.module.css';
 
 const me: MeResponse = {
   id: '3c5e0a7d-2b1f-4e8a-9d6c-7f0b1a2c3d4e',
@@ -223,11 +225,23 @@ function rowOf(main: HTMLElement, name: string): HTMLElement {
   return within(main).getByRole('button', { name: new RegExp(`^${name}\\b`) });
 }
 
-/** The bodies the page sent to save a training, in order. */
+/** The bodies the page sent to save a training, in order, each parsed with the shared schema. */
 function savesIn(fake: ReturnType<typeof fakeApi>): TrainingInput[] {
   return requestsTo(fake)
     .filter(({ path, method }) => path === '/api/me/trainings' && method === 'POST')
-    .map(({ body }) => body as TrainingInput);
+    .map(({ body }) => trainingInputSchema.parse(body));
+}
+
+/** The note's field. */
+function noteIn(main: HTMLElement, t: (key: string) => string): HTMLElement {
+  return within(main).getByRole('textbox', {
+    name: `${t('training.note')} ${t('training.optional')}`,
+  });
+}
+
+/** The buttons of a question: effort's steps by number, pain's choices by name. */
+function choiceIn(main: HTMLElement, question: string, name: string): HTMLElement {
+  return within(within(main).getByRole('group', { name: question })).getByRole('button', { name });
 }
 
 beforeEach(() => {
@@ -243,7 +257,7 @@ describe('the training page', () => {
     ['nl', '12,5'],
     ['en', '12.5'],
   ] as const)(
-    'shows the blocks as headings and each exercise as a closed row with its prescription, in %s',
+    'shows the blocks as headings and each exercise as a row with its prescription, the first one open, in %s',
     async (language, weight) => {
       const { main, fake, t } = await training(language);
 
@@ -256,9 +270,14 @@ describe('the training page', () => {
       ] as const) {
         const row = rowOf(main, name);
         expect(within(row).getByText(prescription)).toBeVisible();
-        expect(row).toHaveAttribute('aria-expanded', 'false');
+        expect(row).toHaveAttribute('aria-expanded', name === 'Bruggetje' ? 'true' : 'false');
       }
-      for (const field of ['repetitions', 'kg', 'seconds']) {
+      expect(
+        within(main).getByRole('textbox', {
+          name: t('training.fields.repetitions', { number: 1 }),
+        }),
+      ).toHaveValue('12');
+      for (const field of ['kg', 'seconds']) {
         expect(
           within(main).queryByRole('textbox', {
             name: t(`training.fields.${field}`, { number: 1 }),
@@ -269,10 +288,8 @@ describe('the training page', () => {
     },
   );
 
-  it('opens a row to its instructions as text, one per line, and a field per set filled with the prescription; another row closes it', async () => {
+  it('shows an open row’s instructions as text, one per line, and a field per set filled with the prescription; another row closes it, and a second tap closes a row', async () => {
     const { main, user, t } = await training('nl');
-
-    await user.click(rowOf(main, 'Bruggetje'));
 
     expect(rowOf(main, 'Bruggetje')).toHaveAttribute('aria-expanded', 'true');
     expect(
@@ -312,12 +329,17 @@ describe('the training page', () => {
     expect(
       within(main).queryByRole('textbox', { name: t('training.fields.kg', { number: 1 }) }),
     ).toBeNull();
+
+    await user.click(rowOf(main, 'Plank'));
+
+    expect(rowOf(main, 'Plank')).toHaveAttribute('aria-expanded', 'false');
+    expect(
+      within(main).queryByRole('textbox', { name: t('training.fields.seconds', { number: 1 }) }),
+    ).toBeNull();
   });
 
   it('places a linked video’s player only once the client taps it', async () => {
     const { main, user, t } = await training('nl');
-
-    await user.click(rowOf(main, 'Bruggetje'));
 
     expect(main.querySelector('iframe')).toBeNull();
     expect(main.querySelector('video')).toBeNull();
@@ -334,9 +356,9 @@ describe('the training page', () => {
 
     await user.click(rowOf(main, 'Squat'));
 
-    expect(main.querySelector('video')?.getAttribute('src')).toBe(
-      `/api/me/exercises/${exerciseIds.squat}/video-file`,
-    );
+    const video = main.querySelector('video');
+    expect(video?.getAttribute('src')).toBe(`/api/me/exercises/${exerciseIds.squat}/video-file`);
+    expect(video?.parentElement).toHaveClass(trainingStyles.media ?? '');
     expect(main.querySelector('iframe')).toBeNull();
     expect(within(main).queryByRole('button', { name: t('videoPlayer.play') })).toBeNull();
   });
@@ -463,8 +485,6 @@ describe('the training page', () => {
         name: t(`training.pains.${pain}`),
       });
 
-    await user.click(rowOf(main, 'Bruggetje'));
-
     for (const value of [0, 5, 10]) {
       expect(effortOf(value)).toHaveAttribute('aria-pressed', 'false');
     }
@@ -506,9 +526,35 @@ describe('the training page', () => {
     ]);
   });
 
+  it('sends an effort of 0 as 0, and clears it on a second tap', async () => {
+    const { main, user, fake, router, t } = await training(
+      'nl',
+      trainingAnswer(201, stored),
+      ...homeAnswers,
+    );
+    const zero = () => choiceIn(main, t('training.effort'), '0');
+    const reading = (label: string) => t('training.effortReading', { label });
+
+    await user.click(zero());
+
+    expect(zero()).toHaveAttribute('aria-pressed', 'true');
+    expect(within(main).getByText(reading(t('training.effortScale.0')))).toBeVisible();
+
+    await user.click(zero());
+
+    expect(zero()).toHaveAttribute('aria-pressed', 'false');
+    expect(within(main).getByText(reading(t('training.effortNotSet')))).toBeVisible();
+
+    await user.click(zero());
+    await user.click(within(main).getByRole('button', { name: t('training.save') }));
+
+    await waitFor(() => expect(router.state.location.pathname).toBe('/'));
+    expect(savesIn(fake)[0]?.lines[0]?.effort).toBe(0);
+  });
+
   it.each([
     ['no answer came', noAnswer, 'unreachable'],
-    ['the server refused it', errorOf('invalid_input'), 'invalid_input'],
+    ['the server failed', errorOf('unexpected'), 'unexpected'],
   ] as const)(
     'keeps every value when the save fails because %s, and "try again" sends the same request id and values',
     async (_, failure, code) => {
@@ -518,11 +564,8 @@ describe('the training page', () => {
         trainingAnswer(200, stored),
         ...homeAnswers,
       );
-      const note = within(main).getByRole('textbox', {
-        name: `${t('training.note')} ${t('training.optional')}`,
-      });
+      const note = noteIn(main, t);
 
-      await user.click(rowOf(main, 'Bruggetje'));
       const reps = within(main).getByRole('textbox', {
         name: t('training.fields.repetitions', { number: 1 }),
       });
@@ -581,22 +624,157 @@ describe('the training page', () => {
     expect(second?.requestId).not.toBe(first?.requestId);
   });
 
-  it('keeps the request id and what the client typed in the page’s memory only', async () => {
-    const { main, user, fake, router, t } = await training('nl', noAnswer);
-
-    await user.type(
-      within(main).getByRole('textbox', {
-        name: `${t('training.note')} ${t('training.optional')}`,
-      }),
-      'Knie voelde stijf',
+  it('answers values the server refused with the hint to check them, not with "try again", and keeps them', async () => {
+    const { main, user, fake, router, t } = await training(
+      'nl',
+      errorOf('invalid_input'),
+      trainingAnswer(201, stored),
+      ...homeAnswers,
     );
+
+    await user.type(noteIn(main, t), 'Knie voelde stijf');
+    await user.click(within(main).getByRole('button', { name: t('training.save') }));
+
+    expect(await within(main).findByRole('alert')).toHaveTextContent(t('training.notAccepted'));
+    expect(within(main).queryByRole('button', { name: t('training.tryAgain') })).toBeNull();
+    expect(noteIn(main, t)).toHaveValue('Knie voelde stijf');
+    expect(router.state.location.pathname).toBe(trainingAddress);
+
+    await user.click(within(main).getByRole('button', { name: t('training.save') }));
+
+    await waitFor(() => expect(router.state.location.pathname).toBe('/'));
+    const [first, second] = savesIn(fake);
+    expect(second).toEqual(first);
+  });
+
+  it('keeps the request id and what the client filled in in the page’s memory only, after a failed and a successful save', async () => {
+    const { main, user, fake, router, t } = await training(
+      'nl',
+      noAnswer,
+      trainingAnswer(201, stored),
+      ...homeAnswers,
+    );
+    // Four digits, which the router's random location keys are all but sure not to hold.
+    await user.click(rowOf(main, 'Plank'));
+    const seconds = within(main).getByRole('textbox', {
+      name: t('training.fields.seconds', { number: 1 }),
+    });
+    await user.clear(seconds);
+    await user.type(seconds, '2637');
+    await user.click(choiceIn(main, t('training.effort'), '9'));
+    await user.click(choiceIn(main, t('training.pain'), t('training.pains.more')));
+    await user.type(noteIn(main, t), 'Knie voelde stijf');
     await user.click(within(main).getByRole('button', { name: t('training.save') }));
     await within(main).findByRole('alert');
 
     const [sent] = savesIn(fake);
-    expect(sent?.requestId).toMatch(/^[0-9a-f-]{36}$/);
-    expect(keptInBrowser(router)).not.toContain(sent?.requestId);
-    expect(keptInBrowser(router)).not.toContain('Knie voelde stijf');
+    const kept = [sent?.requestId ?? '', '2637', 'Knie voelde stijf', '"more"'];
+    for (const value of kept) {
+      expect(keptInBrowser(router)).not.toContain(value);
+    }
+
+    await user.click(within(main).getByRole('button', { name: t('training.tryAgain') }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/'));
+
+    expect(sent?.lines[2]).toMatchObject({ effort: 9, pain: 'more' });
+    expect(sent?.lines[2]?.sets[0]?.amount).toBe(2637);
+    for (const value of kept) {
+      expect(keptInBrowser(router)).not.toContain(value);
+    }
+  });
+
+  it.each([
+    ['repetitions', 'Bruggetje', '300', '301'],
+    ['seconds', 'Plank', '3600', '3601'],
+  ] as const)(
+    'refuses %s above the measure’s limit, and sends the limit itself',
+    async (unit, exercise, limit, above) => {
+      const { main, user, fake, router, t } = await training(
+        'nl',
+        trainingAnswer(201, stored),
+        ...homeAnswers,
+      );
+      if (exercise !== 'Bruggetje') {
+        await user.click(rowOf(main, exercise));
+      }
+      const field = within(main).getByRole('textbox', {
+        name: t(`training.fields.${unit}`, { number: 1 }),
+      });
+
+      await user.clear(field);
+      await user.type(field, above);
+      await user.click(within(main).getByRole('button', { name: t('training.save') }));
+
+      expect(within(main).getByRole('alert')).toHaveTextContent(t('training.checkValues'));
+      expect(field).toHaveAttribute('aria-invalid', 'true');
+      expect(savesIn(fake)).toEqual([]);
+
+      await user.clear(field);
+      await user.type(field, limit);
+      await user.click(within(main).getByRole('button', { name: t('training.save') }));
+
+      await waitFor(() => expect(router.state.location.pathname).toBe('/'));
+      const line = savesIn(fake)[0]?.lines.find(({ lineKey }) =>
+        exercise === 'Bruggetje' ? lineKey === keys.bridge : lineKey === keys.plank,
+      );
+      expect(line?.sets[0]?.amount).toBe(Number(limit));
+    },
+  );
+
+  it('sends a note of more than one line as it was typed', async () => {
+    const { main, user, fake, router, t } = await training(
+      'nl',
+      trainingAnswer(201, stored),
+      ...homeAnswers,
+    );
+
+    await user.type(noteIn(main, t), 'Knie voelde stijf.{Enter}Na set 2 beter.');
+    await user.click(within(main).getByRole('button', { name: t('training.save') }));
+
+    await waitFor(() => expect(router.state.location.pathname).toBe('/'));
+    expect(savesIn(fake)[0]?.note).toBe('Knie voelde stijf.\nNa set 2 beter.');
+  });
+
+  it('turns a pasted tab in the note into a space', async () => {
+    const { main, user, fake, router, t } = await training(
+      'nl',
+      trainingAnswer(201, stored),
+      ...homeAnswers,
+    );
+
+    await user.click(noteIn(main, t));
+    await user.paste('Squat\t3 x 10');
+
+    expect(noteIn(main, t)).toHaveValue('Squat 3 x 10');
+
+    await user.click(within(main).getByRole('button', { name: t('training.save') }));
+
+    await waitFor(() => expect(router.state.location.pathname).toBe('/'));
+    expect(savesIn(fake)[0]?.note).toBe('Squat 3 x 10');
+  });
+
+  it('refuses to send a note with a character the note may not hold, and says so at the note', async () => {
+    const { main, user, fake, router, t } = await training(
+      'nl',
+      trainingAnswer(201, stored),
+      ...homeAnswers,
+    );
+
+    // A control character no keyboard types, as a paste from another program may bring.
+    fireEvent.change(noteIn(main, t), { target: { value: 'Knie\u0007stijf' } });
+    await user.click(within(main).getByRole('button', { name: t('training.save') }));
+
+    expect(within(main).getByRole('alert')).toHaveTextContent(t('training.noteRefused'));
+    expect(noteIn(main, t)).toHaveAttribute('aria-invalid', 'true');
+    expect(noteIn(main, t)).toHaveAccessibleDescription(t('training.noteRefused'));
+    expect(savesIn(fake)).toEqual([]);
+
+    await user.clear(noteIn(main, t));
+    await user.type(noteIn(main, t), 'Knie stijf');
+    await user.click(within(main).getByRole('button', { name: t('training.save') }));
+
+    await waitFor(() => expect(router.state.location.pathname).toBe('/'));
+    expect(savesIn(fake)[0]?.note).toBe('Knie stijf');
   });
 
   it('refuses to send a set whose value is no number, outlines it and opens its exercise', async () => {

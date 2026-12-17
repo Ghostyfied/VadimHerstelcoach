@@ -1,21 +1,27 @@
 import {
   amountSchema,
+  type Language,
   type Measure,
+  maxAmountOf,
   type Pain,
   type TrainingInput,
+  type WorkoutForTraining,
   weightKgSchema,
 } from '@herstelcoach/shared';
+import { locales } from '../client-home/when.ts';
 
+type Line = WorkoutForTraining['workout']['blocks'][number]['lines'][number];
 type PerformedLine = TrainingInput['lines'][number];
 type PerformedSet = PerformedLine['sets'][number];
 
 /** What a line asks for: how it is measured, how many sets, and the amount and weight of each. */
-export interface Prescription {
-  measure: Measure;
-  sets: number;
-  amount: number;
-  weightKg: number | null;
-}
+export type Prescription = Pick<Line, 'measure' | 'sets' | 'amount' | 'weightKg'>;
+
+/** The two fields of a set. */
+export type SetField = 'amount' | 'weightKg';
+
+/** The prescription of each field as the field shows it, in the client's language. */
+export type PrescribedTexts = Readonly<Record<SetField, string>>;
 
 /**
  * A set as the client fills it in: the text typed in each field, `null` while the client has not
@@ -37,6 +43,24 @@ export interface DraftLine {
 /** Whether a line of `measure` has a weight beside its amount. */
 export function isWeighed(measure: Measure): boolean {
   return measure === 'weighted_repetitions';
+}
+
+const weightFormats: Readonly<Record<Language, Intl.NumberFormat>> = {
+  nl: new Intl.NumberFormat(locales.nl, { maximumFractionDigits: 1 }),
+  en: new Intl.NumberFormat(locales.en, { maximumFractionDigits: 1 }),
+};
+
+/** A weight as the client reads and writes it in `language`: `12,5` in Dutch, `12.5` in English. */
+export function weightText(weightKg: number, language: Language): string {
+  return weightFormats[language].format(weightKg);
+}
+
+/** The prescription of a set's fields as they show it; no weight for a line without one. */
+export function prescribedTexts(prescription: Prescription, language: Language): PrescribedTexts {
+  return {
+    amount: String(prescription.amount),
+    weightKg: prescription.weightKg === null ? '' : weightText(prescription.weightKg, language),
+  };
 }
 
 /** A new line: one done set per prescribed set, each holding the prescription, and no effort or pain. */
@@ -71,28 +95,37 @@ export function withLineNotDone(line: DraftLine): DraftLine {
   return { ...line, sets: line.sets.map((set) => ({ ...set, done })) };
 }
 
-/** What a field's text sends: nothing for an empty field, its number, or `undefined` for text that is no value it takes. */
-type Read = number | null | undefined;
+/**
+ * What a field of `set` holds, as it is shown and as it is sent: what the client typed; else, while
+ * the set is done, the prescription; else nothing.
+ */
+export function fieldText(set: DraftSet, field: SetField, prescribedText: string): string {
+  return set[field] ?? (set.done ? prescribedText : '');
+}
 
-function amountIn(text: string): Read {
+/** What a field's text sends: nothing for an empty field, its number, or `wrong` for no value it takes. */
+type FieldValue = number | null | 'wrong';
+
+/** An amount: a whole number within the limit of the line's measure. */
+function amountIn(text: string, measure: Measure): FieldValue {
   const trimmed = text.trim();
   if (trimmed === '') {
     return null;
   }
-  const parsed = amountSchema.safeParse(/^\d+$/.test(trimmed) ? Number(trimmed) : Number.NaN);
-  return parsed.success ? parsed.data : undefined;
+  const amount = /^\d+$/.test(trimmed) ? Number(trimmed) : Number.NaN;
+  return amountSchema.safeParse(amount).success && amount <= maxAmountOf[measure]
+    ? amount
+    : 'wrong';
 }
 
 /** A weight, written with a decimal comma or a decimal point. */
-function weightIn(text: string): Read {
-  const trimmed = text.trim().replace(',', '.');
+function weightIn(text: string): FieldValue {
+  const trimmed = text.trim();
   if (trimmed === '') {
     return null;
   }
-  const parsed = weightKgSchema.safeParse(
-    /^\d+(\.\d+)?$/.test(trimmed) ? Number(trimmed) : Number.NaN,
-  );
-  return parsed.success ? parsed.data : undefined;
+  const weightKg = /^\d+([.,]\d+)?$/.test(trimmed) ? Number(trimmed.replace(',', '.')) : Number.NaN;
+  return weightKgSchema.safeParse(weightKg).success ? weightKg : 'wrong';
 }
 
 /** A set as it is sent, or what keeps it from being sent: a field whose value is wrong. */
@@ -103,25 +136,20 @@ export interface CheckedSet {
 }
 
 /**
- * What `set` sends. A field the client did not touch sends the prescription while the set is done
- * and nothing while it is not; a field the client typed in sends what was typed. A done set needs
- * an amount, and on a weighed line a weight; text that is no value is wrong whether the set is done
- * or not.
+ * What `set` sends: what its fields hold (`fieldText`). A done set needs an amount, and on a weighed
+ * line a weight; text that is no value the field takes is wrong whether the set is done or not.
  */
-export function checkSet(set: DraftSet, prescription: Prescription): CheckedSet {
+export function checkSet(
+  set: DraftSet,
+  prescription: Prescription,
+  prescribed: PrescribedTexts,
+): CheckedSet {
   const weighed = isWeighed(prescription.measure);
-  const amount: Read =
-    set.amount !== null ? amountIn(set.amount) : set.done ? prescription.amount : null;
-  const weightKg: Read = !weighed
-    ? null
-    : set.weightKg !== null
-      ? weightIn(set.weightKg)
-      : set.done
-        ? prescription.weightKg
-        : null;
-  const amountWrong = amount === undefined || (set.done && amount === null);
-  const weightWrong = weightKg === undefined || (set.done && weighed && weightKg === null);
-  if (amount === undefined || weightKg === undefined || amountWrong || weightWrong) {
+  const amount = amountIn(fieldText(set, 'amount', prescribed.amount), prescription.measure);
+  const weightKg = weighed ? weightIn(fieldText(set, 'weightKg', prescribed.weightKg)) : null;
+  const amountWrong = amount === 'wrong' || (set.done && amount === null);
+  const weightWrong = weightKg === 'wrong' || (set.done && weighed && weightKg === null);
+  if (amountWrong || weightWrong) {
     return { performed: null, amountWrong, weightWrong };
   }
   return { performed: { amount, weightKg, done: set.done }, amountWrong, weightWrong };
@@ -132,10 +160,11 @@ export function performedLine(
   lineKey: string,
   line: DraftLine,
   prescription: Prescription,
+  prescribed: PrescribedTexts,
 ): PerformedLine | null {
   const sets: PerformedSet[] = [];
   for (const set of line.sets) {
-    const { performed } = checkSet(set, prescription);
+    const { performed } = checkSet(set, prescription, prescribed);
     if (performed === null) {
       return null;
     }

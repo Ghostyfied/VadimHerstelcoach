@@ -113,7 +113,9 @@
     "notePlaceholder": "Wat viel je op?",
     "save": "Training opslaan",
     "tryAgain": "Opnieuw proberen",
-    "checkValues": "Niet opgeslagen: een set heeft een waarde die niet klopt. Die staat rood omrand."
+    "checkValues": "Niet opgeslagen: een set heeft een waarde die niet klopt. Die staat rood omrand.",
+    "notAccepted": "Niet opgeslagen: een waarde past niet bij een oefening. Controleer je sets en je notitie, en sla dan opnieuw op.",
+    "noteRefused": "Je notitie bevat een teken dat niet kan worden opgeslagen, zoals een geplakt stuurteken. Haal het weg en sla opnieuw op."
   },
   "rail": {
     "label": "Hoofdmenu",

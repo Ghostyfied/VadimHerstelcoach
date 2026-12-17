@@ -136,11 +136,8 @@
   outline-offset: 2px;
 }
 
-.wrong {
-  border-color: var(--colour-crit);
-}
-
 .input {
+  flex: 1;
   width: 100%;
   min-width: 0;
   padding: 7px 0;
@@ -163,29 +160,60 @@
 }
 
 .unit {
+  flex: none;
   font-size: var(--font-size-unit);
   color: var(--colour-ink-3);
+  white-space: nowrap;
 }
 
-/* A mark that stays pressed: a set, or the whole exercise, not done. */
-.toggle {
+/* A button that stays pressed: a set or the whole exercise not done, a step of the effort, a pain.
+   Pressed, it is outlined; less pain in green, more in red. */
+.toggle,
+.choice {
   min-height: 44px;
-  padding: 6px 11px;
   border: var(--border-width) solid var(--colour-line);
   border-radius: var(--radius-field);
   background: var(--colour-surface);
   color: var(--colour-ink-2);
-  font-size: var(--font-size-button);
   font-weight: var(--font-weight-medium);
-  line-height: 1.2;
   cursor: pointer;
 }
 
-.toggle[aria-pressed="true"] {
+.toggle[aria-pressed="true"],
+.choice[aria-pressed="true"] {
   border-color: var(--colour-ink-2);
   background: var(--colour-surface-2);
   color: var(--colour-ink);
   font-weight: var(--font-weight-strong);
+}
+
+.toggle {
+  padding: 6px 11px;
+  font-size: var(--font-size-button);
+  line-height: 1.2;
+}
+
+.choice {
+  min-width: 0;
+  padding: 10px 4px;
+  font-size: var(--font-size-small);
+}
+
+.step {
+  padding-inline: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.less[aria-pressed="true"] {
+  border-color: var(--colour-good);
+  background: var(--colour-good-soft);
+  color: var(--colour-good);
+}
+
+.more[aria-pressed="true"] {
+  border-color: var(--colour-crit);
+  background: var(--colour-crit-soft);
+  color: var(--colour-crit);
 }
 
 /* A question and its answer: the note; and effort and pain, whose question is their group's legend. */
@@ -242,44 +270,6 @@
   gap: 6px;
 }
 
-/* An answer to choose: a step of the effort, or a pain. Pressed, it is outlined; less pain in green, more in red. */
-.choice {
-  min-width: 0;
-  min-height: 44px;
-  padding: 10px 4px;
-  border: var(--border-width) solid var(--colour-line);
-  border-radius: var(--radius-field);
-  background: var(--colour-surface);
-  color: var(--colour-ink-2);
-  font-size: var(--font-size-small);
-  font-weight: var(--font-weight-medium);
-  cursor: pointer;
-}
-
-.step {
-  padding-inline: 0;
-  font-variant-numeric: tabular-nums;
-}
-
-.choice[aria-pressed="true"] {
-  border-color: var(--colour-ink-2);
-  background: var(--colour-surface-2);
-  color: var(--colour-ink);
-  font-weight: var(--font-weight-strong);
-}
-
-.less[aria-pressed="true"] {
-  border-color: var(--colour-good);
-  background: var(--colour-good-soft);
-  color: var(--colour-good);
-}
-
-.more[aria-pressed="true"] {
-  border-color: var(--colour-crit);
-  background: var(--colour-crit-soft);
-  color: var(--colour-crit);
-}
-
 /* The training's end: the note, what went wrong, and "save". */
 .card {
   display: grid;
@@ -325,4 +315,35 @@
   width: 16px;
   height: 16px;
   flex: none;
+}
+
+/* An uploaded video in the concept's frame, 16 by 10 with rounded corners, the whole picture inside it. */
+.media {
+  position: relative;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 16 / 10;
+  overflow: hidden;
+  border-radius: var(--radius-media);
+  background: var(--colour-surface-2);
+}
+
+.media video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  object-fit: contain;
+}
+
+.noteRefused {
+  margin: 0;
+  font-size: var(--font-size-small);
+  color: var(--colour-crit);
+}
+
+/* A field or the note whose value is not sent as it stands; last, so it outlines either. */
+.wrong {
+  border-color: var(--colour-crit);
 }

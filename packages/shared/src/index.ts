@@ -40,6 +40,7 @@ export {
 export {
   amountSchema,
   idSchema,
+  maxAmountOf,
   PLAIN_NAME_MAX_LENGTH,
   plainName,
   type SchemaDocument,

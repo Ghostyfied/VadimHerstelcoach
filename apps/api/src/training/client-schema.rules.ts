@@ -1,4 +1,9 @@
-import type { Measure, SchemaDocument, SchemaInput } from '@herstelcoach/shared';
+import {
+  type Measure,
+  maxAmountOf,
+  type SchemaDocument,
+  type SchemaInput,
+} from '@herstelcoach/shared';
 import { ConflictError, InvalidInputError, NotFoundError } from '../errors.ts';
 
 type Workout = SchemaDocument['workouts'][number];
@@ -10,15 +15,6 @@ export type ExerciseMeasures = ReadonlyMap<
   string,
   { readonly measure: Measure; readonly archived: boolean }
 >;
-
-const MAX_REPETITIONS = 300;
-const MAX_SECONDS = 3600;
-
-const maxAmountOf: Readonly<Record<Measure, number>> = {
-  repetitions: MAX_REPETITIONS,
-  weighted_repetitions: MAX_REPETITIONS,
-  seconds: MAX_SECONDS,
-};
 
 /** Throws `InvalidInputError` when a key of a workout, block or line is used more than once. */
 function checkKeysOnce(input: SchemaInput): void {

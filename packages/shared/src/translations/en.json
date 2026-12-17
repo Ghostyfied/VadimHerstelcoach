@@ -113,7 +113,9 @@
     "notePlaceholder": "What did you notice?",
     "save": "Save training",
     "tryAgain": "Try again",
-    "checkValues": "Not saved: a set holds a value that is not right. It is outlined in red."
+    "checkValues": "Not saved: a set holds a value that is not right. It is outlined in red.",
+    "notAccepted": "Not saved: a value does not fit an exercise. Check your sets and your note, then save again.",
+    "noteRefused": "Your note holds a character that cannot be saved, such as a pasted control character. Remove it and save again."
   },
   "rail": {
     "label": "Main menu",

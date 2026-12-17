@@ -502,6 +502,7 @@ describe('tokens.css', () => {
       '--radius-button-large': '12px',
       '--radius-field': '10px',
       '--radius-icon': '7px',
+      '--radius-media': '12px',
       '--radius-panel': '16px',
       '--panel-padding-block': '18px',
       '--panel-padding-inline': '20px',
