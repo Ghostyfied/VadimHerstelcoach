@@ -230,9 +230,9 @@ describe('localVideoSettings', () => {
     ['FFMPEG_PATH', 'empty', ''],
     ['FFPROBE_PATH', 'unset', undefined],
     ['FFPROBE_PATH', 'empty', ''],
-  ])('throws when %s is %s, naming it and the README', (name, _what, value) => {
+  ])('throws when %s is %s, naming it first, and the README', (name, _what, value) => {
     expect(() => localVideoSettings('/some/videos', { ...programs, [name]: value })).toThrow(
-      new RegExp(`${name}.*README`, 's'),
+      new RegExp(`^${name} is not set\\..*README`, 's'),
     );
   });
 });

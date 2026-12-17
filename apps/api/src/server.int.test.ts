@@ -1,6 +1,8 @@
 import { type ChildProcess, spawn } from 'node:child_process';
 import {
+  accessSync,
   chmodSync,
+  constants,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -67,6 +69,8 @@ const listeners: TestServer[] = [];
 const pools: Pool[] = [];
 // Removes the video directory of each server a test started, once the server has stopped.
 const videoRemovals: (() => void)[] = [];
+// Every video directory a server was given, none of which may outlast the tests.
+const videoDirs: string[] = [];
 // The file outbox of the started servers.
 const outbox = mkdtempSync(join(tmpdir(), 'server-test-outbox-'));
 // Programs a test makes to stand where ffmpeg or ffprobe is expected.
@@ -75,6 +79,9 @@ const programs = mkdtempSync(join(tmpdir(), 'server-test-programs-'));
 afterAll(() => {
   rmSync(outbox, { recursive: true, force: true });
   rmSync(programs, { recursive: true, force: true });
+
+  expect(videoDirs.length).toBeGreaterThan(0);
+  expect(videoDirs.filter((dir) => existsSync(dir))).toEqual([]);
 });
 
 afterEach(async () => {
@@ -136,6 +143,7 @@ async function serverSettings(databaseUrl: string) {
   const { hostname, port } = new URL(await unusedPortUrl());
   const video = testServerVideo();
   videoRemovals.push(video.remove);
+  videoDirs.push(video.dir);
   return {
     hostname,
     port: Number(port),
@@ -320,6 +328,12 @@ describe('server.ts, started with node', { timeout: 30_000 }, () => {
   });
 });
 
+// The first line ffmpeg answers to -version, recorded from a real call of Ubuntu 24.04's ffmpeg
+// build 6.1.1-3ubuntu5. The stand-ins below answer it, or a line that differs from it
+// in one way; which lines the start check accepts is implementation-derived.
+const ffmpegVersionLine =
+  'ffmpeg version 6.1.1-3ubuntu5 Copyright (c) 2000-2023 the FFmpeg developers';
+
 /** A program at `path` that runs `script` with /bin/sh. */
 function programAt(path: string, script: string): string {
   writeFileSync(path, `#!/bin/sh\n${script}\n`, { mode: 0o755 });
@@ -350,12 +364,17 @@ describe('the start check of a started server', { timeout: 30_000 }, () => {
     await expectRefused('VIDEO_DIR', (videoDir) => ({ VIDEO_DIR: join(videoDir, 'missing') }));
   });
 
-  it('stops, naming VIDEO_DIR, when the directory cannot be written', async () => {
-    await expectRefused('VIDEO_DIR', (videoDir) => {
-      chmodSync(videoDir, 0o500);
-      return {};
-    });
-  });
+  // A directory without write permission still lets root write in it, so this test means
+  // nothing when the tests run as root.
+  it.skipIf(process.getuid?.() === 0)(
+    'stops, naming VIDEO_DIR, when the directory cannot be written',
+    async () => {
+      await expectRefused('VIDEO_DIR', (videoDir) => {
+        chmodSync(videoDir, 0o500);
+        return {};
+      });
+    },
+  );
 
   it('stops, naming VIDEO_DIR, when it names a file', async () => {
     await expectRefused('VIDEO_DIR', (videoDir) => {
@@ -381,8 +400,8 @@ describe('the start check of a started server', { timeout: 30_000 }, () => {
 
   it.each([
     ['answers nothing', 'exit 0'],
-    ['answers its version with a failure status', 'echo "ffmpeg version 6.1.1"; exit 1'],
-    ['answers another version line', 'echo "ffmpegx version 6.1.1"'],
+    ['answers its version with a failure status', `echo "${ffmpegVersionLine}"; exit 1`],
+    ['answers another version line', `echo "${ffmpegVersionLine.replace('ffmpeg', 'ffmpegx')}"`],
   ])('stops, naming FFMPEG_PATH, when its program %s', async (what, script) => {
     const program = programAt(join(programs, `ffmpeg-${what.replaceAll(' ', '-')}`), script);
 
@@ -404,16 +423,17 @@ describe('the start check of a started server', { timeout: 30_000 }, () => {
     );
   });
 
-  it('starts the program from its path, with -version as its one argument, no shell and none of the settings in its environment', async () => {
+  it('starts the program from its path, with -version as its one argument, no shell and an empty environment', async () => {
     // A folder whose name a shell would split, and a program that answers only when it is given
-    // exactly -version and none of the server's settings.
+    // exactly -version and was started with no environment variable at all: /proc/<pid>/environ
+    // holds the environment a process was started with, before its shell sets PWD of its own.
     const folder = join(programs, 'a folder; with spaces');
     mkdirSync(folder, { recursive: true });
     const program = programAt(
       join(folder, 'ffmpeg'),
       [
-        'if [ "$#" = 1 ] && [ "$1" = -version ] && [ -z "$DATABASE_URL$SECOND_STEP_KEY$ADDRESS_HASH_KEY$VIDEO_DIR$FFMPEG_PATH" ]; then',
-        '  echo "ffmpeg version stand-in"',
+        'if [ "$#" = 1 ] && [ "$1" = -version ] && [ "$(wc -c < /proc/$$/environ)" -eq 0 ]; then',
+        `  echo "${ffmpegVersionLine}"`,
         'else',
         '  exit 1',
         'fi',
@@ -436,6 +456,8 @@ describe('testServerVideo', () => {
     try {
       expect(first.dir).not.toBe(second.dir);
       expect(statSync(first.dir).isDirectory()).toBe(true);
+      expect(() => accessSync(first.dir, constants.W_OK)).not.toThrow();
+      expect(() => accessSync(second.dir, constants.W_OK)).not.toThrow();
       expect(first.settings).toEqual({
         VIDEO_DIR: first.dir,
         FFMPEG_PATH: process.env.FFMPEG_PATH,
@@ -849,7 +871,7 @@ describe('createDependencies and drainThenClose, in this process', () => {
       secondStepKey: { id: 'local-1', key: Buffer.alloc(32, 1) },
       addressHashKey: Buffer.alloc(32, 2),
       mail,
-      video: { dir: outbox, ffmpegPath: '/usr/bin/ffmpeg', ffprobePath: '/usr/bin/ffprobe' },
+      video: { dir: '/not-used', ffmpegPath: '/not-used', ffprobePath: '/not-used' },
     };
   }
 

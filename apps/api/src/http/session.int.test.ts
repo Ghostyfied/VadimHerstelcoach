@@ -8,7 +8,7 @@ import {
   workerDatabase,
   workerOwnerPool,
 } from '../../test-support/databases.ts';
-import { testDependencies } from '../../test-support/dependencies.ts';
+import { fromOwnApp, testDependencies, testSettings } from '../../test-support/dependencies.ts';
 import { makeAccount, makeSession, twoOrganisations } from '../../test-support/factories.ts';
 import { captureLog } from '../../test-support/log-capture.ts';
 import { signInAs } from '../../test-support/sign-in.ts';
@@ -16,7 +16,6 @@ import { unusedPortUrl } from '../../test-support/test-servers.ts';
 import { isActor } from '../access/actor.ts';
 import { newToken, tokenHash } from '../access/tokens.ts';
 import { createSession } from '../accounts/sessions.service.ts';
-import type { Config } from '../config.ts';
 import { createIdentity } from '../db/identity.ts';
 import { organisationIdOf } from '../db/organisation-ref.ts';
 import { createAppPool } from '../db/pool.ts';
@@ -25,20 +24,7 @@ import { createApp } from './create-app.ts';
 import { defineRoutes, type HttpMethod, type RouteSet } from './routes.ts';
 import { setSessionCookie } from './session.ts';
 
-const config: Config = {
-  appEnv: 'test',
-  databaseUrl: 'postgres://not-used',
-  publicBaseUrl: 'http://localhost:5173',
-  port: 3000,
-  host: 'localhost',
-  secondStepKey: { id: 'not-used', key: Buffer.alloc(32, 1) },
-  addressHashKey: Buffer.alloc(32, 2),
-  mail: { transport: 'file', outbox: 'not-used' },
-  video: { dir: '/not-used', ffmpegPath: '/not-used', ffprobePath: '/not-used' },
-};
-
 const start = new Date('2026-12-11T09:00:00.000Z');
-const fromOwnApp = { 'Content-Type': 'application/json', Origin: config.publicBaseUrl };
 
 const pools: Pool[] = [];
 
@@ -95,7 +81,7 @@ function build(clock: TestClock, log: Log = captureLog().log) {
   const received: Received[] = [];
   const { app } = createApp({
     ...testDependencies({
-      config,
+      config: testSettings,
       db: workerDatabase(),
       identity: createIdentity(workerAppPool()),
       clock,
@@ -404,7 +390,7 @@ describe('session resolution — what it takes from the cookie', () => {
     const received: Received[] = [];
     const { app } = createApp({
       ...testDependencies({
-        config,
+        config: testSettings,
         db: workerDatabase(),
         identity: createIdentity(workerAppPool()),
         clock: testClock(start),
@@ -435,7 +421,7 @@ describe('session resolution — what it takes from the cookie', () => {
     const received: Received[] = [];
     const { app } = createApp({
       ...testDependencies({
-        config,
+        config: testSettings,
         db: workerDatabase(),
         identity: createIdentity(pool),
         clock: testClock(start),

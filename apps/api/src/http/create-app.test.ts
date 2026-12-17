@@ -3,11 +3,10 @@ import { DrizzleQueryError } from 'drizzle-orm';
 import type { Context } from 'hono';
 import { DatabaseError } from 'pg';
 import { describe, expect, it } from 'vitest';
-import { testDependencies } from '../../test-support/dependencies.ts';
+import { fromOwnApp, testDependencies, testSettings } from '../../test-support/dependencies.ts';
 import { routesHonoReports } from '../../test-support/hono-routes.ts';
 import { captureLog } from '../../test-support/log-capture.ts';
 import { buildApp } from '../app.ts';
-import type { Config } from '../config.ts';
 import type { Database } from '../db/database.ts';
 import {
   ConflictError,
@@ -20,18 +19,6 @@ import type { Log } from '../log.ts';
 import { createApp } from './create-app.ts';
 import { defineRoutes, type RouteDependencies, type RouteSet } from './routes.ts';
 
-const config: Config = {
-  appEnv: 'test',
-  databaseUrl: 'postgres://herstelcoach_app@127.0.0.1:5432/not_used',
-  publicBaseUrl: 'http://localhost:5173',
-  port: 3000,
-  host: '127.0.0.1',
-  secondStepKey: { id: 'not-used', key: Buffer.alloc(32, 1) },
-  addressHashKey: Buffer.alloc(32, 2),
-  mail: { transport: 'file', outbox: 'not-used' },
-  video: { dir: '/not-used', ffmpegPath: '/not-used', ffprobePath: '/not-used' },
-};
-
 // Stands in for the database: these tests reach no data.
 const db: Database = {
   inOrganisation: () => Promise.reject(new Error('The stub database runs no transaction.')),
@@ -41,15 +28,12 @@ const db: Database = {
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
 function build(routeSets: readonly RouteSet[], log: Log = captureLog().log) {
-  return createApp({ ...testDependencies({ config, db, log }), routeSets });
+  return createApp({ ...testDependencies({ config: testSettings, db, log }), routeSets });
 }
 
 async function envelopeOf(response: Response) {
   return errorEnvelopeSchema.parse(await response.json());
 }
-
-// What the cross-site request check asks of a request that is not a GET or HEAD.
-const fromOwnApp = { 'Content-Type': 'application/json', Origin: config.publicBaseUrl };
 
 describe('createApp — errors', () => {
   const errorCases = [
@@ -396,7 +380,9 @@ describe('createApp — body limit', () => {
   });
 
   describe("on every route of the server's own that takes a body", () => {
-    const { app, routes } = buildApp(testDependencies({ config, db, log: captureLog().log }));
+    const { app, routes } = buildApp(
+      testDependencies({ config: testSettings, db, log: captureLog().log }),
+    );
     // Every route but a GET, which takes no body, and the stream routes, which the tests below hold
     // to their own rules. Each parameter of the path filled with an id of the right shape.
     const bodyRoutes = routes
@@ -432,7 +418,7 @@ describe('createApp — body limit', () => {
         for (const type of ['video/mp4', 'application/octet-stream']) {
           const response = await app.request(address, {
             method,
-            headers: { 'Content-Type': type, Origin: config.publicBaseUrl },
+            headers: { 'Content-Type': type, Origin: testSettings.publicBaseUrl },
             body: 'x'.repeat(1024),
           });
 
@@ -477,7 +463,10 @@ describe('createApp — a stream route', () => {
   }
 
   const streamPath = '/api/exercises/0b5f0d2e-4c8a-4e1b-9f3d-6a7c8b9d0e1f/video';
-  const fromOwnAppAs = (type: string) => ({ 'Content-Type': type, Origin: config.publicBaseUrl });
+  const fromOwnAppAs = (type: string) => ({
+    'Content-Type': type,
+    Origin: testSettings.publicBaseUrl,
+  });
 
   function over(method: string, type: string): RequestInit {
     return { method, headers: fromOwnAppAs(type), body: 'x'.repeat(2 * limit) };
@@ -838,7 +827,7 @@ describe('createApp — registered routes', () => {
       received = deps;
       return c.json({});
     });
-    const deps = testDependencies({ config, db, log: captureLog().log });
+    const deps = testDependencies({ config: testSettings, db, log: captureLog().log });
     const { app } = createApp({ ...deps, routeSets: [routes] });
 
     await app.request('/api/things');

@@ -2,26 +2,13 @@ import { healthResponseSchema } from '@herstelcoach/shared';
 import type { Pool } from 'pg';
 import { afterEach, describe, expect, it } from 'vitest';
 import { workerDatabase } from '../test-support/databases.ts';
-import { testDependencies } from '../test-support/dependencies.ts';
+import { testDependencies, testSettings } from '../test-support/dependencies.ts';
 import { routesHonoReports } from '../test-support/hono-routes.ts';
 import { captureLog } from '../test-support/log-capture.ts';
 import { unusedPortUrl } from '../test-support/test-servers.ts';
 import { buildApp } from './app.ts';
-import type { Config } from './config.ts';
 import { createDatabase, type Database } from './db/database.ts';
 import { createAppPool } from './db/pool.ts';
-
-const config: Config = {
-  appEnv: 'test',
-  databaseUrl: 'postgres://not-used',
-  publicBaseUrl: 'http://localhost:5173',
-  port: 3000,
-  host: 'localhost',
-  secondStepKey: { id: 'not-used', key: Buffer.alloc(32, 1) },
-  addressHashKey: Buffer.alloc(32, 2),
-  mail: { transport: 'file', outbox: 'not-used' },
-  video: { dir: '/not-used', ffmpegPath: '/not-used', ffprobePath: '/not-used' },
-};
 
 const pools: Pool[] = [];
 
@@ -40,7 +27,9 @@ async function unreachableDatabase(): Promise<Database> {
 describe('GET /api/health', () => {
   it('answers 200 with "reachable" when the database answers', async () => {
     const capture = captureLog();
-    const { app } = buildApp(testDependencies({ config, db: workerDatabase(), log: capture.log }));
+    const { app } = buildApp(
+      testDependencies({ config: testSettings, db: workerDatabase(), log: capture.log }),
+    );
 
     const response = await app.request('/api/health');
 
@@ -51,7 +40,7 @@ describe('GET /api/health', () => {
   it('answers 503 with "unreachable" for a database nothing listens on, without passing through onError', async () => {
     const capture = captureLog();
     const { app } = buildApp(
-      testDependencies({ config, db: await unreachableDatabase(), log: capture.log }),
+      testDependencies({ config: testSettings, db: await unreachableDatabase(), log: capture.log }),
     );
 
     const response = await app.request('/api/health');
@@ -77,7 +66,7 @@ describe('GET /api/health', () => {
 describe('buildApp — registered routes', () => {
   it("registers the health check, sign-in, the two invitation routes, the opening of a setup link and the request and completion of a password reset as public routes, the second step for a second-step session, the two setup routes for a setup session, the session and sign-out routes for any session, the four account routes for a full session, the owner's practitioners routes, the list as an owner read and the six actions as owner changes, the seven clients routes for a full session, and the owner's team-overview routes, the overview as an owner read and its two team changes as owner changes, and the ten exercise routes for a full session", () => {
     const { routes } = buildApp(
-      testDependencies({ config, db: workerDatabase(), log: captureLog().log }),
+      testDependencies({ config: testSettings, db: workerDatabase(), log: captureLog().log }),
     );
 
     expect(routes).toEqual([
@@ -153,7 +142,7 @@ describe('buildApp — registered routes', () => {
 
   it('lists exactly what Hono reports as registered', () => {
     const { app, routes } = buildApp(
-      testDependencies({ config, db: workerDatabase(), log: captureLog().log }),
+      testDependencies({ config: testSettings, db: workerDatabase(), log: captureLog().log }),
     );
 
     expect(routesHonoReports(app)).toEqual(routes.map(({ method, path }) => ({ method, path })));

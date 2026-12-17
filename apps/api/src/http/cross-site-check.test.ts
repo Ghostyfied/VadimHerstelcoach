@@ -1,28 +1,15 @@
 import { errorEnvelopeSchema } from '@herstelcoach/shared';
 import type { Context } from 'hono';
 import { describe, expect, it } from 'vitest';
-import { testDependencies } from '../../test-support/dependencies.ts';
+import { testDependencies, testSettings } from '../../test-support/dependencies.ts';
 import { captureLog } from '../../test-support/log-capture.ts';
-import type { Config } from '../config.ts';
 import type { Database } from '../db/database.ts';
 import { createApp } from './create-app.ts';
 import { defineRoutes, type HttpMethod } from './routes.ts';
 
 // Contract source for the header semantics: cross-phase.md (Design, The cross-site request check).
 
-const ownOrigin = 'http://localhost:5173';
-
-const config: Config = {
-  appEnv: 'test',
-  databaseUrl: 'postgres://herstelcoach_app@127.0.0.1:5432/not_used',
-  publicBaseUrl: ownOrigin,
-  port: 3000,
-  host: '127.0.0.1',
-  secondStepKey: { id: 'not-used', key: Buffer.alloc(32, 1) },
-  addressHashKey: Buffer.alloc(32, 2),
-  mail: { transport: 'file', outbox: 'not-used' },
-  video: { dir: '/not-used', ffmpegPath: '/not-used', ffprobePath: '/not-used' },
-};
+const ownOrigin = testSettings.publicBaseUrl;
 
 // Stands in for the database: these tests reach no data.
 const db: Database = {
@@ -42,7 +29,7 @@ function build() {
     });
   }
   const { app } = createApp({
-    ...testDependencies({ config, db, log: capture.log }),
+    ...testDependencies({ config: testSettings, db, log: capture.log }),
     routeSets: [routes],
   });
   return { app, ran, capture };
@@ -302,7 +289,7 @@ describe('cross-site request check — on a stream route', () => {
       .fullStream('PUT', '/uploads/:uploadId', handler, video)
       .full('POST', '/uploads/:uploadId', handler);
     const { app } = createApp({
-      ...testDependencies({ config, db, log: capture.log }),
+      ...testDependencies({ config: testSettings, db, log: capture.log }),
       routeSets: [routes],
     });
     return { app, capture };

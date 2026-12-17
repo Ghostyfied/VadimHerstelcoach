@@ -26,7 +26,7 @@ Derived from the five principles and the version-one scope in `.ndf/project/proj
 6. **Two interface languages.** Every text the interface or an email shows comes from the Dutch and English translation files; no user-visible text is hard-coded. Content written by users is stored once, with no translation field; the intake questions are the only content with a Dutch and an English text.
 
 ## Verification commands
-These scripts are in the root `package.json`. `pnpm test` and `pnpm e2e` need the local databases that `pnpm db:test:setup` prepares; the README has the steps.
+These scripts are in the root `package.json`. `pnpm test` and `pnpm e2e` need the local databases that `pnpm db:test:setup` prepares; the README has the steps. They also need ffmpeg and ffprobe, with `FFMPEG_PATH` and `FFPROBE_PATH` set; see Required tooling.
 
 ```bash
 pnpm test        # whole Vitest suite: unit, component and integration tests, against a local PostgreSQL

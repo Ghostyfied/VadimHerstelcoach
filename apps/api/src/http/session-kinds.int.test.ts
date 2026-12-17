@@ -3,27 +3,14 @@ import { errorEnvelopeSchema } from '@herstelcoach/shared';
 import { describe, expect, it } from 'vitest';
 import { testClock } from '../../test-support/clock.ts';
 import { workerAppPool, workerDatabase } from '../../test-support/databases.ts';
-import { testDependencies } from '../../test-support/dependencies.ts';
+import { testDependencies, testSettings } from '../../test-support/dependencies.ts';
 import { twoOrganisations } from '../../test-support/factories.ts';
 import { captureLog } from '../../test-support/log-capture.ts';
 import { signInAs } from '../../test-support/sign-in.ts';
 import { appRouteSets, buildApp } from '../app.ts';
-import type { Config } from '../config.ts';
 import { createIdentity } from '../db/identity.ts';
 import { createApp } from './create-app.ts';
 import { defineRoutes, type RouteSet } from './routes.ts';
-
-const config: Config = {
-  appEnv: 'test',
-  databaseUrl: 'postgres://not-used',
-  publicBaseUrl: 'http://localhost:5173',
-  port: 3000,
-  host: 'localhost',
-  secondStepKey: { id: 'not-used', key: Buffer.alloc(32, 1) },
-  addressHashKey: Buffer.alloc(32, 2),
-  mail: { transport: 'file', outbox: 'not-used' },
-  video: { dir: '/not-used', ffmpegPath: '/not-used', ffprobePath: '/not-used' },
-};
 
 type PendingKind = 'second_step' | 'setup';
 
@@ -44,7 +31,7 @@ const clock = testClock(new Date('2026-12-11T09:00:00.000Z'));
 
 function dependencies() {
   return testDependencies({
-    config,
+    config: testSettings,
     db: workerDatabase(),
     identity: createIdentity(workerAppPool()),
     clock,
@@ -75,7 +62,11 @@ async function departuresFromTheDesign(built: ReturnType<typeof createApp>): Pro
         headers:
           route.method === 'GET'
             ? { Cookie: cookie }
-            : { Cookie: cookie, 'Content-Type': 'application/json', Origin: config.publicBaseUrl },
+            : {
+                Cookie: cookie,
+                'Content-Type': 'application/json',
+                Origin: testSettings.publicBaseUrl,
+              },
         ...(route.method === 'GET' ? {} : { body: '{}' }),
       });
       const refused =

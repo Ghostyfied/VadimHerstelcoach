@@ -7,36 +7,22 @@ import {
   workerDatabase,
   workerOwnerPool,
 } from '../../test-support/databases.ts';
-import { testDependencies } from '../../test-support/dependencies.ts';
+import { fromOwnApp, testDependencies, testSettings } from '../../test-support/dependencies.ts';
 import { makeSession, twoOrganisations } from '../../test-support/factories.ts';
 import { captureLog } from '../../test-support/log-capture.ts';
 import { errorCodeOf } from '../../test-support/responses.ts';
 import { signInAs } from '../../test-support/sign-in.ts';
 import { buildApp } from '../app.ts';
-import type { Config } from '../config.ts';
 import { createIdentity } from '../db/identity.ts';
 import type { Log } from '../log.ts';
 
-const config: Config = {
-  appEnv: 'test',
-  databaseUrl: 'postgres://not-used',
-  publicBaseUrl: 'http://localhost:5173',
-  port: 3000,
-  host: 'localhost',
-  secondStepKey: { id: 'not-used', key: Buffer.alloc(32, 1) },
-  addressHashKey: Buffer.alloc(32, 2),
-  mail: { transport: 'file', outbox: 'not-used' },
-  video: { dir: '/not-used', ffmpegPath: '/not-used', ffprobePath: '/not-used' },
-};
-
 const start = new Date('2026-12-11T09:00:00.000Z');
-const fromOwnApp = { 'Content-Type': 'application/json', Origin: config.publicBaseUrl };
 const clearedCookie = '__Host-session=; Max-Age=0; Path=/; HttpOnly; Secure; SameSite=Lax';
 
 function build(clock: TestClock, log: Log = captureLog().log) {
   const { app } = buildApp(
     testDependencies({
-      config,
+      config: testSettings,
       db: workerDatabase(),
       identity: createIdentity(workerAppPool()),
       clock,
@@ -157,7 +143,7 @@ describe('POST /api/auth/sign-out', () => {
   });
 
   it.each([
-    ['without the JSON content type', { Origin: config.publicBaseUrl }],
+    ['without the JSON content type', { Origin: testSettings.publicBaseUrl }],
     [
       'from another site',
       { 'Content-Type': 'application/json', Origin: 'https://elsewhere.example' },

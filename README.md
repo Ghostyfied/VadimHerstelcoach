@@ -286,6 +286,9 @@ folder, readable by you alone:
 mkdir -m 700 /var/tmp/herstelcoach-videos
 ```
 
+If `mkdir` says the folder already exists, do not use it: someone else may own
+it. Choose another path instead, as the next paragraph says.
+
 To keep them elsewhere, make another folder and write its absolute path in
 `VIDEO_DIR`. Where your ffmpeg is not at `/usr/bin` (see
 [Install the tools](#install-the-tools)), write its two paths in `FFMPEG_PATH`
@@ -707,6 +710,12 @@ It needs Docker with Docker Compose 2.24.4 or later, pnpm (see
 [Install the tools](#install-the-tools)) and `openssl`. It needs neither
 [Install the project](#install-the-project) nor a database of your own: it has
 its own, in a Docker volume, apart from the development database.
+
+**For now its server does not start.** The server refuses for want of
+`VIDEO_DIR`, `FFMPEG_PATH` and `FFPROBE_PATH`, which it needs since the video
+library came in. The server image does not yet hold ffmpeg, nor the stack a
+volume for the videos; a later change adds both, and until then
+`pnpm stack:up` stops at the server.
 
 **Prepare it once.** From the repository's root folder:
 

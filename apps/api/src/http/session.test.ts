@@ -2,12 +2,11 @@ import { errorEnvelopeSchema } from '@herstelcoach/shared';
 import type { Context } from 'hono';
 import { describe, expect, it } from 'vitest';
 import { testClock } from '../../test-support/clock.ts';
-import { testDependencies } from '../../test-support/dependencies.ts';
+import { fromOwnApp, testDependencies, testSettings } from '../../test-support/dependencies.ts';
 import { captureLog } from '../../test-support/log-capture.ts';
 import { type ActorFields, isActor, makeActor } from '../access/actor.ts';
 import { newToken } from '../access/tokens.ts';
 import type { Clock } from '../clock.ts';
-import type { Config } from '../config.ts';
 import type { Database } from '../db/database.ts';
 import { mintOrganisationRef } from '../db/organisation-ref.ts';
 import { NotSignedInError } from '../errors.ts';
@@ -22,25 +21,12 @@ import {
   setSessionCookie,
 } from './session.ts';
 
-const config: Config = {
-  appEnv: 'test',
-  databaseUrl: 'postgres://herstelcoach_app@127.0.0.1:5432/not_used',
-  publicBaseUrl: 'http://localhost:5173',
-  port: 3000,
-  host: '127.0.0.1',
-  secondStepKey: { id: 'not-used', key: Buffer.alloc(32, 1) },
-  addressHashKey: Buffer.alloc(32, 2),
-  mail: { transport: 'file', outbox: 'not-used' },
-  video: { dir: '/not-used', ffmpegPath: '/not-used', ffprobePath: '/not-used' },
-};
-
 // Stands in for the database: these tests reach no data.
 const db: Database = {
   inOrganisation: () => Promise.reject(new Error('The stub database runs no transaction.')),
   isReachable: () => Promise.resolve(true),
 };
 
-const fromOwnApp = { 'Content-Type': 'application/json', Origin: config.publicBaseUrl };
 const now = new Date('2026-12-11T09:00:00.000Z');
 
 describe('setSessionCookie', () => {
@@ -51,7 +37,7 @@ describe('setSessionCookie', () => {
       return c.body(null, 204);
     });
     const { app } = createApp({
-      ...testDependencies({ config, db, log: captureLog().log, clock }),
+      ...testDependencies({ config: testSettings, db, log: captureLog().log, clock }),
       routeSets: [routes],
     });
     return { app, token };
@@ -107,7 +93,7 @@ describe('clearSessionCookie', () => {
       return c.body(null, 204);
     });
     const { app } = createApp({
-      ...testDependencies({ config, db, log: captureLog().log }),
+      ...testDependencies({ config: testSettings, db, log: captureLog().log }),
       routeSets: [routes],
     });
 
@@ -130,7 +116,7 @@ describe('session resolution, before any lookup', () => {
     });
     const capture = captureLog();
     const { app } = createApp({
-      ...testDependencies({ config, db, log: capture.log }),
+      ...testDependencies({ config: testSettings, db, log: capture.log }),
       routeSets: [routes],
     });
     return { app, calls, capture };
