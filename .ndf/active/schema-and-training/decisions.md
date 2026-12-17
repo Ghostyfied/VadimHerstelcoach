@@ -1,5 +1,23 @@
 <!-- Append new entries at top. Newest first. -->
 
+## [2026-12-17][g] — K1 correction: tasks.md — Task 3's range on `position` is a set's
+
+**Author:** main agent (ghosty session)
+**Decision.** Task 3's criterion listed "`position` (1–10)" among the range checks without saying whose. design.md (Data model) gives the range to `training_sets.position` only; the criterion now says so, and that a line's position has no range (unique per training, up to 100 lines in a workout).
+**Rationale.** The plan's wording was ambiguous; the design and the built tables agree. Raised by plan-guardian at Task 3's review.
+**Alternatives considered.** none
+**Impact.** tasks.md, Task 3.
+**Open questions created.** none
+
+## [2026-12-17][f] — Task 3: the training tables as built, and two security findings left to the design
+
+**Author:** task-implementer and main agent (ghosty session); (6) and (7) under the owner's standing instruction (see `decided-without-owner.md`, 3 and 4)
+**Decision.** (1) `client_role` and `saved_by_role` default to `'client'` and `'practitioner'` and are checked, as `team_memberships` does; each check is tested by its constraint name. (2) `training_lines.position` has no range check. (3) `prescribed_sets` is an `integer`. (4) A `makeUpdatesSeen` factory beside the two the task named. (5) Constraint names are written out (`<table>_<what>`), as the library's tables do. (6) Clients of one organisation stay apart below the routes as the design says (#fm-other-client): row-level security separates organisations; within one, every training table carries the client and every reference includes it, so no row can point at another client's; reads and writes are kept to the client by the data functions' filter, by the one updater of `trainings`, `training_lines` and `training_sets` (Task 9's source rule) and by each data module's test with a second client of the same organisation. No second, per-client policy. (7) `edited_at` is set by `updateTraining` in the same statement as its check, the one function allowed to update the training tables (Task 9); no database trigger.
+**Rationale.** (6) A per-client policy needs a second session setting set only for the client's own routes and a change to the foundation's schema checks, which require exactly one isolation policy per table; the design chose the data functions' filter, tested with two clients, and the composite references make a cross-client row impossible. (7) The single writer, its source rule and its tests are the design's guard for "a changed training records when it was last changed" (requirement 23); a trigger would also have to say whether a line's or a set's change bumps the training's `edited_at`, which the design settles in `updateTraining`.
+**Alternatives considered.** (6) A second policy on `app.client_account_id` (security review, Task 3). (7) A `BEFORE UPDATE` trigger on `trainings` requiring `edited_at` to be set and never move back, as `team_membership_end_is_final` guards team memberships (security review, Task 3).
+**Impact.** Tasks 8 and 9 (each data function filters by `scope.clientId`; a test with a second client of the same organisation), Task 7 (a training's names and prescription come from the stored version, never the request).
+**Open questions created.** none
+
 ## [2026-12-17][e] — Task 1: the choices the shared contracts made
 
 **Author:** task-implementer (ghosty session)

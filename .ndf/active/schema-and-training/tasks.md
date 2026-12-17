@@ -105,7 +105,8 @@ Built on `main` as it stands with `foundation` and `exercise-library` shipped (r
 
 ## Task 3: The five tables, their grants, the schema checks and the factories
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
+**Cost:** class=C3+security · reviewers=tqg,pg,sc,sr · promotions=0 · waivers=0 · dispatches=9 · runtime=n/a
 **Class:** C3 +security
 **Reviewers (declared):** tqg, pg, sc, sr
 **Files affected:**
@@ -121,7 +122,7 @@ Built on `main` as it stands with `foundation` and `exercise-library` shipped (r
 - The tables hold the columns, keys, composite references and checks in design.md (Data model). These include the client columns on every training table, `saved_by_role` checked `'practitioner'`, and `request_id` unique per client.
 - `training_lines.measure` is checked against the library's three values, `repetitions`, `weighted_repetitions` and `seconds`.
 - Every primary key is made by the database (`defaultRandom()`).
-- Range checks cover `prescribed_sets`, `prescribed_amount` (1–3,600), `prescribed_weight_kg` (0–500), a set's `amount` (1–3,600) and `weight_kg` (0–500), `position` (1–10), `effort` (0–10), and the note (at most 2,000 characters).
+- Range checks cover `prescribed_sets`, `prescribed_amount` (1–3,600), `prescribed_weight_kg` (0–500), a set's `amount` (1–3,600), `weight_kg` (0–500) and `position` (1–10), `effort` (0–10), and the note (at most 2,000 characters). A line's `position` has no range: it is unique per training, and a workout holds up to 100 lines.
 - `as_prescribed` is checked false unless `done`.
 - `numeric(5,1)` columns are read in number mode, and `logged_on` in string mode.
 - Every table has `isolationPolicy` and row-level security.
