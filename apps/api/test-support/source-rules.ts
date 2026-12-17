@@ -746,7 +746,9 @@ export function clientRecordRemovalsIn(
     }
   }
 
-  const gap = String.raw`(?:\s|/\*[^]*?\*/)*`;
+  // A block comment stops at its first `*/`, so a run of comments is read one way only.
+  const blockComment = String.raw`/\*(?:(?!\*/)[^])*\*/`;
+  const gap = String.raw`(?:\s|${blockComment}|//[^\n]*\n)*`;
   const builderPattern = new RegExp(
     [
       String.raw`(?:\.${gap}delete|\[\s*(['"\`])delete\1\s*\])${gap}\(${gap}`,
@@ -755,7 +757,7 @@ export function clientRecordRemovalsIn(
     ].join(''),
     'g',
   );
-  const sqlGap = String.raw`(?:\s|/\*[^]*?\*/|--[^\n]*\n)+`;
+  const sqlGap = String.raw`(?:\s|${blockComment}|--[^\n]*\n)+`;
   const sqlPattern = new RegExp(
     [
       String.raw`\b(?:delete${sqlGap}from|truncate(?:${sqlGap}table)?`,

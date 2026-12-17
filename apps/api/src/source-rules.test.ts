@@ -2768,6 +2768,10 @@ describe('findSourceViolations, on deleting from a client record (rule 30)', () 
       'await ctx.tx\n  .delete(\n    trainingSets,\n  )\n  .where(condition);',
     ],
     ['with a comment before the table', 'await tx.delete(/* the lines */ trainingLines);'],
+    [
+      'with a line comment before the table',
+      'await tx.delete(\n  // the lines\n  trainingLines,\n);',
+    ],
     ['on an optional chain', 'await tx?.delete(schemaVersions);'],
     ['by a quoted method name', "await tx['delete'](trainings);"],
     ['of a table reached through a namespace', 'await tx.delete(schema.trainingLines);'],
@@ -2886,7 +2890,11 @@ describe('findSourceViolations, on deleting from a client record (rule 30)', () 
     ['a rename by destructuring', 'const { trainings: t } = schema;\nawait tx.delete(t);'],
     [
       'a table named by sql.identifier',
-      `await tx.execute(sql\`delete from \${sql.identifier('x')}\`);`,
+      `await tx.execute(sql\`delete from \${sql.identifier('trainings')}\`);`,
+    ],
+    [
+      'a rename in an export of its own, with no from',
+      "import { trainings } from '../db/schema.ts';\nexport { trainings as records };",
     ],
   ])('does not catch a deletion through %s', (_how, text) => {
     expect(rulesBroken(file('library/exercises.data.ts', text))).toEqual([]);
