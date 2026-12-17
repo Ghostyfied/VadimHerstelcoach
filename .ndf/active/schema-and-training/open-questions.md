@@ -9,6 +9,9 @@
 
 ## Parked findings (planning-quality)
 
+- [2026-12-18] LOW — spec requirement 19, design.md Screens "Training" and Task 18 call the training's button "Done"; as built it reads `training.save` ("Training opslaan" / "Save training"), as the concept's does; Task 18's browser test must use the built label, and the texts can follow at the close (spec.md, Requirement 19; design.md, Screens "Training"; .ndf/active/schema-and-training/tasks.md, Task 18)
+- [2026-12-18] LOW — Task 14's test plan lists only the first round's component tests, not the checks added with [v] (the `invalid_input` hint without retry, the pasted tab, the note's refusal, the limit and half-kilo outlines), which exist (.ndf/active/schema-and-training/tasks.md, Task 14)
+
 - [2026-12-17] LOW — design.md's Screens "Today" still reads "Rest day — next training <day>" and "Log another workout listing all workouts"; as built, a rest day is an eyebrow over "Next training: <day>" with a "Log a training" button, and the list opens from a toggle ([u] (4), (6), (10)); bring it to the build at the feature close (design.md, Screens "Today"; decisions.md [2026-12-17][u])
 
 - [2026-12-17] LOW — spec.md's success criterion on logging says a training whose lines or set counts differ answers `invalid_input`, while an unknown line key answers `not_found` (Task 7, design.md, [s]); the plan texts do not name `not_found` for an unknown `versionNumber` or workout key — only [s] (1) does (spec.md, Success criteria; design.md, Module contracts `me.service.ts`; decisions.md [2026-12-17][s])

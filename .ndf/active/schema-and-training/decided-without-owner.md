@@ -5,6 +5,13 @@ the owner's standing instruction to make plan and execution decisions and write
 them down, chose itself. Each names the choice, why, and what changing it later
 takes. Newest first.
 
+## 13. The training form checks what the server would refuse, and effort is buttons, not a slider (2026-12-18, Task 14)
+
+**Where it would have stopped:** the concept's effort control is a slider, which design.md lists as binding; a slider cannot start empty (Key rule 4). And the reviews found that a value over a measure's limit, or a pasted tab in the note, was refused by the server with a "Try again" that could never succeed.
+**Chosen:** eleven buttons under the concept's reading; the form checks the limits per measure from one shared `maxAmountOf` and the note's rule before sending, turns a tab into a space, and answers `invalid_input` with a hint instead of a retry (`decisions.md` [2026-12-18][v]).
+**Why:** the owner ranks usability high; losing a logged training to an unexplained refusal is the failure the pilot's definition of done names.
+**To change it later:** a slider with a "not filled in" state in `training-page.tsx#Effort`; the checks in `training-draft.ts#checkSet` and the note handling in `training-page.tsx`.
+
 ## 12. The today card brought to the concept's look, with seven new tokens and a rest-day log button (2026-12-18, Task 13)
 
 **Where it would have stopped:** the rendered-output check failed Task 13: the today card was a white panel with the app's small button, where the concept's `pToday` card is tinted with a large button, and its rest day has a "Log training" button. Either matching the concept or recording the differences as intended was open; the app's tokens had no tint, second ink or large button.

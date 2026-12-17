@@ -507,12 +507,14 @@ Built on `main` as it stands with `foundation` and `exercise-library` shipped (r
 ## Task 14: The training screen
 
 **Needs:** Task 20 (the client's video route and `UploadedVideoPlayer`'s `src`), built before this task.
-**Status:** NOT STARTED
+**Status:** COMPLETE
+**Cost:** class=C3+security · reviewers=tqg,pg,sc,sr · promotions=0 · waivers=0 · dispatches=14 · runtime=n/a
 **Class:** C3 +security
 **Reviewers (declared):** tqg, pg, sc, sr
 **Files affected:**
 - `apps/web/src/screens/training/` (new)
-- `apps/web/src/router.tsx`, `apps/web/src/router.test.tsx`, `apps/web/src/session/guards.test.tsx` and `e2e/protected-addresses.json` (modified: `/training/:workoutKey`)
+- `apps/web/src/router.tsx`, `apps/web/src/session/guards.test.tsx` and `e2e/protected-addresses.json` (modified: `/training/:workoutKey`; `router.test.tsx` reads the JSON and needs no change)
+- `apps/web/src/styles/tokens.css` and `style-sheets.test.ts` (modified: the training screen's tokens, each a value the concept uses), `apps/web/test-support/fake-api.ts` (modified: `workoutAnswer`, `trainingAnswer`), `packages/shared/src/client-schema.ts` and `index.ts` (modified: `maxAmountOf` and `amountFits` moved here from `apps/api/src/training/client-schema.rules.ts`, which with `trainings.rules.ts` now reads them, and the weight schema and `amountFits` exported for the form's checks), `apps/web/src/language/locales.ts` (new: `locales`, moved from `apps/web/src/screens/client-home/when.ts`) (`decisions.md` [2026-12-18][v])
 - `packages/shared/src/translations/nl.json`, `en.json` (modified)
 
 **Acceptance criteria:**
@@ -523,8 +525,8 @@ Built on `main` as it stands with `foundation` and `exercise-library` shipped (r
   - one row per set, filled with the prescription.
 - The client can change a set's values and mark a set or a whole line not done. A set marked not done is sent with no amount or weight unless the client typed one.
 - Effort 0–10 and pain less/same/more start unset, can be cleared, and are sent only for lines where the client set them. There is one note.
-- The page is keyed by `workoutKey`. It makes a request id with `crypto.randomUUID()` when it opens, and a new one after a successful save. The id and the draft are never written to the browser's storage, as `apps/web/test-support/kept-in-browser.ts#keptInBrowser` shows.
-- A failed save keeps every value, and shows `ErrorNotice` with "Try again", which sends the same request id.
+- The page is keyed by `workoutKey`. It makes a request id with `crypto.randomUUID()` when it opens, and a new one on the next opening after a successful save (the page then goes to today). The id and the draft are never written to the browser's storage, as `apps/web/test-support/kept-in-browser.ts#keptInBrowser` shows.
+- A failed save keeps every value, and shows `ErrorNotice` with "Try again", which sends the same request id — except an `invalid_input` answer, which shows `training.notAccepted` and no retry; the form checks the per-measure limits and the note's rule before sending (`decisions.md` [2026-12-18][v] (5)–(7)).
 - The look matches the concept.
   - Verification: rendered-output check — `Herstelcoach-concept-v0.2.html`, `pTraining`; binding and incidental parts as listed in design.md (Verification ground truth)
 
@@ -543,14 +545,15 @@ Built on `main` as it stands with `foundation` and `exercise-library` shipped (r
 **Reviewers (declared):** tqg, pg, sc
 **Files affected:**
 - `apps/web/src/screens/trainings/` (new)
-- `apps/web/src/router.tsx`, `apps/web/src/router.test.tsx` and `e2e/protected-addresses.json` (modified: `/trainings`, `/trainings/:id`)
+- `apps/web/src/router.tsx`, `apps/web/src/session/guards.test.tsx` and `e2e/protected-addresses.json` (modified: `/trainings`, `/trainings/:id`; `router.test.tsx` reads the JSON and needs no change)
+- `apps/web/src/screens/training/training-page.tsx` and `training-draft.ts` with their tests (modified: the form's parts — the exercise rows, set rows, effort, pain and note — exported or moved for the edit to reuse, and a draft built from a stored training's values, so a stored set that differs from the prescription opens with its own values; `decisions.md` [2026-12-18][v])
 - `packages/shared/src/translations/nl.json`, `en.json` (modified)
 
 **Acceptance criteria:**
 - `/trainings` and `/trainings/:id` sit in Task 14's `RequireRole audience="client"` group (`decisions.md` [2026-12-17][u]); a practitioner and the owner sent there go to `/clients`, and the router test and `e2e/protected-addresses.json` name them.
 - The list shows trainings newest first, each with its workout name, its date and an "edited" mark when edited.
 - A training shows its stored values, with what was prescribed beside what was done, and "edited at <time>" when edited.
-- "Change" opens the training form with the stored values. "Save changes" sends the edit with the `editedAt` it opened with.
+- "Change" opens the training form with the stored values. "Save changes" sends the edit with the `editedAt` it opened with. The form checks the values and the note before sending, and an `invalid_input` answer shows the check-values hint with no retry, as on the training screen (`decisions.md` [2026-12-18][v] (5)–(7)).
 - The save runs through `useChange` (`apps/web/src/session/use-change.ts`). On a `conflict` the form is kept, `trainings.editConflict` is shown, and the client is offered two choices: "Save mine over it", which resends with the newer `editedAt`, and "Discard mine".
 
 **Test plan:**
