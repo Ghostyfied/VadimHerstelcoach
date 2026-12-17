@@ -105,7 +105,9 @@ as WhatsApp with one structured place for chat, reports and notes.
 **Practitioner side**
 - Client list with filters (all, open items, needs attention) and a shared
   "handled" state per client.
-- Signals: nothing logged for a set number of days; more pain reported.
+- Signals: nothing logged for a set number of days; more pain reported; a
+  running trajectory past its end date, since a trajectory ends only by hand
+  (`client-overview`, `decisions.md` [2026-12-17][a] (3), (5)).
 - Client overview with activity feed and session reports, written for the
   client or as internal.
 - Schema editor: several named workouts per client assigned to weekdays, with
