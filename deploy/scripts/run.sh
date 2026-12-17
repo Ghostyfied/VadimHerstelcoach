@@ -1,11 +1,11 @@
 #!/bin/sh
 # The entry point of the cli and restore services: run.sh <command> [arguments], from the image's
-# folder. migrate, setup and owner-recovery run with node; backup and restore <file> run the scripts
-# beside this one, as the owner role, with the password from MIGRATION_DATABASE_PASSWORD_FILE.
+# folder. migrate, setup and owner-recovery run with node; backup and restore [--without-videos] <file>
+# run the scripts beside this one, as the owner role, with the password from MIGRATION_DATABASE_PASSWORD_FILE.
 set -eu
 
 usage() {
-  echo 'usage: run.sh migrate | setup <options> | owner-recovery <options> | backup | restore <file>' >&2
+  echo 'usage: run.sh migrate | setup <options> | owner-recovery <options> | backup | restore [--without-videos] <file>' >&2
   exit 2
 }
 

@@ -711,12 +711,6 @@ It needs Docker with Docker Compose 2.24.4 or later, pnpm (see
 [Install the project](#install-the-project) nor a database of your own: it has
 its own, in a Docker volume, apart from the development database.
 
-**For now its server does not start.** The server refuses for want of
-`VIDEO_DIR`, `FFMPEG_PATH` and `FFPROBE_PATH`, which it needs since the video
-library came in. The server image does not yet hold ffmpeg, nor the stack a
-volume for the videos; a later change adds both, and until then
-`pnpm stack:up` stops at the server.
-
 **Prepare it once.** From the repository's root folder:
 
 ```sh
@@ -734,6 +728,15 @@ It does three things, each only when its result is not there yet:
   either file to a host: they run the app with development settings.
 
 git ignores all three.
+
+A `deploy/.env` made before the video library came in lacks the setting
+`SERVER_MEMORY_LIMIT`, and `pnpm stack:init` leaves an existing file as it is:
+every `docker compose` command then stops and names the setting. This adds the
+line from `deploy/local.env` when it is missing, and does nothing otherwise:
+
+```sh
+grep -q '^SERVER_MEMORY_LIMIT=' deploy/.env || grep '^SERVER_MEMORY_LIMIT=' deploy/local.env >> deploy/.env
+```
 
 On Linux, the stack's backup runs as user number 1000, the server image's user,
 and writes into `deploy/backups.local`. Your own user number is what this

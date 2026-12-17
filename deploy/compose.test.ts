@@ -706,10 +706,16 @@ env -0 > '${join(record, 'environment')}'
     const result = await runSh(args, containerEnvironment());
 
     expect(result.code).toBe(2);
-    for (const command of ['migrate', 'setup', 'owner-recovery', 'backup', 'restore <file>']) {
-      expect(result.stderr).toContain(command);
-    }
+    expect(result.stderr).toBe(
+      'usage: run.sh migrate | setup <options> | owner-recovery <options> | backup | restore [--without-videos] <file>\n',
+    );
     expect(await recorded()).toBeUndefined();
+  });
+
+  it('the hosting guide quotes the list of commands as run.sh prints it', async () => {
+    const result = await runSh(['unknown'], containerEnvironment());
+
+    expect(await text(hostingGuide)).toContain(`\n${result.stderr.trimEnd()}\n`);
   });
 
   it.each(scriptCommands)(
@@ -769,6 +775,7 @@ env -0 > '${join(record, 'environment')}'
   it.each([
     { given: 'a file', files: [backupFile] },
     { given: 'a file name holding a space', files: ['/backups/herstelcoach 20261215.dump'] },
+    { given: '--without-videos and a file', files: ['--without-videos', backupFile] },
     { given: 'no file', files: [] },
   ])('restore, given $given, hands restore.sh exactly that and nothing else', async ({ files }) => {
     const result = await runSh(['restore', ...files], containerEnvironment());

@@ -219,6 +219,73 @@ Being in the `docker` group is the same as being the host's administrator
 (`root`): anyone in it can read every file on the host through a container. Add
 no one but the host's administrator to it.
 
+**Two checks for the videos.** The server turns every uploaded video into one
+that plays on any phone, with the program ffmpeg. The app keeps that program
+inside limits: no more memory than you give it (section 2), no swap beyond that
+memory, and no copy of its memory left on disk if it crashes (a "core file",
+which would hold the uploaded video and the server's secrets). Two settings of
+the host itself can undo that. Check both once, now.
+
+First, where the host sends a crashed program's memory. The command prints one
+line:
+
+```sh
+cat /proc/sys/kernel/core_pattern
+```
+
+If the line does **not** begin with `|` — it is `core`, for example — all is
+well. If it begins with `|`, the host hands every crash to a program of its
+own, which writes the copy outside the app's limit. On Ubuntu that program is
+usually the crash reporter `apport` (the line then begins
+`|/usr/share/apport/apport`). Switch it off:
+
+```sh
+sudo systemctl disable --now apport.service
+```
+
+Run the `cat` command again: it should now print `core`. If it still begins
+with `|`, set it yourself, for now and after every restart of the host:
+
+```sh
+echo 'kernel.core_pattern=core' | sudo tee /etc/sysctl.d/60-herstelcoach-core.conf
+```
+
+```sh
+sudo sysctl --system
+```
+
+Then check once more with the `cat` command.
+
+Second, whether Docker can limit swap. The command prints nothing when it can:
+
+```sh
+docker info 2>&1 | grep -i swap
+```
+
+If it prints `WARNING: No swap limit support`, the server's memory limit holds,
+but the server can still use the host's swap beyond it. See whether the host
+has swap at all. The command prints nothing when it has none, and then all is
+well:
+
+```sh
+swapon --show
+```
+
+If it lists a swap file or partition, switch the swap off. The first command
+does it now:
+
+```sh
+sudo swapoff -a
+```
+
+The second keeps it off after a restart: open `/etc/fstab` and put a `#` at the
+start of the line with `swap` in it, then save with Ctrl-O and Enter, and close
+with Ctrl-X:
+
+```sh
+sudo nano /etc/fstab
+```
+
 **Never copy `local.env` to the host.** The repository holds a file
 `deploy/local.env`, for running the app on a developer's own computer. It
 switches the app to development settings, which are not safe on a host. The
@@ -379,6 +446,15 @@ holds one, and names it. Change all of these:
 - `SECOND_STEP_KEY_ID` — a name for the second-step key: 1 to 64 letters,
   digits, `_` or `-`. The example gives `1`: keep it. Never change it once the
   app is in use (section 8).
+
+One setting is about the host's memory: `SERVER_MEMORY_LIMIT`, the most memory
+the server may use, the conversion of uploaded videos included. The example
+gives `1g` (one gigabyte), which suits a host with 2 GB: keep it. Converting a
+60-second 4K video, the hardest kind a phone films, took the server up to
+423 MB, and the server needs memory of its own beside that, so never set it
+below `768m`; on a host with memory to spare you may raise it, such as `2g`.
+Every `docker compose` command needs this line in `.env`, the nightly backup
+too: without it, the command stops and names `SERVER_MEMORY_LIMIT`.
 
 Leave `SECRETS_DIR=/etc/herstelcoach/secrets`,
 `BACKUP_DIR_HOST=/var/backups/herstelcoach` and `DB_VOLUME=herstelcoach-db` as
@@ -543,6 +619,31 @@ password checks at a time. Some of the server's safeguards, such as allowing
 one password change per account at a time, are kept in that one server's
 memory and do not hold across two.
 
+**Uploaded videos, the disk and the memory.** A practitioner can upload a video
+of at most 60 seconds to an exercise. The server converts it, which takes from
+about 10 seconds to a minute, and keeps only the converted file, usually 5 to
+20 MB. The videos are kept in a Docker volume named `herstelcoach_videos`, on
+the host's own disk, the same disk as the database and the backups (section 7).
+So the videos, the database and the backups share one disk, and a full disk
+stops all three.
+
+To keep room for the database, the server refuses an upload, or the copy of an
+exercise with its video, that would leave less than 5 gigabytes free on that
+disk. The practitioner is told to try again in a few minutes, and the server's
+log holds a line `upload refused for want of disk space`. Nothing frees the
+space by itself: when you see that line, or the weekly check (section 7) shows
+the disk filling, give the host a larger disk at your provider. To see how
+full the disk is (the column `Use%`):
+
+```sh
+df -h /
+```
+
+An upload also needs memory while it is converted: that is the setting
+`SERVER_MEMORY_LIMIT` (section 2). The server converts one video at a time;
+others wait their turn, up to five, and a practitioner who uploads while five
+are waiting is asked to try again in a few minutes.
+
 **A known gap of this version.** Nothing in front of the app limits how many
 requests one visitor sends to sign-in, to the password reset and to the links
 in emails. Someone who floods those addresses can slow the app down or keep
@@ -621,7 +722,7 @@ line says `pnpm cli`. A word the container does not know, in place of `setup`,
 prints the list of commands it does know and exits with status 2:
 
 ```text
-usage: run.sh migrate | setup <options> | owner-recovery <options> | backup | restore <file>
+usage: run.sh migrate | setup <options> | owner-recovery <options> | backup | restore [--without-videos] <file>
 ```
 
 Of those, `migrate` runs by itself at every start, `backup` is section 7's
@@ -659,6 +760,36 @@ opens the invitation page. The names below are those of the English pages:
 
 The invitation's link works once, for 7 days. If it is lost or has expired, or
 went to a wrong address, see section 10.
+
+**Check the exercise library on real phones.** The app's own tests upload only
+videos made for the tests, play them in one browser on one computer, and never
+reach YouTube or Vimeo. Whether a real phone's recording is accepted and plays
+everywhere is your check. Do it here, on the host, even if you did it before on
+a developer's computer: the proxy in front of the app on the host sets its own
+limits on an upload and its own rules for what a page may play. You need an iPhone, an
+Android phone and a PC, each signed in to the app at `https://<YOUR-DOMAIN>`.
+
+1. On the iPhone, open "Library" and make a new exercise named, for example,
+   "Test iPhone". Under the video, press "Film a video" and film something of
+   less than 60 seconds. Save. You see the upload's progress, then the
+   exercise's page, which says the video is being prepared; within about a
+   minute, without reloading, the player appears.
+2. On the Android phone, make an exercise "Test Android". Film a short video
+   with the phone's own camera app first, then in the form press "Choose a
+   video" and choose it from the phone's videos. Save, and wait for the player
+   as in step 1.
+3. On the PC, make an exercise "Test YouTube" with the address of a real
+   YouTube video in the video field, and one "Test Vimeo" with the address of a
+   real Vimeo video.
+4. On the iPhone, on the Android phone and on the PC, open each of the four
+   exercises. Each video must play inside the app, with picture and sound. In
+   the two you uploaded, pause, move forward and move back: each must work.
+5. When all is well, archive the four test exercises (the "Archive" button on
+   each exercise's page).
+
+If any step does not do what it says, write down which phone or computer,
+which browser, which exercise and what you saw, and report it to the app's
+developer before you rely on videos.
 
 ## 6. Choose the email service, inside the EU
 
@@ -738,12 +869,36 @@ password until it is made anew, which `--force-recreate` does.
 
 ## 7. The daily backup, its encryption and its copies inside the EU
 
-**What a backup is.** The backup command writes one file holding the whole
-database into `/var/backups/herstelcoach`, named
-`herstelcoach-<YYYYMMDDTHHMMSSZ>.dump`: the date and time it was made, in UTC.
-Only its owner can read it. The folder keeps the newest 14 backups; each new
-one removes the oldest beyond those. A backup that fails leaves no file, so
-the newest file always shows when a backup last worked.
+**What a backup is.** Each backup is two things in `/var/backups/herstelcoach`
+with the same date and time, in UTC, in their names:
+
+- `herstelcoach-<YYYYMMDDTHHMMSSZ>.dump`, one file holding the whole database;
+- `herstelcoach-<YYYYMMDDTHHMMSSZ>.videos`, a folder holding every uploaded
+  video, one folder per practice inside it.
+
+Only their owner can read them. The folder keeps the newest 14 backups, each
+dump with its videos folder; each new backup removes the oldest beyond those. A
+backup that fails leaves neither, so the newest dump always shows when a
+backup last worked.
+
+The first backup copies every video. Each later one copies only the videos
+that are new since the backup before it; a video already there is not copied
+again but shared, as a "hard link": one file on the disk that appears in both
+folders. So fourteen backups of the videos take about the room of one, plus
+what was uploaded in those days. All of it lies on the host's own disk, beside
+the database and the videos themselves (section 4).
+
+A video that is removed from the app — replaced, or its exercise's video taken
+away — lives on in every backup made while it was there: on the host for up to
+fourteen backups, and in the copies you keep elsewhere until you delete them
+(below).
+
+**Copying the backup folder elsewhere keeps its hard links only if you say
+so.** If you ever copy the whole folder `/var/backups/herstelcoach` to another
+disk or host, use a tool that keeps hard links, such as `tar` or `rsync` with
+`--hard-links`. A plain copy (`cp -r`, or most copy tools) makes each shared
+video a full copy in every backup, up to fourteen times the room. The weekly
+copy below packs one backup's videos with `tar`, which keeps them.
 
 **Make one now, by hand.** Go to the deploy folder:
 
@@ -755,7 +910,8 @@ cd /opt/herstelcoach/deploy
 docker compose run --rm -T cli backup
 ```
 
-It prints the new file's name and size.
+It prints the new dump's name and size. Its videos folder, of the same name
+ending in `.videos`, is beside it.
 
 **Every day, by itself.** First make the log file the nightly backup writes
 to, readable by `root` only:
@@ -790,11 +946,14 @@ sudo crontab -l
 
 **The weekly check.** Nothing warns you when backups stop. Once a week, look:
 
-1. The newest backup. The command prints one file name; its date (the eight
-   digits after `herstelcoach-`) must be today's or yesterday's:
+1. The newest backup. The command prints one line, the newest dump's path,
+   `/var/backups/herstelcoach/herstelcoach-<STAMP>.dump`; its date (the eight
+   digits after `herstelcoach-`) must be today's or yesterday's. It asks for
+   `*.dump` because each dump's videos folder sorts after it, and would
+   otherwise be the last line:
 
    ```sh
-   sudo ls /var/backups/herstelcoach | tail -n 1
+   sudo sh -c 'ls /var/backups/herstelcoach/*.dump' | tail -n 1
    ```
 
 2. The end of the backup log. Each night adds a date, Docker's lines that
@@ -825,14 +984,32 @@ sudo crontab -l
    can ask again. If it happens often, your email service answers too slowly
    (section 6).
 
+4. The disk. The videos, the database and the backups share it (section 4).
+   The first command shows how full it is, in the column `Use%`; the second
+   prints a line for each upload the server refused because the disk was
+   nearly full, and nothing when there is none:
+
+   ```sh
+   df -h /
+   ```
+
+   ```sh
+   docker compose logs server | grep 'want of disk space'
+   ```
+
+   When the disk is more than about three-quarters full, or the second command
+   prints a line, give the host a larger disk at your provider.
+
 **Volumes you must never remove.** Docker keeps the database in the volume
-that `DB_VOLUME` in `.env` names (`herstelcoach-db` until a restore), and the
-proxy's HTTPS certificates in the volume `herstelcoach_caddy-data`. Never run a
+that `DB_VOLUME` in `.env` names (`herstelcoach-db` until a restore), the
+uploaded videos in the volume `herstelcoach_videos`, and the proxy's HTTPS
+certificates in the volume `herstelcoach_caddy-data`. Never run a
 `docker compose down` with `-v` or `--volumes`, which can remove them, and
 never remove `herstelcoach_caddy-data`: the proxy would have to ask for new
 certificates, and the certificate authority allows only a few new ones per
 domain per week, so the site could be unreachable over HTTPS for days. A
-database volume is removed only where sections 4 and 9 say so.
+database volume is removed only where sections 4 and 9 say so, and the videos
+volume only where section 9 says so.
 
 **Encrypt a copy before it leaves the host.** The backups on the host are lost
 with the host. Keep copies elsewhere too, encrypted, and only on storage inside
@@ -879,14 +1056,18 @@ To make a copy, make a folder for copies in your own home folder (once):
 mkdir -p ~/herstelcoach-copies
 ```
 
-Find the newest backup's name:
+A copy is of one backup, both of its parts: the dump and its videos folder.
+Find the newest backup's dump:
 
 ```sh
-sudo ls /var/backups/herstelcoach | tail -n 1
+sudo sh -c 'ls /var/backups/herstelcoach/*.dump' | tail -n 1
 ```
 
-Encrypt it into your copies folder, with the name you found in place of
-`herstelcoach-<STAMP>.dump`, twice:
+Its name holds the backup's date and time, such as `20261217T030001Z` in
+`herstelcoach-20261217T030001Z.dump`. In the commands below, put that in place
+of `<STAMP>`, everywhere it appears.
+
+Encrypt the dump into your copies folder:
 
 ```sh
 sudo gpg --symmetric --batch --passphrase-file /root/herstelcoach-backup-passphrase --pinentry-mode loopback --output ~/herstelcoach-copies/herstelcoach-<STAMP>.dump.gpg /var/backups/herstelcoach/herstelcoach-<STAMP>.dump
@@ -898,25 +1079,45 @@ Make the encrypted copy yours, so you can download it:
 sudo chown "$USER": ~/herstelcoach-copies/herstelcoach-<STAMP>.dump.gpg
 ```
 
-On your own computer, download it into the current folder. Choose a folder
+Then the videos folder. gpg encrypts a single file, so this command first packs
+the folder into one with `tar`, which keeps the files' owners, rights and hard
+links, and encrypts that with the same passphrase. It ends by printing
+`ENCRYPTED-OK`, and only when both steps worked:
+
+```sh
+sudo bash -o pipefail -c 'tar --create --numeric-owner --directory /var/backups/herstelcoach herstelcoach-<STAMP>.videos | gpg --symmetric --batch --passphrase-file /root/herstelcoach-backup-passphrase --pinentry-mode loopback --output -' > ~/herstelcoach-copies/herstelcoach-<STAMP>.videos.tar.gpg && echo ENCRYPTED-OK
+```
+
+If the last line is not `ENCRYPTED-OK`, delete what it wrote
+(`rm ~/herstelcoach-copies/herstelcoach-<STAMP>.videos.tar.gpg`) and run it
+again. This copy is already yours. It holds every video of that backup, so it
+can be large: about the size of all the videos together.
+
+On your own computer, download both into the current folder. Choose a folder
 that no cloud service copies for you (not iCloud, OneDrive, Dropbox or the
-like): such a service may keep the file outside the EU:
+like): such a service may keep the files outside the EU:
 
 ```sh
 scp <YOUR-USER-NAME>@<YOUR-DOMAIN>:herstelcoach-copies/herstelcoach-<STAMP>.dump.gpg .
 ```
 
-Upload it to your storage inside the EU, then delete it from your own computer.
-Back on the host, delete it from your copies folder:
+```sh
+scp <YOUR-USER-NAME>@<YOUR-DOMAIN>:herstelcoach-copies/herstelcoach-<STAMP>.videos.tar.gpg .
+```
+
+Upload both to your storage inside the EU, side by side, then delete them from
+your own computer. Back on the host, delete them from your copies folder:
 
 ```sh
-rm ~/herstelcoach-copies/herstelcoach-<STAMP>.dump.gpg
+rm ~/herstelcoach-copies/herstelcoach-<STAMP>.dump.gpg ~/herstelcoach-copies/herstelcoach-<STAMP>.videos.tar.gpg
 ```
 
 **Delete copies after 30 days.** At your storage, delete every copy older than
-30 days, by hand, each time you add one: look through the list of copies there
-and remove what is older. Nothing does this for you, so make it part of the
-weekly check. Data the app has removed should not live on in old copies.
+30 days — both files of it, the `.dump.gpg` and the `.videos.tar.gpg` — by
+hand, each time you add one: look through the list of copies there and remove
+what is older. Nothing does this for you, so make it part of the weekly check.
+Data the app has removed should not live on in old copies; a removed video
+lives on in every copy that holds it until you delete that copy.
 
 ## 8. Keep a copy of the second-step key off the host
 
@@ -973,6 +1174,9 @@ file from anywhere else is not to be trusted.
 - Everything entered after the backup was made is gone.
 - Data removed after the backup was made comes back. If something was removed
   on purpose since then, remove it again.
+- The uploaded videos come back as the backup holds them, or stay as they are:
+  you choose, in "Choose what happens to the videos" below. A video uploaded
+  after the backup was made is gone, with the change to its exercise.
 - Everyone is signed out. Every invitation, password-reset link and
   second-step setup link sent before the restore stops working. Send
   invitations again with "Send the invitation again" in the app, or, for the
@@ -1007,11 +1211,22 @@ On a new host, `docker compose down` in the steps below has nothing to stop,
 and that is fine.
 
 **If the backup is an encrypted copy**, bring it back into the backup folder
-first. On your own computer, upload the copy to your home folder on the host:
+first: both of its files, the dump's `.dump.gpg` and the videos'
+`.videos.tar.gpg` (section 7). In the commands below, put the copy's date and
+time, such as `20261217T030001Z`, in place of `<STAMP>`, everywhere it
+appears. On your own computer, upload both to your home folder on the host:
 
 ```sh
 scp herstelcoach-<STAMP>.dump.gpg <YOUR-USER-NAME>@<YOUR-DOMAIN>:
 ```
+
+```sh
+scp herstelcoach-<STAMP>.videos.tar.gpg <YOUR-USER-NAME>@<YOUR-DOMAIN>:
+```
+
+If the videos' copy is lost, upload the dump's alone: the restore can bring
+back the database without the videos ("Choose what happens to the videos",
+below).
 
 On a new host, put the backup passphrase back first. The command asks for it
 and does not show what you type; paste it from your password manager:
@@ -1021,20 +1236,21 @@ sudo bash -c 'umask 077 && set -C && read -r -s -p "Backup passphrase: " p && ec
 ```
 
 First look whether the backup folder still holds the backup this copy was
-made from, under the same name without `.gpg`:
+made from, under the same names without `.gpg`:
 
 ```sh
 sudo ls /var/backups/herstelcoach
 ```
 
-**If `herstelcoach-<STAMP>.dump` is in that list, do not decrypt anything:**
-the original is still there. Delete the copy you uploaded
-(`rm ~/herstelcoach-<STAMP>.dump.gpg`) and go on to "The steps" with the file
-that is there.
+**If `herstelcoach-<STAMP>.dump` is in that list, do not decrypt the dump:**
+the original is still there. Likewise, if `herstelcoach-<STAMP>.videos` is in
+the list, do not decrypt the videos. Delete each copy you uploaded whose
+original is there (`rm ~/herstelcoach-<STAMP>.dump.gpg`,
+`rm ~/herstelcoach-<STAMP>.videos.tar.gpg`), and decrypt only what is missing.
 
-Otherwise, decrypt the copy straight into the backup folder, which only its
-owner can open. The command ends by printing `DECRYPTED-OK`, and only when the
-copy decrypted whole and unchanged:
+To decrypt the dump straight into the backup folder, which only its owner can
+open: the command ends by printing `DECRYPTED-OK`, and only when the copy
+decrypted whole and unchanged:
 
 ```sh
 sudo gpg --decrypt --batch --passphrase-file /root/herstelcoach-backup-passphrase --pinentry-mode loopback --output /var/backups/herstelcoach/herstelcoach-<STAMP>.dump ~/herstelcoach-<STAMP>.dump.gpg && echo DECRYPTED-OK
@@ -1064,18 +1280,71 @@ sudo chmod 0600 /var/backups/herstelcoach/herstelcoach-<STAMP>.dump
 rm ~/herstelcoach-<STAMP>.dump.gpg
 ```
 
+To decrypt the videos and unpack them beside their dump, as the folder
+`herstelcoach-<STAMP>.videos` with its owner and rights as they were: the
+command ends by printing `DECRYPTED-OK`, and only when both steps worked:
+
+```sh
+sudo bash -o pipefail -c "gpg --decrypt --batch --passphrase-file /root/herstelcoach-backup-passphrase --pinentry-mode loopback $HOME/herstelcoach-<STAMP>.videos.tar.gpg | tar --extract --numeric-owner --directory /var/backups/herstelcoach" && echo DECRYPTED-OK
+```
+
+**If the last line is not `DECRYPTED-OK`, or gpg prints a line with `WARNING`,
+`failed` or `bad` in it, stop** for the same reasons, and remove what it
+unpacked (you checked above that no folder of this name was there before):
+
+```sh
+sudo rm -rf /var/backups/herstelcoach/herstelcoach-<STAMP>.videos
+```
+
+Only after `DECRYPTED-OK`, delete the uploaded copy:
+
+```sh
+rm ~/herstelcoach-<STAMP>.videos.tar.gpg
+```
+
 **The steps.** Go to the deploy folder:
 
 ```sh
 cd /opt/herstelcoach/deploy
 ```
 
-Find the name of the backup to restore. The command lists the backups, newest
-last:
+Find the backup to restore. The command lists the backups' dumps, newest last:
 
 ```sh
-sudo ls /var/backups/herstelcoach
+sudo sh -c 'ls /var/backups/herstelcoach/*.dump'
 ```
+
+Each name holds its backup's date and time, such as `20261217T030001Z` in
+`herstelcoach-20261217T030001Z.dump`. In the commands below, put the one you
+restore in place of `<STAMP>`, everywhere it appears. See whether its videos
+folder is there; the command prints the folder's name when it is, and
+`No such file or directory` when it is not:
+
+```sh
+sudo ls -d /var/backups/herstelcoach/herstelcoach-<STAMP>.videos
+```
+
+**Choose what happens to the videos.** The videos live in one Docker volume,
+`herstelcoach_videos`. Unlike the database, it has no setting such as
+`DB_VOLUME` that gives it a new name: there is only the one. A restore either
+fills it from the backup's videos folder, or leaves it exactly as it is. To
+fill it, the restore needs it empty: it refuses a videos volume holding any
+video, and changes nothing then. So choose one of two ways:
+
+- **With the videos — the usual way.** The backup's videos folder is there.
+  You remove the videos volume below, and the restore fills a new, empty one
+  from the folder. Videos uploaded after the backup are lost with it, as are
+  their exercises, which the backup does not hold either. **Always take this
+  way after someone broke into the server, or when you suspect it**: a video
+  file in the old volume may have been changed, and a kept file plays for its
+  exercise as it is.
+- **Without the videos.** The restore brings back the database alone and
+  leaves the videos volume as it is. Take this way when the backup's videos
+  folder is lost, or when only the database was lost and the videos volume is
+  intact and you trust what is in it. Never after a break-in.
+
+Whichever way you take, the restore then lists every exercise left without its
+video (below).
 
 Stop the app:
 
@@ -1094,6 +1363,15 @@ and change the line `DB_VOLUME=herstelcoach-db` to a name not used before,
 such as `DB_VOLUME=herstelcoach-db-2` (and `-3` the next time). Save with
 Ctrl-O and Enter, and close with Ctrl-X.
 
+**With the videos only**: remove the videos volume. This deletes the videos on
+the host for good; the backup's videos folder, which you saw above, holds them.
+On a new host there is no such volume yet, and the command says so; that is
+fine:
+
+```sh
+docker volume rm herstelcoach_videos
+```
+
 Start only the database. On the new volume it makes the two database roles and
 an empty database:
 
@@ -1108,17 +1386,41 @@ fails, as "When it does not start" in section 4 describes, run
 new name (never the old one), fix the file, and run `docker compose up -d db`
 again.
 
-Load the backup into it, with the name you found in place of
-`herstelcoach-<STAMP>.dump`. On a new host, this first builds the app, which
-takes several minutes:
+Load the backup. On a new host, this first builds the app, which takes several
+minutes. **With the videos:**
 
 ```sh
 docker compose run --rm -T restore /backups/herstelcoach-<STAMP>.dump
 ```
 
-When it succeeds, its last line is `DO`, and `echo $?` right after it prints
-`0`. Its output can quote a row of the backup's data when a load fails: never
-paste it into an email or a ticket.
+**Without the videos:**
+
+```sh
+docker compose run --rm -T restore --without-videos /backups/herstelcoach-<STAMP>.dump
+```
+
+When it succeeds, its last line is `restore.sh: exercises with a ready video
+but no file:` followed by a number, and `echo $?` right after it prints `0`.
+Its output can quote a row of the backup's data when a load fails: never paste
+it into an email or a ticket.
+
+**Reading the list of exercises without their video.** Each line before the
+last that begins `video file missing:` names one exercise whose video was
+ready in the backup but has no file in the videos volume now:
+
+```text
+video file missing: exercise <EXERCISE-ID> of organisation <PRACTICE-ID>, video <VIDEO-ID>
+```
+
+The last line counts them. With the videos it is usually `0`; a line then
+means a video that was uploaded and replaced again while that backup was being
+made. Without the videos, a kept volume lists only the videos it lacks,
+and an empty one lists every uploaded video. Such an exercise's page says the
+video cannot be played; nothing else is wrong with it. Keep the list. Once the
+app is running again, open each exercise at
+`https://<YOUR-DOMAIN>/library/<EXERCISE-ID>`, signed in as yourself or as the
+practitioner who made it, press "Edit", and upload its video again or remove
+it.
 
 The restore is all or nothing: it first checks that the database is empty and
 that its roles are as they should be, and stops at the first error. For a
@@ -1130,6 +1432,35 @@ restore into the same volume again.** Run `docker compose down`, change
 again. The failed attempt's volume, under the name you had set for it, can
 then be removed with `docker volume rm` and that name — never the volume the
 app was running on before the restore (`herstelcoach-db` the first time).
+
+Two refusals about the videos are the exception. The restore checks them
+before it touches the database, so after either you fix what it names and run
+the same restore command again, into the same database volume:
+
+- `restore refused: the video directory /videos is not empty; it holds` and a
+  name. If the name begins `.herstelcoach-restore.`, an earlier restore was
+  stopped halfway and left its holding folder: remove it with the command
+  below. Any other name means the videos volume still holds videos: remove the
+  volume with `docker volume rm herstelcoach_videos`, or restore without the
+  videos if you trust them.
+- `restore refused: the backup's video folder` … `is not there as a folder`:
+  the backup's videos folder is missing. Bring it back from its encrypted copy
+  (above), or restore without the videos.
+
+A restore that was stopped halfway — the terminal closed, the host restarted —
+can leave a holding folder named `.herstelcoach-restore.` followed by a number
+and `.partial` in the videos volume. This removes every such folder. Run it
+only when no restore is running:
+
+```sh
+docker compose run --rm -T --entrypoint sh restore -c 'rm -rf -- /videos/.herstelcoach-restore.*.partial'
+```
+
+One failure comes after the database is loaded: `restore.sh restored the
+database but could not move every video into /videos`, with the list and
+status `1`, usually because the disk is full. Make room first (section 4,
+"Uploaded videos, the disk and the memory"), then do the restore again from
+the start: a new `DB_VOLUME` name, and the videos volume removed.
 
 When it succeeds, start the rest of the app:
 
@@ -1152,12 +1483,16 @@ with the old name — the value `DB_VOLUME` had before you changed it,
 docker volume rm <OLD-VOLUME-NAME>
 ```
 
-If you decrypted a copy for this restore, remove the decrypted file from the
-backup folder as soon as the app works again; the nightly backup makes a new
-one of its own:
+If you decrypted a copy for this restore, remove what you decrypted from the
+backup folder once the app works again. Make a new backup first (section 7,
+"Make one now, by hand"), so the folder is never without one; then:
 
 ```sh
 sudo rm /var/backups/herstelcoach/herstelcoach-<STAMP>.dump
+```
+
+```sh
+sudo rm -r /var/backups/herstelcoach/herstelcoach-<STAMP>.videos
 ```
 
 ## 10. Recover the owner's access
@@ -1278,6 +1613,24 @@ cd /opt/herstelcoach
 git pull
 ```
 
+See whether the new version needs a setting that `.env` does not have yet. A
+missing setting stops every `docker compose` command, the nightly backup's
+too, which then fails each night until you add it. In the deploy folder, the
+second command prints the name of each setting the example has and `.env`
+lacks, and nothing when none is missing:
+
+```sh
+cd /opt/herstelcoach/deploy
+```
+
+```sh
+for name in $(sed -n 's/^\([A-Z_]*\)=.*/\1/p' production.env.example); do grep -q "^$name=" .env || echo "$name"; done
+```
+
+Add each name it prints to `.env` with `nano .env`, with the value and the
+comment above it in `production.env.example`. The version that brought the
+video library added one: `SERVER_MEMORY_LIMIT` (section 2).
+
 Fetch the newest database image, and build the app's own images on the newest
 base images, so the software inside the containers gets its fixes too.
 `--ignore-buildable` leaves out the two images the app builds itself, which a
@@ -1332,6 +1685,10 @@ stop and gives it 30 seconds.
   Docker ends the server at 30 seconds — a password reset or a second-step
   setup link — is not sent. The person asks again; for a password reset, after
   5 minutes, because the link already stored holds a new one back that long.
+- A video upload still being sent fails; the practitioner's form says it did
+  not arrive and offers to try again. A video still being converted is
+  stopped, and its exercise shows that the video could not be used, within 15
+  minutes of its upload; the practitioner uploads it again.
 
 **A stop that hangs.** Docker ends the server by itself after 30 seconds. If
 you cannot wait, there are two ways out, both at the price of the emails still
