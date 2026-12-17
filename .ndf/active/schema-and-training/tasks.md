@@ -11,7 +11,7 @@ Built on `main` as it stands with `foundation` and `exercise-library` shipped (r
 | 3 — a line's prescription and what it records | 1, 6, 10, 17 |
 | 4 — limits; `invalid_input` | 1, 6, 10 |
 | 5 — a version per save, never changed | 3, 4, 8, 10 |
-| 6 — only the treatment team changes or opens the schema | 5, 10 |
+| 6 — only the treatment team changes or opens the schema | 5, 8, 10 |
 | 7 — the editor's actions; nothing reaches the client before Save | 16, 17 |
 | 8 — archived exercises; kept and added lines | 6, 10, 17 |
 | 9 — `conflict` and the way out of it | 8, 10, 17 |
@@ -162,13 +162,14 @@ Built on `main` as it stands with `foundation` and `exercise-library` shipped (r
 
 ## Task 5: Today in the organisation's time zone
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
+**Cost:** class=C3+security · reviewers=tqg,pg,sc,sr · promotions=0 · waivers=0 · dispatches=8 · runtime=n/a
 **Class:** C3 +security
 **Reviewers (declared):** tqg, pg, sc, sr
 **Files affected:**
 - `apps/api/src/training/today.rules.ts` (new)
 - `apps/api/src/training/today.rules.test.ts` (new)
-- `apps/api/test-support/source-rules.ts` (modified: the directions table gains `training`, which may import `db`, `access`, `http` and `accounts`, and the `app.ts` and `server.ts` rows name `training`; the file-level allowance of `training/` to `library/videos.rules.ts`; `mayNotReadTheDatabaseClock` gains `training/`)
+- `apps/api/test-support/source-rules.ts` (modified: the directions table gains `training`, which may import `db`, `access`, `http`, `accounts` and `library` (narrowed by rule 31), and the `app.ts` and `server.ts` rows name `training`; the file-level allowance of `training/` to `library/videos.rules.ts`; `mayNotReadTheDatabaseClock` gains `training/`)
 - `apps/api/src/source-rules.test.ts` (modified: its copy of the directions table and its list of modules; the allowance's planted examples)
 
 **Acceptance criteria:**
@@ -180,7 +181,7 @@ Built on `main` as it stands with `foundation` and `exercise-library` shipped (r
   These are the values in spec.md (Research findings).
 - `workoutsOn(document, weekday)` gives the workouts of that weekday in document order. A workout with no weekday is never among them.
 - `nextTrainingDay(document, today)` gives the first later date within seven days whose weekday has a workout, or `null` when no workout has a weekday. It counts on the date string through `Date.UTC`.
-- **Directions.** `training` may import `db`, `access`, `http` and `accounts`; the `app.ts` and `server.ts` rows name it in this same task, since the test builds its expectation of those rows from its list of modules. No entry is made for `packages/shared`, which names no part. The directions test shows `cli/` and `background.ts`, where job code lives, refused when they import `training`: the test that no scheduled job has a path to changing a schema (`.ndf/project/testing.md`, Other required tests; spec.md Requirement 6).
+- **Directions.** `training` may import `db`, `access`, `http`, `accounts` and `library`, the last narrowed by the allowance below (rule 31), as rule 29 narrows `library`'s import of `accounts`; the `app.ts` and `server.ts` rows name it in this same task, since the test builds its expectation of those rows from its list of modules. No entry is made for `packages/shared`, which names no part. The directions test shows `cli/` and `background.ts`, where job code lives, refused when they import `training` — one part of the test that no scheduled job can change a schema (`.ndf/project/testing.md`, Other required tests; spec.md Requirement 6); the other is that a save takes a scope only a signed-in practitioner's `Actor` yields (Tasks 8 and 10; `decisions.md` [2026-12-17][j]).
 - **What `training/` takes of `library/`.** Beside rule 29's `libraryMayTakeOfAccounts`, a file-level allowance lets a file of `training/` import from `library/` only `linkOf` and `stateOf` of `library/videos.rules.ts`, by an import that lists them in braces and nothing beside them. A planted import of `library/exercises.data.ts`, of another name of `videos.rules.ts`, a whole-file or default import, and passing one on, are each reported. (`linkOf` arrives in `videos.rules.ts` with task 8; the allowance names the file, which exists, and the test plants the import.)
 - **Database clock.** Rule 9 refuses a read of the database's clock under `training/` too; it fails on a planted example there.
 
@@ -268,10 +269,11 @@ Built on `main` as it stands with `foundation` and `exercise-library` shipped (r
 
 **Acceptance criteria:**
 - `newestVersion`, `versionByNumber` and `versionsSavedAfter` return the client's versions only. Each version's stored document is parsed with `SchemaDocument`, and a document that does not parse throws rather than reading as empty.
+- **The scope first.** Every function of `schema-versions.data.ts` checks the scope it takes before any query — `insertVersion` with `isClientTeamScope`, the readers with the check of the scope class they accept (`isClientTeamScope` or `isClientSelfScope`) — and refuses a copy of a real scope or an object cast to one; a test of each shows the refusal and that nothing was read or written (requirement 6; `decisions.md` [2026-12-17][j]).
 - `insertVersion` uses `insert … on conflict (organisation_id, client_account_id, number) do nothing returning`. It answers `ConflictError` when no row comes back, without catching an error inside the transaction.
 - `linkOf` moves, unchanged, from `library/exercises.service.ts` to `library/videos.rules.ts`; the library's callers import it from there and the library's tests pass unchanged.
 - `exercisesByIds` returns the organisation's exercises by id as stored — `id`, `name`, `measure`, `instructions`, `archived_at` and the six video columns — and decides nothing about a video. An id not in the database's form is left out before any query.
-- `exerciseFacts(row, now)` gives `archived` (from `archived_at`) and a `ClientVideo` or `null`: a linked video made with `linkOf`, in the flat shape; an upload only when `stateOf(row, now)` gives `ready` — not while being prepared, not failed, not one still being prepared 15 minutes after upload (tested on both sides of the 15 minutes).
+- `exerciseFacts(row, now)` gives `archived` (from `archived_at`) and a `ClientVideo` or `null`: a linked video made with `linkOf`, in the flat shape; an upload only when `stateOf(row, now)` gives `ready` — not while being prepared, not failed, not one still being prepared 15 minutes after upload (tested on both sides of the 15 minutes). It takes `linkOf` and `stateOf` from `library/videos.rules.ts` and nothing else of it (rule 31); a type it needs, such as `VideoState`, comes from `@herstelcoach/shared`. With `linkOf` moved, `source-rules.test.ts`'s "finds %s exporting %s" names `linkOf` of `videos.rules.ts` beside `stateOf`.
 - `organisationTimeZone` returns the stored zone.
 - **Reader of `exercises`.** A source rule lets only files under `library/` and `training/exercise-reads.data.ts` use the `exercises` table imported from `db/schema` (aliased imports included), not the word `exercises`, so the rules' `exercises` parameters do not trip it. `db/schema.ts`, the migrations, `schema-checks.expected.ts` and test support are exempt, written like the existing rules' exemptions. It fails on a planted example.
 - Each module's isolation test shows two things:
@@ -329,6 +331,7 @@ Built on `main` as it stands with `foundation` and `exercise-library` shipped (r
 
 **Acceptance criteria:**
 - `GET` and `PUT /clients/:clientId/schema` answer every caller of kind B as `.ndf/project/testing.md`'s access matrix lists, through `authorise.clientAsPractitioner`. A refused call changes nothing (`stateOf`).
+- **The scope first.** `schemaView` and `saveSchema` check their `ClientTeamScope` with `isClientTeamScope` before any query, and refuse a copy of a real scope or an object cast to one, storing nothing; tested. With Task 8's check in `insertVersion`, this is what keeps a scheduled job, which has no `Actor`, from saving a schema (requirement 6; `decisions.md` [2026-12-17][j]).
 - `saveSchema` does its work in one transaction:
   - it reads the newest version;
   - it answers `conflict` unless `basedOn` is its number, or `null` with none;
@@ -372,6 +375,7 @@ Built on `main` as it stands with `foundation` and `exercise-library` shipped (r
   - the next training day on a rest day;
   - `schema: null` for a client with no schema;
   - each version saved since the client's mark, with who saved it and when.
+- A stored time zone `localDay` refuses (unknown to `Intl`, or empty) is a server fault (500) on `GET /me/today`, never answered with a default zone (#fm-local-day; `decisions.md` [2026-12-17][i]).
 - The "logged today" mark follows the organisation's day. A training logged at `2026-12-16T23:30Z` (00:30 on the 17th in Amsterdam) marks the workout done on the 17th's today screen, not the 16th's. One logged at `2026-06-16T22:30Z` (00:30 on the 17th, summer time) does the same.
 - `POST /me/updates/seen { upTo }` keeps a version saved after `upTo` on the list. A `upTo` after now answers `invalid_input`.
 - `GET /me/workouts/:workoutKey` answers the newest version's workout with each exercise's id, name, instructions and `ClientVideo` (through `exerciseFacts` with the injected clock): a linked video in the flat shape, a ready upload as `{ kind: 'upload' }`, and `null` for no video or an upload not ready. A key that is not in the database's form, or unknown, answers `not_found`.
@@ -621,7 +625,7 @@ Built on `main` as it stands with `foundation` and `exercise-library` shipped (r
 - The schema read is listed as kind B.
 - Critical paths 2 and 3 name the browser test of task 18.
 - The honest-record scan is described as built, with its list of tables.
-- The rule that no scheduled job can change a schema names its test, the directions case of task 5.
+- The rule that no scheduled job can change a schema names its tests: the directions case of task 5, and the scope-first tests of tasks 8 and 10 (`decisions.md` [2026-12-17][j]).
 - `conventions.md` adds the domain words "schema version" and "exercise line".
 
 **Test plan:**

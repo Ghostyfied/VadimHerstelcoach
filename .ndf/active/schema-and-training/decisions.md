@@ -1,5 +1,23 @@
 <!-- Append new entries at top. Newest first. -->
 
+## [2026-12-17][j] — K2 correction: design.md, tasks.md — the `training` directions row lists `library`, and what keeps a scheduled job from changing a schema
+
+**Author:** main agent (ghosty session), under the owner's standing instruction (see `decided-without-owner.md`, 7)
+**Decision.** (1) The `training` row of the directions table lists `library` beside `db`, `access`, `http` and `accounts`, and rule 31 narrows it to `linkOf` and `stateOf` of `library/videos.rules.ts`, as rule 29 narrows `library`'s import of `accounts`; design.md (Data model → Source rules) and Task 5 (Files affected, Directions) said the four modules alone. (2) design.md said that `cli` and `background.ts` being unable to import `training` "is how no scheduled job can change a schema"; it now says that the missing edge does not on its own keep a scheduled job out, and that a save takes a `ClientTeamScope`, made only by `authorise.clientAsPractitioner` from a signed-in practitioner's `Actor`, which every data function checks first. (3) That check becomes an obligation where the plan had not stated it: `schema-versions.data.ts` (Task 8) and `client-schema.service.ts` (Task 10) check their scope before any query and refuse a copy or a cast one, each tested; Task 19 names these tests beside Task 5's. Edited: design.md, Data model → Source rules (first two bullets), Module contracts (`schema-versions.data.ts`, `client-schema.service.ts`); tasks.md, Task 5 (Files affected, Directions), Task 8 and Task 10 (a "scope first" criterion each), Task 19, the coverage map's row 6.
+**Rationale.** (1) Rule 1 reports every import of a module the row does not list before rule 31 could narrow it; plan-guardian found the plan text and the code at odds. (2) The security review of Task 5 showed code in `server.ts` or any module may run on a timer (`accounts/second-step.service.ts` passes a closure to `background.run`; `library/upload.ts` has a `setInterval`), so the import edge alone guards nothing; the intent, requirement 6, is unchanged.
+**Alternatives considered.** (2) A source rule against timers in `training/`, `app.ts` and `server.ts` (security review).
+**Impact.** Tasks 8, 10 and 19, as above; `.ndf/project/testing.md` (Other required tests) names both tests when Task 19 writes it.
+**Open questions created.** none
+
+## [2026-12-17][i] — Task 5: today in the organisation's time zone, and rule 31
+
+**Author:** task-implementer and main agent (ghosty session)
+**Decision.** (1) The allowance of `training/` to `library/videos.rules.ts` is a new rule, 31, sharing one checker (`checkWhatIsTaken`) with rule 29. (2) A type-only import of an allowed name (`import type { stateOf }`, `import { type linkOf }`) passes, as rule 29 lets it. (3) `localDay` throws a `RangeError` for a missing or empty time zone — `Intl` would otherwise take the server's own — as `Intl` does for an unknown one, and a plain `Error` for a part or a weekday name `Intl` did not give as expected. (4) `nextTrainingDay` tries one to seven days ahead, so the same weekday a week later is a next training day.
+**Rationale.** (1) Rule 29 is the pattern the design named. (3) A day read in the server's zone would put a client's training on the wrong day without an error (security review).
+**Alternatives considered.** (1) Folding the allowance into rule 29.
+**Impact.** Task 8's and Task 11's criteria now say: `exercise-facts.rules.ts` takes a type such as `VideoState` from `@herstelcoach/shared`, not from `videos.rules.ts`, and `linkOf` joins `source-rules.test.ts`'s "finds %s exporting %s" when it moves; a stored zone `localDay` refuses is a server fault on the today route, never answered with a default zone (design.md, #fm-local-day and Module contracts `today.rules.ts`).
+**Open questions created.** none
+
 ## [2026-12-17][h] — Task 4: the honest-record scan, wider than its criterion
 
 **Author:** task-implementer and main agent (ghosty session)

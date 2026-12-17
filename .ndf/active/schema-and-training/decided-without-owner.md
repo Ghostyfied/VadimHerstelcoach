@@ -5,6 +5,13 @@ the owner's standing instruction to make plan and execution decisions and write
 them down, chose itself. Each names the choice, why, and what changing it later
 takes. Newest first.
 
+## 7. No source rule against timers; the scope a save needs keeps scheduled jobs out (2026-12-17, Task 5)
+
+**Where it would have stopped:** Task 5's security review (MEDIUM): requirement 6 (no scheduled job can change a schema) rested in the design on `cli` and `background.ts` being unable to import `training`, while code in `server.ts` or a module may run on a timer. A security-reviewer finding goes to the owner.
+**Chosen:** no new rule against timers; the design now names the guard that holds — a save takes a `ClientTeamScope` that only a signed-in practitioner's `Actor` yields, checked first by every data function — beside the missing import edge (`decisions.md` [2026-12-17][j]).
+**Why:** a job acts for no user and has no `Actor`, so it cannot get the scope; a ban on timers would have to reach every module the server loads to mean anything.
+**To change it later:** a source rule naming `setInterval`, `setTimeout`, `node:timers` and `Background` in `training/`, `app.ts` and `server.ts`, with planted examples.
+
 ## 6. A non-test file importing a test file left to `foundation`'s rule 1 (2026-12-17, Task 4)
 
 **Where it would have stopped:** Task 4's security review (MEDIUM, a gap that was there before): a file under `apps/api/src` that is not a test may import a `*.test.ts` file, and test files are exempt from almost every source rule, rule 30 included. A security-reviewer finding goes to the owner.

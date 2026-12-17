@@ -9,6 +9,8 @@
 
 ## Parked findings (planning-quality)
 
+- [2026-12-17] LOW — Task 10's "The scope first" criterion needs a test calling `schemaView` and `saveSchema` directly with a forged scope, which an HTTP route test cannot do; its Test plan and Files affected name only the route test — say where the direct-call test sits (.ndf/active/schema-and-training/tasks.md, Task 10; design.md, Module contracts `client-schema.service.ts`)
+
 - [2026-12-17] LOW — Task 19's criterion says the honest-record scan is "described as built, with its list of tables"; it should say the scope [h] records (every non-test file, the forms scanned, the four tables, the empty list, the known limits), and testing.md's "scans the data-access layer" and "the two allowed removals being the only listed exceptions" are not true as built (decisions.md [2026-12-17][h]; .ndf/project/testing.md, Other required tests; .ndf/active/schema-and-training/tasks.md, Task 19)
 
 - [2026-12-17] MEDIUM — Requirement 25 and [b] (11) say two clients of one organisation are "kept apart in the database too"; what is built ties each row to its client in the database and keeps reads and writes apart by the data functions' filter ([f] (6), design #fm-other-client) — reword Requirement 25 or say [f] (6) narrows it (spec.md, Requirement 25; decisions.md [2026-12-17][b] (11), [2026-12-17][f] (6); design.md, Data model, #fm-other-client; decided-without-owner.md 3)
