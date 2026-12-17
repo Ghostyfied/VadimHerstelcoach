@@ -1,5 +1,14 @@
 <!-- Append new entries at top. Newest first. -->
 
+## [2026-12-17][r] — Task 11: the client's today and workout routes, as built; K1 correction of Task 13
+
+**Author:** task-implementer and main agent (ghosty session)
+**Decision.** In `apps/api/src/training/me.service.ts` and `me.routes.ts`: (1) `nextTrainingDate` is answered whenever a workout of the schema has a weekday, on a training day too; it is `null` only with no schema or no weekday on any workout. (2) The organisation's time zone is read and today worked out first, so a refused zone is a server fault even for a client with no schema. (3) `loggedTodayAt` is the latest time the workout was logged on the organisation's day. (4) An update item carries the saver's name, never their account id. (5) The answers are built field by field; the tests parse them with the strict shared schemas and compare keys. (6) `markSeen` takes a `Date`, which the route makes from the ISO string; `upTo` after now is `invalid_input` before any query. (7) The `notClients` callers of kind E are a practitioner on the team, one off it, the owner on the team, and nobody; `authorise.clientSelf` does not look at the team, so the owner off it takes the same path. (8) The `today` flag comes from `today.rules.ts#workoutsOn`. K1: Task 13's rest-day criterion now says a rest day is one where no workout's `today` flag is set, as (1) makes `nextTrainingDate` no sign of one. Edited: tasks.md, Task 13.
+**Rationale.** (1) The screen shows the next training day only on a rest day; the server need not decide which screen shows. (4) The client's view carries what the screen shows (Key rule 2).
+**Alternatives considered.** (1) `null` on a training day.
+**Impact.** Task 13.
+**Open questions created.** none
+
 ## [2026-12-17][q] — Task 10: the schema routes, as built
 
 **Author:** task-implementer and main agent (ghosty session)

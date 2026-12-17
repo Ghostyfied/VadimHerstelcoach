@@ -362,7 +362,8 @@ Built on `main` as it stands with `foundation` and `exercise-library` shipped (r
 
 ## Task 11: The client's today, "updates seen" and workout routes
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
+**Cost:** class=C3+security · reviewers=tqg,pg,sc,sr · promotions=0 · waivers=0 · dispatches=6 · runtime=n/a
 **Class:** C3 +security
 **Reviewers (declared):** tqg, pg, sc, sr
 **Files affected:**
@@ -484,7 +485,7 @@ Built on `main` as it stands with `foundation` and `exercise-library` shipped (r
 - The screen shows these states:
   - today's workouts as cards with name, number of exercises and "Start training";
   - a workout logged today shows "Done at <time>" and "Log again";
-  - a rest day names the next training day, and names none when no workout has a weekday;
+  - a rest day names the next training day, and names none when no workout has a weekday; a rest day is one where no workout's `today` flag is set — `nextTrainingDate` is answered on training days too, so it does not tell them apart (`decisions.md` [2026-12-17][r]);
   - "Log another workout" lists every workout, and "My trainings" opens the list;
   - with no schema, "Your team has not set your schema yet".
 - The updates list shows who saved each version and when. "Got it" sends the newest `savedAt` shown.
