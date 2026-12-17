@@ -1,5 +1,10 @@
 <!-- Append new entries at top. Newest first. -->
 
+## [OPEN] Signing in can fail with a server error when the clock steps back [affects: feature-foundation]
+
+**Author:** /implement (ghosty session)
+Found on 2026-12-17 in this feature's full runs, not in its code. Twice (Tasks 15 and 22) one browser test failed at the second step of signing in: the server answered 500 and the page stayed on `/sign-in/code`; both passed alone and in a full rerun. A read of foundation's code (no change made) found the likeliest cause: completing the second step reads the wall clock (`clock.ts`, `new Date()`) once at its start (`apps/api/src/accounts/sign-in.service.ts`, `completeSecondStep`) and again in `createSession` (`accounts/sessions.service.ts`), which throws a plain `Error` when the first reading is later than the second — so a step of the clock backwards between them, which this machine's WSL2 clock makes now and then, answers 500. `confirmSetup` (`second-step.service.ts`) has the same pattern. A second, less likely path: `recordFirst` in `completeSecondStep` is not guarded as `db/attempts.ts` says a caller should, so a pool timeout under load is also a 500. The browser tests drop the server's log (`e2e/playwright.config.ts` keeps stderr only), so the run left no record of either. A clock stepping back is rare on a server with a steady clock, but a user hitting it is refused sign-in for no reason of theirs. For the owner to have fixed in foundation (a hotfix, or the next foundation change): read the clock once per operation, guard `recordFirst`, and keep the server's log in the browser tests.
+
 ## [OPEN] Should the converter move into a sealed container of its own?
 
 **Author:** /planning (ghosty session)
