@@ -5,8 +5,11 @@ export const PLAIN_NAME_MAX_LENGTH = 80;
 const MAX_WORKOUTS = 14;
 const MAX_BLOCKS_IN_WORKOUT = 10;
 const MAX_LINES_IN_BLOCK = 30;
-const MAX_LINES_IN_WORKOUT = 100;
+export const MAX_LINES_IN_WORKOUT = 100;
 const MAX_LINES_IN_SCHEMA = 200;
+export const MAX_SETS = 10;
+/** The largest number the database's `integer` column holds. */
+export const MAX_VERSION_NUMBER = 2_147_483_647;
 
 /**
  * An id or a key in the one form the database gives a UUID: lower case, with its hyphens, of any
@@ -16,33 +19,48 @@ export const idSchema = z
   .string()
   .regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
 
-/** A control character: U+0000 to U+001F and U+007F to U+009F. */
-const controlCharacter = /\p{Cc}/u;
+/**
+ * What a name refuses: a control character (U+0000 to U+001F and U+007F to U+009F), the line and
+ * paragraph separators, and the characters that override or isolate the direction of text, which
+ * would turn the text shown after a name around.
+ */
+const refusedInName = /[\p{Cc}\u2028\u2029\u202A-\u202E\u2066-\u2069]/u;
 
 /**
- * The name of a workout or a block: well-formed, with no control character anywhere in what was
- * sent, then trimmed to between 1 and 80 characters.
+ * At most `max` UTF-16 units, as `String.length` counts them. Zod's own `.max` counts code points,
+ * which would let a text of four-byte characters take twice the room the limits are set for.
+ */
+export function withinUnits(max: number) {
+  return (text: string) => text.length <= max;
+}
+
+/**
+ * The name of a workout or a block: well-formed, with none of the characters above anywhere in what
+ * was sent, then trimmed to between 1 and 80 UTF-16 units.
  */
 export const plainName = z
   .string()
-  .refine((text) => text.isWellFormed() && !controlCharacter.test(text))
+  .refine((text) => text.isWellFormed() && !refusedInName.test(text))
   .trim()
   .min(1)
-  .max(PLAIN_NAME_MAX_LENGTH);
+  .refine(withinUnits(PLAIN_NAME_MAX_LENGTH));
 
 /** A weight in kg, in steps of 0.5. */
 export const weightKgSchema = z.number().min(0).max(500).multipleOf(0.5);
 
-export const setsSchema = z.int().min(1).max(10);
+export const setsSchema = z.int().min(1).max(MAX_SETS);
 
 /** Repetitions or seconds; which of the two, and its own limit, follow from the line's measure. */
 export const amountSchema = z.int().min(1).max(3600);
 
-export const versionNumberSchema = z.int().min(1);
+export const versionNumberSchema = z.int().min(1).max(MAX_VERSION_NUMBER);
 
-/** ISO weekdays, Monday 1, each at most once. */
+/** An ISO weekday, Monday 1. */
+export const weekdaySchema = z.int().min(1).max(7);
+
+/** ISO weekdays, each at most once. */
 export const weekdaysSchema = z
-  .array(z.int().min(1).max(7))
+  .array(weekdaySchema)
   .refine((weekdays) => new Set(weekdays).size === weekdays.length);
 
 type Keyed = { key: string };

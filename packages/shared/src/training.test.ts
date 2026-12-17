@@ -1,5 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import type { z } from 'zod';
+import { MAX_VERSION_NUMBER } from './client-schema.ts';
+import {
+  BODY_LIMIT_BYTES,
+  changedAt,
+  describeStrictShapes,
+  id,
+  MARGIN_BYTES,
+  type Path,
+  type StrictShapeCase,
+  utf8Bytes,
+} from './schema-test-support.ts';
 import {
   clientVideoSchema,
   NOTE_MAX_LENGTH,
@@ -15,54 +26,11 @@ import {
   workoutForTrainingSchema,
 } from './training.ts';
 
-/** A distinct id in the database's own form for each number. */
-function id(n: number): string {
-  return `7c9e6679-7425-40de-944b-${n.toString(16).padStart(12, '0')}`;
-}
-
-type Path = (string | number)[];
-type Node = Record<string | number, unknown>;
-
-/** The object at `path` in `value`. */
-function at(value: unknown, path: Path): Node {
-  return path.reduce<unknown>((target, step) => (target as Node)[step], value) as Node;
-}
-
-/** The path of every object in a value, the value itself first. */
-function objectPaths(value: unknown, path: Path = []): Path[] {
-  if (Array.isArray(value)) {
-    return value.flatMap((item, index) => objectPaths(item, [...path, index]));
-  }
-  if (typeof value === 'object' && value !== null) {
-    return [path, ...Object.entries(value).flatMap(([k, v]) => objectPaths(v, [...path, k]))];
-  }
-  return [];
-}
-
-/** Each key of each object in a value: its dotted name, the object's path and the key. */
-function keyPaths(value: unknown): [string, Path, string][] {
-  return objectPaths(value).flatMap((path) =>
-    Object.keys(at(value, path)).map((key): [string, Path, string] => [
-      [...path, key].join('.'),
-      path,
-      key,
-    ]),
-  );
-}
-
-/** A deep copy of `value` with `change` made to the object at `path`. */
-function changedAt(value: unknown, path: Path, change: (target: Node) => void): unknown {
-  const copy: unknown = JSON.parse(JSON.stringify(value));
-  change(at(copy, path));
-  return copy;
-}
-
 describe('plainNote', () => {
-  it('allows 2,000 characters', () => {
-    expect(NOTE_MAX_LENGTH).toBe(2000);
-  });
-
   it.each([
+    ['a note with Dutch and French letters', 'Cliënt één café'],
+    ['a note with the character before the delete character', 'Fine~'],
+    ['a note with the first character after the C1 controls', 'Fine\u00A0thanks'],
     ['an empty note', ''],
     ['a note with line breaks', 'Knee felt fine.\nLast set heavy.\n'],
     ['a note with spaces around it, kept as typed', '  Fine  '],
@@ -75,6 +43,7 @@ describe('plainNote', () => {
 
   it.each([
     ['a note of 2,001 characters', 'n'.repeat(2001)],
+    ['a note of 1,001 emoji, 2,002 UTF-16 units', '🏋'.repeat(1001)],
     ['a note holding a null character', 'Fine\u0000'],
     ['a note holding half of a surrogate pair', 'Fine \uDE00'],
     ['a note holding a tab', 'Fine\tthanks'],
@@ -99,6 +68,15 @@ const trainingLine = {
     { amount: null, weightKg: null, done: false },
   ],
 };
+
+/** `count` lines like `trainingLine`, each with a key of its own and these sets. */
+function linesOf(count: number, sets: unknown[]) {
+  return Array.from({ length: count }, (_line, n) => ({
+    ...trainingLine,
+    lineKey: id(100 + n),
+    sets,
+  }));
+}
 
 const trainingInput = {
   requestId: id(1),
@@ -173,16 +151,52 @@ describe.each<[string, z.ZodType, unknown]>([
       'a line with 11 sets',
       withLine(body, { sets: Array.from({ length: 11 }, () => trainingLine.sets[0]) }),
     ],
-    ['101 lines', { ...(body as object), lines: Array.from({ length: 101 }, () => trainingLine) }],
+    ['101 lines', { ...(body as object), lines: linesOf(101, trainingLine.sets) }],
+    ['one line sent twice', { ...(body as object), lines: [trainingLine, trainingLine] }],
+    [
+      'one line sent twice among others',
+      {
+        ...(body as object),
+        lines: [...linesOf(3, trainingLine.sets), ...linesOf(1, trainingLine.sets)],
+      },
+    ],
   ])('refuses %s', (_case, changed) => {
     expect(schema.safeParse(changed).success).toBe(false);
   });
 
-  it('accepts 100 lines of 10 sets', () => {
-    const line = { ...trainingLine, sets: Array.from({ length: 10 }, () => trainingLine.sets[0]) };
-    const changed = { ...(body as object), lines: Array.from({ length: 100 }, () => line) };
+  it('accepts three lines, each sent once', () => {
+    const changed = { ...(body as object), lines: linesOf(3, trainingLine.sets) };
 
     expect(schema.safeParse(changed).success).toBe(true);
+  });
+
+  it('accepts 100 lines of 10 sets', () => {
+    const sets = Array.from({ length: 10 }, () => trainingLine.sets[0]);
+    const changed = { ...(body as object), lines: linesOf(100, sets) };
+
+    expect(schema.safeParse(changed).success).toBe(true);
+  });
+});
+
+describe('trainingInputSchema', () => {
+  it.each<[string, unknown]>([
+    ['the largest version number', { ...trainingInput, versionNumber: MAX_VERSION_NUMBER }],
+    ['version 1', { ...trainingInput, versionNumber: 1 }],
+  ])('accepts %s', (_case, body) => {
+    expect(trainingInputSchema.safeParse(body).success).toBe(true);
+  });
+
+  it.each<[string, unknown]>([
+    ['a version of 0', { ...trainingInput, versionNumber: 0 }],
+    ['a version with a fraction', { ...trainingInput, versionNumber: 1.5 }],
+    ['a version as a text', { ...trainingInput, versionNumber: '3' }],
+    ['a version past what the database holds', { ...trainingInput, versionNumber: 2 ** 31 }],
+    ['a request id that is not one', { ...trainingInput, requestId: 'abc' }],
+    ['a request id without hyphens', { ...trainingInput, requestId: id(1).replaceAll('-', '') }],
+    ['a workout key that is not one', { ...trainingInput, workoutKey: 'abc' }],
+    ['a workout key as a number', { ...trainingInput, workoutKey: 7 }],
+  ])('refuses %s', (_case, body) => {
+    expect(trainingInputSchema.safeParse(body).success).toBe(false);
   });
 });
 
@@ -301,8 +315,7 @@ const trainingSummary = {
 };
 
 describe('the schemas of a training', () => {
-  // Each schema, a body of its documented shape, and the paths of every id and key in it.
-  const cases: [string, z.ZodType, unknown, Path[]][] = [
+  describeStrictShapes([
     [
       'trainingInputSchema',
       trainingInputSchema,
@@ -331,44 +344,7 @@ describe('the schemas of a training', () => {
       { trainings: [trainingSummary] },
       [['trainings', 0, 'id']],
     ],
-  ];
-
-  describe.each(cases)('%s', (_name, schema, valid, idPaths) => {
-    it('accepts its documented shape', () => {
-      expect(schema.parse(valid)).toEqual(valid);
-    });
-
-    it.each(objectPaths(valid).map((path): [string, Path] => [path.join('.') || 'the body', path]))(
-      'refuses an unknown key in %s',
-      (_where, path) => {
-        const body = changedAt(valid, path, (target) => {
-          target.extra = 1;
-        });
-
-        expect(schema.safeParse(body).success).toBe(false);
-      },
-    );
-
-    it.each(keyPaths(valid))('refuses a body without %s', (_where, path, key) => {
-      const body = changedAt(valid, path, (target) => {
-        delete target[key];
-      });
-
-      expect(schema.safeParse(body).success).toBe(false);
-    });
-
-    it.each(idPaths.map((path): [string, Path] => [path.join('.'), path]))(
-      'refuses %s in upper case',
-      (_where, path) => {
-        const key = String(path[path.length - 1]);
-        const body = changedAt(valid, path.slice(0, -1), (target) => {
-          target[key] = String(target[key]).toUpperCase();
-        });
-
-        expect(schema.safeParse(body).success).toBe(false);
-      },
-    );
-  });
+  ] satisfies StrictShapeCase[]);
 
   it('a client with no schema has no workouts and no next training day', () => {
     const body = { ...todayView, schema: null, nextTrainingDate: null, updates: [] };
@@ -394,6 +370,9 @@ describe('the schemas of a training', () => {
     ['an update that tells who saved it by id', ['updates', 0, 'savedBy'], 'id', id(9)],
     ['a version of 0', ['schema'], 'versionNumber', 0],
     ['a negative count of exercises', ['schema', 'workouts', 0], 'exerciseCount', -1],
+    ['a weekday repeated in a workout', ['schema', 'workouts', 0], 'weekdays', [1, 4, 1]],
+    ['an empty workout name', ['schema', 'workouts', 0], 'name', ''],
+    ['a workout name holding a tab', ['schema', 'workouts', 0], 'name', 'Legs\tcore'],
   ])('the today view refuses %s', (_case, path, key, value) => {
     const body = changedAt(todayView, path, (target) => {
       target[key] = value;
@@ -415,7 +394,29 @@ describe('the schemas of a training', () => {
     expect(workoutForTrainingSchema.parse(body)).toEqual(body);
   });
 
+  const lineToTrain: Path = ['workout', 'blocks', 0, 'lines', 0];
+
   it.each<[string, Path, string, unknown]>([
+    ['an empty workout name', ['workout'], 'name', ''],
+    ['a block name holding a tab', ['workout', 'blocks', 0], 'name', 'Warm\tup'],
+    ['an unknown measure', lineToTrain, 'measure', 'metres'],
+    ['a line of no sets', lineToTrain, 'sets', 0],
+    ['a line with an amount of nothing', lineToTrain, 'amount', 0],
+    ['a line with a weight of 12.3', lineToTrain, 'weightKg', 12.3],
+    ['instructions that are not a text', [...lineToTrain, 'exercise'], 'instructions', 7],
+    ['a version of 0', [], 'versionNumber', 0],
+  ])('the workout to train refuses %s', (_case, path, key, value) => {
+    const body = changedAt(workoutForTraining, path, (target) => {
+      target[key] = value;
+    });
+
+    expect(workoutForTrainingSchema.safeParse(body).success).toBe(false);
+  });
+
+  it.each<[string, Path, string, unknown]>([
+    ['an empty workout name', [], 'workoutName', ''],
+    ['a workout name of 81 characters', [], 'workoutName', 'n'.repeat(81)],
+    ['a note holding a tab', [], 'note', 'Fine\tthanks'],
     ['a time logged that is not one', [], 'loggedAt', 'this morning'],
     ['a day logged with a time', [], 'loggedOn', '2026-12-17T08:15:00.000Z'],
     ['an unknown measure', ['lines', 0], 'measure', 'metres'],
@@ -441,6 +442,15 @@ describe('the schemas of a training', () => {
     );
 
     expect(trainingViewSchema.parse(body)).toEqual(body);
+  });
+
+  it.each([
+    ['an empty workout name', ''],
+    ['a workout name holding a tab', 'Legs\tcore'],
+  ])('a training summary refuses %s', (_case, workoutName) => {
+    expect(trainingSummarySchema.safeParse({ ...trainingSummary, workoutName }).success).toBe(
+      false,
+    );
   });
 
   it('the list of trainings may be empty', () => {
@@ -475,19 +485,11 @@ describe('clientVideoSchema', () => {
   });
 });
 
-/** The bytes of `text` in UTF-8: each byte is one `%XX` of its percent-encoding, or one character. */
-function utf8Bytes(text: string): number {
-  return encodeURIComponent(text).replace(/%[0-9A-F]{2}/g, '_').length;
-}
-
-const BODY_LIMIT_BYTES = 102_400;
-const MARGIN_BYTES = 20_000;
-
 describe('the largest training', () => {
   it('fits the 100 KiB body limit with at least 20,000 bytes to spare', () => {
     const largest = {
       requestId: id(1),
-      versionNumber: Number.MAX_SAFE_INTEGER,
+      versionNumber: MAX_VERSION_NUMBER,
       workoutKey: id(2),
       note: '€'.repeat(NOTE_MAX_LENGTH),
       lines: Array.from({ length: 100 }, (_line, n) => ({

@@ -2,11 +2,15 @@ import { z } from 'zod';
 import {
   amountSchema,
   idSchema,
+  MAX_LINES_IN_WORKOUT,
+  MAX_SETS,
   plainName,
   setsSchema,
   versionNumberSchema,
+  weekdaySchema,
   weekdaysSchema,
   weightKgSchema,
+  withinUnits,
 } from './client-schema.ts';
 import { measures, videoLinkSchema } from './library.ts';
 
@@ -19,10 +23,13 @@ export type Pain = (typeof pains)[number];
 /** The control characters a note refuses: all of them but the line break. */
 const controlCharacterButLineBreak = /[\p{Cc}--\n]/v;
 
-/** A training's note: well-formed, with no control character but a line break, kept as typed. */
+/**
+ * A training's note: at most 2,000 UTF-16 units, well-formed, with no control character but a line
+ * break, kept as typed.
+ */
 export const plainNote = z
   .string()
-  .max(NOTE_MAX_LENGTH)
+  .refine(withinUnits(NOTE_MAX_LENGTH))
   .refine((text) => text.isWellFormed() && !controlCharacterButLineBreak.test(text));
 
 const isoDate = z.iso.date();
@@ -40,11 +47,17 @@ const performedLineSchema = z.strictObject({
   lineKey: idSchema,
   effort: effortSchema,
   pain: painSchema,
-  sets: z.array(performedSetSchema).min(1).max(10),
+  sets: z.array(performedSetSchema).min(1).max(MAX_SETS),
 });
 
-/** A workout holds at most 100 lines. */
-const performedLinesSchema = z.array(performedLineSchema).min(1).max(100);
+/** The lines of a workout, each at most once. */
+const performedLinesSchema = z
+  .array(performedLineSchema)
+  .min(1)
+  .max(MAX_LINES_IN_WORKOUT)
+  .refine((lines) => new Set(lines.map((line) => line.lineKey)).size === lines.length, {
+    message: 'Each line is sent once.',
+  });
 
 /** `POST /api/me/trainings`; `requestId` is made by the page when the training opens. */
 export const trainingInputSchema = z.strictObject({
@@ -74,7 +87,7 @@ export type UpdatesSeenInput = z.infer<typeof updatesSeenInputSchema>;
 /** `GET /api/me/today`; `date` and `weekday` are today in the organisation's time zone. */
 export const todayViewSchema = z.strictObject({
   date: isoDate,
-  weekday: z.int().min(1).max(7),
+  weekday: weekdaySchema,
   schema: z
     .strictObject({
       versionNumber: versionNumberSchema,

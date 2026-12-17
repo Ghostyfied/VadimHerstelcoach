@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import type { z } from 'zod';
 import {
   idSchema,
+  MAX_VERSION_NUMBER,
   PLAIN_NAME_MAX_LENGTH,
   plainName,
   type SchemaInput,
@@ -9,54 +9,19 @@ import {
   schemaInputSchema,
   schemaViewSchema,
 } from './client-schema.ts';
-
-/** A distinct id in the database's own form for each number. */
-function id(n: number): string {
-  return `7c9e6679-7425-40de-944b-${n.toString(16).padStart(12, '0')}`;
-}
-
-type Path = (string | number)[];
-type Node = Record<string | number, unknown>;
-
-/** The object at `path` in `value`. */
-function at(value: unknown, path: Path): Node {
-  return path.reduce<unknown>((target, step) => (target as Node)[step], value) as Node;
-}
-
-/** The path of every object in a value, the value itself first. */
-function objectPaths(value: unknown, path: Path = []): Path[] {
-  if (Array.isArray(value)) {
-    return value.flatMap((item, index) => objectPaths(item, [...path, index]));
-  }
-  if (typeof value === 'object' && value !== null) {
-    return [path, ...Object.entries(value).flatMap(([k, v]) => objectPaths(v, [...path, k]))];
-  }
-  return [];
-}
-
-/** Each key of each object in a value: its dotted name, the object's path and the key. */
-function keyPaths(value: unknown): [string, Path, string][] {
-  return objectPaths(value).flatMap((path) =>
-    Object.keys(at(value, path)).map((key): [string, Path, string] => [
-      [...path, key].join('.'),
-      path,
-      key,
-    ]),
-  );
-}
-
-/** A deep copy of `value` with `change` made to the object at `path`. */
-function changedAt(value: unknown, path: Path, change: (target: Node) => void): unknown {
-  const copy: unknown = JSON.parse(JSON.stringify(value));
-  change(at(copy, path));
-  return copy;
-}
+import {
+  at,
+  BODY_LIMIT_BYTES,
+  changedAt,
+  describeStrictShapes,
+  id,
+  MARGIN_BYTES,
+  type Path,
+  type StrictShapeCase,
+  utf8Bytes,
+} from './schema-test-support.ts';
 
 describe('plainName', () => {
-  it('allows 80 characters', () => {
-    expect(PLAIN_NAME_MAX_LENGTH).toBe(80);
-  });
-
   it.each([
     ['a name of one character', 'L', 'L'],
     ['a name of 80 characters', 'n'.repeat(80), 'n'.repeat(80)],
@@ -64,6 +29,10 @@ describe('plainName', () => {
     ['a name with spaces around it, trimmed', '  Legs and core ', 'Legs and core'],
     ['a name of 80 characters once trimmed', ` ${'n'.repeat(80)} `, 'n'.repeat(80)],
     ['a name with a letter outside the Latin alphabet', 'Ochtend – ŝ 🏋', 'Ochtend – ŝ 🏋'],
+    ['a name with Dutch and French letters', 'Cliënt één café', 'Cliënt één café'],
+    ['a name with the character before the delete character', 'Legs~', 'Legs~'],
+    ['a name with the first character after the C1 controls', 'Legs\u00A0core', 'Legs\u00A0core'],
+    ['a name of 40 emoji, 80 UTF-16 units', '🏋'.repeat(40), '🏋'.repeat(40)],
   ])('accepts %s', (_case, text, kept) => {
     expect(plainName.parse(text)).toBe(kept);
   });
@@ -84,13 +53,20 @@ describe('plainName', () => {
     ['a name holding the delete character', 'Legs\u007F'],
     ['a name holding the next-line character', 'Legs\u0085'],
     ['a name holding the last C1 control character', 'Legs\u009F'],
+    ['a name of 41 emoji, 82 UTF-16 units', '🏋'.repeat(41)],
+    ['a name holding the line separator', 'Legs\u2028core'],
+    ['a name holding the paragraph separator', 'Legs\u2029core'],
+    ['a name holding the right-to-left override', 'Legs\u202Eeroc'],
+    ['a name holding the first direction embedding', 'Legs\u202Acore'],
+    ['a name holding a direction isolate', 'Legs\u2066core'],
+    ['a name holding the last direction isolate', 'Legs\u2069core'],
     ['a name that is not a text', 7],
   ])('refuses %s', (_case, text) => {
     expect(plainName.safeParse(text).success).toBe(false);
   });
 
   it('accepts the first character after the control characters', () => {
-    expect(plainName.parse('Legs core')).toBe('Legs core');
+    expect(plainName.parse('Legs\u00A0core')).toBe('Legs\u00A0core');
   });
 });
 
@@ -208,6 +184,7 @@ describe('schemaInputSchema', () => {
       ]),
     ],
     ['one exercise on several lines', withLine({ exerciseId: id(4) })],
+    ['the largest version number to be based on', { ...input, basedOn: MAX_VERSION_NUMBER }],
   ])('accepts %s', (_case, body) => {
     expect(schemaInputSchema.safeParse(body).success).toBe(true);
   });
@@ -248,6 +225,10 @@ describe('schemaInputSchema', () => {
     ['a version of 0 to be based on', { ...input, basedOn: 0 }],
     ['a version with a fraction to be based on', { ...input, basedOn: 1.5 }],
     ['a version as a text to be based on', { ...input, basedOn: '2' }],
+    [
+      'a version past what the database holds to be based on',
+      { ...input, basedOn: MAX_VERSION_NUMBER + 1 },
+    ],
     ['a measure on a line, which the server sets', withLine({ measure: 'repetitions' })],
   ])('refuses %s', (_case, body) => {
     expect(schemaInputSchema.safeParse(body).success).toBe(false);
@@ -309,7 +290,7 @@ const document = {
           key: id(2),
           name: 'Warm-up',
           lines: [
-            { ...documentLine(3, 'weighted_repetitions') },
+            documentLine(3, 'weighted_repetitions'),
             { ...documentLine(4, 'seconds'), weightKg: null },
           ],
         },
@@ -346,8 +327,7 @@ const view = {
 };
 
 describe('the schemas of a stored schema', () => {
-  // Each schema, a body of its documented shape, and the paths of every id and key in it.
-  const cases: [string, z.ZodType, unknown, Path[]][] = [
+  describeStrictShapes([
     [
       'schemaInputSchema',
       schemaInputSchema,
@@ -383,44 +363,7 @@ describe('the schemas of a stored schema', () => {
         ['workouts', 0, 'blocks', 0, 'lines', 0, 'exercise', 'id'],
       ],
     ],
-  ];
-
-  describe.each(cases)('%s', (_name, schema, valid, idPaths) => {
-    it('accepts its documented shape', () => {
-      expect(schema.parse(valid)).toEqual(valid);
-    });
-
-    it.each(objectPaths(valid).map((path): [string, Path] => [path.join('.') || 'the body', path]))(
-      'refuses an unknown key in %s',
-      (_where, path) => {
-        const body = changedAt(valid, path, (target) => {
-          target.extra = 1;
-        });
-
-        expect(schema.safeParse(body).success).toBe(false);
-      },
-    );
-
-    it.each(keyPaths(valid))('refuses a body without %s', (_where, path, key) => {
-      const body = changedAt(valid, path, (target) => {
-        delete target[key];
-      });
-
-      expect(schema.safeParse(body).success).toBe(false);
-    });
-
-    it.each(idPaths.map((path): [string, Path] => [path.join('.'), path]))(
-      'refuses %s in upper case',
-      (_where, path) => {
-        const key = String(path[path.length - 1]);
-        const body = changedAt(valid, path.slice(0, -1), (target) => {
-          target[key] = String(target[key]).toUpperCase();
-        });
-
-        expect(schema.safeParse(body).success).toBe(false);
-      },
-    );
-  });
+  ] satisfies StrictShapeCase[]);
 
   it.each(['repetitions', 'weighted_repetitions', 'seconds'])(
     'a stored line can be measured in %s',
@@ -441,16 +384,64 @@ describe('the schemas of a stored schema', () => {
     expect(schemaDocumentSchema.safeParse(body).success).toBe(false);
   });
 
+  /** `schemaOf(shape)` as stored: no `basedOn`, each line measured in repetitions. */
+  function storedOf(shape: number[][]): unknown {
+    const { basedOn: _basedOn, ...stored } = schemaOf(shape);
+    for (const line of stored.workouts.flatMap((w) => w.blocks).flatMap((b) => b.lines)) {
+      Object.assign(line, { measure: 'repetitions' });
+    }
+    return stored;
+  }
+
   it.each([
     ['30 lines in a block', [30], true],
     ['31 lines in a block', [31], false],
   ])('a stored schema with %s parses: %s', (_case, blocks, parses) => {
-    const { basedOn: _basedOn, ...stored } = schemaOf([blocks]);
-    for (const line of stored.workouts.flatMap((w) => w.blocks).flatMap((b) => b.lines)) {
-      Object.assign(line, { measure: 'repetitions' });
-    }
+    expect(schemaDocumentSchema.safeParse(storedOf([blocks])).success).toBe(parses);
+  });
 
-    expect(schemaDocumentSchema.safeParse(stored).success).toBe(parses);
+  it.each<[string, unknown]>([
+    ['no workouts', { workouts: [] }],
+    ['101 lines in a workout', storedOf([[30, 30, 30, 11]])],
+    [
+      'a key used twice',
+      changedAt(storedOf([[2]]), ['workouts', 0, 'blocks', 0, 'lines', 1], (line) => {
+        line.key = id(1000);
+      }),
+    ],
+    [
+      'a workout name holding a tab',
+      changedAt(document, ['workouts', 0], (workout) => {
+        workout.name = 'Legs\tcore';
+      }),
+    ],
+    [
+      'a line of no sets',
+      changedAt(document, ['workouts', 0, 'blocks', 0, 'lines', 0], (line) => {
+        line.sets = 0;
+      }),
+    ],
+  ])('a stored schema refuses %s', (_case, body) => {
+    expect(schemaDocumentSchema.safeParse(body).success).toBe(false);
+  });
+
+  it('a stored schema of the shape the duplicate-key case changes is accepted', () => {
+    expect(schemaDocumentSchema.safeParse(storedOf([[2]])).success).toBe(true);
+  });
+
+  it.each<[string, Path, string, unknown]>([
+    ['a line of no sets', ['workouts', 0, 'blocks', 0, 'lines', 0], 'sets', 0],
+    ['a line with an amount of nothing', ['workouts', 0, 'blocks', 0, 'lines', 0], 'amount', 0],
+    ['a line with a weight of 12.3', ['workouts', 0, 'blocks', 0, 'lines', 0], 'weightKg', 12.3],
+    ['an empty block name', ['workouts', 0, 'blocks', 0], 'name', ''],
+    ['a workout name of 81 characters', ['workouts', 0], 'name', 'n'.repeat(81)],
+    ['a version of 0', ['version'], 'number', 0],
+  ])('a view refuses %s', (_case, path, key, value) => {
+    const body = changedAt(view, path, (target) => {
+      target[key] = value;
+    });
+
+    expect(schemaViewSchema.safeParse(body).success).toBe(false);
   });
 
   it('a view of a client with no schema has no version and no workouts', () => {
@@ -480,14 +471,6 @@ describe('the schemas of a stored schema', () => {
   });
 });
 
-/** The bytes of `text` in UTF-8: each byte is one `%XX` of its percent-encoding, or one character. */
-function utf8Bytes(text: string): number {
-  return encodeURIComponent(text).replace(/%[0-9A-F]{2}/g, '_').length;
-}
-
-const BODY_LIMIT_BYTES = 102_400;
-const MARGIN_BYTES = 20_000;
-
 describe('the largest schema', () => {
   it('fits the 100 KiB body limit with at least 20,000 bytes to spare', () => {
     const name = '€'.repeat(PLAIN_NAME_MAX_LENGTH);
@@ -495,7 +478,7 @@ describe('the largest schema', () => {
     const key = () => id(next++);
     // 140 blocks hold 200 lines: the first 60 two each, the other 80 one.
     const largest = {
-      basedOn: Number.MAX_SAFE_INTEGER,
+      basedOn: MAX_VERSION_NUMBER,
       workouts: Array.from({ length: 14 }, (_w, w) => ({
         key: key(),
         name,
