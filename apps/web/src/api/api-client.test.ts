@@ -3,14 +3,22 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   errorAnswer,
   fakeApi,
+  fakeUploads,
   healthAnswer,
   malformedAnswer,
   noAnswer,
   noContentAnswer,
   pendingAnswer,
+  type SentUpload,
   stalledBodyAnswer,
 } from '../../test-support/fake-api.ts';
-import { ApiError, apiErrorCodeOf, apiRequest, requestTimeLimitMs } from './api-client.ts';
+import {
+  ApiError,
+  apiErrorCodeOf,
+  apiRequest,
+  apiUpload,
+  requestTimeLimitMs,
+} from './api-client.ts';
 
 async function failureOf(request: Promise<unknown>): Promise<ApiError> {
   try {
@@ -245,6 +253,140 @@ describe('apiRequest, the time a request may take', () => {
     expect(vi.getTimerCount()).toBe(0);
     await vi.advanceTimersByTimeAsync(requestTimeLimitMs * 2);
     expect(requestOf(fake).init?.signal?.aborted).toBe(false);
+  });
+});
+
+describe('apiUpload', () => {
+  const video = new File(['eight by'], 'squat.mov', { type: 'video/quicktime' });
+  const path = '/exercises/one/video-upload';
+
+  function onlyUpload(uploads: SentUpload[]): SentUpload {
+    expect(uploads).toHaveLength(1);
+    return uploads[0] as SentUpload;
+  }
+
+  it('sends the file as the body of a PUT to the same origin under /api, and resolves with nothing on a 202', async () => {
+    const uploads = fakeUploads(noContentAnswer(202));
+
+    await expect(apiUpload(path, video, () => {})).resolves.toBeUndefined();
+
+    const upload = onlyUpload(uploads);
+    expect(upload.method).toBe('PUT');
+    expect(upload.path).toBe('/api/exercises/one/video-upload');
+    expect(upload.body).toBe(video);
+  });
+
+  it.each(['video/quicktime', 'video/mp4', 'video/x-matroska'])(
+    'sends the file’s own type %s as the content type',
+    async (type) => {
+      const uploads = fakeUploads(noContentAnswer(202));
+
+      await apiUpload(path, new File(['x'], 'clip', { type }), () => {});
+
+      expect(onlyUpload(uploads).contentType).toBe(type);
+    },
+  );
+
+  it.each([
+    ['no type', ''],
+    ['a type that is not a video', 'image/jpeg'],
+    ['a type that only mentions video', 'application/x-video'],
+  ])('sends application/octet-stream for a file with %s', async (_, type) => {
+    const uploads = fakeUploads(noContentAnswer(202));
+
+    await apiUpload(path, new File(['x'], 'clip', { type }), () => {});
+
+    expect(onlyUpload(uploads).contentType).toBe('application/octet-stream');
+  });
+
+  it('reports the share of the file sent so far, from 0 to 1', async () => {
+    const uploads = fakeUploads();
+    const shares: number[] = [];
+    const request = apiUpload(path, video, (share) => shares.push(share));
+
+    const upload = onlyUpload(uploads);
+    upload.progress(0);
+    upload.progress(2);
+    upload.progress(8);
+    await upload.end(noContentAnswer(202));
+    await request;
+
+    expect(shares).toEqual([0, 0.25, 1]);
+  });
+
+  it.each(errorCodes)('throws an ApiError with the envelope’s code %s', async (code) => {
+    fakeUploads(errorAnswer(409, { error: { code, message: leakedMessage } }));
+
+    const failure = await failureOf(apiUpload(path, video, () => {}));
+
+    expect(failure.code).toBe(code);
+    expect(failure.message).not.toContain(leakedMessage);
+  });
+
+  // A session that ended while the file travelled is answered once the whole body has arrived.
+  it('throws not_signed_in for a 401 that came after progress', async () => {
+    const uploads = fakeUploads();
+    const request = apiUpload(path, video, () => {});
+
+    const upload = onlyUpload(uploads);
+    upload.progress(8);
+    await upload.end(
+      errorAnswer(401, { error: { code: 'not_signed_in', message: leakedMessage } }),
+    );
+
+    expect((await failureOf(request)).code).toBe('not_signed_in');
+  });
+
+  // Each answer below is deliberately malformed: it is what the API never sends.
+  it.each([
+    ['an error body that is not the shared shape', malformedAnswer(400, '{"error":"no"}')],
+    [
+      'an error body that is not JSON',
+      malformedAnswer(502, '<html>Bad gateway</html>', 'text/html'),
+    ],
+    ['a success with a body', healthAnswer(200, { database: 'reachable' })],
+  ])('throws an ApiError with unexpected for %s', async (_, answer) => {
+    fakeUploads(answer);
+
+    expect((await failureOf(apiUpload(path, video, () => {}))).code).toBe('unexpected');
+  });
+
+  // A server that refuses a large body may close the connection before the browser reads the
+  // answer, which the browser reports as an upload without one.
+  it('throws an ApiError with unreachable when the upload ended without an answer', async () => {
+    const uploads = fakeUploads();
+    const request = apiUpload(path, video, () => {});
+
+    const upload = onlyUpload(uploads);
+    upload.progress(2);
+    await upload.end(noAnswer);
+
+    expect((await failureOf(request)).code).toBe('unreachable');
+  });
+
+  describe('the time an upload may take', () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('is not held to the limit of a request: it waits for its answer, however long', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const uploads = fakeUploads();
+      let settled = false;
+      const request = apiUpload(path, video, () => {}).finally(() => {
+        settled = true;
+      });
+
+      // Longer than the server's own limit on a whole request, 30 minutes.
+      await vi.advanceTimersByTimeAsync(requestTimeLimitMs * 60);
+
+      const upload = onlyUpload(uploads);
+      expect(settled).toBe(false);
+      expect(upload.givenUp).toBe(false);
+
+      await upload.end(noContentAnswer(202));
+      await expect(request).resolves.toBeUndefined();
+    });
   });
 });
 

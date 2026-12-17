@@ -34,6 +34,32 @@ async function bodyOf(response: Response): Promise<unknown> {
 }
 
 /**
+ * What an answer of the API comes to, for `apiRequest` and `apiUpload` alike: with `null` as the
+ * schema a 202 or a 204 is nothing; a success, or a status in `schemaStatuses`, is its body parsed
+ * with `schema`; anything else throws an `ApiError` with the error envelope's code. A body that is
+ * not what the API sends throws `unexpected`.
+ */
+function answerOf<T>(
+  schema: ResponseSchema<T> | null,
+  status: number,
+  body: unknown,
+  schemaStatuses?: readonly number[],
+): T | undefined {
+  if (schema === null && (status === 202 || status === 204)) {
+    return undefined;
+  }
+  if ((status >= 200 && status <= 299) || schemaStatuses?.includes(status)) {
+    const parsed = schema?.safeParse(body);
+    if (parsed?.success) {
+      return parsed.data;
+    }
+    throw new ApiError('unexpected');
+  }
+  const envelope = errorEnvelopeSchema.safeParse(body);
+  throw new ApiError(envelope.success ? envelope.data.error.code : 'unexpected');
+}
+
+/**
  * How long a request may take before the app gives it up. It is longer than the server's slowest
  * honest answer: a route that stores an invitation and then sends its email is bound by the
  * database's limit on a statement (some 10 seconds) and then by the mailer's limit on a whole send
@@ -88,23 +114,60 @@ export async function apiRequest<T>(
       throw new ApiError('unreachable');
     }
 
-    if (schema === null && (response.status === 202 || response.status === 204)) {
-      return undefined;
-    }
     const body = await bodyOf(response);
     if (limit.signal.aborted) {
       throw new ApiError('unreachable');
     }
-    if (response.ok || options.schemaStatuses?.includes(response.status)) {
-      const parsed = schema?.safeParse(body);
-      if (parsed?.success) {
-        return parsed.data;
-      }
-      throw new ApiError('unexpected');
-    }
-    const envelope = errorEnvelopeSchema.safeParse(body);
-    throw new ApiError(envelope.success ? envelope.data.error.code : 'unexpected');
+    return answerOf(schema, response.status, body, options.schemaStatuses);
   } finally {
     clearTimeout(timer);
+  }
+}
+
+/**
+ * Sends `file` as the whole body of a `PUT` to `/api` + `path` on the app's own origin, with the
+ * file's own type as the content type when it names a video and `application/octet-stream`
+ * otherwise, and reports to `onProgress` the share of the file sent so far, from 0 to 1. Resolves
+ * with nothing on a 202. Throws an `ApiError` as `apiRequest` does: with the error envelope's code,
+ * with `unexpected` for an answer that is not the API's, and with `unreachable` when the upload
+ * ended without an answer. It is not given up after `requestTimeLimitMs`: an upload takes as long
+ * as the file takes to travel.
+ */
+export function apiUpload(
+  path: string,
+  file: File,
+  onProgress: (share: number) => void,
+): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const request = new XMLHttpRequest();
+    request.open('PUT', `/api${path}`);
+    request.setRequestHeader(
+      'Content-Type',
+      file.type.startsWith('video/') ? file.type : 'application/octet-stream',
+    );
+    request.upload.addEventListener('progress', (event) => {
+      onProgress(event.loaded / file.size);
+    });
+    // `loadend` comes for every ending; only an answer gives a status other than 0.
+    request.addEventListener('loadend', () => {
+      if (request.status === 0) {
+        reject(new ApiError('unreachable'));
+        return;
+      }
+      try {
+        resolve(answerOf(null, request.status, jsonOf(request.responseText)));
+      } catch (error) {
+        reject(error);
+      }
+    });
+    request.send(file);
+  });
+}
+
+function jsonOf(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
   }
 }

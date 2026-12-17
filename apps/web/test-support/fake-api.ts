@@ -259,6 +259,117 @@ export function fakeApi(...answers: Answer[]): Mock<typeof fetch> {
   return fake;
 }
 
+/** One upload the web app sent with `XMLHttpRequest`, and what the test can make of it. */
+export interface SentUpload {
+  readonly method: string;
+  readonly path: string;
+  /** The content type the app set on the request, or `null` when it set none. */
+  readonly contentType: string | null;
+  readonly body: unknown;
+  /** Whether the app gave the upload up, by `abort()` or by a `timeout` it set. */
+  readonly givenUp: boolean;
+  /** Reports that `loaded` bytes of the body were sent, as the browser's upload `progress` event. */
+  progress(loaded: number): void;
+  /**
+   * Ends the upload with `answer`: its status and body as the server's answer, or — for one that
+   * fails before any response, as `noAnswer` — as an upload that ended without an answer.
+   */
+  end(answer: Answer): Promise<void>;
+}
+
+/**
+ * Stands in for the browser's `XMLHttpRequest`, which the web app sends an upload with. Each upload
+ * is added to the returned list as it is sent; the n-th is ended with the n-th answer at once, and
+ * one beyond the answers stays open until the test ends it with `end`. A `timeout` the app sets is
+ * kept, as the browser keeps it: the upload is given up when it passes.
+ */
+export function fakeUploads(...answers: Answer[]): SentUpload[] {
+  const sent: SentUpload[] = [];
+
+  class FakeXmlHttpRequest extends EventTarget {
+    readonly upload = new EventTarget();
+    status = 0;
+    responseText = '';
+    timeout = 0;
+    #method = '';
+    #path = '';
+    readonly #headers = new Headers();
+    #ended = false;
+    #givenUp = false;
+
+    open(method: string, url: string) {
+      this.#method = method;
+      this.#path = url;
+    }
+
+    setRequestHeader(name: string, value: string) {
+      this.#headers.set(name, value);
+    }
+
+    send(body: unknown) {
+      const request = this;
+      const upload: SentUpload = {
+        method: this.#method,
+        path: this.#path,
+        contentType: this.#headers.get('Content-Type'),
+        body,
+        get givenUp() {
+          return request.#givenUp;
+        },
+        progress(loaded) {
+          request.upload.dispatchEvent(
+            new ProgressEvent('progress', { lengthComputable: true, loaded }),
+          );
+        },
+        end: (answer) => this.#end(answer),
+      };
+      sent.push(upload);
+      if (this.timeout > 0) {
+        setTimeout(() => this.#giveUp('timeout'), this.timeout);
+      }
+      const answer = answers[sent.length - 1];
+      if (answer !== undefined) {
+        void upload.end(answer);
+      }
+    }
+
+    abort() {
+      this.#giveUp('abort');
+    }
+
+    async #end(answer: Answer) {
+      let response: Response | undefined;
+      try {
+        response = await answer();
+      } catch {
+        response = undefined;
+      }
+      const responseText = response === undefined ? '' : await response.text();
+      if (this.#ended) {
+        return;
+      }
+      this.#ended = true;
+      this.status = response?.status ?? 0;
+      this.responseText = responseText;
+      this.dispatchEvent(new ProgressEvent(response === undefined ? 'error' : 'load'));
+      this.dispatchEvent(new ProgressEvent('loadend'));
+    }
+
+    #giveUp(type: 'abort' | 'timeout') {
+      if (this.#ended) {
+        return;
+      }
+      this.#ended = true;
+      this.#givenUp = true;
+      this.dispatchEvent(new ProgressEvent(type));
+      this.dispatchEvent(new ProgressEvent('loadend'));
+    }
+  }
+
+  vi.stubGlobal('XMLHttpRequest', FakeXmlHttpRequest);
+  return sent;
+}
+
 /** Each request the fake was sent, in order: its method, its address and its body as sent. */
 export function requestsTo(fake: Mock<typeof fetch>): Array<{
   method: string;
