@@ -10,7 +10,7 @@ import { exerciseCount } from './client-schema.rules.ts';
 import { exerciseFacts } from './exercise-facts.rules.ts';
 import { exercisesByIds } from './exercise-reads.data.ts';
 import { newestVersion, versionsSavedAfter } from './schema-versions.data.ts';
-import { localDay, nextTrainingDay } from './today.rules.ts';
+import { localDay, nextTrainingDay, workoutsOn } from './today.rules.ts';
 import { trainingsLoggedOn } from './trainings.data.ts';
 import { markUpdatesSeen, updatesSeenAt } from './updates.data.ts';
 
@@ -49,6 +49,7 @@ export async function today(
   }
   // The latest first, so the first of a workout is the latest time it was logged today.
   const loggedToday = await trainingsLoggedOn(ctx, checked, day.date);
+  const todays = new Set(workoutsOn(newest.document, day.weekday).map((workout) => workout.key));
   return {
     date: day.date,
     weekday: day.weekday,
@@ -59,7 +60,7 @@ export async function today(
         name: workout.name,
         weekdays: workout.weekdays,
         exerciseCount: exerciseCount(workout),
-        today: workout.weekdays.includes(day.weekday),
+        today: todays.has(workout.key),
         loggedTodayAt:
           loggedToday
             .find((training) => training.workoutKey === workout.key)
