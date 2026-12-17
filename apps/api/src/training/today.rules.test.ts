@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { SchemaDocument } from '@herstelcoach/shared';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { localDay, nextTrainingDay, workoutsOn } from './today.rules.ts';
 
 type Workout = SchemaDocument['workouts'][number];
@@ -101,6 +101,15 @@ describe('localDay', () => {
   it('throws for a time zone Intl does not know', () => {
     expect(() => localDay(new Date('2026-03-28T23:00:00Z'), 'Europe/Nowhere')).toThrow(RangeError);
   });
+
+  it.each([
+    ['no time zone', undefined],
+    ['an empty time zone', ''],
+  ])('throws for %s, rather than taking the time zone of the server', (_case, zone) => {
+    expect(() => localDay(new Date('2026-03-28T23:00:00Z'), zone as unknown as string)).toThrow(
+      RangeError,
+    );
+  });
 });
 
 describe('workoutsOn', () => {
@@ -163,13 +172,25 @@ describe('nextTrainingDay', () => {
     expect(nextTrainingDay(tuesday, { date: '2028-02-28', weekday: 1 })).toBe('2028-02-29');
   });
 
-  it('counts whole days over the night the clocks go forward', () => {
-    const sundayAndMonday = documentOf(workout('A', [7]), workout('B', [1]));
-    const monday = documentOf(workout('B', [1]));
+  it.each(['Europe/Amsterdam', 'America/New_York'])(
+    'counts whole days over the night the clocks go forward, with the process in %s',
+    (zone) => {
+      // Counting in the process's own time would lose or gain a day only where its clocks change.
+      vi.stubEnv('TZ', zone);
+      try {
+        const sundayAndMonday = documentOf(workout('A', [7]), workout('B', [1]));
+        const monday = documentOf(workout('B', [1]));
 
-    expect(nextTrainingDay(sundayAndMonday, { date: '2026-03-28', weekday: 6 })).toBe('2026-03-29');
-    expect(nextTrainingDay(monday, { date: '2026-03-28', weekday: 6 })).toBe('2026-03-30');
-  });
+        expect(nextTrainingDay(sundayAndMonday, { date: '2026-03-28', weekday: 6 })).toBe(
+          '2026-03-29',
+        );
+        expect(nextTrainingDay(monday, { date: '2026-03-28', weekday: 6 })).toBe('2026-03-30');
+        expect(nextTrainingDay(monday, { date: '2026-03-07', weekday: 6 })).toBe('2026-03-09');
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    },
+  );
 
   it('passes over a workout with no weekday', () => {
     const document = documentOf(workout('Extra', []), workout('A', [5]));

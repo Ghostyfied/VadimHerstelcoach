@@ -19,9 +19,13 @@ const weekdayOfName: Readonly<Record<string, Weekday>> = {
 };
 
 /**
- * The day it is at `now` in `timeZone`. Throws a `RangeError` for a time zone `Intl` does not know.
+ * The day it is at `now` in `timeZone`. Throws a `RangeError` for a time zone `Intl` does not know,
+ * and for no time zone at all, which `Intl` would otherwise read as the server's own.
  */
 export function localDay(now: Date, timeZone: string): LocalDay {
+  if (typeof timeZone !== 'string' || timeZone === '') {
+    throw new RangeError('A day needs a time zone.');
+  }
   // The en-US parts are a fixed English weekday and plain digits, whatever the server's locale.
   const parts = new Intl.DateTimeFormat('en-US', {
     timeZone,
@@ -30,8 +34,13 @@ export function localDay(now: Date, timeZone: string): LocalDay {
     month: '2-digit',
     day: '2-digit',
   }).formatToParts(now);
-  const part = (type: Intl.DateTimeFormatPartTypes): string =>
-    parts.find((found) => found.type === type)?.value ?? '';
+  const part = (type: Intl.DateTimeFormatPartTypes): string => {
+    const value = parts.find((found) => found.type === type)?.value;
+    if (value === undefined) {
+      throw new Error(`Intl gave no ${type} of the day.`);
+    }
+    return value;
+  };
   const weekday = weekdayOfName[part('weekday')];
   if (weekday === undefined) {
     throw new Error('Intl gave a weekday this rule does not know.');

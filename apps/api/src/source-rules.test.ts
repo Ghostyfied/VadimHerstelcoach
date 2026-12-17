@@ -245,6 +245,8 @@ describe('the source rules, on the files under apps/api/src', () => {
     [organisationRefFile, 'organisationIdOf'],
     ...bareIdAccountFunctions.map(({ file: path, name }) => [path, name]),
     ...libraryMayTakeOfAccounts.names.map((name) => [libraryMayTakeOfAccounts.file, name]),
+    // linkOf joins with the task that moves it into this file.
+    [trainingMayTakeOfLibrary.file, 'stateOf'],
   ])('finds %s exporting %s, which its rule is about', (path, name) => {
     const text = files.find((source) => source.path === `apps/api/src/${path}`)?.text ?? '';
 
@@ -2810,6 +2812,14 @@ describe('findSourceViolations, on what training takes of library (rule 31)', ()
     [
       'linkOf imported by the name of the api package',
       () => "import { linkOf } from '@herstelcoach/api/src/library/videos.rules.ts';",
+    ],
+    [
+      'stateOf imported as a type only',
+      (path) => `import type { stateOf } from '${pathFrom(path, rules)}';`,
+    ],
+    [
+      'linkOf marked as a type in the list',
+      (path) => `import { type linkOf, stateOf } from '${pathFrom(path, rules)}';`,
     ],
   ])('reports nothing for %s in a file of training', (_how, text) => {
     for (const path of trainingFiles) {
