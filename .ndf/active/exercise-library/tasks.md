@@ -712,23 +712,28 @@ changes a screen or a browser test.
 
 ## Task 24: The video parts reach the handlers; start and stop
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
 **Class:** C3 +security
 **Reviewers (declared):** tqg, pg, sc, sr
+**Cost:** class=C3+security · reviewers=tqg,pg,sc,sr,pq · promotions=0 · waivers=0 · dispatches=10 · runtime=n/a
 **Files affected:**
 - `apps/api/src/library/exercises.routes.ts` (modified)
 - `apps/api/src/app.ts` (modified)
 - `apps/api/src/server.ts`, `server.int.test.ts` (modified)
 - `apps/api/test-support/test-server.entry.ts`, `test-servers.ts`, `dependencies.ts` (modified)
 - `apps/api/src/http/owner-routes.int.test.ts`, `apps/api/src/http/session-kinds.int.test.ts` (modified) — `appRouteSets(videoParts)`
+- `apps/api/src/http/create-app.test.ts`, `apps/api/src/library/video-link.int.test.ts` (modified) — the parts taken out of `testDependencies` before `createApp`
+- `apps/api/src/library/video-converter.ts`, `video-converter.test.ts`, `video-converter.int.test.ts` (modified) — the program killed when the process exits, its listener removed when the run ends; `processesNaming` moved to `test-servers.ts`
+- `apps/api/src/library/video-store.ts`, `video-store.test.ts` (modified) — `clearIncoming` limited to the names the store makes
 
 **Acceptance criteria:**
 - The library's route set is made by `exercisesRoutes(videoParts)`, where `videoParts` holds the video store, the converter and the queue. `app.ts` owns `ServerDependencies = RouteDependencies & { videoParts }`; `buildApp(deps: ServerDependencies)` keeps one argument and hands `createApp` the rest; `appRouteSets` becomes `appRouteSets(videoParts)`, so the tests that read every registered route still see the library's. `testDependencies` gives `videoParts` a value whose functions fail when called, so the tests that never touch the library are unchanged; `server.ts` and the test servers make real parts, and tests can give a stand-in converter. `http`'s dependencies and `gated()` are unchanged, and `http` imports nothing of `library` (`design.md`, Library, "How the video parts reach the handlers").
-- At its start the server empties `incoming/`, after its checks of Task 19.
-- At a stop the server stops the queue before the pool closes, in the stop path `serveApp` hands `startServer`; a stop during a conversion ends within the 20 seconds `startServer` gives a stop and leaves no running program.
+- At its start the server empties `incoming/` of what the store made there — upload folders and the start check's folder, leaving any other entry (`design.md`, Library, `video-store.ts`) — after its checks of Task 19.
+- A program the converter started is killed with its process group when the server's process exits while it runs (`process.exit`, an uncaught error); a process ended by the same stop signal sent again runs no exit handler, and that path is accepted (`decisions.md`, entry [2026-12-17][z]).
+- At a stop the server stops the queue before the pool closes, in the stop path `serveApp` hands `startServer`; a stop during a conversion ends within the 20 seconds `startServer` gives a stop — measured by the tests; that deadline closes the connections and does not bound the queue's stop (`decisions.md`, entry [2026-12-17][y] item (4)) — and leaves no running program.
 
 **Test plan:**
-- Started-server tests: a file planted in `incoming/` gone after a start; a stop while the stand-in converter is held open; a stop while the real converter runs on a sample, with no ffmpeg process left.
+- Started-server tests: an upload folder and a start check's folder planted in `incoming/` gone after a start and a foreign file left; a stop while the stand-in converter is held open; a stop while the real converter runs on a sample, with no ffmpeg process left; an uncaught error while the real converter runs, with no ffmpeg process left. Unit tests of `clearIncoming` on the names it removes and the ones it leaves, and of the converter's exit listener, removed after a run that ends and after one cancelled.
 
 ---
 
