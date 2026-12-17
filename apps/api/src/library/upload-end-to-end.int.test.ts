@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { readdir, readFile } from 'node:fs/promises';
+import { readdir, readFile, stat } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { promisify } from 'node:util';
@@ -244,6 +244,11 @@ describe('an uploaded video, end to end', { timeout: testTimeoutMs }, () => {
         ),
       ).toEqual([]);
       expect(await filesUnder(s.dir)).toEqual([stored]);
+      // Kept from every other user: the converted file, its organisation's folder and incoming/.
+      const modeOf = async (path: string) => (await stat(join(s.dir, path))).mode & 0o777;
+      expect(await modeOf(stored)).toBe(0o600);
+      expect(await modeOf(String(s.organisation.id))).toBe(0o700);
+      expect(await modeOf('incoming')).toBe(0o700);
       // Nothing went wrong in the whole job, its folder's removal included: no line beside the
       // requests' own.
       expect(linesBesideRequests(s)).toEqual([]);

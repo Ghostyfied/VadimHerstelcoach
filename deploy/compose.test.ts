@@ -45,7 +45,7 @@ const serverRelease = 'bookworm';
 const videoDir = '/videos';
 /** The server's process limit, threads included: 18 were measured with a conversion running. */
 const serverProcessLimit = 256;
-/** The lines of compose.yaml under the server's `core:`, soft and hard at 0. */
+/** The lines of the Compose files under each service's `core:`, soft and hard at 0. */
 const coreFileLimit = '        soft: 0\n        hard: 0\n';
 
 type Run = { code: number; stdout: string; stderr: string };
@@ -1611,16 +1611,15 @@ const rules: Rule[] = [
     ],
   },
   {
-    rule: `limits the server alone: its memory, swap included, to SERVER_MEMORY_LIMIT, its processes and threads to ${serverProcessLimit}, and its core files to 0, soft and hard, with an init process that reaps what a killed program started`,
+    rule: `limits the server alone: its memory, swap included, to SERVER_MEMORY_LIMIT, its processes and threads to ${serverProcessLimit}, with an init process that reaps what a killed program started`,
     holds: (configuration, { value }) => {
       const memory = bytesOf(value('SERVER_MEMORY_LIMIT'));
       expect(
-        each(configuration, ({ init, mem_limit, memswap_limit, pids_limit, ulimits }) => ({
+        each(configuration, ({ init, mem_limit, memswap_limit, pids_limit }) => ({
           init,
           mem_limit,
           memswap_limit,
           pids_limit,
-          ulimits,
         })),
       ).toEqual({
         db: {},
@@ -1633,10 +1632,6 @@ const rules: Rule[] = [
           mem_limit: memory,
           memswap_limit: memory,
           pids_limit: serverProcessLimit,
-          // 0 for soft and hard alike: Compose leaves a zero out of what it prints (`core: 0` and
-          // `{ soft: 0, hard: 0 }` print `{}`, `core: 1` prints `1`, `{ soft: 0, hard: 1 }` prints
-          // `{ hard: 1 }`), and Docker is given 0 for both (`docker inspect` of a created container).
-          ulimits: { core: {} },
         },
         proxy: {},
         restore: {},
@@ -1664,6 +1659,29 @@ const rules: Rule[] = [
         apply: inService('server', `pids_limit: ${serverProcessLimit}`, 'pids_limit: -1'),
       },
       {
+        change: 'leaves the server’s init process out',
+        apply: inService('server', '    init: true\n', ''),
+      },
+      { change: 'limits cli’s memory as well', apply: addTo('cli', 'mem_limit: 512m') },
+    ],
+  },
+  {
+    rule: 'lets no service write a core file, which would hold its memory — an upload, a row, a secret — on disk: the core-file limit 0, soft and hard, in every service',
+    holds: (configuration) => {
+      // 0 for soft and hard alike: Compose leaves a zero out of what it prints (`core: 0` and
+      // `{ soft: 0, hard: 0 }` print `{}`, `core: 1` prints `1`, `{ soft: 0, hard: 1 }` prints
+      // `{ hard: 1 }`), and Docker is given 0 for both (`docker inspect` of a created container).
+      const none = { core: {} };
+      expect(each(configuration, ({ ulimits }) => ulimits)).toEqual({
+        db: none,
+        cli: none,
+        server: none,
+        proxy: none,
+        restore: none,
+      });
+    },
+    breaks: [
+      {
         change: 'lets the server write core files',
         apply: inService('server', coreFileLimit, '        soft: -1\n        hard: -1\n'),
       },
@@ -1671,15 +1689,10 @@ const rules: Rule[] = [
         change: 'leaves the server’s core-file limit at 0 for the soft limit alone',
         apply: inService('server', '        hard: 0\n', '        hard: -1\n'),
       },
-      {
-        change: 'leaves the server’s core-file limit out',
-        apply: inService('server', `    ulimits:\n      core:\n${coreFileLimit}`, ''),
-      },
-      {
-        change: 'leaves the server’s init process out',
-        apply: inService('server', '    init: true\n', ''),
-      },
-      { change: 'limits cli’s memory as well', apply: addTo('cli', 'mem_limit: 512m') },
+      ...['db', 'cli', 'server', 'proxy', 'restore'].map((name) => ({
+        change: `leaves ${name}’s core-file limit out`,
+        apply: inService(name, `    ulimits:\n      core:\n${coreFileLimit}`, ''),
+      })),
     ],
   },
   {
@@ -2089,6 +2102,8 @@ const localRules: LocalRule[] = [
         entrypoint: null,
         cap_drop: ['ALL'],
         security_opt: ['no-new-privileges:true'],
+        // The core-file limit 0, soft and hard, as every service of compose.yaml has it.
+        ulimits: { core: {} },
         logging: { driver: 'json-file', options: { 'max-size': '10m', 'max-file': '3' } },
         environment: { MP_SMTP_AUTH_ACCEPT_ANY: '1', MP_SMTP_AUTH_ALLOW_INSECURE: '1' },
         healthcheck: {
@@ -2141,6 +2156,10 @@ const localRules: LocalRule[] = [
       {
         change: 'publishes its SMTP port as well',
         apply: inService('mail', '    ports:\n', '    ports:\n      - "127.0.0.1:8426:1025"\n'),
+      },
+      {
+        change: 'leaves its core-file limit out',
+        apply: inService('mail', `    ulimits:\n      core:\n${coreFileLimit}`, ''),
       },
       {
         change: 'leaves its log limits out',

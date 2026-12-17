@@ -572,6 +572,41 @@ describe('place', () => {
   });
 });
 
+describe('the modes of what the store writes', () => {
+  const modeOf = (path: string): number => statSync(path).mode & 0o777;
+
+  it('keeps an upload from other users: incoming/ and its folder 0700, the received file 0600', async () => {
+    const upload = await store.receive(bodyOf('as received'), 1000, never());
+
+    expect(modeOf(incoming())).toBe(0o700);
+    expect(modeOf(upload.folder)).toBe(0o700);
+    expect(modeOf(upload.input)).toBe(0o600);
+  });
+
+  it('places a converted file readable by others as 0600, in an organisation folder of 0700', async () => {
+    const videoId = randomUUID();
+    const upload = await store.receive(bodyOf('as received'), 1000, never());
+    // As ffmpeg leaves its output under a usual umask: readable by every user.
+    writeFileSync(upload.output, 'as converted');
+    chmodSync(upload.output, 0o644);
+
+    await store.place(upload, organisation, videoId);
+
+    expect(modeOf(videoPath(organisationId, videoId))).toBe(0o600);
+    expect(modeOf(join(dir, organisationId))).toBe(0o700);
+  });
+
+  it('writes a copy as 0600', async () => {
+    const from = randomUUID();
+    const to = randomUUID();
+    await stored(organisation, from, 'the original');
+
+    await store.copy(organisation, from, to);
+
+    expect(modeOf(videoPath(organisationId, to))).toBe(0o600);
+  });
+});
+
 describe('open', () => {
   it('opens a placed video: its size and a stream of the whole file', async () => {
     const videoId = randomUUID();

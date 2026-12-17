@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import {
   access,
+  chmod,
   constants,
   type FileHandle,
   lstat,
@@ -32,6 +33,10 @@ const startCheckPattern = /^start-check-[A-Za-z0-9]{6}$/;
 
 const inputName = 'input';
 const outputName = 'output.mp4';
+
+// What the store writes is kept from every other user: the server's user alone reads it.
+const folderMode = 0o700;
+const fileMode = 0o600;
 
 // Opens the file itself, never a symbolic link in its place (ELOOP), and does not wait for a
 // writer when the name is a named pipe; what was opened is then judged by its handle.
@@ -133,7 +138,7 @@ export function createVideoStore(dir: string): VideoStore {
   const newUpload = async (): Promise<Upload> => {
     await folderMade(incoming);
     const upload = uploadAt(randomUUID());
-    await mkdir(upload.folder);
+    await mkdir(upload.folder, { mode: folderMode });
     return upload;
   };
 
@@ -168,6 +173,8 @@ export function createVideoStore(dir: string): VideoStore {
       const converted = uploadAt(upload.id).output;
       const { folder, file } = videoAt(organisation, videoId);
       await folderMade(folder);
+      // ffmpeg made the file with the modes of the server's umask.
+      await chmod(converted, fileMode);
       await rename(converted, file);
     },
 
@@ -263,7 +270,7 @@ function uuidOf(id: string, refusal: string): string {
  */
 async function folderMade(path: string): Promise<void> {
   try {
-    await mkdir(path);
+    await mkdir(path, { mode: folderMode });
   } catch (error) {
     if (errorCode(error) !== 'EEXIST' || !(await isFolder(path))) {
       throw error;
@@ -327,7 +334,7 @@ async function writeCounted(
   signal: AbortSignal,
   idleMs: number,
 ): Promise<void> {
-  const output = (await open(path, 'wx')).createWriteStream();
+  const output = (await open(path, 'wx', fileMode)).createWriteStream();
   const idle = new AbortController();
   const idleTimer = setTimeout(() => idle.abort(new Error('No byte arrived in time.')), idleMs);
   try {
@@ -364,7 +371,7 @@ async function writeCounted(
  * is destroyed here when the pipeline never ran.
  */
 async function writeFrom(source: FileHandle, path: string): Promise<void> {
-  const output = (await open(path, 'wx')).createWriteStream();
+  const output = (await open(path, 'wx', fileMode)).createWriteStream();
   try {
     await pipeline(source.createReadStream({ start: 0 }), output);
   } catch (error) {
