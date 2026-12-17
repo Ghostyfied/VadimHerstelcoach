@@ -13,6 +13,7 @@ import {
   NotFoundError,
   NotSignedInError,
   PasswordTooCommonError,
+  ProbeFailedError,
   SecondStepRequiredError,
   SignInFailedError,
   statusOf,
@@ -86,6 +87,12 @@ describe('the error classes', () => {
     expect(error.code).toBe(code);
     expect(error.message).not.toBe('');
     expect(create().message).toBe(error.message);
+  });
+
+  // A probe that gave no answer is the server's fault: it has no code of its own, so the app
+  // answers it as unexpected, never as one of an upload's refusals.
+  it('makes ProbeFailedError no AppError', () => {
+    expect(new ProbeFailedError('The probe failed.')).not.toBeInstanceOf(AppError);
   });
 
   it('keeps the developer message it was given', () => {

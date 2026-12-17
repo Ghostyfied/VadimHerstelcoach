@@ -117,6 +117,12 @@ export class NotAVideoError extends AppError {
   }
 }
 
+/**
+ * A probe of an upload that gave no answer about the file — timed out, not started, cancelled,
+ * killed, its output broken off: the server's fault, answered as unexpected, never `not_a_video`.
+ */
+export class ProbeFailedError extends Error {}
+
 const statuses = {
   not_signed_in: 401,
   not_found: 404,

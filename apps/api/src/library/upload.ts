@@ -4,13 +4,15 @@ import type { OrganisationRef } from '../db/organisation-ref.ts';
 import {
   InvalidInputError,
   NotAVideoError,
+  ProbeFailedError,
   VideoTooLargeError,
   VideoTooLongError,
 } from '../errors.ts';
-import { errorClass, errorCode, type Log, type LogEntry } from '../log.ts';
+import { errorFields, type Log, type LogEntry } from '../log.ts';
 import type { ConversionJob } from './conversion-queue.ts';
 import { finishUpload } from './exercises.service.ts';
 import type { ConversionOutcome, Converter } from './video-converter.ts';
+import { discardUpload, removeVideoFile } from './video-removal.ts';
 import type { Upload, VideoStore } from './video-store.ts';
 import { checkProbe, needsToneMapping } from './videos.rules.ts';
 
@@ -30,9 +32,6 @@ export function declaredLength(header: string | undefined): number {
   }
   return bytes;
 }
-
-/** A probe that gave no answer about the file: the server's fault, answered as unexpected. */
-export class ProbeFailedError extends Error {}
 
 /**
  * Probes the received upload and answers whether its conversion maps HDR tones: what `checkProbe`
@@ -72,21 +71,26 @@ export async function probedUpload(
 
 /** How long an upload may hold its receiving place before it is logged. */
 const heldLongMs = 10 * 60_000;
-/** How often the time held is read from the clock. */
+/** How often the time held is read from the clock, unless a test gives another. */
 const heldCheckEveryMs = 1_000;
 
 /**
  * Calls `onHeldLong` once when the clock reads more than 10 minutes past the time of this call —
- * read every second — unless the function it returns has stopped the watch first.
+ * read every `checkEveryMs`, a second unless given — unless the function it returns has stopped
+ * the watch first.
  */
-export function watchHeldPlace(clock: Clock, onHeldLong: () => void): () => void {
+export function watchHeldPlace(
+  clock: Clock,
+  onHeldLong: () => void,
+  checkEveryMs = heldCheckEveryMs,
+): () => void {
   const since = clock.now().getTime();
   const timer = setInterval(() => {
     if (clock.now().getTime() - since > heldLongMs) {
       clearInterval(timer);
       onHeldLong();
     }
-  }, heldCheckEveryMs);
+  }, checkEveryMs);
   // A watch keeps no stopping process alive.
   timer.unref();
   return () => clearInterval(timer);
@@ -139,7 +143,13 @@ export function conversionJob(parts: JobParts, accepted: AcceptedUpload): Conver
     try {
       await convertAndFinish(parts, accepted, signal);
     } finally {
-      await parts.store.discard(accepted.upload);
+      const { requestId, exerciseId, videoId, accountId } = accepted;
+      await discardUpload(parts.log, parts.store, accepted.upload, {
+        requestId,
+        exerciseId,
+        videoId,
+        accountId,
+      });
     }
   };
 }
@@ -150,40 +160,55 @@ async function convertAndFinish(
   signal: AbortSignal,
 ): Promise<void> {
   const ids = { requestId, exerciseId, videoId, accountId };
+  const notConverted = (fields: LogEntry) =>
+    log({ event: 'video not converted', ...ids, ...fields });
   const finish = (outcome: 'ready' | 'failed') =>
     db.inOrganisation({ organisation }, (ctx) =>
       finishUpload(ctx, { exerciseId, videoId, outcome, now: clock.now() }),
     );
+  // A video that cannot be marked failed is logged, and is read as failed after its 15 minutes.
+  const markFailed = async () => {
+    try {
+      await finish('failed');
+    } catch (error) {
+      notConverted({ reason: 'record_failed', ...errorFields(error) });
+    }
+  };
   let outcome: ConversionOutcome;
   try {
     outcome = await converter.convert(upload.input, upload.output, { hdr, signal });
   } catch (error) {
-    log({ event: 'video not converted', ...ids, reason: 'rejected', error: errorClass(error) });
-    await finish('failed');
+    notConverted({ reason: 'rejected', ...errorFields(error) });
+    await markFailed();
     return;
   }
   if (outcome.kind === 'failed') {
-    log({ event: 'video not converted', ...ids, ...reasonOf(outcome) });
+    notConverted(reasonOf(outcome));
     if (outcome.reason !== 'cancelled') {
-      await finish('failed');
+      await markFailed();
     }
     return;
   }
-  await store.place(upload, organisation, videoId);
-  if (await finish('ready')) {
+  try {
+    await store.place(upload, organisation, videoId);
+  } catch (error) {
+    notConverted({ reason: 'place_failed', ...errorFields(error) });
+    await markFailed();
     return;
   }
-  // Replaced, removed or past its 15 minutes: the file just moved into place belongs to nothing.
-  log({ event: 'converted video not kept', ...ids });
+  let kept: boolean;
   try {
-    await store.remove(organisation, videoId);
+    kept = await finish('ready');
   } catch (error) {
-    const code = errorCode(error);
-    log({
-      event: 'video file not removed',
-      ...ids,
-      error: errorClass(error),
-      ...(code === undefined ? {} : { code }),
-    });
+    // The file just moved into place is not recorded as ready, and never will be.
+    notConverted({ reason: 'record_failed', ...errorFields(error) });
+    await removeVideoFile(log, store, organisation, videoId, ids);
+    await markFailed();
+    return;
+  }
+  if (!kept) {
+    // Replaced, removed or past its 15 minutes: the file just moved into place belongs to nothing.
+    log({ event: 'converted video not kept', ...ids });
+    await removeVideoFile(log, store, organisation, videoId, ids);
   }
 }

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { readdir, readFile, rm, stat } from 'node:fs/promises';
+import { readdir, readFile, rename, rm, stat } from 'node:fs/promises';
 import { request as httpRequest, type IncomingHttpHeaders } from 'node:http';
 import { connect } from 'node:net';
 import { dirname, join, relative } from 'node:path';
@@ -8,6 +8,7 @@ import { exerciseResponseSchema } from '@herstelcoach/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type TestClock, testClock } from '../../test-support/clock.ts';
 import {
+  impatientDatabase,
   ownerRow,
   workerAppPool,
   workerDatabase,
@@ -31,19 +32,22 @@ import {
   type StandInTable,
   standInConverter,
 } from '../../test-support/stand-in-converter.ts';
+import { startTestServer } from '../../test-support/started-server.ts';
 import { plantVideo, videoDirectory } from '../../test-support/video-files.ts';
-import { buildApp } from '../app.ts';
+import type { Database } from '../db/database.ts';
 import { createIdentity } from '../db/identity.ts';
+import { createApp } from '../http/create-app.ts';
 import type { Log, LogEntry } from '../log.ts';
-import { startServer } from '../server.ts';
 import { createConversionQueue, waitingLimit } from './conversion-queue.ts';
+import { exercisesRoutes } from './exercises.routes.ts';
 import { largestUploadBytes } from './upload-admission.ts';
 import type { ConversionOutcome, ProbeOutcome, RunFailure } from './video-converter.ts';
 import { createVideoStore } from './video-store.ts';
 
-// Node's randomUUID, statfs and rm, each through a spy that calls Node's own unless a test stands
-// in for one answer: a video id a row of another organisation already holds, the free space a test
-// cannot give the real disk (`test-support/free-space.ts`), and a removal that fails.
+// Node's randomUUID, statfs, rm and rename, each through a spy that calls Node's own unless a test
+// stands in for one answer: a video id a row of another organisation already holds, the free space
+// a test cannot give the real disk (`test-support/free-space.ts`), a removal that fails and a move
+// into place that fails.
 vi.mock('node:crypto', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:crypto')>();
   return { ...actual, randomUUID: vi.fn(actual.randomUUID) };
@@ -51,12 +55,16 @@ vi.mock('node:crypto', async (importOriginal) => {
 
 vi.mock('node:fs/promises', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:fs/promises')>();
-  return { ...actual, statfs: vi.fn(actual.statfs), rm: vi.fn(actual.rm) };
+  return {
+    ...actual,
+    statfs: vi.fn(actual.statfs),
+    rm: vi.fn(actual.rm),
+    rename: vi.fn(actual.rename),
+  };
 });
 
 const actualFs = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises');
 
-const signals = ['SIGTERM', 'SIGINT'] as const;
 const stops: (() => Promise<void>)[] = [];
 
 beforeEach(() => {
@@ -71,6 +79,7 @@ afterEach(async () => {
   // Drops a stand-in a test set; each spy calls Node's own again. `free-space.ts` resets statfs.
   vi.mocked(randomUUID).mockReset();
   vi.mocked(rm).mockReset();
+  vi.mocked(rename).mockReset();
 });
 
 const moment = new Date('2026-12-17T09:00:00.000Z');
@@ -140,17 +149,23 @@ type World = Awaited<ReturnType<typeof practice>>;
 type ServeOptions = Partial<StandInTable> & {
   /** Called with each line the app logs, before it is kept; a line it throws on is not. */
   readonly onLog?: (entry: LogEntry) => void;
+  /** The database the app runs on: the worker's unless given. */
+  readonly db?: Database;
 };
 
+// How often an upload's watch on its receiving place reads the clock in these tests.
+const heldPlaceCheckMs = 20;
+
 /**
- * The server's app, from `buildApp`, on a real video store on a temporary directory, a real
- * conversion queue and the stand-in converter, answering `probe` and `convert` — the plain
- * sample's probe and a conversion that succeeds unless given — served by `startServer` on a port
- * of its own. The server and the queue are stopped after the test.
+ * The library's routes, from `exercisesRoutes`, on a real video store on a temporary directory, a
+ * real conversion queue and the stand-in converter, answering `probe` and `convert` — the plain
+ * sample's probe and a conversion that succeeds unless given — in an app made by `createApp` and
+ * served by `startServer` on a port of its own. The server and the queue are stopped after the
+ * test.
  */
 async function serve(
   clock: TestClock,
-  { probe = plainProbe, convert = converted, onLog }: ServeOptions = {},
+  { probe = plainProbe, convert = converted, onLog, db = workerDatabase() }: ServeOptions = {},
 ) {
   const dir = await videoDirectory();
   const capture = captureLog();
@@ -161,35 +176,21 @@ async function serve(
   const store = createVideoStore(dir);
   const converter = standInConverter({ probe, convert });
   const queue = createConversionQueue({ log });
-  const { app } = buildApp(
-    testDependencies({
+  const { app } = createApp({
+    ...testDependencies({
       config: testSettings,
-      db: workerDatabase(),
+      db,
       identity: createIdentity(workerAppPool()),
       clock,
       log,
-      videoParts: { store, converter, queue },
     }),
-  );
-  const before = signals.map((signal) => process.listeners(signal));
-  const server = startServer(app, { host: '127.0.0.1', port: 0 }, log, async () => {});
-  // startServer listens for the stop signals; these tests stop the server themselves.
-  const added = signals.map((signal, index) =>
-    process.listeners(signal).filter((listener) => !before[index]?.includes(listener)),
-  );
+    routeSets: [exercisesRoutes({ store, converter, queue }, { heldPlaceCheckMs })],
+  });
+  const { port, stop } = await startTestServer(app, log);
   stops.push(async () => {
-    signals.forEach((signal, index) => {
-      for (const listener of added[index] ?? []) {
-        process.removeListener(signal, listener);
-      }
-    });
-    server.closeAllConnections();
-    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await stop();
     await queue.stop();
   });
-  await new Promise<void>((resolve) => server.once('listening', () => resolve()));
-  const address = server.address();
-  const port = typeof address === 'object' && address !== null ? address.port : 0;
   return { app, port, dir, store, converter, queue, capture, clock };
 }
 
@@ -243,7 +244,7 @@ type Answer = {
 function startUpload(
   s: Served,
   exerciseId: string,
-  cookie: string,
+  cookie: string | undefined,
   declared: number | null = video.length,
 ) {
   const request = httpRequest({
@@ -255,7 +256,7 @@ function startUpload(
     headers: {
       Origin: testSettings.publicBaseUrl,
       'Content-Type': 'video/mp4',
-      Cookie: cookie,
+      ...(cookie === undefined ? {} : { Cookie: cookie }),
       ...(declared === null
         ? { 'Transfer-Encoding': 'chunked' }
         : { 'Content-Length': String(declared) }),
@@ -427,23 +428,24 @@ describe('PUT /api/exercises/:exerciseId/video-upload, to a ready video', {
     ]);
   });
 
-  it('replaces a ready uploaded video: its file is removed before the new one is converted', async () => {
+  it("removes a replaced ready video's file before the new one's conversion starts", async () => {
     const clock = testClock(moment);
     const w = await practice(clock);
-    const s = await serve(clock);
-    const earlier = randomUUID();
-    const withVideo = await makeExercise(w.bo.account, {
-      name: 'Hielheffen',
-      videoId: earlier,
-      videoState: 'ready',
-      videoUploadedAt: new Date(moment.getTime() - 60 * minute),
+    // The organisation's video files when the conversion started.
+    const atConversion: string[][] = [];
+    const s = await serve(clock, {
+      convert: async () => {
+        atConversion.push(await videosOf(s.dir, w.first));
+        return converted;
+      },
     });
-    await plantVideo(s.dir, w.first.id, earlier);
+    const { exercise, videoId: earlier } = await readyExercise(s, w);
 
-    expect((await put(s, withVideo.id, w.bo.cookie)).status).toBe(202);
+    expect((await put(s, exercise.id, w.bo.cookie)).status).toBe(202);
 
-    const videoId = await untilVideoIs(withVideo.id, 'ready');
+    const videoId = await untilVideoIs(exercise.id, 'ready');
     expect(videoId).not.toBe(earlier);
+    expect(atConversion).toEqual([[]]);
     expect(await videosOf(s.dir, w.first)).toEqual([`${videoId}.mp4`]);
   });
 
@@ -747,7 +749,7 @@ describe('PUT /api/exercises/:exerciseId/video-upload, refused before its body',
   );
 
   it.each(notPractitioners.filter(([who]) => who !== 'a client'))(
-    'answers %s with %i %s before the route runs, reading no byte of the body',
+    'answers %s with %i %s and Connection: close before the route runs, reading no byte of the body',
     async (who, status, code) => {
       const clock = testClock(moment);
       const w = await practice(clock);
@@ -764,13 +766,14 @@ describe('PUT /api/exercises/:exerciseId/video-upload, refused before its body',
 
       expect(response.status).toBe(status);
       expect(await errorCodeOf(response)).toBe(code);
+      expect(response.headers.get('Connection')).toBe('close');
       expect(body.record.read).toBe(false);
       expect(await readdir(s.dir)).toEqual([]);
     },
   );
 
   it.each(['image/png', 'text/plain', 'application/json'])(
-    'answers the content type %j not_allowed, reading no byte of the body',
+    'answers the content type %j not_allowed with Connection: close, reading no byte of the body',
     async (contentType) => {
       const clock = testClock(moment);
       const w = await practice(clock);
@@ -784,6 +787,7 @@ describe('PUT /api/exercises/:exerciseId/video-upload, refused before its body',
 
       expect(response.status).toBe(403);
       expect(await errorCodeOf(response)).toBe('not_allowed');
+      expect(response.headers.get('Connection')).toBe('close');
       expect(body.record.read).toBe(false);
       expect(await readdir(s.dir)).toEqual([]);
     },
@@ -915,20 +919,39 @@ const codeOf = (answer: Answer): unknown => JSON.parse(answer.body).error.code;
 
 /**
  * That an upload refused after its body was received left nothing behind: the exercise's video as
- * `before`, no upload folder, no conversion place held, and the account's receiving place free.
+ * `before`, the organisation's video files `files`, no upload folder, no conversion place held, and
+ * the account's receiving place free. The exercise is the plain one, and the caller Bo, unless
+ * given.
  */
 async function expectLeftNothing(
   s: Served,
   w: World,
   before: Awaited<ReturnType<typeof videoColumnsOf>>,
-  cookie = w.bo.cookie,
+  {
+    exerciseId = w.plain.id,
+    files = [],
+    cookie = w.bo.cookie,
+  }: { exerciseId?: string; files?: readonly string[]; cookie?: string } = {},
 ): Promise<void> {
-  expect(await videoColumnsOf(w.plain.id)).toEqual(before);
+  expect(await videoColumnsOf(exerciseId)).toEqual(before);
   expect(await incomingOf(s.dir)).toEqual([]);
-  expect(await videosOf(s.dir, w.first)).toEqual([]);
+  expect(await videosOf(s.dir, w.first)).toEqual(files);
   expect(s.queue.waiting()).toBe(0);
   expect(s.converter.calls.filter((call) => call.kind === 'convert')).toEqual([]);
-  await expectPlaceFree(s, w.plain.id, cookie);
+  await expectPlaceFree(s, exerciseId, cookie);
+}
+
+/** An exercise of Bo's whose uploaded video is ready, its file planted in the video directory. */
+async function readyExercise(s: Served, w: World) {
+  const videoId = randomUUID();
+  const exercise = await makeExercise(w.bo.account, {
+    name: 'Hielheffen',
+    videoId,
+    videoState: 'ready',
+    videoUploadedAt: new Date(moment.getTime() - 60 * minute),
+  });
+  const planted = await plantVideo(s.dir, w.first.id, videoId);
+  return { exercise, videoId, planted };
 }
 
 /** That the queue still takes an upload and runs its job: one to the exercise `exerciseId`. */
@@ -1048,14 +1071,15 @@ describe('PUT /api/exercises/:exerciseId/video-upload, refused after its body', 
       { reason: 'video_too_large' },
     ],
   ] as const)(
-    "answers %s with %i %s, logs its reason and removes the upload's folder",
+    "answers %s with %i %s, logs its reason and removes the upload's folder, the exercise's ready video and its file kept",
     async (_what, status, code, probe, reason) => {
       const clock = testClock(moment);
       const w = await practice(clock);
       const s = await serve(clock, { probe });
-      const before = await videoColumnsOf(w.plain.id);
+      const { exercise, planted } = await readyExercise(s, w);
+      const before = await videoColumnsOf(exercise.id);
 
-      const response = await put(s, w.plain.id, w.bo.cookie);
+      const response = await put(s, exercise.id, w.bo.cookie);
 
       expect(response.status).toBe(status);
       expect(await errorCodeOf(response)).toBe(code);
@@ -1064,11 +1088,11 @@ describe('PUT /api/exercises/:exerciseId/video-upload, refused after its body', 
           event: 'upload refused',
           ...reason,
           requestId: response.headers.get('X-Request-Id'),
-          exerciseId: w.plain.id,
+          exerciseId: exercise.id,
           accountId: w.bo.account.id,
         },
       ]);
-      await expectLeftNothing(s, w, before);
+      await expectLeftNothing(s, w, before, { exerciseId: exercise.id, files: [planted] });
     },
   );
 
@@ -1135,30 +1159,36 @@ describe('PUT /api/exercises/:exerciseId/video-upload, refused after its body', 
         ]),
     ],
   ])(
-    "answers not_signed_in for a session %s while the body arrived, and removes the upload's folder",
+    "answers not_signed_in for a session %s while the body arrived, and removes the upload's folder, the exercise's ready video and its file kept",
     async (_what, endSession) => {
       const clock = testClock(moment);
       const w = await practice(clock);
       const s = await serve(clock);
-      const before = await videoColumnsOf(w.plain.id);
+      const { exercise, planted } = await readyExercise(s, w);
+      const before = await videoColumnsOf(exercise.id);
 
-      const answer = await uploadWhile(s, w.plain.id, w.bo.cookie, () => endSession(w, clock));
+      const answer = await uploadWhile(s, exercise.id, w.bo.cookie, () => endSession(w, clock));
 
       expect(answer.status).toBe(401);
       expect(codeOf(answer)).toBe('not_signed_in');
       expect(s.converter.calls.map(({ kind }) => kind)).toEqual(['probe']);
-      await expectLeftNothing(s, w, before, await signedInAgain(w, clock));
+      await expectLeftNothing(s, w, before, {
+        exerciseId: exercise.id,
+        files: [planted],
+        cookie: await signedInAgain(w, clock),
+      });
     },
   );
 
-  it("answers conflict when the queue filled up while the body arrived, removes the upload's folder, and takes the next upload once places are free", async () => {
+  it("answers conflict when the queue filled up while the body arrived, removes the upload's folder, keeps the exercise's ready video and its file, and takes the next upload once places are free", async () => {
     const clock = testClock(moment);
     const w = await practice(clock);
     const s = await serve(clock);
-    const before = await videoColumnsOf(w.plain.id);
+    const { exercise, planted } = await readyExercise(s, w);
+    const before = await videoColumnsOf(exercise.id);
     const places: ReturnType<Served['queue']['reserve']>[] = [];
 
-    const answer = await uploadWhile(s, w.plain.id, w.bo.cookie, () => {
+    const answer = await uploadWhile(s, exercise.id, w.bo.cookie, () => {
       for (let place = 0; place < waitingLimit; place += 1) {
         places.push(s.queue.reserve());
       }
@@ -1170,7 +1200,7 @@ describe('PUT /api/exercises/:exerciseId/video-upload, refused after its body', 
     for (const place of places) {
       place?.release();
     }
-    await expectLeftNothing(s, w, before);
+    await expectLeftNothing(s, w, before, { exerciseId: exercise.id, files: [planted] });
     await expectNextUploadConverted(s, w.plain.id, w.bo.cookie);
   });
 });
@@ -1469,15 +1499,15 @@ describe('the receiving places of uploads', { timeout: 30_000 }, () => {
     await untilReceiving(s.dir);
 
     clock.advance(10 * minute);
-    // The watch reads the clock every second: two readings at exactly 10 minutes log nothing.
-    await sleep(2100);
+    // Several readings of the watch at exactly 10 minutes log nothing.
+    await sleep(heldPlaceCheckMs * 5);
     expect(linesOf(s, 'upload place held long')).toEqual([]);
     clock.advance(1);
     await expect
       .poll(() => linesOf(s, 'upload place held long'), { timeout: 3000 })
       .toHaveLength(1);
     clock.advance(30 * minute);
-    await sleep(2100);
+    await sleep(heldPlaceCheckMs * 5);
     await upload.send(video.subarray(1024));
     upload.end();
     const answer = await upload.answer;
@@ -1500,8 +1530,321 @@ describe('the receiving places of uploads', { timeout: 30_000 }, () => {
 
     expect((await put(s, w.plain.id, w.bo.cookie)).status).toBe(202);
     clock.advance(11 * minute);
-    await sleep(2100);
+    await sleep(heldPlaceCheckMs * 5);
 
     expect(linesOf(s, 'upload place held long')).toEqual([]);
+  });
+});
+
+describe('PUT /api/exercises/:exerciseId/video-upload, the steps after the body', {
+  timeout: 30_000,
+}, () => {
+  it('reads the session again in the transaction that stores the upload: the request opens one transaction to read the exercise and one to store the upload', async () => {
+    const clock = testClock(moment);
+    const w = await practice(clock);
+    let transactions = 0;
+    const counting: Database = {
+      ...workerDatabase(),
+      inOrganisation: (source, fn) => {
+        transactions += 1;
+        return workerDatabase().inOrganisation(source, fn);
+      },
+    };
+    let release = (): void => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const s = await serve(clock, {
+      db: counting,
+      convert: async () => {
+        await held;
+        return converted;
+      },
+    });
+
+    expect((await put(s, w.plain.id, w.bo.cookie)).status).toBe(202);
+    const duringTheRequest = transactions;
+    release();
+
+    expect(duringTheRequest).toBe(2);
+    await untilVideoIs(w.plain.id, 'ready');
+  });
+
+  it('answers conflict for a full queue before it reads the session again', async () => {
+    const clock = testClock(moment);
+    const w = await practice(clock);
+    const s = await serve(clock);
+    const places: ReturnType<Served['queue']['reserve']>[] = [];
+
+    const answer = await uploadWhile(s, w.plain.id, w.bo.cookie, async () => {
+      for (let place = 0; place < waitingLimit; place += 1) {
+        places.push(s.queue.reserve());
+      }
+      await workerOwnerPool().query('update sessions set ended_at = $2 where id = $1', [
+        w.bo.session.id,
+        moment,
+      ]);
+    });
+
+    expect(answer.status).toBe(409);
+    expect(codeOf(answer)).toBe('conflict');
+    for (const place of places) {
+      place?.release();
+    }
+    expect(await incomingOf(s.dir)).toEqual([]);
+  });
+
+  it('stores the time of acceptance as the upload time — after the body and the probe — and the video then reaches ready', async () => {
+    const clock = testClock(moment);
+    const w = await practice(clock);
+    const s = await serve(clock, {
+      probe: async () => {
+        clock.advance(2 * minute);
+        return plainProbe;
+      },
+    });
+
+    const answer = await uploadWhile(s, w.plain.id, w.bo.cookie, () => clock.advance(5 * minute));
+
+    expect(answer.status).toBe(202);
+    await untilVideoIs(w.plain.id, 'ready');
+    expect(await videoColumnsOf(w.plain.id)).toMatchObject({
+      video_uploaded_at: new Date(moment.getTime() + 7 * minute),
+    });
+  });
+
+  it('answers invalid_input for an upload that carries no body, after it was admitted, and hands its place back', async () => {
+    const clock = testClock(moment);
+    const w = await practice(clock);
+    const s = await serve(clock);
+
+    const response = await Promise.resolve(
+      s.app.request(
+        new Request(`http://localhost${uploadPath(w.plain.id)}`, {
+          method: 'PUT',
+          headers: {
+            Origin: testSettings.publicBaseUrl,
+            'Content-Type': 'video/mp4',
+            Cookie: w.bo.cookie,
+            ...declaring(video.length),
+          },
+        }),
+      ),
+    );
+
+    expect(response.status).toBe(400);
+    expect(await errorCodeOf(response)).toBe('invalid_input');
+    expect(response.headers.get('Connection')).toBe('close');
+    expect(await readdir(s.dir)).toEqual([]);
+    await expectPlaceFree(s, w.plain.id, w.bo.cookie);
+  });
+
+  it("removes the replaced video's file when the owner's line fails after the upload was stored", async () => {
+    const clock = testClock(moment);
+    const w = await practice(clock);
+    const s = await serve(clock, {
+      onLog: (entry) => {
+        if (entry.event === 'exercise changed by the owner') {
+          throw new Error('The log failed.');
+        }
+      },
+    });
+    const { exercise, videoId: earlier } = await readyExercise(s, w);
+
+    const response = await put(s, exercise.id, w.owner.cookie);
+
+    expect(response.status).toBe(500);
+    const { video_id: videoId } = await videoColumnsOf(exercise.id);
+    expect(videoId).not.toBe(earlier);
+    expect(await videosOf(s.dir, w.first)).toEqual([]);
+    expect(await incomingOf(s.dir)).toEqual([]);
+    expect(s.queue.waiting()).toBe(0);
+  });
+
+  it("keeps the refusal's own answer when the upload's folder cannot be removed, and logs the removal with the ids", async () => {
+    const clock = testClock(moment);
+    const w = await practice(clock);
+    const s = await serve(clock, { probe: { kind: 'probed', probe: recordedProbes.refused } });
+    let failed = false;
+    vi.mocked(rm).mockImplementation(async (path, options) => {
+      if (!failed && /\/incoming\/[0-9a-f-]{36}$/.test(String(path))) {
+        failed = true;
+        throw Object.assign(new Error('Permission denied.'), { code: 'EACCES' });
+      }
+      return actualFs.rm(path, options);
+    });
+
+    const response = await put(s, w.plain.id, w.bo.cookie);
+
+    expect(response.status).toBe(415);
+    expect(await errorCodeOf(response)).toBe('not_a_video');
+    expect(linesOf(s, 'upload folder not removed')).toEqual([
+      {
+        event: 'upload folder not removed',
+        requestId: response.headers.get('X-Request-Id'),
+        exerciseId: w.plain.id,
+        accountId: w.bo.account.id,
+        error: 'Error',
+        code: 'EACCES',
+      },
+    ]);
+    expect(await incomingOf(s.dir)).toHaveLength(1);
+    await expectPlaceFree(s, w.plain.id, w.bo.cookie);
+  });
+
+  it('on the wire, answers a PUT with no session that declares 500 megabytes before a byte of its body is sent, and ends the connection', async () => {
+    const clock = testClock(moment);
+    const w = await practice(clock);
+    const s = await serve(clock);
+
+    const upload = startUpload(s, w.plain.id, undefined, largestUploadBytes);
+    const answer = await upload.answer;
+
+    expect(answer.status).toBe(401);
+    expect(codeOf(answer)).toBe('not_signed_in');
+    expect(answer.headers.connection).toBe('close');
+    expect(upload.sent()).toBe(0);
+    await upload.closed;
+    expect(await readdir(s.dir)).toEqual([]);
+  });
+});
+
+/** Makes the first `rm` of a path `matches` accepts fail as a removal without permission does. */
+function removalFails(matches: (path: string) => boolean): void {
+  let failed = false;
+  vi.mocked(rm).mockImplementation(async (path, options) => {
+    if (!failed && matches(String(path))) {
+      failed = true;
+      throw Object.assign(new Error('Permission denied.'), { code: 'EACCES' });
+    }
+    return actualFs.rm(path, options);
+  });
+}
+
+describe('the conversion job, when a step after the conversion fails', { timeout: 30_000 }, () => {
+  it('marks the video failed when the converted file cannot be moved into place, logs the ids and the reason, and removes the folder; the next upload converts', async () => {
+    const clock = testClock(moment);
+    const w = await practice(clock);
+    const s = await serve(clock);
+    let failed = false;
+    vi.mocked(rename).mockImplementation(async (from, to) => {
+      if (!failed && String(from).endsWith('output.mp4')) {
+        failed = true;
+        throw Object.assign(new Error('Permission denied.'), { code: 'EACCES' });
+      }
+      return actualFs.rename(from, to);
+    });
+
+    const response = await put(s, w.plain.id, w.bo.cookie);
+
+    expect(response.status).toBe(202);
+    const videoId = await untilVideoIs(w.plain.id, 'failed');
+    await expect.poll(() => incomingOf(s.dir)).toEqual([]);
+    expect(await videosOf(s.dir, w.first)).toEqual([]);
+    expect(linesBesideRequests(s)).toEqual([
+      {
+        event: 'video not converted',
+        requestId: response.headers.get('X-Request-Id'),
+        exerciseId: w.plain.id,
+        videoId,
+        accountId: w.bo.account.id,
+        reason: 'place_failed',
+        error: 'Error',
+        code: 'EACCES',
+      },
+    ]);
+    await expectNextUploadConverted(s, w.plain.id, w.bo.cookie);
+  });
+
+  it('removes the placed file when the database fails as the video is marked ready, logs the ids and the reason, and removes the folder; the next upload converts', async () => {
+    const clock = testClock(moment);
+    const w = await practice(clock);
+    // A transaction of another connection holds the exercise's row while the job records its end.
+    const holder = await workerOwnerPool().connect();
+    let holding = false;
+    const s = await serve(clock, {
+      db: impatientDatabase(),
+      convert: async () => {
+        if (!holding) {
+          holding = true;
+          await holder.query('begin');
+          await holder.query('select id from exercises where id = $1 for update', [w.plain.id]);
+        }
+        return converted;
+      },
+    });
+    try {
+      const response = await put(s, w.plain.id, w.bo.cookie);
+
+      expect(response.status).toBe(202);
+      await expect.poll(() => holding).toBe(true);
+      await expect.poll(() => incomingOf(s.dir), { timeout: 5000 }).toEqual([]);
+      const { video_id: videoId } = await videoColumnsOf(w.plain.id);
+      const ids = {
+        requestId: response.headers.get('X-Request-Id'),
+        exerciseId: w.plain.id,
+        videoId,
+        accountId: w.bo.account.id,
+      };
+      // The mark of ready failed, and then the mark of failed: both waited on the row.
+      expect(linesBesideRequests(s)).toEqual([
+        {
+          event: 'video not converted',
+          ...ids,
+          reason: 'record_failed',
+          error: expect.any(String),
+          code: '55P03',
+        },
+        {
+          event: 'video not converted',
+          ...ids,
+          reason: 'record_failed',
+          error: expect.any(String),
+          code: '55P03',
+        },
+      ]);
+      expect(await videosOf(s.dir, w.first)).toEqual([]);
+      expect(await videoColumnsOf(w.plain.id)).toMatchObject({ video_state: 'being_prepared' });
+    } finally {
+      await holder.query('rollback');
+      holder.release();
+    }
+    await expectNextUploadConverted(s, w.plain.id, w.bo.cookie);
+  });
+
+  it("logs a failed removal of the converted file of a video replaced during its conversion, with the job's ids, and still removes the folder", async () => {
+    const clock = testClock(moment);
+    const w = await practice(clock);
+    const s = await serve(clock, {
+      convert: async () => {
+        const { video_id: videoId } = await videoColumnsOf(w.plain.id);
+        removalFails((path) => path.endsWith(`${videoId}.mp4`));
+        await workerOwnerPool().query(
+          `update exercises set video_id = null, video_state = null, video_uploaded_at = null,
+             video_site = 'youtube', video_ref = 'M7lc1UVf-VE' where id = $1`,
+          [w.plain.id],
+        );
+        return converted;
+      },
+    });
+
+    const response = await put(s, w.plain.id, w.bo.cookie);
+
+    expect(response.status).toBe(202);
+    await expect.poll(() => linesOf(s, 'video file not removed')).toHaveLength(1);
+    await expect.poll(() => incomingOf(s.dir)).toEqual([]);
+    const [kept] = linesOf(s, 'converted video not kept');
+    expect(linesOf(s, 'video file not removed')).toEqual([
+      {
+        event: 'video file not removed',
+        requestId: response.headers.get('X-Request-Id'),
+        exerciseId: w.plain.id,
+        videoId: kept?.videoId,
+        accountId: w.bo.account.id,
+        error: 'Error',
+        code: 'EACCES',
+      },
+    ]);
+    expect(await videosOf(s.dir, w.first)).toEqual([`${kept?.videoId}.mp4`]);
   });
 });

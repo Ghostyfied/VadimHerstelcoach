@@ -179,6 +179,11 @@ export function createApp(deps: AppDependencies): {
   }
 
   app.onError((error, c) => {
+    // A stream route's body is not read once it is refused: the connection ends with the answer,
+    // whichever step refused it.
+    if (streamBodyOf(c) !== undefined) {
+      c.header('Connection', 'close');
+    }
     if (error instanceof AppError) {
       // The rest of a body that came too slowly is not waited for: the connection ends here.
       if (error instanceof BodyTooSlowError) {

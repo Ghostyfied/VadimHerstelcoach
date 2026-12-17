@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { writeLog } from './log.ts';
+import { errorFields, writeLog } from './log.ts';
 
 function captureStandardOutput(): string[] {
   const written: string[] = [];
@@ -40,5 +40,33 @@ describe('writeLog', () => {
     expect(written).toHaveLength(1);
     expect(written[0]?.indexOf('\n')).toBe((written[0]?.length ?? 0) - 1);
     expect(JSON.parse(written[0] ?? '')).toEqual(entry);
+  });
+});
+
+describe('errorFields', () => {
+  class StoreError extends Error {}
+
+  it.each<[string, unknown, Record<string, string>]>([
+    [
+      'an error with a code of its own',
+      Object.assign(new Error('EACCES: /videos/x'), { code: 'EACCES' }),
+      { error: 'Error', code: 'EACCES' },
+    ],
+    [
+      'an error that wraps one with a code',
+      new StoreError('select …', {
+        cause: Object.assign(new Error('duplicate'), { code: '23505' }),
+      }),
+      { error: 'StoreError', code: '23505' },
+    ],
+    ['an error with no code', new TypeError('not absolute'), { error: 'TypeError' }],
+    [
+      'an error whose code is text a person could write',
+      Object.assign(new Error('x'), { code: 'see /home/x' }),
+      { error: 'Error' },
+    ],
+    ['a value that is not an error', 'a string', { error: 'string' }],
+  ])('keeps of %s its class and short code, never its message', (_what, error, fields) => {
+    expect(errorFields(error)).toEqual(fields);
   });
 });

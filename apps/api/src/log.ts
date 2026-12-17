@@ -22,6 +22,15 @@ export function errorCode(value: unknown): string | undefined {
   return typeof value.code === 'string' && shortCode.test(value.code) ? value.code : undefined;
 }
 
+/**
+ * What a log line keeps of an error: its class as `error`, and its short code as `code` — its own,
+ * or that of the error it wraps — when it carries one.
+ */
+export function errorFields(error: unknown): { readonly error: string; readonly code?: string } {
+  const code = errorCode(error) ?? (error instanceof Error ? errorCode(error.cause) : undefined);
+  return code === undefined ? { error: errorClass(error) } : { error: errorClass(error), code };
+}
+
 export const writeLog: Log = (entry) => {
   process.stdout.write(`${JSON.stringify(entry)}\n`);
 };

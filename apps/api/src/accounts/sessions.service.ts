@@ -127,7 +127,7 @@ export async function sessionStillUsable(
   now: Date,
 ): Promise<boolean> {
   const standing = await sessionStanding(ctx, actor.account.id, actor.session.id);
-  return standing !== null && isUsable(standing, { state: standing.accountState }, now);
+  return standing !== null && isUsable(standing.session, standing.account, now);
 }
 
 /**

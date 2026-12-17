@@ -71,16 +71,15 @@ export async function lockSession(
   return row ?? null;
 }
 
-/** A session as it stands: its end, its expiry, and the state of its account. */
+/** A session as it stands: its end and its expiry, and the state of its account. */
 export type SessionStanding = {
-  readonly endedAt: Date | null;
-  readonly expiresAt: Date;
-  readonly accountState: (typeof accounts.$inferSelect)['state'];
+  readonly session: { readonly endedAt: Date | null; readonly expiresAt: Date };
+  readonly account: { readonly state: (typeof accounts.$inferSelect)['state'] };
 };
 
 /**
- * The account's session `sessionId` as it stands, read without a lock; null when the account has
- * no such session that the context may read.
+ * The account's session `sessionId` as it stands, read without a lock, in the shape `isUsable`
+ * takes; null when the account has no such session that the context may read.
  */
 export async function sessionStanding(
   ctx: OrganisationContext,
@@ -89,9 +88,8 @@ export async function sessionStanding(
 ): Promise<SessionStanding | null> {
   const [row] = await ctx.tx
     .select({
-      endedAt: sessions.endedAt,
-      expiresAt: sessions.expiresAt,
-      accountState: accounts.state,
+      session: { endedAt: sessions.endedAt, expiresAt: sessions.expiresAt },
+      account: { state: accounts.state },
     })
     .from(sessions)
     .innerJoin(

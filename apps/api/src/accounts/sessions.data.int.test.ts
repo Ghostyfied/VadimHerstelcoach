@@ -316,9 +316,12 @@ describe('sessionStanding', () => {
     }));
 
     expect(read).toEqual({
-      open: { endedAt: null, expiresAt: inAWeek, accountState: 'active' },
-      ended: { endedAt: earlier, expiresAt: later, accountState: 'active' },
-      ofDeactivated: { endedAt: null, expiresAt: inAWeek, accountState: 'deactivated' },
+      open: { session: { endedAt: null, expiresAt: inAWeek }, account: { state: 'active' } },
+      ended: { session: { endedAt: earlier, expiresAt: later }, account: { state: 'active' } },
+      ofDeactivated: {
+        session: { endedAt: null, expiresAt: inAWeek },
+        account: { state: 'deactivated' },
+      },
       others: null,
     });
   });
