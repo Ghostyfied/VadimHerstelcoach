@@ -38,13 +38,16 @@ function fileHeaders(length: number): Record<string, string> {
   };
 }
 
+const notReady = 'No video of this exercise is ready to play.';
+
 /**
  * `GET /exercises/:exerciseId/video-file`: the file of the exercise's uploaded video, for any
  * practitioner of its organisation, when the video is ready; `not_found` for an exercise of another
  * organisation, without an uploaded video, or whose video is being prepared, has failed or has no
- * file. One range of bytes in `Range` is answered with that part, 206, a last position past the
- * file cut at its end; a range that starts beyond the file with 416 and the file's size; any other
- * header with the whole file, 200 (`rangeOf`). A `HEAD` request is answered with the headers alone.
+ * file, the last logged as `video file missing` with the exercise's and the video's ids. One range
+ * of bytes in `Range` is answered with that part, 206, a last position past the file cut at its
+ * end; a range that starts beyond the file with 416 and the file's size; any other header with the
+ * whole file, 200 (`rangeOf`). A `HEAD` request is answered with the headers alone.
  * The file stays open while its stream is sent, and is closed when the stream ends or the client
  * goes away, which cancels the stream; an answer that sends none of it closes it at once.
  */
@@ -52,25 +55,34 @@ export function videoFileRoutes({ store }: VideoParts) {
   return defineRoutes().full(
     'GET',
     '/exercises/:exerciseId/video-file',
-    async (c, { db, clock }, actor) => {
+    async (c, { db, clock, log }, actor) => {
       const scope = authorise.practitioner(actor);
       const exercise = await db.inOrganisation(actor, (ctx) =>
         open(ctx, scope, c.req.param('exerciseId') ?? ''),
       );
       const videoId = readyVideoOf(exercise, clock.now());
+      if (videoId === null) {
+        throw new NotFoundError(notReady);
+      }
       const header = c.req.header('Range');
-      // What the range rule answered for the size the store read from the open file.
+      // What the range rule answered for the size the store read from the open file; held in an
+      // object so that the callback's assignment is read after the call, which TypeScript would
+      // otherwise narrow away to the first value.
       const asked: { range: RangeAnswer } = { range: { kind: 'whole' } };
-      const opened =
-        videoId === null
-          ? undefined
-          : await store.open(actor.organisation, videoId, (fileSize) => {
-              const range = rangeOf(header, fileSize);
-              asked.range = range;
-              return range.kind === 'part' ? range : undefined;
-            });
+      const opened = await store.open(actor.organisation, videoId, (fileSize) => {
+        const range = rangeOf(header, fileSize);
+        asked.range = range;
+        return range.kind === 'part' ? range : undefined;
+      });
       if (opened === undefined) {
-        throw new NotFoundError('No video of this exercise is ready to play.');
+        // A ready video's file is gone, as after a restore older than the video.
+        log({
+          event: 'video file missing',
+          requestId: c.get('requestId'),
+          exerciseId: exercise.id,
+          videoId,
+        });
+        throw new NotFoundError(notReady);
       }
       const { size, stream } = opened;
       const { range } = asked;
@@ -78,14 +90,18 @@ export function videoFileRoutes({ store }: VideoParts) {
         stream.destroy();
         return c.body(null, 416, { ...everyFileAnswer, 'Content-Range': `bytes */${size}` });
       }
-      const status = range.kind === 'part' ? 206 : 200;
-      const headers =
-        range.kind === 'part'
-          ? {
-              ...fileHeaders(range.end - range.start + 1),
-              'Content-Range': `bytes ${range.start}-${range.end}/${size}`,
-            }
-          : fileHeaders(size);
+      let status: 200 | 206;
+      let headers: Record<string, string>;
+      if (range.kind === 'part') {
+        status = 206;
+        headers = {
+          ...fileHeaders(range.end - range.start + 1),
+          'Content-Range': `bytes ${range.start}-${range.end}/${size}`,
+        };
+      } else {
+        status = 200;
+        headers = fileHeaders(size);
+      }
       // Hono answers HEAD with the GET handler's answer and drops its body unread, which would
       // leave the file open.
       if (c.req.method === 'HEAD') {

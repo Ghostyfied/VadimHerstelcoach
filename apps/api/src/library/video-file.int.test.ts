@@ -1,8 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, readdir, readlink, realpath, truncate, writeFile } from 'node:fs/promises';
+import { realpath } from 'node:fs/promises';
 import { request as httpRequest } from 'node:http';
 import { join } from 'node:path';
-import { setTimeout as sleep } from 'node:timers/promises';
 import { afterEach, describe, expect, it } from 'vitest';
 import { type TestClock, testClock } from '../../test-support/clock.ts';
 import { workerAppPool, workerDatabase } from '../../test-support/databases.ts';
@@ -19,7 +18,7 @@ import {
 } from '../../test-support/route-tests.ts';
 import { signInAs } from '../../test-support/sign-in.ts';
 import { startTestServer } from '../../test-support/started-server.ts';
-import { videoDirectory } from '../../test-support/video-files.ts';
+import { openFiles, plantVideo, until, videoDirectory } from '../../test-support/video-files.ts';
 import { buildApp } from '../app.ts';
 import { createIdentity } from '../db/identity.ts';
 import { createVideoStore } from './video-store.ts';
@@ -38,62 +37,32 @@ afterEach(async () => {
 const moment = new Date('2026-12-17T09:00:00.000Z');
 const minute = 60_000;
 
-// A video's bytes as the tests plant them: no two neighbouring bytes alike, so a part read from the
-// wrong place, or shifted by one, differs.
-const videoBytes = Buffer.from(Array.from({ length: 300_000 }, (_, index) => index % 251));
+// A video's bytes as the tests plant them: each byte depends on its position, and the pattern does
+// not repeat with a short period, so a part read from the wrong place, or shifted, differs.
+const videoBytes = Buffer.from(
+  Array.from({ length: 300_000 }, (_, index) => (index * 7 + (index >> 8)) & 0xff),
+);
 const size = videoBytes.length;
 
-/** Writes `bytes`, or a file of `sparseBytes` zeros that takes no room, as the organisation's video. */
-async function plantFile(
+/** Plants `content` as the organisation's video `videoId`, and answers the file's real path. */
+async function plantedFile(
   dir: string,
   organisationId: string,
   videoId: string,
-  { bytes = videoBytes, sparseBytes }: { bytes?: Buffer; sparseBytes?: number } = {},
+  content: Parameters<typeof plantVideo>[3] = videoBytes,
 ): Promise<string> {
-  const folder = join(dir, organisationId);
-  await mkdir(folder, { recursive: true });
-  const file = join(folder, `${videoId}.mp4`);
-  if (sparseBytes === undefined) {
-    await writeFile(file, bytes);
-  } else {
-    await writeFile(file, '');
-    await truncate(file, sparseBytes);
-  }
-  return realpath(file);
+  const name = await plantVideo(dir, organisationId, videoId, content);
+  return realpath(join(dir, organisationId, name));
 }
 
-/** How many of this process's open file descriptors hold `file` open; the server runs in it. */
-async function openHandlesOf(file: string): Promise<number> {
-  let count = 0;
-  for (const fd of await readdir('/proc/self/fd')) {
-    try {
-      if ((await readlink(join('/proc/self/fd', fd))) === file) {
-        count += 1;
-      }
-    } catch {
-      // A descriptor closed since the folder was read.
-    }
-  }
-  return count;
-}
-
-/** Waits until `file` is held open by no descriptor, for at most `limitMs`; whether it got there. */
-async function closedWithin(file: string, limitMs: number): Promise<boolean> {
-  const deadline = performance.now() + limitMs;
-  while (performance.now() < deadline) {
-    if ((await openHandlesOf(file)) === 0) {
-      return true;
-    }
-    await sleep(10);
-  }
-  return (await openHandlesOf(file)) === 0;
-}
+/** Whether no descriptor of this process, the server's among them, holds `file` open. */
+const closed = (file: string) => (): boolean => openFiles(file).length === 0;
 
 /**
  * Two organisations. In the first: Bo, a practitioner, with exercises whose uploaded video is
- * ready, being prepared since `moment`, being prepared since 16 minutes before it, and failed — each
- * with its file in the video directory — one ready whose file is missing, one without a video and
- * one with a link; Cas, a colleague who made none of them; the owner; a client. In the second: a
+ * ready, being prepared since `moment`, being prepared since 16 minutes before it, and failed, and
+ * an archived one whose video is ready — each with its file in the video directory — one ready
+ * whose file is missing, one without a video and one with a link; Cas, a colleague who made none of them; the owner; a client. In the second: a
  * practitioner with a ready video of their own, its file in place.
  */
 async function practice(clock: TestClock, dir: string) {
@@ -110,15 +79,19 @@ async function practice(clock: TestClock, dir: string) {
     creator: typeof bo,
     videoState: 'being_prepared' | 'ready' | 'failed',
     videoUploadedAt: Date,
-    { withFile = true }: { withFile?: boolean } = {},
+    { archivedAt = null }: { archivedAt?: Date | null } = {},
   ) => {
     const videoId = randomUUID();
-    const exercise = await makeExercise(creator.account, { videoId, videoState, videoUploadedAt });
-    const file = withFile
-      ? await plantFile(dir, creator.account.organisationId, videoId)
-      : undefined;
+    const exercise = await makeExercise(creator.account, {
+      videoId,
+      videoState,
+      videoUploadedAt,
+      archivedAt,
+    });
+    const file = await plantedFile(dir, creator.account.organisationId, videoId);
     return { exercise, videoId, file };
   };
+  const missingVideoId = randomUUID();
   return {
     first,
     second,
@@ -131,7 +104,15 @@ async function practice(clock: TestClock, dir: string) {
     preparing: await uploaded(bo, 'being_prepared', moment),
     overdue: await uploaded(bo, 'being_prepared', new Date(moment.getTime() - 16 * minute)),
     failed: await uploaded(bo, 'failed', moment),
-    missing: await uploaded(bo, 'ready', moment, { withFile: false }),
+    archived: await uploaded(bo, 'ready', moment, { archivedAt: moment }),
+    missing: {
+      exercise: await makeExercise(bo.account, {
+        videoId: missingVideoId,
+        videoState: 'ready',
+        videoUploadedAt: moment,
+      }),
+      videoId: missingVideoId,
+    },
     plain: await makeExercise(bo.account, { name: 'Kniebuiging' }),
     linked: await makeExercise(bo.account, {
       name: 'Brug',
@@ -219,6 +200,12 @@ describe('GET /api/exercises/:exerciseId/video-file — who may play a video', (
     await expectWholeVideo(await get(w.ready.exercise.id, { cookie: w[key].cookie }));
   });
 
+  it('answers the ready video of an archived exercise, which keeps its video', async () => {
+    const { w, get } = await serve();
+
+    await expectWholeVideo(await get(w.archived.exercise.id, { cookie: w.bo.cookie }));
+  });
+
   it.each(notPractitioners)(
     'refuses %s with %i %s, and changes nothing',
     async (who, status, code) => {
@@ -285,12 +272,29 @@ describe('GET /api/exercises/:exerciseId/video-file — only a ready video is pl
   it.each([
     ['without a video', (w: World) => w.plain.id],
     ['with a link', (w: World) => w.linked.id],
-    ['ready, whose file is missing', (w: World) => w.missing.exercise.id],
-  ])('answers not_found for an exercise %s', async (_case, idOf) => {
+  ])('answers not_found for an exercise %s, and logs nothing', async (_case, idOf) => {
     const { w, get, capture } = await serve();
 
     await expectRefused(await get(idOf(w), { cookie: w.bo.cookie }), 404, 'not_found');
     expect(linesBesideRequests({ capture })).toEqual([]);
+  });
+
+  it('answers not_found for a ready video whose file is missing, and logs it with its ids', async () => {
+    const { w, get, capture } = await serve();
+
+    await expectRefused(
+      await get(w.missing.exercise.id, { cookie: w.bo.cookie }),
+      404,
+      'not_found',
+    );
+    expect(linesBesideRequests({ capture })).toEqual([
+      {
+        event: 'video file missing',
+        requestId: expect.any(String),
+        exerciseId: w.missing.exercise.id,
+        videoId: w.missing.videoId,
+      },
+    ]);
   });
 });
 
@@ -337,29 +341,48 @@ describe('GET /api/exercises/:exerciseId/video-file — a part of the video', ()
   });
 
   it.each([
-    ['at the end', `bytes=${size}-`],
-    ['far beyond it', `bytes=${size * 2}-${size * 3}`],
-  ])(
-    'answers a range that starts %s with 416 and the size, and closes the file',
-    async (_case, range) => {
-      const { w, get, capture } = await serve();
+    ['a range that starts at the end', `bytes=${size}-`],
+    ['a range that starts far beyond it', `bytes=${size * 2}-${size * 3}`],
+    ['a suffix of 0 bytes', 'bytes=-0'],
+  ])('answers %s with 416 and the size, and closes the file', async (_case, range) => {
+    const { w, get, capture } = await serve();
 
-      const response = await get(w.ready.exercise.id, { cookie: w.bo.cookie, range });
+    const response = await get(w.ready.exercise.id, { cookie: w.bo.cookie, range });
 
-      expect(response.status).toBe(416);
-      expect(Object.fromEntries(response.headers)).toMatchObject({
-        'content-range': `bytes */${size}`,
-        'accept-ranges': 'bytes',
-        'x-content-type-options': 'nosniff',
-        'cross-origin-resource-policy': 'same-origin',
-        'cache-control': 'no-store',
-      });
-      expect(await response.arrayBuffer()).toHaveProperty('byteLength', 0);
-      // Answered from the rule, not from an error of the store: nothing unexpected was logged.
-      expect(linesBesideRequests({ capture })).toEqual([]);
-      expect(await closedWithin(w.ready.file ?? '', 2_000)).toBe(true);
-    },
-  );
+    expect(response.status).toBe(416);
+    expect(Object.fromEntries(response.headers)).toMatchObject({
+      'content-range': `bytes */${size}`,
+      'accept-ranges': 'bytes',
+      'x-content-type-options': 'nosniff',
+      'cross-origin-resource-policy': 'same-origin',
+      'cache-control': 'no-store',
+    });
+    expect(await response.arrayBuffer()).toHaveProperty('byteLength', 0);
+    // Answered from the rule, not from an error of the store: nothing unexpected was logged.
+    expect(linesBesideRequests({ capture })).toEqual([]);
+    await until(closed(w.ready.file));
+  });
+
+  it('answers an empty file whole, with 200 and a length of 0, and a range of it with 416', async () => {
+    const { w, get, dir } = await serve();
+    const videoId = randomUUID();
+    const empty = await makeExercise(w.bo.account, {
+      videoId,
+      videoState: 'ready',
+      videoUploadedAt: moment,
+    });
+    const file = await plantedFile(dir, w.first.id, videoId, new Uint8Array(0));
+
+    const whole = await get(empty.id, { cookie: w.bo.cookie });
+    expect(whole.status).toBe(200);
+    expect(Object.fromEntries(whole.headers)).toMatchObject(fileHeaders(0));
+    expect(await whole.arrayBuffer()).toHaveProperty('byteLength', 0);
+
+    const part = await get(empty.id, { cookie: w.bo.cookie, range: 'bytes=0-' });
+    expect(part.status).toBe(416);
+    expect(part.headers.get('content-range')).toBe('bytes */0');
+    await until(closed(file));
+  });
 
   it.each([
     ['several ranges', 'bytes=0-9,20-29'],
@@ -380,47 +403,54 @@ describe('GET /api/exercises/:exerciseId/video-file — the file is closed', () 
 
     await expectWholeVideo(await get(w.ready.exercise.id, { cookie: w.bo.cookie }));
 
-    expect(await closedWithin(w.ready.file ?? '', 2_000)).toBe(true);
+    await until(closed(w.ready.file));
   });
 
-  it('closes the file when the client goes away part-way through the video', async () => {
-    const { w, port, dir } = await serve();
-    // Far more than the connection holds in its buffers, so the sending must wait for the client.
-    const videoId = randomUUID();
-    const large = await makeExercise(w.bo.account, {
-      videoId,
-      videoState: 'ready',
-      videoUploadedAt: moment,
-    });
-    const file = await plantFile(dir, w.first.id, videoId, { sparseBytes: 256 * 1024 * 1024 });
-
-    const request = httpRequest({
-      host: '127.0.0.1',
-      port,
-      path: filePath(large.id),
-      headers: { Cookie: w.bo.cookie },
-    });
-    const firstChunk = new Promise<number | undefined>((resolve, reject) => {
-      request.once('response', (response) => {
-        // The answer is cut off by the test itself.
-        response.on('error', () => {});
-        response.once('data', () => {
-          // Reads no more: the server's sending waits with the file open.
-          response.pause();
-          resolve(response.statusCode);
-        });
+  it.each([
+    ['the whole video', undefined, 200],
+    ['a part of it', 'bytes=1000-', 206],
+  ])(
+    'closes the file when the client goes away part-way through %s',
+    async (_what, range, status) => {
+      const { w, port, dir } = await serve();
+      // Far more than the connection holds in its buffers, so the sending must wait for the
+      // client; the file is sparse, and takes no room on the disk.
+      const videoId = randomUUID();
+      const large = await makeExercise(w.bo.account, {
+        videoId,
+        videoState: 'ready',
+        videoUploadedAt: moment,
       });
-      request.once('error', reject);
-    });
-    request.end();
-    expect(await firstChunk).toBe(200);
-    await sleep(50);
-    expect(await openHandlesOf(file)).toBe(1);
+      const file = await plantedFile(dir, w.first.id, videoId, { sparseBytes: 256 * 1024 * 1024 });
 
-    request.destroy();
+      const request = httpRequest({
+        host: '127.0.0.1',
+        port,
+        path: filePath(large.id),
+        headers: { Cookie: w.bo.cookie, ...(range === undefined ? {} : { Range: range }) },
+      });
+      const firstChunk = new Promise<number | undefined>((resolve, reject) => {
+        request.once('response', (response) => {
+          // The answer is cut off by the test itself.
+          response.on('error', () => {});
+          response.once('data', () => {
+            // Reads no more: the server's sending waits with the file open.
+            response.pause();
+            resolve(response.statusCode);
+          });
+        });
+        request.once('error', reject);
+      });
+      request.end();
+      expect(await firstChunk).toBe(status);
+      expect(openFiles(file)).toHaveLength(1);
 
-    expect(await closedWithin(file, 5_000)).toBe(true);
-  });
+      request.destroy();
+
+      await until(closed(file), 5_000);
+    },
+    20_000,
+  );
 
   it('answers HEAD with the headers of the whole video and no body, and closes the file', async () => {
     const { w, get } = await serve();
@@ -430,6 +460,39 @@ describe('GET /api/exercises/:exerciseId/video-file — the file is closed', () 
     expect(response.status).toBe(200);
     expect(Object.fromEntries(response.headers)).toMatchObject(fileHeaders(size));
     expect(await response.arrayBuffer()).toHaveProperty('byteLength', 0);
-    expect(await closedWithin(w.ready.file ?? '', 2_000)).toBe(true);
+    await until(closed(w.ready.file));
+  });
+
+  it("answers HEAD with a range with the part's headers and no body, and closes the file", async () => {
+    const { w, get } = await serve();
+
+    // A part far larger than what a stream reads ahead, so a part left unread would hold the file.
+    const response = await get(w.ready.exercise.id, {
+      cookie: w.bo.cookie,
+      method: 'HEAD',
+      range: 'bytes=1000-',
+    });
+
+    expect(response.status).toBe(206);
+    expect(Object.fromEntries(response.headers)).toMatchObject({
+      ...fileHeaders(size - 1000),
+      'content-range': `bytes 1000-${size - 1}/${size}`,
+    });
+    expect(await response.arrayBuffer()).toHaveProperty('byteLength', 0);
+    await until(closed(w.ready.file));
+  });
+
+  it('answers HEAD with a range beyond the file with 416, and closes the file', async () => {
+    const { w, get } = await serve();
+
+    const response = await get(w.ready.exercise.id, {
+      cookie: w.bo.cookie,
+      method: 'HEAD',
+      range: `bytes=${size}-`,
+    });
+
+    expect(response.status).toBe(416);
+    expect(response.headers.get('content-range')).toBe(`bytes */${size}`);
+    await until(closed(w.ready.file));
   });
 });

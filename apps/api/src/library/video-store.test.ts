@@ -8,7 +8,6 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
-  readlinkSync,
   rmSync,
   statfsSync,
   statSync,
@@ -21,6 +20,7 @@ import { join } from 'node:path';
 import type { Readable } from 'node:stream';
 import { text } from 'node:stream/consumers';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { openFiles, until } from '../../test-support/video-files.ts';
 import { mintOrganisationRef, type OrganisationRef } from '../db/organisation-ref.ts';
 import { VideoTooLargeError } from '../errors.ts';
 import { createVideoStore, type Upload, type VideoStore } from './video-store.ts';
@@ -122,28 +122,8 @@ async function stored(ref: OrganisationRef, videoId: string, content: string): P
   await store.discard(upload);
 }
 
-/** The files under `path` this process holds open, read from its open file descriptors. */
-function openUnder(path: string): string[] {
-  return readdirSync('/proc/self/fd').flatMap((fd) => {
-    try {
-      const target = readlinkSync(join('/proc/self/fd', fd));
-      return target.startsWith(path) ? [target] : [];
-    } catch {
-      return []; // the descriptor readdir itself used, closed by now
-    }
-  });
-}
-
-/** Waits, in real time, until `done` answers true; fails after two seconds. */
-async function until(done: () => boolean): Promise<void> {
-  const startedAt = performance.now();
-  while (!done()) {
-    if (performance.now() - startedAt > 2000) {
-      throw new Error('What was waited for never happened.');
-    }
-    await new Promise((resolve) => setImmediate(resolve));
-  }
-}
+/** The files under `path` this process holds open. */
+const openUnder = (path: string): string[] => openFiles(path, { under: true });
 
 /** Lets real time pass while timers are fake: I/O and promises settle, no timer runs. */
 async function settle(ms: number): Promise<void> {
