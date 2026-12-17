@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -11,7 +11,12 @@ import {
 } from '../../test-support/sample-videos.ts';
 import { recordedProbes, standInConverter } from '../../test-support/stand-in-converter.ts';
 import { processesNaming } from '../../test-support/test-servers.ts';
-import { type Converter, createConverter, probeCommands } from './video-converter.ts';
+import {
+  type Converter,
+  conversionCommand,
+  createConverter,
+  probeCommands,
+} from './video-converter.ts';
 import { checkProbe, needsToneMapping, type Probe } from './videos.rules.ts';
 
 // The converter on the real ffmpeg and ffprobe, whose paths FFMPEG_PATH and FFPROBE_PATH give, on
@@ -260,6 +265,49 @@ describe('ffprobe under the codec allowlist', () => {
     expect(result.status).toBe(0);
     expect(result.stdout).toContain('"codec_name"');
   });
+});
+
+describe('ffmpeg under the codec allowlist', () => {
+  // ffprobe refuses these files first, so the converter never gets them; this shows ffmpeg's own
+  // refusal, the guard left if a probe let such a file through.
+  const offList: readonly [SampleName, string][] = [
+    ['mpeg4Mp4', 'mpeg4'],
+    ['mp3SoundMp4', 'mp3float'],
+  ];
+
+  it.each(offList)(
+    'refuses to convert %s, whose decoder (%s) is off the list, and writes nothing of it',
+    async (name) => {
+      const input = samples.paths[name];
+      const output = join(dirname(input), 'output-refused.mp4');
+
+      expect(await converter.convert(input, output, { hdr: false })).toEqual({
+        kind: 'failed',
+        reason: 'refused',
+      });
+      // 6.1.1 leaves no output; 5.1.9, the image's, leaves an empty one, made before it opens the
+      // decoder. The conversion job removes the upload's folder whatever the conversion ends in.
+      expect(existsSync(output) ? statSync(output).size : 0).toBe(0);
+    },
+  );
+
+  it.each(offList)(
+    'refuses, given the conversion’s own arguments, to open the decoder of %s (%s), naming the whitelist',
+    async (name, decoder) => {
+      const input = samples.paths[name];
+      const command = conversionCommand(
+        samples.ffmpegPath,
+        input,
+        join(dirname(input), 'output-direct.mp4'),
+        false,
+      );
+      // Started without nice and with its error output read, so the test sees ffmpeg's own log.
+      const result = await runOwn(samples.ffmpegPath, command.args.slice(3), 30_000);
+
+      expect(result.status).not.toBe(0);
+      expect(result.stderr).toContain(`Codec (${decoder}) not on whitelist 'h264,hevc,aac'`);
+    },
+  );
 });
 
 describe("the playlist's local file", () => {

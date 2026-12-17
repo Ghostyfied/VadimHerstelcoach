@@ -7,25 +7,28 @@ ffmpeg itself (`testsrc2` and a sine tone); no file from a real phone was
 tested.** A small hosted machine is likely slower than these cores; that was not
 measured.
 
-Checked again on 2026-12-17 by the converter's tests (`exercise-library`, Task 22:
-`apps/api/src/library/video-converter.int.test.ts`, on the samples
+Checked again on 2026-12-17 by the converter's tests (`exercise-library`,
+Task 22: `apps/api/src/library/video-converter.int.test.ts`, on the samples
 `apps/api/test-support/sample-videos.ts` makes) with Ubuntu 24.04's ffmpeg
 6.1.1-3ubuntu5, on a developer's machine. The command lines below are the ones
 the converter runs. Where 6.1.1 behaves otherwise than 5.1.9, the section says
 so; the server image keeps Debian 12's 5.1.9.
 
 Run once more on 2026-12-17 inside the built server image (`exercise-library`,
-Task 35): `node:24.23.0-bookworm-slim` with Debian 12's ffmpeg
-`7:5.1.9-0+deb12u1`, the image's own `FFMPEG_PATH` and `FFPROBE_PATH`, the
-samples made there by that ffmpeg. Both of the converter's test files passed, all
-127 tests: among them ffprobe's refusal of the MPEG-4 Part 2 video (`mpeg4`), of
-the MP3 sound (`mp3float`), of the cover art (`mjpeg`), of the second MP3 sound
-(`mp3float`) and of the AVIF still (`libdav1d`), each exit 1 with its log naming
-the whitelist, and those files answered `not_a_video`; the timecode sample `ok`
-and converted. They pass with an init process as the container's first process,
-as the Compose file starts the server; without one, Node is the first process and
-never reaps a process whose parent the converter killed, which stays a zombie:
-four tests that look for such a process gone failed.
+Task 35), as "Running the converter's tests in the server image" describes:
+`node:24.23.0-bookworm-slim` with Debian 12's ffmpeg `7:5.1.9-0+deb12u1`, the
+image's own `FFMPEG_PATH` and `FFPROBE_PATH`, the samples made there by that
+ffmpeg. Both of the converter's test files passed, all 131 tests: among them
+ffprobe's refusal of the MPEG-4 Part 2 video (`mpeg4`), of the MP3 sound
+(`mp3float`), of the cover art (`mjpeg`), of the second MP3 sound (`mp3float`)
+and of the AVIF still (`libdav1d`), each exit 1 with its log naming the
+whitelist, and those files answered `not_a_video`; ffmpeg's own refusal of the
+first two, given the conversion's arguments, `convert` answering `refused` and
+writing nothing; the timecode sample `ok` and converted. They pass with an
+init process as the container's first process, as the Compose file starts the
+server; without one, Node is the first process and never reaps a process whose
+parent the converter killed, which stays a zombie: four tests that look for such
+a process gone failed.
 
 ## The package
 
@@ -36,6 +39,64 @@ four tests that look for such a process gone failed.
 - The build is GPL-2+ (`--enable-gpl`). The app only starts the program.
 - It puts `ffmpeg` and `ffprobe` in `/usr/bin` (`dpkg -L ffmpeg` in the built
   image), which the image's `FFMPEG_PATH` and `FFPROBE_PATH` name.
+
+## Running the converter's tests in the server image
+
+To run again after a change of the image's base or of the converter: from the
+root of a checkout whose dependencies are installed (`pnpm install`), on a
+machine with Docker. Nothing is added to the image and no tracked file changes.
+
+1. Build the image under a tag of its own, so the Compose stack's
+   `herstelcoach-server` is left as it is:
+
+   ```
+   docker build -f deploy/server.Dockerfile -t herstelcoach-server:converter-check .
+   ```
+
+2. Write a Vitest configuration outside the checkout, in a folder of its own,
+   here `/tmp/converter-check/converter.vitest.config.mjs`. It holds the two
+   test files alone and no global setup: the repository's `integration`
+   project migrates the test databases first, which these files do not use. It
+   imports nothing, since no `node_modules` lies beside it:
+
+   ```js
+   export default {
+     root: process.env.CHECK_ROOT,
+     cacheDir: '/tmp/vite-cache',
+     test: {
+       environment: 'node',
+       include: [
+         'apps/api/src/library/video-converter.test.ts',
+         'apps/api/src/library/video-converter.int.test.ts',
+       ],
+       maxWorkers: 2,
+     },
+   };
+   ```
+
+3. Run the tests in a throwaway container of the image:
+
+   ```
+   docker run --rm --init --name converter-check \
+     -v "$PWD:$PWD:ro" -v /tmp/converter-check:/check \
+     -e CHECK_ROOT="$PWD" -w "$PWD" \
+     herstelcoach-server:converter-check \
+     node node_modules/vitest/vitest.mjs run --config /check/converter.vitest.config.mjs
+   ```
+
+The checkout is mounted read-only at its own path, so pnpm's links in
+`node_modules` resolve and the image's Node runs the checkout's Vitest, whose
+native parts are those of an x64 Linux with glibc, as the image is. The
+configuration's folder is mounted writable, where Vite may write a bundled copy
+of the configuration while it loads it; Vitest's cache goes to the container's
+`/tmp`. The tests run as the image's user, `node` (uid 1000), who must be able
+to read the checkout, and take ffmpeg and ffprobe from the image's `FFMPEG_PATH`
+and `FFPROBE_PATH`; the samples are made in the container's `/tmp`. `--init` is
+needed (the run without it is described above). No memory or process limit was
+given to this run: the test runner's workers would count against them. The
+measurement under the server's limits, below, used `--memory 1g --memory-swap 1g
+--pids-limit 256 --ulimit core=0 --cap-drop ALL --security-opt
+no-new-privileges:true` with `--init`.
 
 ## Reading a file before converting
 
@@ -86,13 +147,16 @@ no decoder reads — a data track such as a timecode, or the metadata tracks an
 iPhone writes — is skipped and does not stop it. ffmpeg, given the same list,
 refuses only a decoder it must open for a stream it converts: it converts the
 files with cover art and with a second MP3 sound (the converter never gets them,
-since ffprobe refused them first). In the server image, 5.1.9 given the
-conversion's command line refused an MPEG-4 Part 2 video and an H.264 video with
-MP3 sound, exit 1, "Codec (mpeg4) not on whitelist 'h264,hevc,aac'" (and
-`mp3float`), and `convert` answered `refused`; an HEVC video converted. A newer ffmpeg may decode a track that 5.1.9
-and 6.1.1 skip: 7.1 decodes APAC, the spatial sound an iPhone 16 records beside
-its AAC sound, and would then refuse such files until the list names it — read
-in its release notes, not measured; an upgrade of ffmpeg re-runs these tests.
+since ffprobe refused them first). Given the conversion's own arguments, 5.1.9
+in the server image and 6.1.1 both refuse an MPEG-4 Part 2 video and an H.264
+video with MP3 sound, "Codec (mpeg4) not on whitelist 'h264,hevc,aac'" (and
+`mp3float`), 5.1.9 with exit 1, and `convert` answers `refused`; 6.1.1 leaves no
+output file, 5.1.9 an empty one, made before it opens the decoder, which the
+conversion job removes with the upload's folder. An HEVC video converts. A newer
+ffmpeg may decode a track that 5.1.9 and 6.1.1 skip: 7.1 decodes APAC, the
+spatial sound an iPhone 16 records beside its AAC sound, and would then refuse
+such files until the list names it — read in its release notes, not measured; an
+upgrade of ffmpeg re-runs these tests.
 
 The converter takes a status other than 0, from ffprobe ending by itself, as the
 file refused: it hands the rules an empty document, and they answer
@@ -163,7 +227,8 @@ was not enlarged). Without `-xerror` the half-cut file converted to a
 29-second output with exit 0; with it the conversion exits 1.
 
 On 6.1.1 (2026-12-17, 1-second samples): each conversion took under 0.6
-seconds, the probes and the read-back of its output included; the rotated 1280×800 HEVC came out 720×1152 with no rotation left; 60
+seconds, the probes and the read-back of its output included; the rotated
+1280×800 HEVC came out 720×1152 with no rotation left; 60
 frames a second came out at 30; 640×360 and 320×240 were not enlarged; the
 70-second input came out at 61 seconds. `-metadata:s:v rotate=` no longer writes
 a rotation from 6.0 on; the samples use `-display_rotation 90` there and the
@@ -195,8 +260,8 @@ the server makes itself, never from a name a user sent. The server's container
 adds limits on its memory, with no swap beyond it, and on its number of
 processes and threads, a core-file limit of 0, so a program that crashes leaves
 no copy of its memory on disk, and an init process that reaps what a killed
-program started (`deploy/compose.yaml`). The 5.1.9 build refused an HLS playlist naming
-`file:///etc/passwd`.
+program started (`deploy/compose.yaml`). The 5.1.9 build refused an HLS
+playlist naming `file:///etc/passwd`.
 
 ## What phones record (from documentation, no device tested)
 

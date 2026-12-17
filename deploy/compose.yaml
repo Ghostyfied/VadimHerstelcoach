@@ -116,12 +116,16 @@ services:
     # crashes writes no core file, which would hold the upload's data and the server's secrets. The
     # init process reaps what a killed program started, which Node as the first process would leave
     # as zombies counted against the process limit.
+    # The memory depends on the host and is its setting; the other limits are fixed here, so no
+    # setting can lift them.
     init: true
     mem_limit: ${SERVER_MEMORY_LIMIT:?}
     memswap_limit: ${SERVER_MEMORY_LIMIT:?}
-    pids_limit: ${SERVER_PROCESS_LIMIT:?}
+    pids_limit: 256
     ulimits:
-      core: ${SERVER_CORE_FILE_LIMIT:?}
+      core:
+        soft: 0
+        hard: 0
     # The status alone. Docker does not restart a container whose health check fails.
     healthcheck:
       test:

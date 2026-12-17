@@ -16,8 +16,7 @@ RUN pnpm install --frozen-lockfile --prod --filter @herstelcoach/api...
 FROM node:24.23.0-bookworm-slim
 # ffmpeg from the release's own sources, installed before the PostgreSQL repository is added.
 RUN apt-get update \
-  && apt-get install --yes --no-install-recommends ffmpeg \
-  && apt-get install --yes --no-install-recommends ca-certificates curl \
+  && apt-get install --yes --no-install-recommends ca-certificates curl ffmpeg \
   && install -d /usr/share/postgresql-common/pgdg \
   && curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 \
     --output /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc \
