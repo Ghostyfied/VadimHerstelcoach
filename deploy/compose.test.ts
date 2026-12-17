@@ -173,6 +173,16 @@ async function headerValue(name: string): Promise<string> {
   return values[0] ?? '';
 }
 
+/** A route path as a whole-path regular expression: each `:param` one segment, the rest literal. */
+function routePattern(path: string): string {
+  const segments = path
+    .split('/')
+    .map((segment) =>
+      segment.startsWith(':') ? '[^/]+' : segment.replaceAll(/[.*+?^${}()|[\]\\]/g, '\\$&'),
+    );
+  return `^${segments.join('/')}$`;
+}
+
 /** The bytes a Caddyfile size in KiB or MiB stands for: Caddy reads those units as powers of 1,024. */
 function caddySize(size: string): number {
   const parsed = size.match(/^(\d+)(KiB|MiB)$/);
@@ -412,17 +422,23 @@ describe('the Caddyfile', () => {
     expect(tokens).not.toContain('trusted_proxies');
   });
 
-  it('limits a header to 16KiB, the headers to 10s, a body to 1m between two reads and 30m in all, an answer to 1m between two writes, and an idle connection to 2m', async () => {
+  it('limits a header to 16KiB, the headers to 10s, a body to 1m between two reads at under 1024 bytes a second and 30m in all, an answer to 1m between two writes, and an idle connection to 2m', async () => {
     const source = await text(caddyfile);
 
     expect(source.split('\n')[0]).toBe('{');
     expect(children(source, 'servers {')).toEqual(['max_header_size 16KiB', 'timeouts {']);
     expect(block(source, 'timeouts {').sort()).toEqual(
-      ['idle 2m', 'read_body 30m', 'read_body_idle 1m', 'read_header 10s', 'write_idle 1m'].sort(),
+      [
+        'idle 2m',
+        'read_body 30m',
+        'read_body_idle 1m 1024',
+        'read_header 10s',
+        'write_idle 1m',
+      ].sort(),
     );
   });
 
-  it('names an upload by a PUT on the upload route’s path under /api, and everything else by the negation of those same two conditions', async () => {
+  it('names an upload by a PUT on exactly the upload route’s path under /api, capitals counted as Hono counts them, and everything else by the negation of those same two conditions', async () => {
     const source = await text(caddyfile);
     const routes = await text(exercisesRoutes);
     const streamRoutes = [...routes.matchAll(/\.fullStream\(\s*'([A-Z]+)',\s*'([^']+)'/g)];
@@ -433,11 +449,8 @@ describe('the Caddyfile', () => {
     const [, method, path] = streamRoutes[0] ?? [];
     const upload = block(source, '@upload {');
 
-    expect(upload).toEqual([
-      `method ${method}`,
-      `path ${prefix}${path?.replaceAll(/\/:[A-Za-z]+/g, '/*')}`,
-    ]);
-    expect(upload).toEqual(['method PUT', 'path /api/exercises/*/video-upload']);
+    expect(upload).toEqual([`method ${method}`, `path_regexp ${routePattern(`${prefix}${path}`)}`]);
+    expect(upload).toEqual(['method PUT', 'path_regexp ^/api/exercises/[^/]+/video-upload$']);
     expect(children(source, '@notUpload {')).toEqual(['not {']);
     expect(block(source, 'not {')).toEqual(upload);
   });

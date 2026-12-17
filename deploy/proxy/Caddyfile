@@ -4,7 +4,7 @@
 		timeouts {
 			read_header 10s
 			read_body 30m
-			read_body_idle 1m
+			read_body_idle 1m 1024
 			write_idle 1m
 			idle 2m
 		}
@@ -14,12 +14,12 @@
 {$SITE_ADDRESS} {
 	@upload {
 		method PUT
-		path /api/exercises/*/video-upload
+		path_regexp ^/api/exercises/[^/]+/video-upload$
 	}
 	@notUpload {
 		not {
 			method PUT
-			path /api/exercises/*/video-upload
+			path_regexp ^/api/exercises/[^/]+/video-upload$
 		}
 	}
 	request_body @upload {
