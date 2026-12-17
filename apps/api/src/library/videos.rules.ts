@@ -8,19 +8,21 @@ const preparationLimitMs = 15 * 60_000;
 /**
  * The state of an uploaded video at `now`: the stored state, except that a video still being
  * prepared more than 15 minutes after its upload has failed. At exactly 15 minutes it is still
- * being prepared.
+ * being prepared. An upload time that is not a date leaves no time to wait for, so such a video
+ * has failed too.
  */
 export function stateOf(
   exercise: { readonly videoState: VideoState; readonly videoUploadedAt: Date },
   now: Date,
 ): VideoState {
-  if (
-    exercise.videoState === 'being_prepared' &&
-    now.getTime() - exercise.videoUploadedAt.getTime() > preparationLimitMs
-  ) {
+  if (exercise.videoState !== 'being_prepared') {
+    return exercise.videoState;
+  }
+  const uploadedAt = exercise.videoUploadedAt.getTime();
+  if (Number.isNaN(uploadedAt) || now.getTime() - uploadedAt > preparationLimitMs) {
     return 'failed';
   }
-  return exercise.videoState;
+  return 'being_prepared';
 }
 
 /**
@@ -58,10 +60,11 @@ const rate = z
     return numerator / denominator;
   });
 
-const entriesSchema = z.object({
+const formatSchema = z.object({
   format: z.object({ format_name: z.string(), duration: seconds }),
-  streams: z.array(z.unknown()),
 });
+
+const streamListSchema = z.object({ streams: z.array(z.unknown()) });
 
 const streamKind = z.object({ codec_type: z.string() });
 
@@ -78,11 +81,19 @@ const packetsSchema = z.object({
 });
 
 /**
- * The first stream whose type is video: the one the packet count selects and the conversion
- * takes (`-map 0:v:0`), so an attached picture before a real video is not looked past.
+ * The first stream of the entries whose type is video: the one the packet count selects and the
+ * conversion takes (`-map 0:v:0`), so an attached picture before a real video is not looked past.
+ * Nothing when the entries have no list of streams or more than 8 streams, which is counted
+ * before any stream is read.
  */
-function firstVideoStream(streams: readonly unknown[]): unknown {
-  return streams.find((stream) => streamKind.safeParse(stream).data?.codec_type === 'video');
+function videoStreamOf(entries: unknown): unknown {
+  const list = streamListSchema.safeParse(entries);
+  if (!list.success || list.data.streams.length > maxStreams) {
+    return undefined;
+  }
+  return list.data.streams.find(
+    (stream) => streamKind.safeParse(stream).data?.codec_type === 'video',
+  );
 }
 
 /**
@@ -93,15 +104,12 @@ function firstVideoStream(streams: readonly unknown[]): unknown {
  * or malformed is `not_a_video`.
  */
 export function checkProbe(probe: Probe): ProbeVerdict {
-  const entries = entriesSchema.safeParse(probe.entries);
-  if (!entries.success) {
+  const entries = formatSchema.safeParse(probe.entries);
+  if (!entries.success || !entries.data.format.format_name.startsWith('mov,')) {
     return 'not_a_video';
   }
-  const { format, streams } = entries.data;
-  if (!format.format_name.startsWith('mov,') || streams.length > maxStreams) {
-    return 'not_a_video';
-  }
-  const video = videoStreamSchema.safeParse(firstVideoStream(streams));
+  const { format } = entries.data;
+  const video = videoStreamSchema.safeParse(videoStreamOf(probe.entries));
   const packets = packetsSchema.safeParse(probe.packets);
   if (
     !video.success ||
@@ -118,8 +126,7 @@ export function checkProbe(probe: Probe): ProbeVerdict {
   }
   const { width, height, avg_frame_rate: framesPerSecond, nb_frames: frames } = video.data;
   const pictureFits =
-    (width <= maxLongSide && height <= maxShortSide) ||
-    (width <= maxShortSide && height <= maxLongSide);
+    Math.max(width, height) <= maxLongSide && Math.min(width, height) <= maxShortSide;
   if (!pictureFits || framesPerSecond > maxFramesPerSecond || frames > maxFrames) {
     return 'video_too_large';
   }
@@ -134,10 +141,6 @@ const hdrTransfers: readonly string[] = ['arib-std-b67', 'smpte2084'];
  * (`arib-std-b67`) or PQ (`smpte2084`) — so its conversion must map the tones to standard colours.
  */
 export function needsToneMapping(probe: Probe): boolean {
-  const streams = z.object({ streams: z.array(z.unknown()) }).safeParse(probe.entries);
-  if (!streams.success) {
-    return false;
-  }
-  const transfer = transferOfVideo.safeParse(firstVideoStream(streams.data.streams));
+  const transfer = transferOfVideo.safeParse(videoStreamOf(probe.entries));
   return transfer.success && hdrTransfers.includes(transfer.data.color_transfer);
 }

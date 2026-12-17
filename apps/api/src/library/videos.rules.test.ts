@@ -4,8 +4,21 @@ import { checkProbe, needsToneMapping, type Probe, stateOf } from './videos.rule
 // Contract source: docs/references/ffmpeg.md, "Reading a file before converting" — the two ffprobe
 // commands, the observed results and the conditions of a usable video. The documents below have
 // the shape those two commands print (`-of json`): counts and lengths as decimal strings, the
-// picture's size as numbers, the rate as a fraction. Each was printed by ffprobe 6.1.1 on files
-// made with ffmpeg (testsrc2 and a sine tone), with `-format_whitelist mov`; no phone file.
+// picture's size as numbers, the rate as a fraction.
+//
+// Recorded: the H.264 `.mp4`, the rotated HEVC `.mov`, the renamed JPEG (read without the
+// whitelist), the `.mp4` with sound only, the sound with cover art and the HDR-tagged `.mov` are
+// what ffprobe 6.1.1 (Ubuntu) printed for those two commands, on files made with ffmpeg (testsrc2
+// and a sine tone) and with `-format_whitelist mov`; no phone file.
+//
+// Hand edits of the H.264 recording: every probe built with `probeWith`, `videoOf` or
+// `withStreams`, among them the MP4 cut to half its bytes (its 882 of 1800 packets are the
+// reference note's numbers) and the fragmented MP4.
+//
+// Assumed: the empty document for a file ffprobe rejects. The reference note records only exit 1
+// and the message for those files, not what is printed.
+//
+// The reference note itself records Debian 12's ffprobe 5.1.9; Task 22 updates it.
 
 type Document = Record<string, unknown>;
 
@@ -74,6 +87,12 @@ function probeWith({
     },
     packets: { programs: [], streams: [{ ...counted, ...packets }] },
   };
+}
+
+/** The probe with its list of streams replaced by what `change` makes of it. */
+function withStreams(probe: Probe, change: (streams: Document[]) => unknown[]): Probe {
+  const entries = probe.entries as Document;
+  return { ...probe, entries: { ...entries, streams: change(entries.streams as Document[]) } };
 }
 
 /** A video whose stated frames, counted packets, rate and length agree. */
@@ -241,16 +260,11 @@ describe('checkProbe', () => {
     });
 
     it('refuses a fragmented MP4, which states no frame count', () => {
-      const probe = probeWith({ packets: { nb_frames: undefined } });
-      const entries = probe.entries as Document;
-      const [video, ...others] = entries.streams as Document[];
-      const { nb_frames: _stated, ...withoutCount } = video as Document;
-      expect(
-        checkProbe({
-          entries: { ...entries, streams: [withoutCount, ...others] },
-          packets: probe.packets,
-        }),
-      ).toBe('not_a_video');
+      const probe = withStreams(probeWith(), ([video, ...others]) => {
+        const { nb_frames: _stated, ...withoutCount } = video as Document;
+        return [withoutCount, ...others];
+      });
+      expect(checkProbe(probe)).toBe('not_a_video');
     });
   });
 
@@ -270,25 +284,16 @@ describe('checkProbe', () => {
 
   describe('the video stream', () => {
     it('refuses an attached picture first among video streams, the one the count and the conversion take, even with a real video after it', () => {
-      const probe = probeWith();
-      const entries = probe.entries as Document;
-      const [video, audio] = entries.streams as Document[];
-      const cover = { ...video, codec_name: 'png', disposition: { attached_pic: 1 } };
-      expect(
-        checkProbe({
-          entries: { ...entries, streams: [cover, video, audio] },
-          packets: probe.packets,
-        }),
-      ).toBe('not_a_video');
+      const probe = withStreams(probeWith(), ([video, audio]) => {
+        const cover = { ...video, codec_name: 'png', disposition: { attached_pic: 1 } };
+        return [cover, video, audio];
+      });
+      expect(checkProbe(probe)).toBe('not_a_video');
     });
 
     it('takes a video stream that is not the first stream', () => {
-      const probe = probeWith();
-      const entries = probe.entries as Document;
-      const [video, audio] = entries.streams as Document[];
-      expect(
-        checkProbe({ entries: { ...entries, streams: [audio, video] }, packets: probe.packets }),
-      ).toBe('ok');
+      const probe = withStreams(probeWith(), ([video, audio]) => [audio, video]);
+      expect(checkProbe(probe)).toBe('ok');
     });
 
     it('refuses a stated frame count that differs from the counted packets, one more as one fewer', () => {
@@ -317,17 +322,68 @@ describe('checkProbe', () => {
   });
 
   describe('the number of streams', () => {
-    function withStreams(count: number): Probe {
-      const probe = probeWith();
-      const entries = probe.entries as Document;
-      const [video, audio] = entries.streams as Document[];
-      const streams = [video, ...Array.from({ length: count - 1 }, () => audio)];
-      return { entries: { ...entries, streams }, packets: probe.packets };
+    function streamsOf(count: number): Probe {
+      return withStreams(probeWith(), ([video, audio]) => [
+        video,
+        ...Array.from({ length: count - 1 }, () => audio),
+      ]);
     }
 
     it('takes 8 streams and refuses 9', () => {
-      expect(checkProbe(withStreams(8))).toBe('ok');
-      expect(checkProbe(withStreams(9))).toBe('not_a_video');
+      expect(checkProbe(streamsOf(8))).toBe('ok');
+      expect(checkProbe(streamsOf(9))).toBe('not_a_video');
+    });
+
+    it('refuses 10,000 streams without reading any of them', () => {
+      let reads = 0;
+      const stream = Object.defineProperty({}, 'codec_type', {
+        enumerable: true,
+        get() {
+          reads += 1;
+          return 'video';
+        },
+      });
+      const probe = withStreams(probeWith(), () => Array.from({ length: 10_000 }, () => stream));
+      expect(checkProbe(probe)).toBe('not_a_video');
+      expect(needsToneMapping(probe)).toBe(false);
+      expect(reads).toBe(0);
+    });
+  });
+
+  describe('the order of the checks, which decides the reason a user is told', () => {
+    const tooLong = { seconds: '61.000000', rate: 30 };
+
+    it('refuses 61 seconds with packets missing as not a video, not too long', () => {
+      const probe = probeWith({
+        video: { duration: '61.000000', nb_frames: '1830' },
+        format: { duration: '61.000000' },
+        packets: { duration: '61.000000', nb_frames: '1830', nb_read_packets: '900' },
+      });
+      expect(checkProbe(probe)).toBe('not_a_video');
+    });
+
+    it('refuses 61 seconds in 9 streams as not a video, not too long', () => {
+      const probe = withStreams(videoOf(tooLong), ([video, audio]) => [
+        video,
+        ...Array.from({ length: 8 }, () => audio),
+      ]);
+      expect(checkProbe(probe)).toBe('not_a_video');
+    });
+
+    it('refuses 61 seconds at 3841 by 2160 as too long, not too large', () => {
+      expect(checkProbe(videoOf({ ...tooLong, width: 3841, height: 2160 }))).toBe('video_too_long');
+    });
+
+    it('refuses 61 seconds at 241 frames a second as too long, not too large', () => {
+      expect(checkProbe(videoOf({ ...tooLong, rate: 241 }))).toBe('video_too_long');
+    });
+
+    it('refuses a 4096 by 2160 file whose first video stream is an attached picture as not a video, not too large', () => {
+      const probe = withStreams(
+        videoOf({ seconds: '10.000000', rate: 30, width: 4096, height: 2160 }),
+        ([video, audio]) => [{ ...video, disposition: { attached_pic: 1 } }, video, audio],
+      );
+      expect(checkProbe(probe)).toBe('not_a_video');
     });
   });
 
@@ -441,9 +497,13 @@ describe('checkProbe', () => {
       ['a length as a number', { format: { duration: 3 } }],
       ['a negative length', { format: { duration: '-3.000000' } }],
       ['a length written as an exponent', { format: { duration: '3e1' } }],
+      ['a length with nothing before its point', { format: { duration: '.5' } }],
+      ['a length with nothing after its point', { format: { duration: '3.' } }],
       ['a width that is missing', { video: { width: undefined } }],
       ['a width as a text', { video: { width: '640' } }],
       ['a width of 0', { video: { width: 0 } }],
+      ['a negative width', { video: { width: -640 } }],
+      ['a negative height', { video: { height: -360 } }],
       ['a fractional height', { video: { height: 360.5 } }],
       ['a rate of 0/0', { video: { avg_frame_rate: '0/0' } }],
       ['a rate of 0', { video: { avg_frame_rate: '0/1' } }],
@@ -459,6 +519,38 @@ describe('checkProbe', () => {
       ['a codec type that is not a text', { video: { codec_type: ['video'] } }],
     ])('refuses %s', (_label, changes) => {
       expect(checkProbe(probeWith(changes))).toBe('not_a_video');
+    });
+
+    describe('numbers of 16 digits, refused where 15 are read', () => {
+      const digits = (count: number) => `1${'0'.repeat(count - 1)}`;
+
+      it('reads a frame count of 15 digits, too large, and refuses one of 16', () => {
+        const framesOf = (frames: string) =>
+          probeWith({ video: { nb_frames: frames }, packets: { nb_read_packets: frames } });
+        expect(checkProbe(framesOf(digits(15)))).toBe('video_too_large');
+        expect(checkProbe(framesOf(digits(16)))).toBe('not_a_video');
+      });
+
+      it('reads a length of 15 digits, too long, and refuses one of 16', () => {
+        expect(checkProbe(probeWith({ format: { duration: digits(15) } }))).toBe('video_too_long');
+        expect(checkProbe(probeWith({ format: { duration: digits(16) } }))).toBe('not_a_video');
+      });
+
+      it('reads a rate whose parts have 15 digits, and refuses a part of 16', () => {
+        expect(
+          checkProbe(probeWith({ video: { avg_frame_rate: `${digits(15)}/${digits(14)}` } })),
+        ).toBe('ok');
+        expect(
+          checkProbe(probeWith({ video: { avg_frame_rate: `${digits(16)}/${digits(15)}` } })),
+        ).toBe('not_a_video');
+        expect(
+          checkProbe(probeWith({ video: { avg_frame_rate: `${digits(15)}/${digits(16)}` } })),
+        ).toBe('not_a_video');
+      });
+    });
+
+    it('accepts a count written with a leading zero, read as the number it writes', () => {
+      expect(checkProbe(probeWith({ video: { nb_frames: '090' } }))).toBe('ok');
     });
 
     it('refuses streams that are not a list', () => {
@@ -477,6 +569,50 @@ describe('checkProbe', () => {
       expect(checkProbe({ entries: { ...entries, streams }, packets: packetsOfH264Mp4() })).toBe(
         'ok',
       );
+    });
+  });
+
+  describe('`__proto__` and `constructor` keys, as JSON.parse reads them from ffprobe', () => {
+    const recording = JSON.stringify(entriesOfH264Mp4());
+
+    /** The recording's text with `keys` written in front of `anchor`, parsed. */
+    function parsedWith(text: string, anchor: string, keys: string): unknown {
+      expect(text).toContain(anchor);
+      return JSON.parse(text.replace(anchor, `${keys},${anchor}`));
+    }
+
+    it('takes the recording with both keys in its video stream and its format, holding values that would refuse it', () => {
+      const withVideoKeys = JSON.stringify(
+        parsedWith(
+          recording,
+          '"index":0',
+          '"__proto__":{"disposition":{"attached_pic":1},"width":99999},"constructor":{"nb_frames":"1"}',
+        ),
+      );
+      const entries = parsedWith(
+        withVideoKeys,
+        '"format_name"',
+        '"__proto__":{"duration":"999.000000"},"constructor":{"duration":"0"}',
+      );
+      expect(checkProbe({ entries, packets: packetsOfH264Mp4() })).toBe('ok');
+    });
+
+    it('does not read a family name that stands only under `__proto__`', () => {
+      const text = recording.replace('"format_name":"mov,mp4,m4a,3gp,3g2,mj2",', '');
+      const entries = parsedWith(
+        text,
+        '"duration":"3.000000","size"',
+        '"__proto__":{"format_name":"mov,mp4"}',
+      );
+      expect(checkProbe({ entries, packets: packetsOfH264Mp4() })).toBe('not_a_video');
+    });
+
+    it('does not read a stream as video when its type stands only under `__proto__` or `constructor`', () => {
+      const text = recording.replace('"codec_type":"video",', '');
+      for (const key of ['__proto__', 'constructor']) {
+        const entries = parsedWith(text, '"index":0', `"${key}":{"codec_type":"video"}`);
+        expect(checkProbe({ entries, packets: packetsOfH264Mp4() })).toBe('not_a_video');
+      }
     });
   });
 });
@@ -530,16 +666,21 @@ describe('needsToneMapping', () => {
   });
 
   it('reads the transfer of the first video stream, the one the conversion takes', () => {
-    const probe = probeWith({ video: { color_transfer: 'bt709' } });
-    const entries = probe.entries as Document;
-    const [video, audio] = entries.streams as Document[];
-    const second = { ...video, index: 2, color_transfer: 'smpte2084' };
-    expect(
-      needsToneMapping({
-        entries: { ...entries, streams: [audio, video, second] },
-        packets: probe.packets,
-      }),
-    ).toBe(false);
+    const probe = withStreams(withTransfer('bt709'), ([video, audio]) => {
+      const second = { ...video, index: 2, color_transfer: 'smpte2084' };
+      return [audio, video, second];
+    });
+    expect(needsToneMapping(probe)).toBe(false);
+  });
+
+  it('does not read a transfer that stands only under `__proto__`, as JSON.parse reads it', () => {
+    const text = JSON.stringify(entriesOfH264Mp4()).replace(
+      '"index":0',
+      '"__proto__":{"color_transfer":"smpte2084"},"index":0',
+    );
+    expect(needsToneMapping({ entries: JSON.parse(text), packets: packetsOfH264Mp4() })).toBe(
+      false,
+    );
   });
 
   it.each<[string, unknown]>([
@@ -570,6 +711,20 @@ describe('stateOf', () => {
     const exercise = { videoState: 'being_prepared', videoUploadedAt: uploadedAt } as const;
     expect(stateOf(exercise, at('2026-12-17T10:15:00.001Z'))).toBe('failed');
     expect(stateOf(exercise, at('2026-12-18T10:00:00.000Z'))).toBe('failed');
+  });
+
+  it('keeps a video being prepared whose upload time lies ahead of now, as after the clock is set back', () => {
+    const exercise = { videoState: 'being_prepared', videoUploadedAt: uploadedAt } as const;
+    expect(stateOf(exercise, at('2026-12-17T09:00:00.000Z'))).toBe('being_prepared');
+  });
+
+  it('reads a video being prepared whose upload time is not a date as failed, and leaves the other states', () => {
+    const notADate = new Date('not a date');
+    const now = at('2026-12-17T10:00:00.000Z');
+    expect(stateOf({ videoState: 'being_prepared', videoUploadedAt: notADate }, now)).toBe(
+      'failed',
+    );
+    expect(stateOf({ videoState: 'ready', videoUploadedAt: notADate }, now)).toBe('ready');
   });
 
   it('keeps a ready video ready and a failed one failed, however long ago it was uploaded', () => {
