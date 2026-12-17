@@ -1,5 +1,18 @@
 <!-- Append new entries at top. Newest first. -->
 
+## [2026-12-17][af] — Task 30: the end-to-end upload test as built; K1 correction: tasks.md
+
+**Author:** task-implementer and /implement (ghosty session)
+**Decision.** What `[exercise-library][task-30]` settled where the plan left the detail open.
+(1) The test builds the server's own app (`buildApp`, so the upload routes and the file route come from `appRouteSets`) with the parts made as `createDependencies` makes them — the real store on a temporary directory, the real converter with the server's limits, the real queue — served by `startTestServer`. The one stand-in is the free space `statfs` reports, set to plenty, so the test does not depend on the machine's disk (test-quality-gate), by `testing.md`'s exception ([2026-12-17][u], [ab]); the samples, ffmpeg, ffprobe and every write stay real.
+(2) The stored file is read back with ffprobe directly, since `probe` prints neither the colour primaries nor the colour space, which the criterion names.
+(3) The long sample is 70 seconds, as `sample-videos.ts` made it in Task 22 so the conversion's cap of 61 seconds shows too; the 60.5-second boundary is tested on the rules (`videos.rules.test.ts`). Tasks 22 and 30 named it "61-second"; corrected here.
+**Rationale.** (1) Real programs on real files are the point of this test; the free space is a property of the machine, not of the path under test, which the store's and the rules' own tests cover.
+**Alternatives considered.** (1) The real free space with a prerequisite written in `testing.md` — a test that fails on a fuller disk for a reason it does not test.
+**Review.** test-quality-gate flagged the real free space, fixed, with the log check moved after the job's end and a helper renamed. The fix is `[exercise-library][task-30][fix] …`.
+**Impact.** `apps/api/src/library/upload-end-to-end.int.test.ts` (new). Records: `tasks.md` Task 30 (status; the 70-second sample), Task 22 (the long sample's length).
+**Open questions created.** none
+
 ## [2026-12-17][ae] — Task 29: the video file route as built; K1 correction: design.md, tasks.md
 
 **Author:** task-implementer and /implement (ghosty session)
