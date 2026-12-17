@@ -1,7 +1,11 @@
 import { execFile } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import {
   chmod,
+  copyFile,
+  link,
+  lstat,
   mkdir,
   mkdtemp,
   readdir,
@@ -14,7 +18,7 @@ import {
 } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
-import { basename, dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { applyMigrations } from '@herstelcoach/api/src/cli/migrate.ts';
 import { testClock } from '@herstelcoach/api/test-support/clock.ts';
@@ -62,6 +66,7 @@ const restoreCheck = join(sqlFolder, 'restore-check.sql');
 const databaseRights = join(sqlFolder, 'database-rights.sql');
 const endSessionsAndLinks = join(sqlFolder, 'end-sessions-and-links.sql');
 const backupName = /^herstelcoach-[0-9]{8}T[0-9]{6}Z\.dump$/;
+const videoFolderName = /^herstelcoach-[0-9]{8}T[0-9]{6}Z\.videos$/;
 const slowSetup = 60_000;
 
 const backupDatabases = [BACKUP_SOURCE_DATABASE, BACKUP_TARGET_DATABASE];
@@ -107,12 +112,24 @@ function run(file: string, args: readonly string[], env: Record<string, string>)
   });
 }
 
+/** The video folder of a backup run that names none: an empty one, made once for the file. */
+let noVideos: string;
+
+/** The video folder `backup.sh` writes beside the dump `name`. */
+function videoFolderOf(name: string): string {
+  return name.replace(/\.dump$/, '.videos');
+}
+
 /** Runs `backup.sh` against the source database into `folder`. */
 function runBackup(folder: string, changes: Readonly<Record<string, string>> = {}): Promise<Run> {
   return run(
     backupScript,
     [],
-    scriptEnvironment(BACKUP_SOURCE_DATABASE, { BACKUP_DIR: folder, ...changes }),
+    scriptEnvironment(BACKUP_SOURCE_DATABASE, {
+      BACKUP_DIR: folder,
+      VIDEO_DIR: noVideos,
+      ...changes,
+    }),
   );
 }
 
@@ -131,13 +148,17 @@ async function writeTool(tools: string, name: string, script: string): Promise<v
   await chmod(path, 0o755);
 }
 
-/** Runs `backup.sh` into `backups`, with the tools in `tools` first on `PATH`. */
-function runBackupWith(tools: string, backups: string): Promise<Run> {
+/**
+ * Runs `backup.sh` into `backups`, with the tools in `tools` first on `PATH`, copying the videos of
+ * `videos`.
+ */
+function runBackupWith(tools: string, backups: string, videos: string = noVideos): Promise<Run> {
   return run(
     backupScript,
     [],
     scriptEnvironment(BACKUP_SOURCE_DATABASE, {
       BACKUP_DIR: backups,
+      VIDEO_DIR: videos,
       PATH: `${tools}:${process.env.PATH ?? ''}`,
     }),
   );
@@ -151,9 +172,9 @@ const fileArgument = 'file-argument';
  * the installed tool as `pg_dump (PostgreSQL) 16.16 (Ubuntu 16.16-0ubuntu0.24.04.1)`; this one
  * prints `reported` instead. Given `--file=<path>`, it writes a few bytes there in place of a dump
  * (no source — implementation-derived: `backup.sh` only renames the file), and the path to
- * `file-argument` in `tools`.
+ * `file-argument` in `tools`; then it runs `during`, shell text, and ends with its status.
  */
-function fakePgDump(tools: string, reported: string): string {
+function fakePgDump(tools: string, reported: string, during = ''): string {
   return `#!/bin/sh
 if [ "$1" = --version ]; then
   echo '${reported}'
@@ -167,6 +188,7 @@ for argument do
       ;;
   esac
 done
+${during}
 `;
 }
 
@@ -387,10 +409,12 @@ let folder: string;
 beforeAll(async () => {
   await requireSetup();
   useBackupSourceDatabase();
+  noVideos = await mkdtemp(join(tmpdir(), 'herstelcoach-no-videos-'));
 }, slowSetup);
 
 afterAll(async () => {
   await closeWorkerConnections();
+  await rm(noVideos, { recursive: true, force: true });
 });
 
 beforeEach(async () => {
@@ -456,10 +480,10 @@ describe('backup.sh', () => {
     const result = await runBackup(folder);
 
     expect(result).toMatchObject({ code: 0, stderr: '' });
-    const files = await readdir(folder);
-    expect(files).toHaveLength(1);
+    const files = (await readdir(folder)).sort();
     const [name = ''] = files;
     expect(name).toMatch(backupName);
+    expect(files).toEqual([name, videoFolderOf(name)]);
     const file = await stat(join(folder, name));
     expect(file.mode & 0o777).toBe(0o600);
     expect(result.stdout).toBe(`${name} ${file.size} bytes\n`);
@@ -542,10 +566,10 @@ describe('backup.sh', () => {
       const result = await runBackupWith(tools, backups);
 
       expect(result).toMatchObject({ code: 0, stderr: '' });
-      const files = await readdir(backups);
-      expect(files).toHaveLength(1);
+      const files = (await readdir(backups)).sort();
       const [name = ''] = files;
       expect(name).toMatch(backupName);
+      expect(files).toEqual([name, videoFolderOf(name)]);
       expect(result.stdout).toBe(`${name} ${fakeDump.length} bytes\n`);
     },
   );
@@ -558,7 +582,11 @@ describe('backup.sh', () => {
     const result = await run(
       backupScript,
       [],
-      scriptEnvironment(BACKUP_SOURCE_DATABASE, { BACKUP_DIR: backups, PATH: tools }),
+      scriptEnvironment(BACKUP_SOURCE_DATABASE, {
+        BACKUP_DIR: backups,
+        VIDEO_DIR: noVideos,
+        PATH: tools,
+      }),
     );
 
     expect(result.code).not.toBe(0);
@@ -578,7 +606,10 @@ describe('backup.sh', () => {
     const target = await readFile(join(tools, fileArgument), 'utf8');
     expect(dirname(target)).toBe(backups);
     expect(basename(target)).toMatch(/^\.herstelcoach-[0-9]{8}T[0-9]{6}Z\.[0-9]+\.partial$/);
-    expect(await readdir(backups)).toEqual([expect.stringMatching(backupName)]);
+    expect((await readdir(backups)).sort()).toEqual([
+      expect.stringMatching(backupName),
+      expect.stringMatching(videoFolderName),
+    ]);
   });
 
   it('refuses to overwrite a backup of the same name, and leaves no partial file', async () => {
@@ -629,28 +660,35 @@ describe('backup.sh', () => {
     expect(result).toMatchObject({ code: 0, stderr: '' });
     const made = result.stdout.split(' ')[0] ?? '';
     expect(made).toMatch(backupName);
-    expect((await readdir(folder)).sort()).toEqual([made, ...ahead.slice(1)]);
+    expect((await readdir(folder)).sort()).toEqual([made, videoFolderOf(made), ...ahead.slice(1)]);
   });
 
-  it('removes the partial files a stopped run left more than a day ago, and no other', async () => {
+  it('removes the partial files and video folders a stopped run left more than a day ago, and no other', async () => {
     const hour = 60 * 60 * 1000;
     const now = Date.now();
-    // Each file and how long ago it was last written; the day's boundary lies between 23 and 25
-    // hours.
+    // Each file or folder and how long ago it was last written; the day's boundary lies between 23
+    // and 25 hours.
     const leftOver: [string, number][] = [
       ['.herstelcoach-20200101T000000Z.partial', 48 * hour],
       ['.herstelcoach-20200102T000000Z.41.partial', 48 * hour],
       ['.herstelcoach-20200103T000000Z.43.partial', 25 * hour],
+      ['.herstelcoach-20200103T000000Z.43.videos.partial', 25 * hour],
     ];
     const kept: [string, number][] = [
       ['.herstelcoach-20200104T000000Z.42.partial', 0],
       ['.herstelcoach-20200105T000000Z.44.partial', 23 * hour],
+      ['.herstelcoach-20200105T000000Z.44.videos.partial', 23 * hour],
       ['.other-20200101T000000Z.partial', 48 * hour],
     ];
     for (const [name, age] of [...leftOver, ...kept]) {
-      await writeFile(join(folder, name), 'part of a dump', { mode: 0o600 });
+      const path = join(folder, name);
+      if (name.endsWith('.videos.partial')) {
+        await mkdir(join(path, randomUUID()), { recursive: true, mode: 0o700 });
+      } else {
+        await writeFile(path, 'part of a dump', { mode: 0o600 });
+      }
       const written = new Date(now - age);
-      await utimes(join(folder, name), written, written);
+      await utimes(path, written, written);
     }
 
     const result = await runBackup(folder);
@@ -661,17 +699,388 @@ describe('backup.sh', () => {
     for (const [name] of leftOver) {
       expect(files).not.toContain(name);
     }
-    expect(files).toHaveLength(kept.length + 1);
+    expect(files).toHaveLength(kept.length + 2);
   });
 
-  it('reads no variable but the five PG ones, BACKUP_DIR and its own', async () => {
+  it('reads no variable but the five PG ones, BACKUP_DIR, VIDEO_DIR and its own', async () => {
     const { expanded, arithmetic, all } = await variablesRead(backupScript);
-    const standard = [...standardVariables, 'BACKUP_DIR'];
-    const own = ['found', 'major', 'minor', 'stamp', 'name', 'partial', 'excess', 'file', 'size'];
+    const standard = [...standardVariables, 'BACKUP_DIR', 'VIDEO_DIR'];
+    const own = [
+      'found',
+      'major',
+      'minor',
+      'stamp',
+      'name',
+      'videos',
+      'partial',
+      'partial_videos',
+      'named',
+      'h',
+      'h4',
+      'uuid',
+      'stamped',
+      'previous',
+      'folder',
+      'organisation',
+      'video',
+      'copy',
+      'kept',
+      'failure',
+      'excess',
+      'file',
+      'size',
+    ];
 
-    expect(expanded).toContain('BACKUP_DIR');
+    expect(expanded).toEqual(expect.arrayContaining(['BACKUP_DIR', 'VIDEO_DIR']));
     expect(arithmetic).not.toEqual([]);
     expect(all.filter((name) => ![...standard, ...own].includes(name))).toEqual([]);
+  });
+});
+
+/** A video file's place in the video folder and in a run's folder: `<organisation>/<video>.mp4`. */
+function videoPath(organisation: string, video: string = randomUUID()): string {
+  return join(organisation, `${video}.mp4`);
+}
+
+/** Writes a video file into `videos` as the server places one, of mode 0644; returns its place. */
+async function putVideo(videos: string, organisation: string): Promise<string> {
+  const path = videoPath(organisation);
+  await mkdir(join(videos, organisation), { recursive: true });
+  await writeFile(join(videos, path), `the video ${path}`, { mode: 0o644 });
+  return path;
+}
+
+/** Every entry below `root` that is not a folder, by its path from `root`, sorted. */
+async function filesBelow(root: string): Promise<string[]> {
+  const entries = await readdir(root, { recursive: true, withFileTypes: true });
+  return entries
+    .filter((entry) => !entry.isDirectory())
+    .map((entry) => relative(root, join(entry.parentPath, entry.name)))
+    .sort();
+}
+
+/** The name of the dump a run stamped `stamp` writes, and of its video folder. */
+function runNames(stamp: string): { dump: string; videos: string } {
+  return { dump: `herstelcoach-${stamp}.dump`, videos: `herstelcoach-${stamp}.videos` };
+}
+
+describe('backup.sh, the video files', () => {
+  let tools: string;
+  let backups: string;
+  let videos: string;
+
+  beforeEach(async () => {
+    ({ tools, backups } = await toolsAndBackups());
+    videos = join(folder, 'videos');
+    await mkdir(videos, { mode: 0o700 });
+    await writeTool(tools, 'pg_dump', fakePgDump(tools, 'pg_dump (PostgreSQL) 16.16'));
+  });
+
+  afterEach(async () => {
+    // A folder of mode 0000 cannot be listed, so it is opened again before the test's folder is
+    // removed.
+    if (existsSync(join(folder, 'closed'))) {
+      await chmod(join(folder, 'closed'), 0o700);
+    }
+  });
+
+  /**
+   * Runs `backup.sh` at `stamp`: a stand-in for `date` prints what `date -u +%Y%m%dT%H%M%SZ`
+   * prints at that time, so that each run of a test has a name of its own.
+   */
+  async function runAt(stamp: string): Promise<Run> {
+    await writeTool(tools, 'date', `#!/bin/sh\necho ${stamp}\n`);
+    return runBackupWith(tools, backups, videos);
+  }
+
+  it("writes beside the dump, under its stamp, every organisation's video files byte for byte, mode 0600 in folders of mode 0700, and nothing from incoming/", async () => {
+    const [first, second] = [randomUUID(), randomUUID()];
+    const held = [
+      await putVideo(videos, first),
+      await putVideo(videos, first),
+      await putVideo(videos, second),
+    ].sort();
+    // What the store keeps in incoming/: an upload being received and converted, and the start
+    // check's probe folder; and a file of a video's name there.
+    const upload = join(videos, 'incoming', randomUUID());
+    await mkdir(upload, { recursive: true });
+    await writeFile(join(upload, 'input'), 'an upload');
+    await writeFile(join(upload, 'output.mp4'), 'a converted upload');
+    await writeFile(join(videos, 'incoming', `${randomUUID()}.mp4`), 'not a placed video');
+    await mkdir(join(videos, 'incoming', 'start-check-a1B2c3'));
+    const names = runNames('20300101T000000Z');
+
+    const result = await runAt('20300101T000000Z');
+
+    expect(result).toMatchObject({ code: 0, stderr: '' });
+    expect(result.stdout).toBe(`${names.dump} ${fakeDump.length} bytes\n`);
+    expect((await readdir(backups)).sort()).toEqual([names.dump, names.videos]);
+    const made = join(backups, names.videos);
+    expect(await filesBelow(made)).toEqual(held);
+    for (const path of held) {
+      expect(await readFile(join(made, path), 'utf8')).toBe(`the video ${path}`);
+      const copy = await lstat(join(made, path));
+      expect(copy.isFile()).toBe(true);
+      expect(copy.mode & 0o777, path).toBe(0o600);
+      // A copy, not a link to the video folder's file.
+      expect(copy.ino).not.toBe((await lstat(join(videos, path))).ino);
+    }
+    for (const path of [made, join(made, first), join(made, second)]) {
+      expect((await stat(path)).mode & 0o777, path).toBe(0o700);
+    }
+  });
+
+  it('copies no link, nothing through one, and no file or folder of another name', async () => {
+    const organisation = randomUUID();
+    const held = await putVideo(videos, organisation);
+    const secret = join(folder, 'secret');
+    await writeFile(secret, 'a secret the backup container can read');
+    await symlink(secret, join(videos, videoPath(organisation)));
+    await writeFile(join(videos, organisation, 'notes.txt'), 'not a video');
+    await writeFile(join(videos, `${videoPath(organisation)}.part`), 'not a video');
+    await mkdir(join(videos, videoPath(organisation)));
+    const elsewhere = join(folder, 'elsewhere');
+    await putVideo(elsewhere, organisation);
+    await symlink(join(elsewhere, organisation), join(videos, randomUUID()));
+    await putVideo(videos, 'not-an-organisation');
+    await putVideo(videos, randomUUID().toUpperCase());
+
+    const result = await runAt('20300101T000000Z');
+
+    expect(result).toMatchObject({ code: 0, stderr: '' });
+    const made = join(backups, runNames('20300101T000000Z').videos);
+    expect(await filesBelow(made)).toEqual([held]);
+    expect(await readdir(made)).toEqual([organisation]);
+  });
+
+  it("writes the folder under a dotted partial name with the dump's stamp and process number, holding the first copy while the dump is written", async () => {
+    const held = await putVideo(videos, randomUUID());
+    const listing = join(tools, 'listing');
+    const copied = join(tools, 'copied');
+    await writeTool(
+      tools,
+      'pg_dump',
+      fakePgDump(
+        tools,
+        'pg_dump (PostgreSQL) 16.16',
+        `ls -A '${backups}' > '${listing}'; cd '${backups}' && find . -type f -name '*.mp4' > '${copied}'`,
+      ),
+    );
+
+    const result = await runAt('20300101T000000Z');
+
+    expect(result).toMatchObject({ code: 0, stderr: '' });
+    const dumpPartial = basename(await readFile(join(tools, fileArgument), 'utf8'));
+    const process = /^\.herstelcoach-20300101T000000Z\.([0-9]+)\.partial$/.exec(dumpPartial)?.[1];
+    expect(process).toBeDefined();
+    const folderPartial = `.herstelcoach-20300101T000000Z.${process}.videos.partial`;
+    expect((await readFile(listing, 'utf8')).trimEnd().split('\n').sort()).toEqual(
+      [dumpPartial, folderPartial].sort(),
+    );
+    expect((await readFile(copied, 'utf8')).trimEnd()).toBe(`./${join(folderPartial, held)}`);
+    expect((await readdir(backups)).sort()).toEqual(
+      Object.values(runNames('20300101T000000Z')).sort(),
+    );
+  });
+
+  it("links, in a second run, each file the first run's folder holds, and copies a new one", async () => {
+    const organisation = randomUUID();
+    const kept = await putVideo(videos, organisation);
+    expect((await runAt('20300101T000000Z')).code).toBe(0);
+    const added = await putVideo(videos, organisation);
+
+    const result = await runAt('20300102T000000Z');
+
+    expect(result).toMatchObject({ code: 0, stderr: '' });
+    const first = join(backups, runNames('20300101T000000Z').videos);
+    const second = join(backups, runNames('20300102T000000Z').videos);
+    expect(await filesBelow(second)).toEqual([kept, added].sort());
+    const linked = await lstat(join(second, kept));
+    expect(linked.isFile()).toBe(true);
+    expect(linked.ino).toBe((await lstat(join(first, kept))).ino);
+    expect(linked.nlink).toBe(2);
+    const copy = await lstat(join(second, added));
+    expect(copy.isFile()).toBe(true);
+    expect(copy.nlink).toBe(1);
+    expect(copy.mode & 0o777).toBe(0o600);
+    expect(await readFile(join(second, added), 'utf8')).toBe(`the video ${added}`);
+  });
+
+  it('holds a file that appeared while the dump was written, and one removed meanwhile', async () => {
+    const organisation = randomUUID();
+    const removed = await putVideo(videos, organisation);
+    const appeared = videoPath(organisation);
+    await writeTool(
+      tools,
+      'pg_dump',
+      fakePgDump(
+        tools,
+        'pg_dump (PostgreSQL) 16.16',
+        `printf 'ready meanwhile' > '${join(videos, appeared)}'; rm -f '${join(videos, removed)}'`,
+      ),
+    );
+
+    const result = await runAt('20300101T000000Z');
+
+    expect(result).toMatchObject({ code: 0, stderr: '' });
+    const made = join(backups, runNames('20300101T000000Z').videos);
+    expect(await filesBelow(made)).toEqual([removed, appeared].sort());
+    expect(await readFile(join(made, appeared), 'utf8')).toBe('ready meanwhile');
+    expect(await readFile(join(made, removed), 'utf8')).toBe(`the video ${removed}`);
+  });
+
+  it('leaves nothing behind when the dump fails, and a later run links from the last completed run, never from what a failed run left', async () => {
+    const organisation = randomUUID();
+    const shared = await putVideo(videos, organisation);
+    expect((await runAt('20300101T000000Z')).code).toBe(0);
+    const before = (await readdir(backups)).sort();
+    await writeTool(tools, 'pg_dump', fakePgDump(tools, 'pg_dump (PostgreSQL) 16.16', 'exit 1'));
+
+    const failed = await runAt('20300102T000000Z');
+
+    expect(failed.code).not.toBe(0);
+    expect(failed.stdout).toBe('');
+    expect((await readdir(backups)).sort()).toEqual(before);
+
+    // What runs stopped by a kill can leave, each newer than the completed run: a partial folder,
+    // a folder whose dump never got its name, and a dump whose folder never got its own.
+    const leftOver = [
+      join(backups, '.herstelcoach-20300103T000000Z.41.videos.partial'),
+      join(backups, runNames('20300104T000000Z').videos),
+    ];
+    for (const left of leftOver) {
+      await mkdir(join(left, organisation), { recursive: true, mode: 0o700 });
+      await copyFile(join(videos, shared), join(left, shared));
+    }
+    await writeFile(join(backups, runNames('20300105T000000Z').dump), fakeDump, { mode: 0o600 });
+    await writeTool(tools, 'pg_dump', fakePgDump(tools, 'pg_dump (PostgreSQL) 16.16'));
+
+    const later = await runAt('20300106T000000Z');
+
+    expect(later).toMatchObject({ code: 0, stderr: '' });
+    const linked = await lstat(join(backups, runNames('20300106T000000Z').videos, shared));
+    const completed = await lstat(join(backups, runNames('20300101T000000Z').videos, shared));
+    expect(linked.ino).toBe(completed.ino);
+    expect(linked.nlink).toBe(2);
+  });
+
+  it("removes a dump's folder with it when it rotates the dump out, and a file the folder shared stays in the newer runs whole", async () => {
+    const organisation = randomUUID();
+    const shared = await putVideo(videos, organisation);
+    // As fourteen runs leave them: each dump with its folder, the one file linked from run to run.
+    const older = stampedNames(Date.UTC(2020, 0, 1), 14);
+    const oldest = join(backups, videoFolderOf(older[0] ?? ''), shared);
+    for (const [index, name] of older.entries()) {
+      await writeFile(join(backups, name), 'an older backup', { mode: 0o600 });
+      await mkdir(join(backups, videoFolderOf(name), organisation), {
+        recursive: true,
+        mode: 0o700,
+      });
+      const path = join(backups, videoFolderOf(name), shared);
+      await (index === 0 ? copyFile(join(videos, shared), path) : link(oldest, path));
+    }
+    await mkdir(join(backups, 'herstelcoach-before-upgrade.videos'));
+    const names = runNames('20300101T000000Z');
+
+    const result = await runAt('20300101T000000Z');
+
+    expect(result).toMatchObject({ code: 0, stderr: '' });
+    expect((await readdir(backups)).sort()).toEqual(
+      [
+        ...older.slice(1).flatMap((name) => [name, videoFolderOf(name)]),
+        'herstelcoach-before-upgrade.videos',
+        names.dump,
+        names.videos,
+      ].sort(),
+    );
+    const made = await lstat(join(backups, names.videos, shared));
+    expect(made.isFile()).toBe(true);
+    expect(made.ino).toBe((await lstat(join(backups, videoFolderOf(older[13] ?? ''), shared))).ino);
+    expect(made.nlink).toBe(14);
+    for (const name of [...older.slice(1).map(videoFolderOf), names.videos]) {
+      expect(await readFile(join(backups, name, shared), 'utf8'), name).toBe(`the video ${shared}`);
+    }
+  });
+
+  // A pass-through stand-in for `cp`: the video removed by the server between the script finding
+  // it and the copy, which a real run cannot be timed to produce.
+  it('leaves out a video removed while it is copied, and completes', async () => {
+    const organisation = randomUUID();
+    const held = await putVideo(videos, organisation);
+    const removed = await putVideo(videos, organisation);
+    await writeTool(
+      tools,
+      'cp',
+      `#!/bin/sh
+for argument do
+  if [ "$argument" = '${join(videos, removed)}' ]; then
+    rm -f -- "$argument"
+  fi
+done
+exec '${onPath('cp')}' "$@"
+`,
+    );
+
+    const result = await runAt('20300101T000000Z');
+
+    expect(result).toMatchObject({ code: 0, stderr: '' });
+    expect(await filesBelow(join(backups, runNames('20300101T000000Z').videos))).toEqual([held]);
+  });
+
+  it('fails, leaving nothing behind and naming the file, when a video cannot be read', async () => {
+    const unreadable = await putVideo(videos, randomUUID());
+    await chmod(join(videos, unreadable), 0o000);
+
+    const result = await runAt('20300101T000000Z');
+
+    expect(result.code).not.toBe(0);
+    expect(result.stdout).toBe('');
+    expect(result.stderr).toContain(unreadable);
+    expect(await readdir(backups)).toEqual([]);
+  });
+
+  it.each([
+    ['empty', async () => ''],
+    ['a path where nothing is', async () => join(folder, 'absent')],
+    [
+      'a file',
+      async () => {
+        await writeFile(join(folder, 'a-file'), '');
+        return join(folder, 'a-file');
+      },
+    ],
+    [
+      'a folder that cannot be read',
+      async () => {
+        await mkdir(join(folder, 'closed'), { mode: 0o000 });
+        return join(folder, 'closed');
+      },
+    ],
+  ])('stops before writing anything when VIDEO_DIR is %s', async (_, videoDir) => {
+    videos = await videoDir();
+
+    const result = await runAt('20300101T000000Z');
+
+    expect(result.code).not.toBe(0);
+    expect(result.stdout).toBe('');
+    expect(result.stderr).toContain('VIDEO_DIR');
+    expect(await readdir(backups)).toEqual([]);
+  });
+
+  it("fails, leaving nothing behind and naming it, when an organisation's folder cannot be read", async () => {
+    const organisation = randomUUID();
+    await putVideo(videos, organisation);
+    await chmod(join(videos, organisation), 0o000);
+    try {
+      const result = await runAt('20300101T000000Z');
+
+      expect(result.code).not.toBe(0);
+      expect(result.stdout).toBe('');
+      expect(result.stderr).toContain(join(videos, organisation));
+      expect(await readdir(backups)).toEqual([]);
+    } finally {
+      await chmod(join(videos, organisation), 0o700);
+    }
   });
 });
 
