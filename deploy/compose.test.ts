@@ -29,6 +29,11 @@ const composeFile = join(import.meta.dirname, 'compose.yaml');
 const productionExample = join(import.meta.dirname, 'production.env.example');
 const initScript = join(import.meta.dirname, 'db', 'init', '10-roles-and-database.sh');
 
+/** The Debian release the server image names: its ffmpeg is that release's package. */
+const serverRelease = 'bookworm';
+/** Where the server image makes the video directory, and the services mount the video volume. */
+const videoDir = '/videos';
+
 type Run = { code: number; stdout: string; stderr: string };
 type Recorded = { startedBy: string; arguments: string[]; environment: Map<string, string> };
 
@@ -170,13 +175,47 @@ async function permissionsPolicy(): Promise<Map<string, string[]>> {
 }
 
 describe('the Dockerfiles', () => {
-  it('build from node:<the version in .nvmrc>-slim: the server in two such stages, the proxy in one and then caddy:2', async () => {
-    const node = `node:${(await text(join(repositoryRoot, '.nvmrc'))).trim()}-slim`;
+  it('build the server from node:<the version in .nvmrc>-bookworm-slim in both stages, and the proxy from node:<the version>-slim and then caddy:2', async () => {
+    const version = (await text(join(repositoryRoot, '.nvmrc'))).trim();
     const images = async (dockerfile: string) =>
       (await stages(dockerfile)).map(([from]) => from?.split(' ')[1]);
+    const server = `node:${version}-${serverRelease}-slim`;
 
-    expect(await images(serverDockerfile)).toEqual([node, node]);
-    expect(await images(proxyDockerfile)).toEqual([node, 'caddy:2']);
+    expect(await images(serverDockerfile)).toEqual([server, server]);
+    expect(await images(proxyDockerfile)).toEqual([`node:${version}-slim`, 'caddy:2']);
+  });
+
+  it('install the ffmpeg package in the server from the release’s own sources, before the PostgreSQL repository is added, without recommended packages', async () => {
+    const run = commands(await finalStage(serverDockerfile));
+    const installsFfmpeg = run.findIndex(
+      (command) => command.startsWith('apt-get install ') && command.split(' ').includes('ffmpeg'),
+    );
+    const addsRepository = run.findIndex((command) =>
+      command.endsWith(' > /etc/apt/sources.list.d/pgdg.list'),
+    );
+
+    expect(installsFfmpeg).toBeGreaterThan(0);
+    expect(run[installsFfmpeg]?.split(' ')).toContain('--no-install-recommends');
+    expect(run.slice(0, installsFfmpeg)).toContain('apt-get update');
+    expect(installsFfmpeg).toBeLessThan(addsRepository);
+  });
+
+  it('set FFMPEG_PATH and FFPROBE_PATH in the server’s final stage to where the ffmpeg package puts the two programs', async () => {
+    const settings = (await finalStage(serverDockerfile))
+      .filter((instruction) => instruction.startsWith('ENV '))
+      .flatMap((instruction) => instruction.slice('ENV '.length).split(' '));
+
+    // Debian 12's ffmpeg package installs both in /usr/bin, as `dpkg -L ffmpeg` lists in the built
+    // image (docs/references/ffmpeg.md).
+    expect(settings.sort()).toEqual(
+      ['FFMPEG_PATH=/usr/bin/ffmpeg', 'FFPROBE_PATH=/usr/bin/ffprobe'].sort(),
+    );
+  });
+
+  it('make the video directory in the server’s final stage, the server user’s alone, so a new volume mounted there starts as theirs', async () => {
+    expect(commands(await finalStage(serverDockerfile))).toContain(
+      `install -d -o node -g node -m 0700 ${videoDir}`,
+    );
   });
 
   it.each([
@@ -265,7 +304,7 @@ describe('the Dockerfiles', () => {
     );
   });
 
-  it('install postgresql-client-16 in the server from the PostgreSQL repository for bookworm, its key fetched over HTTPS only by a curl removed again', async () => {
+  it('install postgresql-client-16 in the server from the PostgreSQL repository for the release its base names, its key fetched over HTTPS only by a curl removed again', async () => {
     const run = commands(await finalStage(serverDockerfile));
     const keyFetches = run.filter(
       (command) =>
@@ -274,7 +313,7 @@ describe('the Dockerfiles', () => {
     );
 
     expect(run).toContain(
-      "echo 'deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt bookworm-pgdg main' > /etc/apt/sources.list.d/pgdg.list",
+      `echo 'deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt ${serverRelease}-pgdg main' > /etc/apt/sources.list.d/pgdg.list`,
     );
     expect(
       run.some(
@@ -762,8 +801,9 @@ env -0 > '${join(record, 'environment')}'
 // installed Compose's own output (`docker compose config --format json`, v5.4.0) — no source; our
 // own run: environment is always a map of strings, secrets `{ source, target }`, a volume
 // `{ type, source, target, read_only }`, a port `{ target, published }` with `published` a string,
-// `depends_on` `{ condition, required }`, a health check's durations Go strings (`1m0s`), and a key
-// the file does not set is absent or null.
+// `depends_on` `{ condition, required }`, a health check's durations Go strings (`1m0s`),
+// `mem_limit` and `memswap_limit` bytes as a string, `pids_limit` a number, and a key the file does
+// not set is absent or null.
 
 type Mount = { type: string; source?: string; target: string; read_only?: boolean };
 type Service = {
@@ -793,6 +833,13 @@ type Service = {
   cap_add?: string[];
   security_opt?: string[];
   logging?: { driver: string; options?: Record<string, string> };
+  init?: boolean;
+  /** Bytes, as a string. */
+  mem_limit?: string;
+  memswap_limit?: string;
+  pids_limit?: number;
+  /** A limit as one number for soft and hard alike, or as `{ soft, hard }`; a zero is left out. */
+  ulimits?: Record<string, number | { soft?: number; hard?: number }>;
 };
 type Configuration = {
   name: string;
@@ -854,6 +901,15 @@ function interpolationsNotRequired(source: string): string[] {
     .replaceAll(/\$\{[A-Z][A-Z0-9_]*:\?\}/g, '')
     .split('\n')
     .filter((line) => line.includes('$'));
+}
+
+/** A size as Compose resolves it, in bytes: a whole number followed by k, m or g, each 1,024 of the one before. */
+function bytesOf(size: string): string {
+  const [, amount, unit] = /^(\d+)([kmg])$/.exec(size) ?? [];
+  if (amount === undefined || unit === undefined) {
+    throw new Error(`not a size in k, m or g: ${size}`);
+  }
+  return String(Number(amount) * 1024 ** ('kmg'.indexOf(unit) + 1));
 }
 
 /** The names a Compose file interpolates. */
@@ -1143,6 +1199,7 @@ const rules: Rule[] = [
           ...mail,
           ...client,
           BACKUP_DIR: '/backups',
+          VIDEO_DIR: videoDir,
         },
         server: {
           APP_ENV: 'production',
@@ -1155,15 +1212,25 @@ const rules: Rule[] = [
           SECOND_STEP_KEY_ID: value('SECOND_STEP_KEY_ID'),
           ADDRESS_HASH_KEY_FILE: '/run/secrets/address_hash_key',
           ...mail,
+          VIDEO_DIR: videoDir,
         },
         proxy: { SITE_ADDRESS: value('SITE_ADDRESS') },
         restore: {
           ...client,
           MIGRATION_DATABASE_PASSWORD_FILE: '/run/secrets/owner_db_password',
+          VIDEO_DIR: videoDir,
         },
       });
     },
     breaks: [
+      {
+        change: 'leaves the server’s VIDEO_DIR out',
+        apply: inService('server', `      VIDEO_DIR: ${videoDir}\n`, ''),
+      },
+      {
+        change: 'gives the server a VIDEO_DIR its volume is not mounted at',
+        apply: inService('server', `VIDEO_DIR: ${videoDir}`, 'VIDEO_DIR: /srv/videos'),
+      },
       {
         change: 'gives the server NAPI_RS_NATIVE_LIBRARY_PATH',
         apply: addEnvironment('server', 'NAPI_RS_NATIVE_LIBRARY_PATH: /tmp/argon2.node'),
@@ -1398,6 +1465,137 @@ const rules: Rule[] = [
     ],
   },
   {
+    rule: `keeps the videos in the one volume videos at ${videoDir}: read-write for the server and the restore, read-only for cli, which runs the backup, and in no other service`,
+    holds: (configuration) => {
+      const mount = (readOnly: boolean) => [`volume videos ${videoDir} ${readOnly}`];
+      expect(
+        each(configuration, (found) =>
+          (found.volumes ?? [])
+            .filter((mounted) => mounted.target === videoDir || mounted.source === 'videos')
+            .map(
+              ({ type, source, target, read_only }) =>
+                `${type} ${source} ${target} ${read_only === true}`,
+            ),
+        ),
+      ).toEqual({
+        db: [],
+        cli: mount(true),
+        server: mount(false),
+        proxy: [],
+        restore: mount(false),
+      });
+    },
+    breaks: [
+      {
+        change: 'mounts it read-write for cli',
+        apply: inService('cli', `videos:${videoDir}:ro\n`, `videos:${videoDir}\n`),
+      },
+      {
+        change: 'mounts it read-only for the server',
+        apply: inService('server', `- videos:${videoDir}\n`, `- videos:${videoDir}:ro\n`),
+      },
+      {
+        change: 'mounts it read-only for the restore',
+        apply: inService('restore', `- videos:${videoDir}\n`, `- videos:${videoDir}:ro\n`),
+      },
+      {
+        change: 'leaves the restore’s mount out',
+        apply: inService('restore', `      - videos:${videoDir}\n`, ''),
+      },
+      {
+        change: 'mounts a host folder for the server in its place',
+        apply: inService('server', `- videos:${videoDir}\n`, `- /srv/videos:${videoDir}\n`),
+      },
+      {
+        change: 'mounts it at /video for the server',
+        apply: inService('server', `- videos:${videoDir}\n`, '- videos:/video\n'),
+      },
+      {
+        change: 'mounts it for the proxy as well',
+        apply: inService(
+          'proxy',
+          '      - caddy-config:/config\n',
+          `      - caddy-config:/config\n      - videos:${videoDir}:ro\n`,
+        ),
+      },
+    ],
+  },
+  {
+    rule: 'limits the server alone: its memory, swap included, to SERVER_MEMORY_LIMIT, its processes and threads to SERVER_PROCESS_LIMIT, and its core files to 0, with an init process that reaps what a killed program started',
+    holds: (configuration, { value }) => {
+      const memory = bytesOf(value('SERVER_MEMORY_LIMIT'));
+      expect(
+        each(configuration, ({ init, mem_limit, memswap_limit, pids_limit, ulimits }) => ({
+          init,
+          mem_limit,
+          memswap_limit,
+          pids_limit,
+          ulimits,
+        })),
+      ).toEqual({
+        db: {},
+        cli: {},
+        server: {
+          // Node, as the first process, does not reap a process whose parent the converter killed:
+          // it stays a zombie, counted against the process limit (seen running the converter's
+          // tests in the image without an init process).
+          init: true,
+          mem_limit: memory,
+          memswap_limit: memory,
+          pids_limit: Number(value('SERVER_PROCESS_LIMIT')),
+          // A limit of 0 for soft and hard alike: Compose leaves the zero out of what it prints
+          // (`core: 0` prints `{}`, `core: 1` prints `1`, `{ soft: 0, hard: 1 }` prints `{ hard: 1 }`).
+          ulimits: { core: {} },
+        },
+        proxy: {},
+        restore: {},
+      });
+    },
+    breaks: [
+      {
+        change: 'leaves the server’s memory limit out',
+        apply: inService('server', `    mem_limit: \${SERVER_MEMORY_LIMIT:?}\n`, ''),
+      },
+      {
+        change: 'fixes the server’s memory limit at 2g',
+        apply: inService('server', `mem_limit: \${SERVER_MEMORY_LIMIT:?}`, 'mem_limit: 2g'),
+      },
+      {
+        change: 'lets the server swap as much again',
+        apply: inService('server', `    memswap_limit: \${SERVER_MEMORY_LIMIT:?}\n`, ''),
+      },
+      {
+        change: 'leaves the server’s process limit out',
+        apply: inService('server', `    pids_limit: \${SERVER_PROCESS_LIMIT:?}\n`, ''),
+      },
+      {
+        change: 'lifts the server’s process limit',
+        apply: inService('server', `pids_limit: \${SERVER_PROCESS_LIMIT:?}`, 'pids_limit: -1'),
+      },
+      {
+        change: 'lets the server write core files',
+        apply: inService('server', `core: \${SERVER_CORE_FILE_LIMIT:?}`, 'core: -1'),
+      },
+      {
+        change: 'leaves the server’s core-file limit at 0 for the soft limit alone',
+        apply: inService(
+          'server',
+          `core: \${SERVER_CORE_FILE_LIMIT:?}`,
+          'core: { soft: 0, hard: -1 }',
+        ),
+      },
+      {
+        change: 'leaves the server’s core-file limit out',
+        apply: inService('server', `    ulimits:\n      core: \${SERVER_CORE_FILE_LIMIT:?}\n`, ''),
+      },
+      {
+        change: 'leaves the server’s init process out',
+        apply: inService('server', '    init: true\n', ''),
+      },
+      { change: 'limits cli’s memory as well', apply: addTo('cli', 'mem_limit: 512m') },
+    ],
+  },
+  {
     rule: 'keeps the database in the volume DB_VOLUME names, mounts the init folder and database-rights.sql read-only, and the proxy’s state in two volumes',
     holds: (configuration, { root, value }) => {
       const db = join(root, 'deploy', 'db');
@@ -1405,7 +1603,7 @@ const rules: Rule[] = [
       expect(
         each(configuration, (found) =>
           (found.volumes ?? [])
-            .filter((mount) => mount.target !== '/backups')
+            .filter((mount) => mount.target !== '/backups' && mount.target !== videoDir)
             .map(
               ({ type, source, target, read_only }) =>
                 `${type} ${source} ${target} ${read_only === true}`,
@@ -1579,9 +1777,18 @@ async function configurationOfCopies(
 }
 
 describe('the production Compose file', () => {
-  /** Each value of the environment file under test: a path for a folder, else a word. */
+  /**
+   * Each value of the environment file under test: a path for a folder, a number Compose reads for
+   * a limit (the core-file limit at the 0 it must be), else a word.
+   */
+  const limits: Record<string, string> = {
+    SERVER_MEMORY_LIMIT: '1234m',
+    SERVER_PROCESS_LIMIT: '321',
+    SERVER_CORE_FILE_LIMIT: '0',
+  };
   const value = (name: string) =>
-    ['SECRETS_DIR', 'BACKUP_DIR_HOST'].includes(name) ? `/changed/${name}` : `changed-${name}`;
+    limits[name] ??
+    (['SECRETS_DIR', 'BACKUP_DIR_HOST'].includes(name) ? `/changed/${name}` : `changed-${name}`);
   let environmentFile: string;
   let production: Configuration;
   let unchanged: { configuration: Configuration; context: Context };
@@ -1667,14 +1874,24 @@ describe('compose.yaml and production.env.example as text', () => {
     );
   });
 
-  it('the example gives the three fixed values and SECOND_STEP_KEY_ID 1, ends each value holding a dot in .invalid, and names no secret', async () => {
+  it('the example gives the four fixed values and SECOND_STEP_KEY_ID 1, ends each value holding a dot in .invalid, and names no secret', async () => {
     const example = settingsOf(await text(productionExample));
 
     expect(
-      ['SECRETS_DIR', 'BACKUP_DIR_HOST', 'DB_VOLUME', 'SECOND_STEP_KEY_ID'].map((name) =>
-        example.get(name),
-      ),
-    ).toEqual(['/etc/herstelcoach/secrets', '/var/backups/herstelcoach', 'herstelcoach-db', '1']);
+      [
+        'SECRETS_DIR',
+        'BACKUP_DIR_HOST',
+        'DB_VOLUME',
+        'SERVER_CORE_FILE_LIMIT',
+        'SECOND_STEP_KEY_ID',
+      ].map((name) => example.get(name)),
+    ).toEqual([
+      '/etc/herstelcoach/secrets',
+      '/var/backups/herstelcoach',
+      'herstelcoach-db',
+      '0',
+      '1',
+    ]);
     expect(
       [...example.values()].filter((value) => value.includes('.') && !value.endsWith('.invalid')),
     ).toEqual([]);
@@ -2082,6 +2299,17 @@ describe('compose.local.yaml and local.env as text', () => {
     const above = lines[lines.findIndex((line) => line.startsWith('SECOND_STEP_KEY_ID=')) - 1];
 
     expect(above).toMatch(/^# .*second-step key/);
+  });
+
+  it('local.env gives the server the three limits production.env.example gives, so the local stack runs under them', async () => {
+    const local = settingsOf(await text(localEnvironment));
+    const production = settingsOf(await text(productionExample));
+    const limits = ['SERVER_MEMORY_LIMIT', 'SERVER_PROCESS_LIMIT', 'SERVER_CORE_FILE_LIMIT'];
+
+    expect(limits.map((name) => local.get(name))).toEqual(
+      limits.map((name) => production.get(name)),
+    );
+    expect(local.get('SERVER_CORE_FILE_LIMIT')).toBe('0');
   });
 
   it('local.env names no secret', async () => {

@@ -12,7 +12,20 @@ Checked again on 2026-12-17 by the converter's tests (`exercise-library`, Task 2
 `apps/api/test-support/sample-videos.ts` makes) with Ubuntu 24.04's ffmpeg
 6.1.1-3ubuntu5, on a developer's machine. The command lines below are the ones
 the converter runs. Where 6.1.1 behaves otherwise than 5.1.9, the section says
-so; the server image keeps Debian 12's 5.1.9 (Task 35 runs the same tests there).
+so; the server image keeps Debian 12's 5.1.9.
+
+Run once more on 2026-12-17 inside the built server image (`exercise-library`,
+Task 35): `node:24.23.0-bookworm-slim` with Debian 12's ffmpeg
+`7:5.1.9-0+deb12u1`, the image's own `FFMPEG_PATH` and `FFPROBE_PATH`, the
+samples made there by that ffmpeg. Both of the converter's test files passed, all
+127 tests: among them ffprobe's refusal of the MPEG-4 Part 2 video (`mpeg4`), of
+the MP3 sound (`mp3float`), of the cover art (`mjpeg`), of the second MP3 sound
+(`mp3float`) and of the AVIF still (`libdav1d`), each exit 1 with its log naming
+the whitelist, and those files answered `not_a_video`; the timecode sample `ok`
+and converted. They pass with an init process as the container's first process,
+as the Compose file starts the server; without one, Node is the first process and
+never reaps a process whose parent the converter killed, which stays a zombie:
+four tests that look for such a process gone failed.
 
 ## The package
 
@@ -21,6 +34,8 @@ so; the server image keeps Debian 12's 5.1.9 (Task 35 runs the same tests there)
 - The build has `libx264`, the native `aac` encoder, an `hevc` decoder, and the
   `zscale` and `tonemap` filters.
 - The build is GPL-2+ (`--enable-gpl`). The app only starts the program.
+- It puts `ffmpeg` and `ffprobe` in `/usr/bin` (`dpkg -L ffmpeg` in the built
+  image), which the image's `FFMPEG_PATH` and `FFPROBE_PATH` name.
 
 ## Reading a file before converting
 
@@ -71,7 +86,10 @@ no decoder reads — a data track such as a timecode, or the metadata tracks an
 iPhone writes — is skipped and does not stop it. ffmpeg, given the same list,
 refuses only a decoder it must open for a stream it converts: it converts the
 files with cover art and with a second MP3 sound (the converter never gets them,
-since ffprobe refused them first). A newer ffmpeg may decode a track that 5.1.9
+since ffprobe refused them first). In the server image, 5.1.9 given the
+conversion's command line refused an MPEG-4 Part 2 video and an H.264 video with
+MP3 sound, exit 1, "Codec (mpeg4) not on whitelist 'h264,hevc,aac'" (and
+`mp3float`), and `convert` answered `refused`; an HEVC video converted. A newer ffmpeg may decode a track that 5.1.9
 and 6.1.1 skip: 7.1 decodes APAC, the spatial sound an iPhone 16 records beside
 its AAC sound, and would then refuse such files until the list names it — read
 in its release notes, not measured; an upgrade of ffmpeg re-runs these tests.
@@ -132,6 +150,12 @@ seconds, AAC-LC stereo, the index (`moov`) before the data, no rotation left.
 | 1080p30 H.264, 17.2 Mbit/s, `.mp4`, 128.8 MB | 12 s | 10.1 MB, 1280×720; 208 MB of memory at the peak |
 | 1080p30 H.264 with heavy noise, 130.4 MB | 17 s | 19.9 MB |
 
+In the server image, under the server's limits (1 GiB of memory with no swap,
+256 processes, an init process), the converter itself converted a 10-second
+4K30 10-bit HEVC with HLG tags, tone-mapped, in 4.2 seconds: the container's
+memory peaked at 418 MB, Node's own included, and its processes and threads at
+18; a probe of it, alone, ran 4 or fewer, on 16 processors.
+
 With `-preset medium` the same inputs took 18 to 41 seconds and gave outputs 10
 to 25 percent larger than with `veryfast`. A clip without sound, one at 60
 frames a second and one of 320×240 each converted (60 became 30; the small one
@@ -167,7 +191,11 @@ for ffmpeg, `-t`, a time limit on the started program — the converter starts
 each program as the leader of a process group of its own and kills the whole
 group, so a process the program started dies with it — a lowered priority, the
 external data references left unfollowed, an unprivileged user, and file paths
-the server makes itself, never from a name a user sent. The 5.1.9 build refused an HLS playlist naming
+the server makes itself, never from a name a user sent. The server's container
+adds limits on its memory, with no swap beyond it, and on its number of
+processes and threads, a core-file limit of 0, so a program that crashes leaves
+no copy of its memory on disk, and an init process that reaps what a killed
+program started (`deploy/compose.yaml`). The 5.1.9 build refused an HLS playlist naming
 `file:///etc/passwd`.
 
 ## What phones record (from documentation, no device tested)
