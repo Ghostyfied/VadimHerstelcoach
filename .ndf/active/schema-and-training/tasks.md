@@ -15,7 +15,7 @@ Built on `main` as it stands with `foundation` and `exercise-library` shipped (r
 | 7 — the editor's actions; nothing reaches the client before Save | 16, 17 |
 | 8 — archived exercises; kept and added lines | 6, 10, 17 |
 | 9 — `conflict` and the way out of it | 8, 10, 17 |
-| 10 — who saved the opened version | 10, 17 |
+| 10 — who saved the opened version | 8, 10, 17 |
 | 11 — the today screen, today in the organisation's time zone | 5, 8, 11, 13, 18 |
 | 12 — rest day, next training day, done today | 5, 11, 13 |
 | 13 — what changed, until marked seen | 9, 11, 13 |
@@ -271,6 +271,8 @@ Built on `main` as it stands with `foundation` and `exercise-library` shipped (r
 
 **Acceptance criteria:**
 - `newestVersion`, `versionByNumber` and `versionsSavedAfter` return the client's versions only. Each version's stored document is parsed with `SchemaDocument`, and a document that does not parse throws rather than reading as empty.
+- Each version read carries its number, `savedAt` and who saved it, `{ id, name }`, read from `accounts` by `saved_by` in the same statement; a practitioner deactivated since keeps their account row and is shown by the name it holds (`decisions.md` [2026-12-17][m]).
+- After a later save, `versionByNumber` reads an earlier version back unchanged — document, number, saver and time (`decisions.md` [2026-12-17][m]).
 - **The scope first.** Every function of `schema-versions.data.ts` checks the scope it takes before any query — `insertVersion` with `isClientTeamScope`, the readers with the check of the scope class they accept (`isClientTeamScope` or `isClientSelfScope`) — and refuses a copy of a real scope or an object cast to one; a test of each shows the refusal and that nothing was read or written (requirement 6; `decisions.md` [2026-12-17][j]).
 - `insertVersion` uses `insert … on conflict (organisation_id, client_account_id, number) do nothing returning`. It answers `ConflictError` when no row comes back, without catching an error inside the transaction.
 - `linkOf` moves, unchanged, from `library/exercises.service.ts` to `library/videos.rules.ts`; the library's callers import it from there and the library's tests pass unchanged.

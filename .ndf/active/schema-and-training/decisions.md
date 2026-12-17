@@ -1,5 +1,14 @@
 <!-- Append new entries at top. Newest first. -->
 
+## [2026-12-17][m] — K1 correction: tasks.md — where a version's saver comes from, and reading an earlier version back
+
+**Author:** main agent (ghosty session)
+**Decision.** Task 8 gains two criteria the design already implied: each version read carries who saved it, `{ id, name }`, read from `accounts` by `saved_by` in the same statement (`SchemaView` and `TodayView` show the saver; a practitioner is deactivated, never deleted, and keeps the name the account row holds); and after a later save, `versionByNumber` reads an earlier version back unchanged. Edited: tasks.md, Task 8.
+**Rationale.** Two parked findings named Task 8: nothing said where the saver's name comes from, and no route reads an earlier version, so "an earlier version reads back unchanged" (spec, Success criteria) needs a data-layer check. Nobody's intent changes: the views already carry the saver, and the data function already reads a version by number.
+**Alternatives considered.** none
+**Impact.** Task 8; Task 10's route test still covers the newest version.
+**Open questions created.** none
+
 ## [2026-12-17][l] — K2 correction: tasks.md — a training's weight range after the shared parse, an empty note as no note, and an edit that changes nothing
 
 **Author:** main agent (ghosty session), under the owner's standing instruction (see `decided-without-owner.md`, 8)
