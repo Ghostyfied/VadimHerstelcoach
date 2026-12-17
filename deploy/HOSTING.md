@@ -294,15 +294,17 @@ system manages, one line per unit ending in `.swap`:
 systemctl list-units --type swap --all
 ```
 
-Switch off each unit it lists, with its name in place of `<UNIT-NAME>`, such as
-`dev-zram0.swap`:
+Switch off each unit whose `ACTIVE` column says `active` — leave the others
+alone — with its name in place of `<UNIT-NAME>`, such as `dev-zram0.swap`:
 
 ```sh
 sudo systemctl mask --now <UNIT-NAME>
 ```
 
-If you switched any swap off, restart the host, log in again, and run
-`swapon --show` once more. It must print nothing:
+To undo it later, `sudo systemctl unmask <UNIT-NAME>` and restart the host.
+
+Only if you masked a unit or edited `/etc/fstab`, restart the host, log in
+again, and run `swapon --show` once more. It must print nothing:
 
 ```sh
 sudo reboot
@@ -1045,21 +1047,36 @@ sudo crontab -l
    docker compose logs server | grep 'upload place held long'
    ```
 
-   Each line names the account by its number after `"accountId":`. This shows
-   that account's name and email address, with the number in place of
-   `<ACCOUNT-ID>`:
+   Each line names the account by its number after `"accountId":`: 36
+   characters of digits, letters `a` to `f` and dashes. This shows that
+   account's name, email address and practice. Paste only those 36 characters
+   in place of `<ACCOUNT-ID>`, between the single quotes; anything else is
+   refused:
 
    ```sh
-   docker compose exec db psql -U postgres -d herstelcoach -c "select name, email from accounts where id = '<ACCOUNT-ID>'"
+   docker compose exec db psql -U postgres -d herstelcoach -c "select a.name, a.email, o.name as practice from accounts a join organisations o on o.id = a.organisation_id where a.id = '<ACCOUNT-ID>'::uuid"
    ```
 
    Ask that practitioner whether they were uploading over a slow connection
    then; if so, nothing is wrong. If they were not, or it keeps happening,
    choose "Deactivate" for them on the practitioners page: they are signed out
-   everywhere and cannot sign in. An upload of theirs still running holds its
+   everywhere and cannot sign in. If the account belongs to another practice
+   than yours on this host, you cannot deactivate it in the app: tell that
+   practice's owner, who can; meanwhile the restart below frees the places. An upload of theirs still running holds its
    place until it ends; to free the places at once, restart the server with
    `docker compose up -d --force-recreate --wait server`, which also breaks off
    everyone else's uploads in progress.
+
+6. A copy of the videos volume left from a restore (section 9). The command
+   prints its folder when one is there, and an error when there is none:
+
+   ```sh
+   sudo ls -d /var/backups/herstelcoach-videos-kept
+   ```
+
+   If it is there and the restore is more than a week old, remove it
+   (`sudo rm -r /var/backups/herstelcoach-videos-kept`) — unless it is kept as
+   evidence of a break-in that is still being looked into.
 
 **Volumes you must never remove.** Docker keeps the database in the volume
 that `DB_VOLUME` in `.env` names (`herstelcoach-db` until a restore), the
@@ -1406,8 +1423,12 @@ That needs room for the videos twice over for a moment; check with
 `DECRYPTED-OK`, and only when the copy decrypted whole and unchanged:
 
 ```sh
-sudo test ! -e /root/herstelcoach-<STAMP>.videos.tar && echo DECRYPTING && sudo gpg --decrypt --batch --passphrase-file /root/herstelcoach-backup-passphrase --pinentry-mode loopback --output /root/herstelcoach-<STAMP>.videos.tar ~/herstelcoach-<STAMP>.videos.tar.gpg && echo DECRYPTED-OK
+sudo test ! -e /root/herstelcoach-<STAMP>.videos.tar && echo DECRYPTING && sudo sh -c "umask 077 && gpg --decrypt --batch --passphrase-file /root/herstelcoach-backup-passphrase --pinentry-mode loopback --output /root/herstelcoach-<STAMP>.videos.tar $HOME/herstelcoach-<STAMP>.videos.tar.gpg" && echo DECRYPTED-OK
 ```
+
+The decrypted file holds every video in the clear, readable by `root` alone.
+If you stop here, for whatever reason, remove it:
+`sudo rm /root/herstelcoach-<STAMP>.videos.tar`.
 
 **If it printed `DECRYPTING` but the last line is not `DECRYPTED-OK`, or gpg
 prints a line with `WARNING`, `failed` or `bad` in it, stop** for the same
@@ -1535,26 +1556,54 @@ docker system df -v | grep herstelcoach_videos
 df -h /
 ```
 
-Make a folder for the copy, closed to everyone but the app's user, then copy
-the volume into it, read-only, with the app's own image. The copy prints
-nothing when it worked, and `echo $?` right after it prints `0`:
+First make sure no earlier copy is in the way, so this one is never mixed
+with it. The command prints `FREE` when the place is free. If it prints
+nothing, an earlier copy is there: remove it if you no longer need it
+(`sudo rm -r /var/backups/herstelcoach-videos-kept`), or ask for help before
+you go on:
+
+```sh
+sudo test ! -e /var/backups/herstelcoach-videos-kept && echo FREE
+```
+
+Make the folder for the copy, closed to everyone but the app's user:
 
 ```sh
 sudo install -d -m 0700 -o 1000 -g 1000 /var/backups/herstelcoach-videos-kept
 ```
 
+Copy the volume into it, read-only, with the app's own image, which may do
+nothing else meanwhile. The command ends by printing `COPIED`, and only when
+the copy worked:
+
 ```sh
-docker run --rm --network none -v herstelcoach_videos:/from:ro -v /var/backups/herstelcoach-videos-kept:/to herstelcoach-server cp -a /from/. /to/
+docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges -v herstelcoach_videos:/from:ro -v /var/backups/herstelcoach-videos-kept:/to herstelcoach-server cp -a /from/. /to/ && echo COPIED
 ```
 
-It holds personal data, as the volume did. Remove it once you no longer need
-it, at the latest a week after the restore, unless it must be kept for a
-break-in being looked into:
+Then compare the copy with the volume. The command prints `SAME` only when
+every file and folder is the same in both; otherwise it names what differs:
+
+```sh
+docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges -v herstelcoach_videos:/from:ro -v /var/backups/herstelcoach-videos-kept:/to:ro herstelcoach-server diff -r /from /to && echo SAME
+```
+
+**If you do not see both `COPIED` and `SAME`, do not remove the volume.** The
+disk may be full: make room, remove the half-made copy
+(`sudo rm -r /var/backups/herstelcoach-videos-kept`) and start this copy again
+from the `FREE` check.
+
+The copy holds personal data, as the volume did. Remove it once you no longer
+need it, at the latest a week after the restore; the weekly check (section 7)
+reminds you. A copy kept after a break-in, as evidence, is removed once it is
+no longer needed as such. Never open, play or run anything in a copy made
+after a break-in: a file in it may have been made to harm whoever opens it.
+To remove it:
 `sudo rm -r /var/backups/herstelcoach-videos-kept`.
 
 **With the videos only**: remove the videos volume — **only if the `ls -d`
-command above printed the folder's name.** If it printed `No such file or
-directory`, do not remove it: the backup has no videos to fill a new one, and
+command above printed the folder's name, and, if you copied the volume aside,
+only after that copy printed both `COPIED` and `SAME`.** If the `ls -d` printed
+`No such file or directory`, do not remove it: the backup has no videos to fill a new one, and
 the volume holds the only copy; restore without the videos instead. (After a
 break-in, as said above, copy it aside first and then remove it.) Removing it
 deletes the videos on the host for good; the backup's videos folder holds those
@@ -1637,8 +1686,12 @@ the same restore command again, into the same database volume:
   refusal comes before the check that the backup's videos folder is there, so
   check that first, with the `ls -d` command of "The steps". Only if it printed
   the folder's name, copy the volume aside if you may need it, and remove it as
-  "With the videos only" above says; if it printed `No such file or
-  directory`, keep the volume and restore without the videos.
+  "With the videos only" above says — after the copy printed both `COPIED` and
+  `SAME`, if you made one. If it printed `No such file or directory`, keep the
+  volume and restore without the videos. **After a break-in, never keep the
+  volume**: copy it aside (`COPIED` and `SAME`), remove it, and restore into
+  the new, empty one — with the videos if the backup's folder is there,
+  without them if it is not.
 - `restore refused: the backup's video folder` … `is not there as a folder`:
   the backup's videos folder is missing. Bring it back from its encrypted copy
   (above), or restore without the videos.
