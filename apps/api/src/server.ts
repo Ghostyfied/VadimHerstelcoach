@@ -1,16 +1,19 @@
+import { mkdtemp, rmdir } from 'node:fs/promises';
 import type { Server } from 'node:http';
+import { join } from 'node:path';
 import { serve } from '@hono/node-server';
 import type { Hono } from 'hono';
 import type { Pool } from 'pg';
 import { buildApp } from './app.ts';
 import { type Background, createBackground } from './background.ts';
 import { systemClock } from './clock.ts';
-import { type Config, loadConfig } from './config.ts';
+import { type Config, invalidSettingsMessage, loadConfig, type VideoConfig } from './config.ts';
 import { createAttemptStore } from './db/attempts.ts';
 import { createDatabase } from './db/database.ts';
 import { createIdentity } from './db/identity.ts';
 import { type AppPool, createAppPool } from './db/pool.ts';
 import type { AppEnv, RouteDependencies } from './http/routes.ts';
+import { answersVersion } from './library/video-converter.ts';
 import { errorClass, errorCode, type Log, writeLog } from './log.ts';
 import { mailerFor } from './mail/mailer.ts';
 
@@ -171,7 +174,34 @@ export function serveApp(
   );
 }
 
-function main(env: NodeJS.ProcessEnv): void {
+/** Whether a folder can be made, and removed again, inside `dir`. */
+async function canWriteIn(dir: string): Promise<boolean> {
+  try {
+    await rmdir(await mkdtemp(join(dir, '.start-check-')));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The names of the video settings that fail the start check: a directory that does not exist or
+ * cannot be written, a program that does not answer its version.
+ */
+async function failingVideoSettings(video: VideoConfig): Promise<string[]> {
+  const [dir, ffmpeg, ffprobe] = await Promise.all([
+    canWriteIn(video.dir),
+    answersVersion(video.ffmpegPath, 'ffmpeg'),
+    answersVersion(video.ffprobePath, 'ffprobe'),
+  ]);
+  return [
+    ...(dir ? [] : ['VIDEO_DIR']),
+    ...(ffmpeg ? [] : ['FFMPEG_PATH']),
+    ...(ffprobe ? [] : ['FFPROBE_PATH']),
+  ];
+}
+
+async function main(env: NodeJS.ProcessEnv): Promise<void> {
   exitOnUncaught(writeLog);
   let config: Config;
   try {
@@ -184,10 +214,16 @@ function main(env: NodeJS.ProcessEnv): void {
     process.exitCode = 1;
     return;
   }
+  const failing = await failingVideoSettings(config.video);
+  if (failing.length > 0) {
+    process.stderr.write(`${invalidSettingsMessage('server', failing)}\n`);
+    process.exitCode = 1;
+    return;
+  }
   const made = createDependencies(config, writeLog);
   serveApp(buildApp(made.deps).app, config, writeLog, made);
 }
 
 if (import.meta.main) {
-  main(process.env);
+  await main(process.env);
 }

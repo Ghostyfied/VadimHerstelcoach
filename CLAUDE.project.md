@@ -43,4 +43,5 @@ pnpm e2e         # Playwright browser tests; when they run is set in .ndf/projec
 - `script`, of util-linux, for `pnpm test`: the secrets script's terminal test runs under it.
 - Docker with Docker Compose, to run or deploy the containers. A session without a running Docker daemon can still run every verification command, but cannot build or start the containers.
 - Chromium for Playwright.
+- ffmpeg and ffprobe (the `ffmpeg` package of Ubuntu or Debian), for `pnpm test`, `pnpm e2e` and `pnpm dev`: the server checks at its start that both answer their version. The tests and `pnpm e2e` take their absolute paths from `FFMPEG_PATH` and `FFPROBE_PATH` in the environment, and stop naming the one that is not set; `pnpm dev` reads them from `.env`.
 - No documentation MCP server is configured. Look up stack documentation in the installed package source under `node_modules/` first, then in the official documentation on the web. Context7 is recommended if it becomes available.

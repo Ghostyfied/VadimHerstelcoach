@@ -1,5 +1,9 @@
+import { mkdtempSync, rmSync } from 'node:fs';
 import { connect, createServer, type Server, type Socket } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { workerAppUrl } from './databases.ts';
+import { localVideoSettings, type VideoSettings } from './local-settings.ts';
 
 /** A local server a test started; the test closes it when it is done. */
 export type TestServer = { url: string; close: () => Promise<void> };
@@ -82,4 +86,27 @@ export function databaseRelay(
       }
     });
   });
+}
+
+/** The video settings of one server a test starts, and the removal of its directory. */
+export type TestServerVideo = {
+  readonly dir: string;
+  readonly settings: VideoSettings;
+  readonly remove: () => void;
+};
+
+/**
+ * A new temporary video directory, and the paths of ffmpeg and ffprobe from this process's
+ * environment; throws, naming the setting, when either path is not set. The test calls `remove`
+ * once the server has stopped.
+ */
+export function testServerVideo(): TestServerVideo {
+  const dir = mkdtempSync(join(tmpdir(), 'test-server-videos-'));
+  const remove = () => rmSync(dir, { recursive: true, force: true });
+  try {
+    return { dir, settings: localVideoSettings(dir, process.env), remove };
+  } catch (error) {
+    remove();
+    throw error;
+  }
 }

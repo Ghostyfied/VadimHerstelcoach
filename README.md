@@ -70,6 +70,29 @@ without `sudo`, leave `sudo` out, and run `sudo -u postgres <command>` as
 - **Chromium for Playwright**, for the browser tests. See
   [Run the checks](#run-the-checks); a machine without it can install it there.
 
+- **ffmpeg and ffprobe**, which read and convert uploaded videos. The server
+  checks at its start that both answer, and does not start otherwise; the
+  tests start the server, so they need them too. On Ubuntu or Debian both come
+  in the package `ffmpeg`:
+
+  ```sh
+  sudo apt install ffmpeg
+  ```
+
+  It puts them at `/usr/bin/ffmpeg` and `/usr/bin/ffprobe`. The tests and
+  `pnpm e2e` find them through two variables, which belong in your shell's
+  environment, in every shell where you run the tests or `pnpm e2e` (add the
+  lines to your shell's start-up file to keep them):
+
+  ```sh
+  export FFMPEG_PATH=/usr/bin/ffmpeg
+  export FFPROBE_PATH=/usr/bin/ffprobe
+  ```
+
+  Where your ffmpeg is elsewhere, write its absolute paths instead. Without
+  these variables, the tests that start a server stop with a message that
+  names the missing one.
+
 ## Install the project
 
 ```sh
@@ -226,7 +249,9 @@ pnpm e2e
   width only, with `pnpm e2e --project desktop` or `pnpm e2e --project phone`,
   still runs it first.
 - The browser tests' server writes its emails to `e2e/.outbox`, not to the
-  development server's folder.
+  development server's folder, and keeps its videos in `e2e/.videos`, which
+  each run makes anew. Every other test that starts a server gives it a
+  temporary video folder of its own and removes it when the server stops.
 
 `pnpm test:coverage` writes a coverage report to `coverage/`.
 
@@ -248,16 +273,28 @@ cp .env.example .env
 ```
 
 `.env` holds the server's settings for development. It is not committed. The
-copy works as it is: it runs the server in development mode, with keys that are
-good for development only, and it writes emails to a folder instead of sending
-them. If your PostgreSQL listens on another port than 5432, change the port in
+copy runs the server in development mode, with keys that are good for
+development only, and it writes emails to a folder instead of sending them. If
+your PostgreSQL listens on another port than 5432, change the port in
 `DATABASE_URL`. [The server's settings](#the-servers-settings) says what each
 setting is for.
 
+The copy keeps uploaded videos in `/var/tmp/herstelcoach-videos`. Make that
+folder, readable by you alone:
+
+```sh
+mkdir -m 700 /var/tmp/herstelcoach-videos
+```
+
+To keep them elsewhere, make another folder and write its absolute path in
+`VIDEO_DIR`. Where your ffmpeg is not at `/usr/bin` (see
+[Install the tools](#install-the-tools)), write its two paths in `FFMPEG_PATH`
+and `FFPROBE_PATH`.
+
 If you made your `.env` from an older `.env.example`, it lacks settings that
-signing in needs, and the server will not start. Copy the file again, or copy
-the lines your `.env` lacks from `.env.example`; keep your own port in
-`DATABASE_URL` and your own `PORT`.
+signing in or the videos need, and the server will not start. Copy the file
+again, or copy the lines your `.env` lacks from `.env.example`; keep your own
+port in `DATABASE_URL`, your own `PORT` and your own video settings.
 
 ## Start the app
 
@@ -273,7 +310,9 @@ The server's port is `PORT` in your `.env`; where another program holds port
 If the server prints a line that begins `Invalid server settings:` instead, the
 line names each setting that is missing or wrong, and never its value. Correct
 those in `.env` (see [Configure the server](#configure-the-server)) and start
-again.
+again. `VIDEO_DIR` named there means the folder does not exist or you cannot
+write in it; `FFMPEG_PATH` or `FFPROBE_PATH`, that no ffmpeg or ffprobe answers
+at that path.
 
 Open <http://localhost:5173>: the web app shows the sign-in screen. There is no
 account yet; the next step makes the first one.
@@ -550,6 +589,13 @@ value.
     plain connection, so the password and the links in the emails travel
     readable. That is meant for a mail viewer on your own machine, such as the
     local stack's. Never point a development setup at a mail server elsewhere.
+- `VIDEO_DIR` — the folder that holds the uploaded videos, as an absolute path.
+  Required. It must exist, and the server must be able to write in it; the
+  server checks both at its start.
+- `FFMPEG_PATH` and `FFPROBE_PATH` — the absolute paths of ffmpeg and ffprobe,
+  `/usr/bin/ffmpeg` and `/usr/bin/ffprobe` with Ubuntu's or Debian's package
+  (see [Install the tools](#install-the-tools)). Required. The server checks at
+  its start that each answers its version.
 
 Each key is 32 bytes written in base64; the two keys must differ, and neither
 may be all zeros. Instead of a key itself, `SECOND_STEP_KEY_FILE` or

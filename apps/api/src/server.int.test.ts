@@ -1,5 +1,14 @@
 import { type ChildProcess, spawn } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import type { Server } from 'node:http';
 import { connect, createServer, Socket } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -31,6 +40,7 @@ import { signInAs } from '../test-support/sign-in.ts';
 import {
   neverAnsweringListener,
   type TestServer,
+  testServerVideo,
   unusedPortUrl,
 } from '../test-support/test-servers.ts';
 import { systemClock } from './clock.ts';
@@ -55,11 +65,16 @@ type Started = {
 const running: Started[] = [];
 const listeners: TestServer[] = [];
 const pools: Pool[] = [];
+// Removes the video directory of each server a test started, once the server has stopped.
+const videoRemovals: (() => void)[] = [];
 // The file outbox of the started servers.
 const outbox = mkdtempSync(join(tmpdir(), 'server-test-outbox-'));
+// Programs a test makes to stand where ffmpeg or ffprobe is expected.
+const programs = mkdtempSync(join(tmpdir(), 'server-test-programs-'));
 
 afterAll(() => {
   rmSync(outbox, { recursive: true, force: true });
+  rmSync(programs, { recursive: true, force: true });
 });
 
 afterEach(async () => {
@@ -68,6 +83,9 @@ afterEach(async () => {
       started.child.kill('SIGKILL');
     }
     await started.exited;
+  }
+  for (const remove of videoRemovals.splice(0)) {
+    remove();
   }
   await Promise.all(listeners.splice(0).map((listener) => listener.close()));
   await Promise.all(
@@ -110,13 +128,20 @@ function startEntry(
   return started;
 }
 
-/** The settings of a server on a free port, given the database address it is to use. */
+/**
+ * The settings of a server on a free port, given the database address it is to use, with a video
+ * directory of its own that is removed after the test.
+ */
 async function serverSettings(databaseUrl: string) {
   const { hostname, port } = new URL(await unusedPortUrl());
+  const video = testServerVideo();
+  videoRemovals.push(video.remove);
   return {
     hostname,
     port: Number(port),
+    videoDir: video.dir,
     env: {
+      ...video.settings,
       APP_ENV: E2E_APP_ENV,
       DATABASE_URL: databaseUrl,
       PUBLIC_BASE_URL: publicBaseUrl,
@@ -197,6 +222,8 @@ describe('server.ts, started with node', { timeout: 30_000 }, () => {
 
     expect(response.status).toBe(200);
     expect(healthResponseSchema.parse(await response.json())).toEqual({ database: 'reachable' });
+    // The start check's probe of the video directory leaves nothing behind.
+    expect(readdirSync(server.videoDir)).toEqual([]);
 
     server.child.kill('SIGTERM');
 
@@ -229,7 +256,7 @@ describe('server.ts, started with node', { timeout: 30_000 }, () => {
     expect(performance.now() - answeredAt).toBeLessThan(1000);
   });
 
-  it.each(['PUBLIC_BASE_URL', 'APP_ENV'] as const)(
+  it.each(['PUBLIC_BASE_URL', 'APP_ENV', 'VIDEO_DIR', 'FFMPEG_PATH', 'FFPROBE_PATH'] as const)(
     'exits with a failure status and names the variable when %s is missing',
     async (name) => {
       const { env } = await serverSettings(workerAppUrl());
@@ -290,6 +317,137 @@ describe('server.ts, started with node', { timeout: 30_000 }, () => {
     } finally {
       await new Promise<void>((resolve) => taken.close(() => resolve()));
     }
+  });
+});
+
+/** A program at `path` that runs `script` with /bin/sh. */
+function programAt(path: string, script: string): string {
+  writeFileSync(path, `#!/bin/sh\n${script}\n`, { mode: 0o755 });
+  return path;
+}
+
+describe('the start check of a started server', { timeout: 30_000 }, () => {
+  /**
+   * Starts server.ts with `change` applied to the settings, and expects it to stop with a failure
+   * status before it listens, naming `name` and none of the changed values.
+   */
+  async function expectRefused(name: string, change: (videoDir: string) => Record<string, string>) {
+    const settings = await serverSettings(workerAppUrl());
+    const changed = change(settings.videoDir);
+
+    const started = startEntry(serverEntry, { ...settings.env, ...changed });
+
+    expect(await started.exited).toBe(1);
+    expect(started.stderr()).toBe(`Invalid server settings: ${name}. Values are not shown.\n`);
+    expect(started.stdout()).toBe('');
+    expect(await accepts(settings.hostname, settings.port)).toBe(false);
+    for (const value of [...Object.values(changed), settings.videoDir]) {
+      expect(started.stderr()).not.toContain(value);
+    }
+  }
+
+  it('stops, naming VIDEO_DIR, when the directory does not exist', async () => {
+    await expectRefused('VIDEO_DIR', (videoDir) => ({ VIDEO_DIR: join(videoDir, 'missing') }));
+  });
+
+  it('stops, naming VIDEO_DIR, when the directory cannot be written', async () => {
+    await expectRefused('VIDEO_DIR', (videoDir) => {
+      chmodSync(videoDir, 0o500);
+      return {};
+    });
+  });
+
+  it('stops, naming VIDEO_DIR, when it names a file', async () => {
+    await expectRefused('VIDEO_DIR', (videoDir) => {
+      const file = join(videoDir, 'a-file');
+      writeFileSync(file, '');
+      return { VIDEO_DIR: file };
+    });
+  });
+
+  it.each(['FFMPEG_PATH', 'FFPROBE_PATH'])(
+    'stops, naming %s, when no program is at its path',
+    async (name) => {
+      await expectRefused(name, () => ({ [name]: join(programs, `${name}-missing`) }));
+    },
+  );
+
+  it.each([
+    ['FFMPEG_PATH', 'ffprobe', 'FFPROBE_PATH'],
+    ['FFPROBE_PATH', 'ffmpeg', 'FFMPEG_PATH'],
+  ])('stops, naming %s, when it names %s', async (name, _program, other) => {
+    await expectRefused(name, () => ({ [name]: String(process.env[other]) }));
+  });
+
+  it.each([
+    ['answers nothing', 'exit 0'],
+    ['answers its version with a failure status', 'echo "ffmpeg version 6.1.1"; exit 1'],
+    ['answers another version line', 'echo "ffmpegx version 6.1.1"'],
+  ])('stops, naming FFMPEG_PATH, when its program %s', async (what, script) => {
+    const program = programAt(join(programs, `ffmpeg-${what.replaceAll(' ', '-')}`), script);
+
+    await expectRefused('FFMPEG_PATH', () => ({ FFMPEG_PATH: program }));
+  });
+
+  it('stops, naming every setting that failed, when several did', async () => {
+    const settings = await serverSettings(workerAppUrl());
+
+    const started = startEntry(serverEntry, {
+      ...settings.env,
+      VIDEO_DIR: join(settings.videoDir, 'missing'),
+      FFPROBE_PATH: join(programs, 'ffprobe-missing'),
+    });
+
+    expect(await started.exited).toBe(1);
+    expect(started.stderr()).toBe(
+      'Invalid server settings: VIDEO_DIR, FFPROBE_PATH. Values are not shown.\n',
+    );
+  });
+
+  it('starts the program from its path, with -version as its one argument, no shell and none of the settings in its environment', async () => {
+    // A folder whose name a shell would split, and a program that answers only when it is given
+    // exactly -version and none of the server's settings.
+    const folder = join(programs, 'a folder; with spaces');
+    mkdirSync(folder, { recursive: true });
+    const program = programAt(
+      join(folder, 'ffmpeg'),
+      [
+        'if [ "$#" = 1 ] && [ "$1" = -version ] && [ -z "$DATABASE_URL$SECOND_STEP_KEY$ADDRESS_HASH_KEY$VIDEO_DIR$FFMPEG_PATH" ]; then',
+        '  echo "ffmpeg version stand-in"',
+        'else',
+        '  exit 1',
+        'fi',
+      ].join('\n'),
+    );
+
+    const server = await startServing(serverEntry, workerAppUrl(), {
+      env: { FFMPEG_PATH: program },
+    });
+    server.child.kill('SIGTERM');
+
+    expect(await server.exited).toBe(0);
+  });
+});
+
+describe('testServerVideo', () => {
+  it('makes a writable directory of its own each time, which remove deletes, with the paths of the two programs from the environment', () => {
+    const first = testServerVideo();
+    const second = testServerVideo();
+    try {
+      expect(first.dir).not.toBe(second.dir);
+      expect(statSync(first.dir).isDirectory()).toBe(true);
+      expect(first.settings).toEqual({
+        VIDEO_DIR: first.dir,
+        FFMPEG_PATH: process.env.FFMPEG_PATH,
+        FFPROBE_PATH: process.env.FFPROBE_PATH,
+      });
+    } finally {
+      first.remove();
+      second.remove();
+    }
+
+    expect(existsSync(first.dir)).toBe(false);
+    expect(existsSync(second.dir)).toBe(false);
   });
 });
 
@@ -691,6 +849,7 @@ describe('createDependencies and drainThenClose, in this process', () => {
       secondStepKey: { id: 'local-1', key: Buffer.alloc(32, 1) },
       addressHashKey: Buffer.alloc(32, 2),
       mail,
+      video: { dir: outbox, ffmpegPath: '/usr/bin/ffmpeg', ffprobePath: '/usr/bin/ffprobe' },
     };
   }
 

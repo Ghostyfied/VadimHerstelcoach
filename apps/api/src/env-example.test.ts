@@ -23,22 +23,30 @@ describe('.env.example', () => {
       'ADDRESS_HASH_KEY',
       'APP_ENV',
       'DATABASE_URL',
+      'FFMPEG_PATH',
+      'FFPROBE_PATH',
       'MAIL_OUTBOX',
       'MAIL_TRANSPORT',
       'PORT',
       'PUBLIC_BASE_URL',
       'SECOND_STEP_KEY',
       'SECOND_STEP_KEY_ID',
+      'VIDEO_DIR',
     ]);
   });
 
-  it('parses with loadConfig, as a development server', () => {
+  it("parses with loadConfig, as a development server, with Ubuntu's ffmpeg and ffprobe", () => {
     const config = loadConfig(settings);
 
     expect(config.appEnv).toBe('development');
     expect(config.publicBaseUrl).toBe('http://localhost:5173');
     expect(config.port).toBe(3000);
     expect(config.mail).toEqual({ transport: 'file', outbox: '.outbox' });
+    expect(config.video).toEqual({
+      dir: '/var/tmp/herstelcoach-videos',
+      ffmpegPath: '/usr/bin/ffmpeg',
+      ffprobePath: '/usr/bin/ffprobe',
+    });
   });
 
   it("names the application role on the development database, at local-settings.ts's default port", () => {

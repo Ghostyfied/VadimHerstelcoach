@@ -6,12 +6,14 @@ import {
   E2E_APP_ENV,
   E2E_DATABASE,
   E2E_OUTBOX,
+  E2E_VIDEO_DIR,
   E2E_WEB_ORIGIN,
   e2eApiPort,
   LOCAL_HOST,
   localDatabasePort,
   localDatabaseUrl,
   localServerSettings,
+  localVideoSettings,
   OWNER_ROLE,
 } from './local-settings.ts';
 
@@ -26,6 +28,12 @@ const POISONED = {
   ADDRESS_HASH_KEY: 'poisoned-address-hash-key',
   MAIL_TRANSPORT: 'poisoned-mail-transport',
   MAIL_OUTBOX: '/poisoned-outbox',
+} as const;
+
+// The paths of the two programs, which the server of the browser tests takes from the shell.
+const PROGRAMS = {
+  FFMPEG_PATH: '/opt/browser-test/ffmpeg',
+  FFPROBE_PATH: '/opt/browser-test/ffprobe',
 } as const;
 
 type WebServer = { name?: string; command: string; reuseExistingServer?: boolean };
@@ -46,7 +54,7 @@ let buildMarkers: Record<string, string> = {};
 let setupCommandSettings: (env: Record<string, string | undefined>) => Record<string, string>;
 
 beforeAll(async () => {
-  for (const [name, value] of Object.entries(POISONED)) {
+  for (const [name, value] of Object.entries({ ...POISONED, ...PROGRAMS })) {
     vi.stubEnv(name, value);
   }
   // Loaded by their paths: the configuration and the markers belong to the browser tests' package.
@@ -162,7 +170,7 @@ describe('the servers of the browser tests', () => {
     },
   );
 
-  it("prepare the database with its port only, then start the server's own program", () => {
+  it("prepare the database with its port only, then start the server's own program with the video folder of the browser tests and the shell's two programs", () => {
     const [prepare, serve] = stepsOf('api');
 
     expect(prepare?.program).toEqual(['prepare-database.ts']);
@@ -175,6 +183,7 @@ describe('the servers of the browser tests', () => {
       HOST: LOCAL_HOST,
       PORT: String(e2eApiPort(process.env)),
       ...localServerSettings(E2E_OUTBOX),
+      ...localVideoSettings(E2E_VIDEO_DIR, PROGRAMS),
     });
   });
 

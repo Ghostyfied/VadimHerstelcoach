@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { isAbsolute } from 'node:path';
 import { z } from 'zod';
 
 export const LOCAL_DEVELOPMENT_PASSWORD = 'herstelcoach-local-only';
@@ -22,6 +23,13 @@ export type MailConfig =
       auth?: { user: string; password: string };
     };
 
+/** Where the videos are kept, and the two programs that read and convert them. */
+export type VideoConfig = {
+  dir: string;
+  ffmpegPath: string;
+  ffprobePath: string;
+};
+
 export type Config = {
   appEnv: AppEnvironment;
   databaseUrl: string;
@@ -31,6 +39,7 @@ export type Config = {
   secondStepKey: { id: string; key: Buffer };
   addressHashKey: Buffer;
   mail: MailConfig;
+  video: VideoConfig;
 };
 
 /** The settings of the host commands. */
@@ -95,6 +104,7 @@ const transportSchema = z.enum(['smtp', 'file']);
 const senderPart = String.raw`[^\s\p{Cc}@<>"(),:;[\]\\]+`;
 export const bareAddressSchema = z.string().regex(new RegExp(`^${senderPart}@${senderPart}$`, 'u'));
 const secureSchema = z.enum(['true', 'false']).transform((value) => value === 'true');
+const absolutePathSchema = z.string().refine((value) => isAbsolute(value));
 
 function read<T>(env: Environment, name: string, schema: z.ZodType<T>, issues: Issues) {
   const result = schema.safeParse(env[name]);
@@ -254,6 +264,16 @@ function readMail(
   };
 }
 
+function readVideo(env: Environment, issues: Issues): VideoConfig | undefined {
+  const dir = read(env, 'VIDEO_DIR', absolutePathSchema, issues);
+  const ffmpegPath = read(env, 'FFMPEG_PATH', absolutePathSchema, issues);
+  const ffprobePath = read(env, 'FFPROBE_PATH', absolutePathSchema, issues);
+  if (dir === undefined || ffmpegPath === undefined || ffprobePath === undefined) {
+    return undefined;
+  }
+  return { dir, ffmpegPath, ffprobePath };
+}
+
 /** The settings the server and the host commands share. */
 function readShared(env: Environment, issues: Issues) {
   const appEnv = read(env, 'APP_ENV', appEnvSchema, issues);
@@ -305,6 +325,14 @@ function refuseInProduction(checked: ProductionChecked, issues: Issues): void {
   }
 }
 
+/**
+ * The message for settings found wrong: only their names, since a value, and Zod's own messages,
+ * can hold a password or a key.
+ */
+export function invalidSettingsMessage(kind: string, names: Iterable<string>): string {
+  return `Invalid ${kind} settings: ${[...names].join(', ')}. Values are not shown.`;
+}
+
 /** The settings read, or an error naming every wrong one; a value is read only when all are right. */
 function settingsOrThrow<T>(
   kind: string,
@@ -312,8 +340,7 @@ function settingsOrThrow<T>(
   values: { [K in keyof T]: T[K] | undefined },
 ): T {
   if (issues.size > 0 || Object.values(values).some((value) => value === undefined)) {
-    // Only the variables' names: a value, and Zod's own messages, can hold a password or a key.
-    throw new Error(`Invalid ${kind} settings: ${[...issues].join(', ')}. Values are not shown.`);
+    throw new Error(invalidSettingsMessage(kind, issues));
   }
   return values as T;
 }
@@ -331,6 +358,7 @@ export function loadConfig(env: Environment): Config {
   }
   const secondStepKeyId = read(env, 'SECOND_STEP_KEY_ID', keyIdSchema, issues);
   const secondStepKey = readKey(env, 'SECOND_STEP_KEY', issues);
+  const video = readVideo(env, issues);
   if (secondStepKey !== undefined && addressHashKey?.key.equals(secondStepKey.key)) {
     issues.add(secondStepKey.name);
     issues.add(addressHashKey.name);
@@ -358,6 +386,7 @@ export function loadConfig(env: Environment): Config {
         : { id: secondStepKeyId, key: secondStepKey.key },
     addressHashKey: addressHashKey?.key,
     mail,
+    video,
   });
 }
 

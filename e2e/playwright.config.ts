@@ -3,12 +3,14 @@ import {
   E2E_APP_ENV,
   E2E_DATABASE,
   E2E_OUTBOX,
+  E2E_VIDEO_DIR,
   E2E_WEB_ORIGIN,
   e2eApiPort,
   LOCAL_HOST,
   localDatabasePort,
   localDatabaseUrl,
   localServerSettings,
+  localVideoSettings,
 } from '@herstelcoach/api/test-support/local-settings.ts';
 import { defineConfig } from '@playwright/test';
 import { BUILD_ENVIRONMENT_MARKERS } from './build-markers.ts';
@@ -77,6 +79,8 @@ export default defineConfig({
             HOST: LOCAL_HOST,
             PORT: String(apiPort),
             ...localServerSettings(E2E_OUTBOX),
+            // The paths of ffmpeg and ffprobe are the machine's, from the shell.
+            ...localVideoSettings(E2E_VIDEO_DIR, process.env),
           },
           [node, '../apps/api/src/server.ts'],
         ),

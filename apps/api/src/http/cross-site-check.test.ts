@@ -21,6 +21,7 @@ const config: Config = {
   secondStepKey: { id: 'not-used', key: Buffer.alloc(32, 1) },
   addressHashKey: Buffer.alloc(32, 2),
   mail: { transport: 'file', outbox: 'not-used' },
+  video: { dir: '/not-used', ffmpegPath: '/not-used', ffprobePath: '/not-used' },
 };
 
 // Stands in for the database: these tests reach no data.

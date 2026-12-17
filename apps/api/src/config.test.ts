@@ -30,6 +30,9 @@ const validEnv: Env = {
   ADDRESS_HASH_KEY: addressHashKey,
   MAIL_TRANSPORT: 'file',
   MAIL_OUTBOX: '/srv/outbox',
+  VIDEO_DIR: '/srv/herstelcoach/videos',
+  FFMPEG_PATH: '/usr/bin/ffmpeg',
+  FFPROBE_PATH: '/usr/bin/ffprobe',
 };
 
 const { MAIL_OUTBOX: _outbox, ...withoutMail } = validEnv;
@@ -97,6 +100,11 @@ describe('loadConfig with a valid environment', () => {
       secondStepKey: { id: 'key-1', key: Buffer.alloc(32, 0x11) },
       addressHashKey: Buffer.alloc(32, 0x22),
       mail: { transport: 'file', outbox: '/srv/outbox' },
+      video: {
+        dir: '/srv/herstelcoach/videos',
+        ffmpegPath: '/usr/bin/ffmpeg',
+        ffprobePath: '/usr/bin/ffprobe',
+      },
     });
   });
 
@@ -269,6 +277,75 @@ describe('loadConfig, on the keys', () => {
     expect(messageOf(() => loadConfig({ ...validEnv, SECOND_STEP_KEY_ID: value }))).toContain(
       'SECOND_STEP_KEY_ID',
     );
+  });
+});
+
+describe('loadConfig, on the video settings', () => {
+  const videoSettings = ['VIDEO_DIR', 'FFMPEG_PATH', 'FFPROBE_PATH'] as const;
+
+  it.each(videoSettings)('refuses %s missing, naming it', (name) => {
+    const env = { ...validEnv, [name]: undefined };
+
+    expectNamesOnly(
+      messageOf(() => loadConfig(env)),
+      env,
+      [name],
+    );
+  });
+
+  it.each(
+    videoSettings.flatMap((name) => [
+      [name, 'empty', ''],
+      [name, 'a relative path', 'marker-relative-7f3a/videos'],
+      [name, 'a path from the current folder', './marker-dot-relative-7f3a'],
+      [name, 'a path from the home folder', '~/marker-home-7f3a'],
+    ]),
+  )('refuses %s given as %s, naming the setting and not its value', (name, _what, value) => {
+    const env = { ...validEnv, [name]: value };
+
+    const message = messageOf(() => loadConfig(env));
+
+    expectNamesOnly(message, env, [name]);
+    expect(message).not.toContain('marker');
+  });
+
+  it('names every missing video setting at once', () => {
+    const message = messageOf(() =>
+      loadConfig({
+        ...validEnv,
+        VIDEO_DIR: undefined,
+        FFMPEG_PATH: undefined,
+        FFPROBE_PATH: undefined,
+      }),
+    );
+
+    for (const name of videoSettings) {
+      expectNamed(message, name);
+    }
+  });
+
+  it('accepts the three in production too, where they are required alike', () => {
+    expect(loadConfig(productionEnv).video).toEqual({
+      dir: '/srv/herstelcoach/videos',
+      ffmpegPath: '/usr/bin/ffmpeg',
+      ffprobePath: '/usr/bin/ffprobe',
+    });
+  });
+
+  it('are not settings of the host commands, which run without them', () => {
+    const {
+      DATABASE_URL: _url,
+      SECOND_STEP_KEY: _key,
+      SECOND_STEP_KEY_ID: _id,
+      VIDEO_DIR: _dir,
+      FFMPEG_PATH: _ffmpeg,
+      FFPROBE_PATH: _ffprobe,
+      ...shared
+    } = productionEnv;
+
+    expect(
+      loadHostConfig({ ...shared, MIGRATION_DATABASE_URL: 'postgres://o:p@db.internal/x' }),
+    ).not.toHaveProperty('video');
   });
 });
 

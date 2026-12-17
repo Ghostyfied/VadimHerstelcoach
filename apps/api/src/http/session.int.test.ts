@@ -34,6 +34,7 @@ const config: Config = {
   secondStepKey: { id: 'not-used', key: Buffer.alloc(32, 1) },
   addressHashKey: Buffer.alloc(32, 2),
   mail: { transport: 'file', outbox: 'not-used' },
+  video: { dir: '/not-used', ffmpegPath: '/not-used', ffprobePath: '/not-used' },
 };
 
 const start = new Date('2026-12-11T09:00:00.000Z');

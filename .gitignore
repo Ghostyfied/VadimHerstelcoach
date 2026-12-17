@@ -8,5 +8,6 @@ dist/
 e2e/test-results/
 e2e/playwright-report/
 .outbox/
+.videos/
 deploy/secrets*/
 deploy/backups*/

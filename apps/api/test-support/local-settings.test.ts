@@ -21,6 +21,7 @@ import {
   E2E_APP_ENV,
   E2E_DATABASE,
   E2E_OUTBOX,
+  E2E_VIDEO_DIR,
   E2E_WEB_ORIGIN,
   e2eApiPort,
   LOCAL_ADDRESS_HASH_KEY,
@@ -30,6 +31,7 @@ import {
   localDatabasePort,
   localDatabaseUrl,
   localServerSettings,
+  localVideoSettings,
   OWNER_ROLE,
   WORKER_DATABASES,
 } from './local-settings.ts';
@@ -147,6 +149,10 @@ describe('the local names', () => {
     expect(E2E_OUTBOX).toBe(join(import.meta.dirname, '..', '..', '..', 'e2e', '.outbox'));
   });
 
+  it("keep the browser tests' video folder in e2e", () => {
+    expect(E2E_VIDEO_DIR).toBe(join(import.meta.dirname, '..', '..', '..', 'e2e', '.videos'));
+  });
+
   it('are written in no other test-support source file, nor where the browser tests start their servers', () => {
     const others = readdirSync(import.meta.dirname)
       .filter(
@@ -164,7 +170,7 @@ describe('the local names', () => {
     expect(others.length).toBeGreaterThan(2);
     for (const path of others) {
       const text = readFileSync(path, 'utf8');
-      expect(text, path).not.toMatch(/herstelcoach_|5432|3100|4173|127\.0\.0\.1|\.outbox/);
+      expect(text, path).not.toMatch(/herstelcoach_|5432|3100|4173|127\.0\.0\.1|\.outbox|\.videos/);
       expect(text, path).not.toContain(LOCAL_DEVELOPMENT_PASSWORD);
       expect(text, path).not.toContain(DEVELOPMENT_SECOND_STEP_KEY);
       expect(text, path).not.toContain(DEVELOPMENT_ADDRESS_HASH_KEY);
@@ -185,17 +191,48 @@ describe('localServerSettings', () => {
   });
 
   it.each([DEV_APP_ENV, E2E_APP_ENV])(
-    'makes, with APP_ENV %s, settings loadConfig accepts',
+    'makes, with localVideoSettings and APP_ENV %s, settings loadConfig accepts',
     (appEnv) => {
       const config = loadConfig({
         APP_ENV: appEnv,
         DATABASE_URL: localDatabaseUrl(APPLICATION_ROLE, DEV_DATABASE, {}),
         PUBLIC_BASE_URL: 'http://localhost:5173',
         ...localServerSettings(E2E_OUTBOX),
+        ...localVideoSettings(E2E_VIDEO_DIR, {
+          FFMPEG_PATH: '/opt/ffmpeg/bin/ffmpeg',
+          FFPROBE_PATH: '/opt/ffmpeg/bin/ffprobe',
+        }),
       });
 
       expect(config.secondStepKey.id).toBe(LOCAL_SECOND_STEP_KEY_ID);
       expect(config.mail).toEqual({ transport: 'file', outbox: E2E_OUTBOX });
+      expect(config.video.dir).toBe(E2E_VIDEO_DIR);
     },
   );
+});
+
+describe('localVideoSettings', () => {
+  const programs = {
+    FFMPEG_PATH: '/opt/ffmpeg/bin/ffmpeg',
+    FFPROBE_PATH: '/opt/ffmpeg/bin/ffprobe',
+  };
+
+  it('names the video folder it is given and the two programs of the environment', () => {
+    expect(localVideoSettings('/some/videos', { ...programs, VIDEO_DIR: '/elsewhere' })).toEqual({
+      VIDEO_DIR: '/some/videos',
+      FFMPEG_PATH: '/opt/ffmpeg/bin/ffmpeg',
+      FFPROBE_PATH: '/opt/ffmpeg/bin/ffprobe',
+    });
+  });
+
+  it.each([
+    ['FFMPEG_PATH', 'unset', undefined],
+    ['FFMPEG_PATH', 'empty', ''],
+    ['FFPROBE_PATH', 'unset', undefined],
+    ['FFPROBE_PATH', 'empty', ''],
+  ])('throws when %s is %s, naming it and the README', (name, _what, value) => {
+    expect(() => localVideoSettings('/some/videos', { ...programs, [name]: value })).toThrow(
+      new RegExp(`${name}.*README`, 's'),
+    );
+  });
 });

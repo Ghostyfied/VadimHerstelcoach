@@ -47,6 +47,8 @@ export const E2E_APP_ENV = 'test';
 export const DEV_OUTBOX = '.outbox';
 /** Where the server of the browser tests writes its emails. */
 export const E2E_OUTBOX = join(import.meta.dirname, '..', '..', '..', 'e2e', '.outbox');
+/** The video directory of the server of the browser tests, made empty before it starts. */
+export const E2E_VIDEO_DIR = join(import.meta.dirname, '..', '..', '..', 'e2e', '.videos');
 
 /** The settings every local server shares: the local keys, and emails written to `outbox`. */
 export function localServerSettings(outbox: string): Record<string, string> {
@@ -60,6 +62,35 @@ export function localServerSettings(outbox: string): Record<string, string> {
 }
 
 export type Environment = Readonly<Record<string, string | undefined>>;
+
+export type VideoSettings = {
+  readonly VIDEO_DIR: string;
+  readonly FFMPEG_PATH: string;
+  readonly FFPROBE_PATH: string;
+};
+
+/**
+ * The video settings of a server the tests start: `videoDir`, and the paths of ffmpeg and ffprobe
+ * from `FFMPEG_PATH` and `FFPROBE_PATH` of `env`, which differ per machine and so are written in
+ * no file of the repository. Throws, naming the one that is not set, when either is not.
+ */
+export function localVideoSettings(videoDir: string, env: Environment): VideoSettings {
+  const program = (name: string): string => {
+    const path = env[name];
+    if (path === undefined || path === '') {
+      throw new Error(
+        `${name} is not set. The tests start the server, which needs ffmpeg and ffprobe: install ` +
+          'them and set FFMPEG_PATH and FFPROBE_PATH, as the README says ("Install the tools").',
+      );
+    }
+    return path;
+  };
+  return {
+    VIDEO_DIR: videoDir,
+    FFMPEG_PATH: program('FFMPEG_PATH'),
+    FFPROBE_PATH: program('FFPROBE_PATH'),
+  };
+}
 
 const portSchema = z
   .string()
