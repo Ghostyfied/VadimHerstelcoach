@@ -42,6 +42,7 @@ import {
   mayNotReadTheDatabaseClock,
   mayReachPasswordHashing,
   mayReadTheOwnerMark,
+  mayUpdateTheTrainingTables,
   mayUseTheExercisesTable,
   organisationRefFile,
   ownerPool,
@@ -56,6 +57,7 @@ import {
   scopeFile,
   teamMembersDataFile,
   trainingMayTakeOfLibrary,
+  trainingTables,
   videoStoreFile,
 } from '../test-support/source-rules.ts';
 import { defineRoutes } from './http/routes.ts';
@@ -224,6 +226,7 @@ describe('the source rules, on the files under apps/api/src', () => {
     ...allowedClientRecordRemovals.map(({ file: path }) => path),
     schemaFile,
     ...mayUseTheExercisesTable,
+    ...mayUpdateTheTrainingTables,
   ];
 
   it.each(pathsNamed)('reads %s, which a rule names', (path) => {
@@ -3071,7 +3074,8 @@ describe('findSourceViolations, on deleting from a client record (rule 30)', () 
       '// A training is never deleted, nor are its lines.',
     ].join('\n');
 
-    expect(rulesBroken(file('library/exercises.data.ts', text))).toEqual([]);
+    // The updates break rule 33 in this file, which is not their one writer; rule 30 is silent.
+    expect(rulesBroken(file('library/exercises.data.ts', text))).toEqual([33, 33]);
   });
 
   it('reports a comment that quotes a deletion, as comments are read like code', () => {
@@ -3292,6 +3296,217 @@ describe('findSourceViolations, on using the table of exercises (rule 32)', () =
   });
 });
 
+describe('findSourceViolations, on updating the tables of a training (rule 33)', () => {
+  it('names three tables of the client record, and lets their one writer, the schema, the migrations and the expected grants update them, and no other file', () => {
+    expect(trainingTables).toEqual([
+      { identifier: 'trainings', sqlName: 'trainings' },
+      { identifier: 'trainingLines', sqlName: 'training_lines' },
+      { identifier: 'trainingSets', sqlName: 'training_sets' },
+    ]);
+    expect(clientRecordTables).toEqual(expect.arrayContaining([...trainingTables]));
+    expect(mayUpdateTheTrainingTables).toEqual([
+      'training/trainings.data.ts',
+      'db/schema.ts',
+      'db/migrations/',
+      'db/schema-checks.expected.ts',
+    ]);
+  });
+
+  /** The path from the file at `path` under apps/api/src to the schema. */
+  const schemaFrom = (path: string): string =>
+    path.includes('/')
+      ? `${'../'.repeat(path.split('/').length - 1)}db/schema.ts`
+      : './db/schema.ts';
+
+  const updates: readonly (readonly [string, (path: string) => string])[] = [
+    [
+      'through the query builder',
+      () => 'await ctx.tx.update(trainings).set({ note }).where(eq(trainings.id, id));',
+    ],
+    [
+      'over several lines',
+      () => 'await ctx.tx\n  .update(\n    trainingSets,\n  )\n  .set({ done: true });',
+    ],
+    ['with a comment before the table', () => 'await tx.update(/* the lines */ trainingLines);'],
+    [
+      'with a line comment before the table',
+      () => 'await tx.update(\n  // the lines\n  trainingLines,\n).set(values);',
+    ],
+    ['on an optional chain', () => 'await tx?.update(trainings).set(values);'],
+    ['by a quoted method name', () => "await tx['update'](trainingLines).set(values);"],
+    ['of a table reached through a namespace', () => 'await tx.update(schema.trainingSets);'],
+    ['of a table reached by a quoted key', () => "await tx.update(schema['trainings']);"],
+    ['of a table reached by a key in double quotes', () => 'await tx.update(db["trainingSets"]);'],
+    [
+      'of a table imported under another name',
+      (path) =>
+        `import { accounts } from '${schemaFrom(path)}';\nimport type { trainings as records } from '${schemaFrom(path)}';\nawait tx.update(records).set(values);`,
+    ],
+    [
+      'of a table imported under another name, over several lines',
+      (path) =>
+        `import {\n  accounts,\n  trainingSets as sets,\n} from '${schemaFrom(path)}';\nawait tx.update(sets).set(values);`,
+    ],
+    [
+      'of a table imported under another name by the name of the api package',
+      () =>
+        "import { trainingLines as lines } from '@herstelcoach/api/src/db/schema.ts';\nawait tx.update(lines).set(values);",
+    ],
+    [
+      'by an insert that updates on a conflict',
+      () =>
+        'await tx.insert(trainings).values(row).onConflictDoUpdate({ target: trainings.id, set: { note } });',
+    ],
+    [
+      'by an insert that updates on a conflict, over several lines',
+      () =>
+        'await tx\n  .insert(schema.trainingLines)\n  .values(rows)\n  .onConflictDoUpdate({\n    target: [trainingLines.id],\n    set: { effort: 3 },\n  });',
+    ],
+    [
+      'by an insert of a table imported under another name that updates on a conflict',
+      (path) =>
+        `import { trainingSets as $sets } from '${schemaFrom(path)}';\nawait tx.insert($sets).values(rows).onConflictDoUpdate(change);`,
+    ],
+    ['in SQL', () => "await ctx.tx.execute(sql`update trainings set note = null where id = 'x'`);"],
+    ['in SQL, in capitals', () => "await pool.query('UPDATE TRAINING_SETS SET done = true');"],
+    [
+      'in SQL, with a comment between the words',
+      () => "const statement = 'update /* all */ training_lines set effort = 1';",
+    ],
+    [
+      'in SQL, with a line comment between the words',
+      () => 'const statement = `update -- all\n training_lines set effort = 1`;',
+    ],
+    ['in SQL, over two lines', () => "await pool.query('update\n  trainings set note = $1', [n]);"],
+    [
+      'in SQL, with its schema',
+      () => "const statement = 'update public.training_sets set done = true';",
+    ],
+    ['in SQL, quoted', () => 'const statement = \'update "public"."trainings" set note = null\';'],
+    ['in SQL, with only', () => "const statement = 'update only training_lines set pain = null';"],
+    [
+      'in SQL, with the table placed in the text',
+      () => `await tx.execute(sql\`update \${schema.trainingSets} set done = true\`);`,
+    ],
+    [
+      'in SQL, with a table imported under another name placed in the text',
+      (path) =>
+        `import { trainingLines as lines } from '${schemaFrom(path)}';\nawait tx.execute(sql\`update \${lines} set effort = 1\`);`,
+    ],
+    [
+      'in SQL, by an insert that updates on a conflict',
+      () =>
+        "const statement = 'insert into trainings (id, note) values ($1, $2) on conflict (id) do update set note = excluded.note';",
+    ],
+  ];
+
+  /** The rules `text` breaks at `path`: an import that renames a table also breaks rule 30. */
+  const expectedAt = (text: string): number[] =>
+    /\bas\s+\$?(?:records|sets|lines)\b/.test(text) ? [30, 33] : [33];
+
+  it.each(updates)('reports an update %s in any other file but a test', (_how, text) => {
+    for (const path of [
+      'training/me.service.ts',
+      'training/trainings.rules.ts',
+      'training/updates.data.ts',
+      'training/a/trainings.data.ts',
+      'library/exercises.data.ts',
+      'people/clients.service.ts',
+      'db/database.ts',
+      'app.ts',
+    ]) {
+      expect(rulesBroken(file(path, text(path))), path).toEqual(expectedAt(text(path)));
+    }
+  });
+
+  it.each(updates)('reports no update %s in those files or a test file', (_how, text) => {
+    for (const path of [
+      'training/trainings.data.ts',
+      'db/schema.ts',
+      'db/migrations/0012_more.sql',
+      'db/schema-checks.expected.ts',
+      'training/trainings.data.int.test.ts',
+      'training/me.service.int.test.ts',
+      'people/clients.service.test.ts',
+    ]) {
+      expect(
+        rulesBroken(file(path, text(path))).filter((rule) => rule === 33),
+        path,
+      ).toEqual([]);
+    }
+  });
+
+  it('names the file, the rule, the line and the update', () => {
+    const text = [
+      '// first line',
+      'await tx.update(trainingLines).set({ effort });',
+      "await pool.query('update training_sets set done = true');",
+      'await tx.insert(trainings).values(row).onConflictDoUpdate(change);',
+    ].join('\n');
+
+    expect(findSourceViolations([file('training/me.service.ts', text)])).toEqual([
+      {
+        rule: 33,
+        path: 'apps/api/src/training/me.service.ts',
+        detail: 'line 2: updates a table of a training: ".update(trainingLines"',
+      },
+      {
+        rule: 33,
+        path: 'apps/api/src/training/me.service.ts',
+        detail: 'line 3: updates a table of a training: "update training_sets"',
+      },
+      {
+        rule: 33,
+        path: 'apps/api/src/training/me.service.ts',
+        detail: 'line 4: updates a table of a training on a conflict: ".insert(trainings"',
+      },
+    ]);
+  });
+
+  it('reports nothing for a read, an insert, a deletion, an update of another table or a longer name, or an update of a hash', () => {
+    const text = [
+      'await tx.select().from(trainings).where(eq(trainingSets.done, true));',
+      'await tx.insert(trainingSets).values(rows);',
+      'await tx.insert(trainings).values(row).onConflictDoNothing();',
+      'await tx.insert(clientUpdatesSeen).values(row).onConflictDoUpdate({ target, set });',
+      'await tx.update(clientUpdatesSeen).set({ seenAt });',
+      'await tx.update(trainingsArchive).set(values);',
+      'await tx.update(schema.trainingSetsOld).set(values);',
+      "await tx.update(schema['trainingLinesOld']).set(values);",
+      "await pool.query('update training_sets_archive set done = true');",
+      "await pool.query('update old_trainings set note = null');",
+      "await pool.query('select * from trainings for update');",
+      "await pool.query('insert into training_sets (id) values ($1)');",
+      "await pool.query('insert into client_updates_seen (x) values ($1) on conflict (x) do update set seen_at = $1');",
+      'hash.update(trainingId);',
+      '// Only the one writer updates a training, its lines or its sets.',
+    ].join('\n');
+
+    expect(rulesBroken(file('training/me.service.ts', text))).toEqual([]);
+  });
+
+  // Known limits of a scan of the text, which follows the schema's names and not values made of
+  // them; the grants let the application role update only the columns an edit changes. Each case
+  // here fails on purpose if the rule starts catching it.
+  it.each([
+    ['a copy of the table', 'const t = trainings;\nawait tx.update(t).set(values);'],
+    [
+      'a rename by destructuring',
+      'const { trainingSets: s } = schema;\nawait tx.update(s).set(values);',
+    ],
+    [
+      'a table named by sql.identifier',
+      `await tx.execute(sql\`update \${sql.identifier('trainings')} set note = null\`);`,
+    ],
+    [
+      'an insert whose statement holds a semicolon before its update on a conflict',
+      "await tx.insert(trainings).values({ note: 'a;b' }).onConflictDoUpdate(change);",
+    ],
+  ])('does not catch an update through %s', (_how, text) => {
+    expect(rulesBroken(file('training/me.service.ts', text))).toEqual([]);
+  });
+});
+
 describe('findSourceViolations, on test files', () => {
   const errors = file('errors.ts', 'export class NotFoundError extends Error {}');
 
@@ -3355,6 +3570,11 @@ describe('findSourceViolations, on test files', () => {
       "await pool.query('delete from trainings');",
     ],
     ['the table of exercises (rule 32)', "import { exercises } from '../db/schema.ts';"],
+    ['an update of a training (rule 33)', 'await tx.update(trainings).set({ note: null });'],
+    [
+      'an update of a training in SQL (rule 33)',
+      "await pool.query('update training_sets set done = true');",
+    ],
   ])('reports nothing for %s', (_what, text) => {
     expect(rulesBroken(file('http/routes.test.ts', text))).toEqual([]);
     expect(rulesBroken(file('http/routes.int.test.ts', text))).toEqual([]);

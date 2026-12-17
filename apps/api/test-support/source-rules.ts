@@ -275,6 +275,21 @@ export const allowedClientRecordRemovals: readonly {
   readonly table: (typeof clientRecordTables)[number]['identifier'];
 }[] = [];
 
+// The tables of a logged training, by the schema's identifier and the SQL name, which one file
+// alone updates, so that every edit marks the training edited in the statement that checks it —
+// beside where the tables and their grants are made, as for the table of exercises.
+export const trainingTables = [
+  { identifier: 'trainings', sqlName: 'trainings' },
+  { identifier: 'trainingLines', sqlName: 'training_lines' },
+  { identifier: 'trainingSets', sqlName: 'training_sets' },
+] as const;
+export const mayUpdateTheTrainingTables = [
+  'training/trainings.data.ts',
+  'db/schema.ts',
+  'db/migrations/',
+  'db/schema-checks.expected.ts',
+];
+
 // An import by this name, followed by a path, names a file under apps/api.
 export const apiPackageName = '@herstelcoach/api';
 
@@ -500,6 +515,7 @@ function violationsIn(file: SourceFile, errorClasses: readonly string[]): Source
     checkProgramLibraries(path, imports, report);
     checkClientRecordRemovals(file, report);
     checkTableTaken(file.text, path, imports, exercisesTable, mayUseTheExercisesTable, 32, report);
+    checkTrainingTableUpdates(file.text, path, imports, report);
     if (isUnder(path, ownerRouteFiles)) {
       checkWords(file.text, otherRegistrationPattern, path, [], 23, report);
     }
@@ -859,6 +875,90 @@ export function clientRecordRemovalsIn(
     }
   }
   return found.sort((a, b) => a.index - b.index);
+}
+
+/**
+ * Rule 33: what updates a table of a logged training in a file not on `mayUpdateTheTrainingTables`
+ * — the query builder's `.update(` of the table, by its identifier, under the name an import of the
+ * schema gives it, reached through a namespace or by a quoted key, or its `.insert(` with
+ * `.onConflictDoUpdate` later in the same statement; in SQL text, `update` naming the table or
+ * placing it in a template, or `insert into` it with `do update` later in the same statement, with
+ * comments allowed between the words. Comments and strings are read like code, as rule 30 reads
+ * them.
+ */
+function checkTrainingTableUpdates(
+  text: string,
+  path: string,
+  imports: readonly Import[],
+  report: Report,
+): void {
+  if (isUnder(path, mayUpdateTheTrainingTables)) {
+    return;
+  }
+  const identifiers = trainingTables.map(({ identifier }) => identifier).join('|');
+  const aliases = imports
+    .filter(({ resolved }) => landsOn(resolved, schemaFile))
+    .flatMap(({ index }) => aliasesIn(text.slice(statementStart(text, index), index)))
+    .map((alias) => alias.replaceAll('$', '\\$'));
+  const names = [identifiers, ...aliases].join('|');
+  const sqlNames = trainingTables.map(({ sqlName }) => sqlName).join('|');
+
+  // A block comment stops at its first `*/`, so a run of comments is read one way only.
+  const blockComment = String.raw`/\*(?:(?!\*/)[^])*\*/`;
+  const gap = String.raw`(?:\s|${blockComment}|//[^\n]*\n)*`;
+  const sqlGap = String.raw`(?:\s|${blockComment}|--[^\n]*\n)+`;
+  // `.update(` or `['update'](`, then the table by a name the file gives it, after a dot, or by a
+  // quoted key.
+  const builderCall = (method: string): string =>
+    [
+      String.raw`(?:\.${gap}${method}|\[\s*(['"\`])${method}\1\s*\])${gap}\(${gap}`,
+      String.raw`(?:(?:[\w$]+\s*\.\s*)*(?:${names})`,
+      String.raw`|[\w$]+\s*(?:\.\s*)?\[\s*(['"\`])(?:${identifiers})\2\s*\])(?![\w$])`,
+    ].join('');
+  // The table in SQL text: by its name, with its schema or quoted, or placed in a template.
+  const sqlStatement = (words: string): string =>
+    [
+      String.raw`\b${words}${sqlGap}(?:only${sqlGap})?`,
+      String.raw`(?:(?:"?[\w$]+"?\s*\.\s*)?"?(?:${sqlNames})"?`,
+      String.raw`|\$\{\s*(?:[\w$]+\s*\.\s*)*(?:${names})\s*\})(?![\w$])`,
+    ].join('');
+  const patterns: readonly (readonly [RegExp, string])[] = [
+    [new RegExp(builderCall('update'), 'g'), 'updates a table of a training'],
+    [
+      new RegExp(
+        String.raw`${builderCall('insert')}(?=[^;]*?\.${gap}onConflictDoUpdate(?![\w$]))`,
+        'g',
+      ),
+      'updates a table of a training on a conflict',
+    ],
+    [new RegExp(sqlStatement('update'), 'gi'), 'updates a table of a training'],
+    [
+      new RegExp(
+        String.raw`${sqlStatement(`insert${sqlGap}into`)}(?=[^;]*?\bdo${sqlGap}update\b)`,
+        'gi',
+      ),
+      'updates a table of a training on a conflict',
+    ],
+  ];
+  const found = patterns.flatMap(([pattern, what]) =>
+    [...text.matchAll(pattern)].map((match) => ({
+      index: match.index,
+      detail: `${what}: "${match[0]}"`,
+    })),
+  );
+  for (const { index, detail } of found.sort((a, b) => a.index - b.index)) {
+    report(33, index, detail);
+  }
+}
+
+/** The names `statement`, an import or re-export of the schema, gives the tables of a training. */
+function aliasesIn(statement: string): string[] {
+  const renamed: readonly string[] = trainingTables.map(({ identifier }) => identifier);
+  const list = /\{([^{}]*)\}/.exec(statement)?.[1] ?? '';
+  return list.split(',').flatMap((taken) => {
+    const [, name = '', alias] = /^\s*(?:type\s+)?([\w$]+)\s+as\s+([\w$]+)\s*$/.exec(taken) ?? [];
+    return alias !== undefined && renamed.includes(name) ? [alias] : [];
+  });
 }
 
 /**
