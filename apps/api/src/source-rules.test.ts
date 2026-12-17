@@ -52,6 +52,7 @@ import {
   scopeClasses,
   scopeFile,
   teamMembersDataFile,
+  trainingMayTakeOfLibrary,
   videoStoreFile,
 } from '../test-support/source-rules.ts';
 import { defineRoutes } from './http/routes.ts';
@@ -107,6 +108,7 @@ const designModules = [
   'accounts',
   'people',
   'library',
+  'training',
   'cli',
 ];
 const freeFiles = ['errors.ts', 'config.ts', 'log.ts', 'clock.ts', 'background.ts'];
@@ -120,6 +122,8 @@ const designDirections: Record<string, readonly string[]> = {
   accounts: ['db', 'access', 'mail', 'http'],
   people: ['db', 'access', 'audit', 'http', 'accounts'],
   library: ['db', 'access', 'http', 'accounts'],
+  // Rule 31 narrows what a file of training takes of library to two names of one file.
+  training: ['db', 'access', 'http', 'accounts', 'library'],
   cli: ['db', 'accounts', 'mail'],
   'errors.ts': [],
   'config.ts': [],
@@ -213,6 +217,7 @@ describe('the source rules, on the files under apps/api/src', () => {
     videoStoreFile,
     ...programLibraries.flatMap(({ mayImport }) => mayImport),
     libraryMayTakeOfAccounts.file,
+    trainingMayTakeOfLibrary.file,
     ...allowedClientRecordRemovals.map(({ file: path }) => path),
   ];
 
@@ -428,11 +433,34 @@ describe('findSourceViolations, on the directions (rule 1)', () => {
   );
 
   it.each(pairs)('$from importing $to: allowed $allowed', ({ from, to, allowed }) => {
-    // Rule 14 narrows what a file of cli may import of db and accounts, and rule 29 what a file of
-    // library may take of accounts; each has its own cases.
+    // Rule 14 narrows what a file of cli may import of db and accounts, rule 29 what a file of
+    // library may take of accounts, and rule 31 what a file of training may take of library; each
+    // has its own cases.
     const broken = rulesBroken(file(fileOf(from), importing(pathTo(from, to))));
 
-    expect(broken.filter((rule) => rule !== 14 && rule !== 29)).toEqual(allowed ? [] : [1]);
+    expect(broken.filter((rule) => ![14, 29, 31].includes(rule))).toEqual(allowed ? [] : [1]);
+  });
+
+  // The job code lives in cli and background.ts; neither reaching training is how no scheduled job
+  // has a path to changing a schema.
+  describe.each(importForms)('on the form "%s"', (_form, form) => {
+    it.each([
+      ['cli/setup.ts', '../training/client-schema.service.ts', 'cli'],
+      ['cli/jobs/run.ts', '../../training/client-schema.service.ts', 'cli'],
+      ['background.ts', './training/client-schema.service.ts', 'background.ts'],
+    ])('reports %s importing training, where job code lives', (from, module, part) => {
+      const text = form(module);
+      // The module's name stands on the last line of the statement.
+      const line = text.split('\n').length;
+
+      expect(findSourceViolations([file(from, text)])).toEqual([
+        {
+          rule: 1,
+          path: `apps/api/src/${from}`,
+          detail: `line ${line}: imports training, which ${part} may not import`,
+        },
+      ]);
+    });
   });
 
   it.each(modules)('reports nothing for %s importing a file of its own', (module) => {
@@ -856,7 +884,9 @@ describe('findSourceViolations, on SQL that reads the database clock (rule 9)', 
     ["the input 'today'", 'db/identity.ts', "where created_on = 'today'::date"],
     ["the input 'tomorrow'", 'db/identity.ts', "where expires_at < 'tomorrow'::timestamptz"],
     ["the input 'yesterday'", 'accounts/sessions.data.ts', "where failed_at > 'YESTERDAY'"],
-  ])('reports %s in a file of db or accounts', (_what, path, text) => {
+    ['now() in a file of training', 'training/trainings.data.ts', 'where logged_at < now()'],
+    ['current_date in a file of training', 'training/a/b.ts', 'where logged_on = current_date'],
+  ])('reports %s in a file of db, accounts or training', (_what, path, text) => {
     expect(rulesBroken(file(path, text))).toEqual([9]);
   });
 
@@ -879,10 +909,11 @@ describe('findSourceViolations, on SQL that reads the database clock (rule 9)', 
   ])('reports nothing for %s', (_what, text) => {
     expect(rulesBroken(file('accounts/sessions.data.ts', text))).toEqual([]);
     expect(rulesBroken(file('db/identity.ts', text))).toEqual([]);
+    expect(rulesBroken(file('training/me.service.ts', text))).toEqual([]);
   });
 
   it.each(['http/session.ts', 'cli/setup.ts', 'server.ts', 'mail/mailer.ts'])(
-    'reports nothing for now() in %s, outside db and accounts',
+    'reports nothing for now() in %s, outside db, accounts and training',
     (path) => {
       expect(rulesBroken(file(path, 'select now()'))).toEqual([]);
     },
@@ -1681,16 +1712,12 @@ describe('findSourceViolations, on naming the owner checks (rule 19)', () => {
     'const spaced = authorise . clientSelf(actor);',
   ].join('\n');
 
-  it('takes authorise.clientSelf in a file of training for no owner check', () => {
-    for (const path of ['training/trainings.routes.ts', 'training/trainings.service.ts']) {
-      expect(rulesBroken(file(path, clientSelfCalls)), path).not.toContain(19);
-    }
-  });
-
-  it('reports nothing for authorise.clientSelf called in a file of library or of any other module', () => {
+  it('reports nothing for authorise.clientSelf called in a file of training, of library or of any other module', () => {
     const text = clientSelfCalls;
 
     for (const path of [
+      'training/trainings.routes.ts',
+      'training/trainings.service.ts',
       'library/video-file.routes.ts',
       'library/exercises.service.ts',
       'people/clients.routes.ts',
@@ -2744,6 +2771,154 @@ describe('findSourceViolations, on what library takes of accounts (rule 29)', ()
     const text = "import { lockSession, sessionStanding } from '../accounts/sessions.data.ts';";
 
     expect(rulesBroken(file('people/teams.service.ts', text))).toEqual([]);
+  });
+});
+
+describe('findSourceViolations, on what training takes of library (rule 31)', () => {
+  it('lets training take linkOf and stateOf of the video rules, and nothing else of library', () => {
+    expect(trainingMayTakeOfLibrary).toEqual({
+      file: 'library/videos.rules.ts',
+      names: ['linkOf', 'stateOf'],
+    });
+  });
+
+  const trainingFiles = [
+    'training/exercise-facts.rules.ts',
+    'training/me.service.ts',
+    'training/a/b.ts',
+  ];
+  /** The path from the file at `path` under apps/api/src to `target`, also under it. */
+  const pathFrom = (path: string, target: string): string =>
+    `${'../'.repeat(path.split('/').length - 1)}${target}`;
+  const rules = 'library/videos.rules.ts';
+  const data = 'library/exercises.data.ts';
+
+  it.each<[string, (path: string) => string]>([
+    [
+      'linkOf and stateOf imported',
+      (path) => `import { linkOf, stateOf } from '${pathFrom(path, rules)}';`,
+    ],
+    ['stateOf imported alone', (path) => `import { stateOf } from '${pathFrom(path, rules)}';`],
+    [
+      'linkOf and stateOf imported over several lines',
+      (path) => `import {\n  linkOf,\n  stateOf,\n} from '${pathFrom(path, rules)}';`,
+    ],
+    [
+      'stateOf imported under another name',
+      (path) => `import { stateOf as videoStateOf } from '${pathFrom(path, rules)}';`,
+    ],
+    [
+      'linkOf imported by the name of the api package',
+      () => "import { linkOf } from '@herstelcoach/api/src/library/videos.rules.ts';",
+    ],
+  ])('reports nothing for %s in a file of training', (_how, text) => {
+    for (const path of trainingFiles) {
+      expect(rulesBroken(file(path, text(path))), path).toEqual([]);
+    }
+  });
+
+  it.each<[string, (path: string) => string]>([
+    [
+      'a function of the exercises data file',
+      (path) => `import { exerciseById } from '${pathFrom(path, data)}';`,
+    ],
+    [
+      'a type of the exercises data file',
+      (path) => `import type { ExerciseRow } from '${pathFrom(path, data)}';`,
+    ],
+    [
+      'the exercises data file, whole',
+      (path) => `import * as exercises from '${pathFrom(path, data)}';`,
+    ],
+    [
+      'the exercises data file passed on',
+      (path) => `export { exerciseById } from '${pathFrom(path, data)}';`,
+    ],
+    [
+      'another function of the video rules',
+      (path) => `import { checkProbe } from '${pathFrom(path, rules)}';`,
+    ],
+    [
+      'another function beside stateOf',
+      (path) => `import { stateOf, checkProbe } from '${pathFrom(path, rules)}';`,
+    ],
+    [
+      'a type of the video rules',
+      (path) => `import type { VideoState } from '${pathFrom(path, rules)}';`,
+    ],
+    ['the video rules, whole', (path) => `import * as videos from '${pathFrom(path, rules)}';`],
+    [
+      'a default import of the video rules',
+      (path) => `import videos from '${pathFrom(path, rules)}';`,
+    ],
+    [
+      'a default import beside stateOf',
+      (path) => `import videos, { stateOf } from '${pathFrom(path, rules)}';`,
+    ],
+    ['a bare import of the video rules', (path) => `import '${pathFrom(path, rules)}';`],
+    ['stateOf passed on', (path) => `export { stateOf } from '${pathFrom(path, rules)}';`],
+    ['the video rules passed on whole', (path) => `export * from '${pathFrom(path, rules)}';`],
+    [
+      'the name stateOf taken of another file of library',
+      (path) => `import { stateOf } from '${pathFrom(path, 'library/video-store.ts')}';`,
+    ],
+    [
+      'a function of the exercises data file, by the name of the api package',
+      () => "import { exerciseById } from '@herstelcoach/api/src/library/exercises.data.ts';",
+    ],
+  ])('reports %s in a file of training', (_what, text) => {
+    for (const path of trainingFiles) {
+      expect(rulesBroken(file(path, text(path))), path).toEqual([31]);
+    }
+  });
+
+  it('reports the import( of another file of library in a file of training, as rule 6 reports every import(', () => {
+    for (const path of trainingFiles) {
+      expect(rulesBroken(file(path, loading(pathFrom(path, data)))), path).toEqual([6]);
+    }
+  });
+
+  it('names the file, the rule and the line', () => {
+    const text = `// first line\nimport { checkProbe } from '../library/videos.rules.ts';`;
+
+    expect(findSourceViolations([file('training/me.service.ts', text)])).toEqual([
+      {
+        rule: 31,
+        path: 'apps/api/src/training/me.service.ts',
+        detail:
+          'line 2: takes of ../library/videos.rules.ts more than linkOf, stateOf of library/videos.rules.ts',
+      },
+    ]);
+  });
+
+  it('reports nothing for what training takes of its own files, or of the modules beside library', () => {
+    const text = [
+      "import { localDay } from './today.rules.ts';",
+      "import { authorise } from '../access/authorise.ts';",
+      "import { defineRoutes } from '../http/routes.ts';",
+      "import { organisationTimeZone } from '../accounts/organisations.data.ts';",
+      "import { schemaVersions } from '../db/schema.ts';",
+    ].join('\n');
+
+    expect(rulesBroken(file('training/me.service.ts', text))).toEqual([]);
+  });
+
+  it('reports nothing in a test file of training', () => {
+    const text = [
+      "import { exerciseById } from '../library/exercises.data.ts';",
+      "import * as videos from '../library/videos.rules.ts';",
+    ].join('\n');
+
+    expect(rulesBroken(file('training/me.service.int.test.ts', text))).toEqual([]);
+  });
+
+  it('reports nothing in library, where the rule does not reach', () => {
+    const text = [
+      "import { exerciseById } from './exercises.data.ts';",
+      "import * as videos from './videos.rules.ts';",
+    ].join('\n');
+
+    expect(rulesBroken(file('library/exercises.service.ts', text))).toEqual([]);
   });
 });
 

@@ -22,14 +22,27 @@ const directions: Readonly<Record<string, readonly string[]>> = {
   accounts: ['db', 'access', 'mail', 'http'],
   people: ['db', 'access', 'audit', 'http', 'accounts'],
   library: ['db', 'access', 'http', 'accounts'],
+  // Rule 31 narrows what training takes of library to two names of one file.
+  training: ['db', 'access', 'http', 'accounts', 'library'],
   cli: ['db', 'accounts', 'mail'],
   'errors.ts': [],
   'config.ts': [],
   'log.ts': [],
   'clock.ts': [],
   'background.ts': ['log.ts'],
-  'app.ts': ['db', 'access', 'http', 'audit', 'mail', 'accounts', 'people', 'library'],
-  'server.ts': ['db', 'access', 'http', 'audit', 'mail', 'accounts', 'people', 'library', 'app.ts'],
+  'app.ts': ['db', 'access', 'http', 'audit', 'mail', 'accounts', 'people', 'library', 'training'],
+  'server.ts': [
+    'db',
+    'access',
+    'http',
+    'audit',
+    'mail',
+    'accounts',
+    'people',
+    'library',
+    'training',
+    'app.ts',
+  ],
 };
 
 // Files that belong to no module: they import no part but what their own line names, and every
@@ -47,7 +60,7 @@ export const mayNameMintOrganisationRef = [
 ];
 export const mayHoldOrganisationSetting = ['db/schema.ts', 'db/database.ts', 'db/migrations/'];
 export const mayCastToAppPool = ['db/pool.ts'];
-export const mayNotReadTheDatabaseClock = ['db/', 'accounts/'];
+export const mayNotReadTheDatabaseClock = ['db/', 'accounts/', 'training/'];
 export const actorFile = 'access/actor.ts';
 export const mayNameMakeActor = ['access/actor.ts', 'http/session.ts'];
 export const hostContextFile = 'db/host-context.ts';
@@ -223,6 +236,13 @@ export const videoStoreFile = 'library/video-store.ts';
 export const libraryMayTakeOfAccounts = {
   file: 'accounts/sessions.service.ts',
   names: ['sessionStillUsable'],
+} as const;
+
+// All that training takes of library: a video link and an upload's state, for the exercises a
+// client trains. The library's data files, its routes and its video files stay out of its reach.
+export const trainingMayTakeOfLibrary = {
+  file: 'library/videos.rules.ts',
+  names: ['linkOf', 'stateOf'],
 } as const;
 
 // The tables of a client's record, by the schema's identifier and the SQL name, which no file but a
@@ -455,7 +475,8 @@ function violationsIn(file: SourceFile, errorClasses: readonly string[]): Source
     checkWords(file.text, ownerMarkPattern, path, mayReadTheOwnerMark, 20, report);
     checkWords(file.text, lockClientPattern, path, mayNameLockClient, 21, report);
     checkBareIdAccountFunctions(file.text, path, imports, report);
-    checkLibraryTakesOfAccounts(file.text, path, imports, report);
+    checkWhatIsTaken(file.text, path, imports, 'library', libraryMayTakeOfAccounts, 29, report);
+    checkWhatIsTaken(file.text, path, imports, 'training', trainingMayTakeOfLibrary, 31, report);
     checkImportedOnlyBy(path, imports, teamMembersDataFile, mayImportTeamMembersData, 24, report);
     checkImportedOnlyBy(path, imports, auditDataFile, mayImportAuditData, 25, report);
     checkWords(file.text, auditLogPattern, path, mayNameTheAuditLog, 26, report);
@@ -671,23 +692,28 @@ function checkBareIdAccountFunctions(
 }
 
 /**
- * Rule 29: what a file of library takes of accounts — the names on `libraryMayTakeOfAccounts`, of
- * its file, by an import that lists them in braces and nothing beside them. A whole file, a default
- * or bare import, another name or another file of accounts is reported, and so is passing any of it
- * on, which would hand it to every file that may import library.
+ * Rules 29 and 31: what a file of the module `taker` takes of the module that holds
+ * `allowance.file` — the names on `allowance`, of that file, by an import that lists them in braces
+ * and nothing beside them. A whole file, a default or bare import, another name or another file of
+ * that module is reported, and so is passing any of it on, which would hand it to every file that
+ * may import `taker`. Rule 29 is library taking of accounts, rule 31 training taking of library.
  */
-function checkLibraryTakesOfAccounts(
+function checkWhatIsTaken(
   text: string,
   path: string,
   imports: readonly Import[],
+  taker: string,
+  allowance: { readonly file: string; readonly names: readonly string[] },
+  rule: number,
   report: Report,
 ): void {
-  if (!path.startsWith('library/')) {
+  if (!path.startsWith(`${taker}/`)) {
     return;
   }
-  const { file, names: allowed } = libraryMayTakeOfAccounts;
+  const { file, names: allowed } = allowance;
+  const takenOf = `${sourceRoot}${partOf(file)}/`;
   for (const { index, specifier, resolved } of imports) {
-    if (resolved === undefined || !resolved.startsWith(`${sourceRoot}accounts/`)) {
+    if (resolved === undefined || !resolved.startsWith(takenOf)) {
       continue;
     }
     const statement = text.slice(statementStart(text, index), index);
@@ -696,9 +722,9 @@ function checkLibraryTakesOfAccounts(
       landsOn(resolved, file) &&
       namedImportOnlyPattern.test(statement) &&
       names.length > 0 &&
-      names.every((name) => (allowed as readonly string[]).includes(name));
+      names.every((name) => allowed.includes(name));
     if (!takesListedNames) {
-      report(29, index, `takes of ${specifier} more than ${allowed.join(', ')} of ${file}`);
+      report(rule, index, `takes of ${specifier} more than ${allowed.join(', ')} of ${file}`);
     }
   }
 }
