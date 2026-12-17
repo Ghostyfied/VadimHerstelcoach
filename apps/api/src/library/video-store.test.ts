@@ -289,6 +289,8 @@ describe('clearIncoming', () => {
       'stray',
       randomUUID().toUpperCase(),
       `${randomUUID()}.mp4`,
+      `x${randomUUID()}`,
+      'xstart-check-a1b2c3',
       'start-check-a1b2c',
       'start-check-a1b2c3d',
       'start-check-a1-b2c',

@@ -538,6 +538,48 @@ describe('a run that is cancelled', () => {
   );
 });
 
+describe("a run's exit listener", () => {
+  // While a program runs, the run listens for the server's process to end, to kill the program's
+  // group with it; the listener goes when the run ends, so runs in one process do not pile them up.
+  it('is added while the program runs and removed when the run ends by itself', async () => {
+    const path = program('echo $$ > pid\nwhile [ ! -e go ]; do /usr/bin/sleep 0.01; done');
+    const upload = uploadFolder();
+    const converter = createConverter({ ffmpegPath: path, ffprobePath: path }, shortLimits);
+    const before = process.listenerCount('exit');
+
+    const pending = converter.convert(upload.input, upload.output, { hdr: false });
+    await pidIn(upload.folder, 'pid');
+    const during = process.listenerCount('exit');
+    writeFileSync(join(upload.folder, 'go'), '');
+    const outcome = await pending;
+
+    expect(outcome).toEqual({ kind: 'converted' });
+    expect(during).toBe(before + 1);
+    expect(process.listenerCount('exit')).toBe(before);
+  });
+
+  it('is removed when the run is cancelled', async () => {
+    const path = program('echo $$ > pid\nexec /usr/bin/sleep 30');
+    const upload = uploadFolder();
+    const converter = createConverter({ ffmpegPath: path, ffprobePath: path }, shortLimits);
+    const controller = new AbortController();
+    const before = process.listenerCount('exit');
+
+    const pending = converter.convert(upload.input, upload.output, {
+      hdr: false,
+      signal: controller.signal,
+    });
+    await pidIn(upload.folder, 'pid');
+    const during = process.listenerCount('exit');
+    controller.abort();
+    const outcome = await pending;
+
+    expect(outcome).toEqual({ kind: 'failed', reason: 'cancelled' });
+    expect(during).toBe(before + 1);
+    expect(process.listenerCount('exit')).toBe(before);
+  });
+});
+
 describe('a program ended by a signal the converter did not send', () => {
   // As the kernel ends a program that runs out of memory: a fault of the server, never a verdict
   // on the file. Neither SIGKILL nor SIGTERM is a crash.
