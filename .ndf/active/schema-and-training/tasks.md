@@ -1,0 +1,562 @@
+# Tasks: schema-and-training
+
+Built on `foundation` as it stands on `origin/feature/foundation/phase-hosting` (all four phases, read 2026-12-17) and on `exercise-library` as planned on `feature/exercise-library`. `/implement` starts only once both have shipped (feature.md, Entry criteria), so their code is on the branch these tasks build on. Migration numbers follow the library's last migration.
+
+## Backward-traceability tables (M+ only)
+**Coverage map: spec P1 requirements → tasks**
+| Requirement | Task(s) |
+|---|---|
+| 1 — workouts, names, weekdays | 1, 6, 10, 16, 17 |
+| 2 — blocks and lines in order | 1, 6, 16, 17 |
+| 3 — a line's prescription and what it records | 1, 6, 10, 17 |
+| 4 — limits; `invalid_input` | 1, 6, 10 |
+| 5 — a version per save, never changed | 3, 4, 8, 10 |
+| 6 — only the treatment team changes or opens the schema | 10 |
+| 7 — the editor's actions; nothing reaches the client before Save | 16, 17 |
+| 8 — archived exercises; kept and added lines | 6, 10, 17 |
+| 9 — `conflict` and the way out of it | 8, 10, 17 |
+| 10 — who saved the opened version | 10, 17 |
+| 11 — the today screen, today in the organisation's time zone | 5, 8, 11, 13, 18 |
+| 12 — rest day, next training day, done today | 5, 11, 13 |
+| 13 — what changed, until marked seen | 9, 11, 13 |
+| 14 — no schema yet | 11, 13 |
+| 15 — any workout on any day | 11, 12, 13 |
+| 16 — the training flow, instructions and video after a tap | 1, 8, 11, 14 |
+| 17 — change values, mark not done, nothing more | 7, 12, 14 |
+| 18 — effort, pain and note, optional | 1, 7, 12, 14 |
+| 19 — what "done" stores | 7, 9, 12, 14 |
+| 20 — logged against the version opened | 7, 12 |
+| 21 — failure keeps everything; one training per request id | 9, 12, 14 |
+| 22 — the list of trainings | 12, 15 |
+| 23 — editing a training; conflict | 7, 9, 12, 15 |
+| 24 — a training never changes afterwards | 3, 12 |
+| 25 — the client's own routes, kind E | 2, 9, 11, 12 |
+| 26 — "Schema" entry; PC and phone | 13, 14, 15, 17, 18 |
+| 27 — translations | 13, 14, 15, 17 |
+| 28 — organisation isolation | 3, 8, 9 |
+| 29 — allow-listed responses; no note or pain in logs | 1, 12 |
+
+**Design-stage verification map: V-fixtures → tasks**
+| V-fixture | Task |
+|---|---|
+| Concept look of the today screen (`Herstelcoach-concept-v0.2.html`, `pToday`; design.md, Verification ground truth) | 13 |
+| Concept look of the training flow (`pTraining`) | 14 |
+| Concept look of the schema editor (`fSchema`) | 17 |
+| The three screens together at phone and PC width (spec.md, Verification) | feature close — the close-level `**Verification:**` in spec.md |
+
+---
+
+## Task 1: Shared contracts for the schema and the training
+
+**Status:** NOT STARTED
+**Class:** C3 +security
+**Reviewers (declared):** tqg, pg, sc, sr
+**Files affected:**
+- `packages/shared/src/client-schema.ts` (new)
+- `packages/shared/src/client-schema.test.ts` (new)
+- `packages/shared/src/training.ts` (new)
+- `packages/shared/src/training.test.ts` (new)
+- `packages/shared/src/index.ts` (modified: re-exports)
+
+**Acceptance criteria:**
+- Every id and key in both files goes through one shared id schema that accepts only a UUID in the database's own form (lower case, with hyphens), the form `isAccountId` accepts; an upper-case UUID is refused.
+- `SchemaInput` holds exactly the fields in design.md (Shared contracts). It trims names and refuses an empty name or one over 80 characters. It refuses a repeated weekday, more than 14 workouts, 20 blocks or 30 lines, sets outside 1–10, an amount that is not a whole number, a weight outside 0–500 or not a multiple of 0.5, and a key used twice anywhere in the document.
+- `SchemaDocument`, `SchemaView`, `TodayView`, `WorkoutForTraining`, `TrainingView` and `TrainingSummary` hold exactly the fields design.md lists, and parse with `z.strictObject` at every level. `SchemaView` lines carry their own `recording`, with `exercise` holding only `id`, `name` and `archived`. `WorkoutForTraining` carries the library's `Video` value: provider, id and Vimeo hash.
+- `TrainingInput` refuses: effort outside 0–10 or not whole; a pain other than `less`, `same`, `more` or `null`; a note over 2,000 characters; an amount outside 1–3,600 or not whole; a weight outside 0–500 or not a multiple of 0.5. A set's amount and weight may be `null`.
+- `TrainingEdit` carries `basedOnEditedAt` as an ISO time or `null`.
+- `UpdatesSeenInput` is `{ upTo }`, an ISO time.
+
+**Test plan:**
+- Unit tests per schema, with one table of accepted and refused inputs for each.
+- A test that each response schema refuses an unknown key. These are the allow-lists the route tests of tasks 11 and 12 compare against.
+- No external call.
+
+---
+
+## Task 2: The client-only access check
+
+**Status:** NOT STARTED
+**Class:** C3 +security
+**Reviewers (declared):** tqg, pg, sc, sr
+**Files affected:**
+- `apps/api/src/access/authorise.ts` (modified: `clientSelf`, `ClientSelfScope`, `isClientSelfScope`)
+- `apps/api/src/access/authorise.test.ts` (modified)
+- `apps/api/test-support/source-rules.ts` (modified: the scope classes; the `authorise` names allowed outside `access/` and the pattern that tells them from the owner check)
+- `apps/api/src/source-rules.test.ts` (modified: its exact list of scope classes and its tests of the allowed `authorise` names)
+
+**Acceptance criteria:**
+- `authorise.clientSelf(actor)` gives a `ClientSelfScope` `{ organisation, clientId }` to a client, with `clientId` the actor's own account. It refuses a practitioner, the owner included, with `NotAllowedError('Only the client may do this.')`, and it runs no query.
+- `isClientSelfScope` is true only for a scope that `clientSelf` made. A plain object with the same fields is not one.
+- The source rules list `ClientSelfScope` among the scope classes, and accept `authorise.clientSelf` outside `access/` without taking it for an owner check.
+
+**Test plan:**
+- Unit tests beside the existing ones for `practitioner(actor)`: a client, a practitioner, the owner, and a forged object.
+- `apps/api/src/source-rules.test.ts` updated for the two lists, with a case for `authorise.clientSelf`.
+
+---
+
+## Task 3: The five tables, their grants, the schema checks and the factories
+
+**Status:** NOT STARTED
+**Class:** C3 +security
+**Reviewers (declared):** tqg, pg, sc, sr
+**Files affected:**
+- `apps/api/src/db/schema.ts` (modified: `schemaVersions`, `trainings`, `trainingLines`, `trainingSets`, `clientUpdatesSeen`)
+- `apps/api/src/db/migrations/` (new: one generated migration and one hand-written grants migration, and the journal)
+- `apps/api/src/db/schema-checks.expected.ts` (modified)
+- `apps/api/test-support/factories.ts` (modified: a schema version, a training with lines and sets)
+- `apps/api/test-support/route-tests.ts` (modified: `stateOf` lists the five tables)
+
+**Acceptance criteria:**
+- The tables hold the columns, keys, composite references and checks in design.md (Data model). These include the client columns on every training table, `saved_by_role` checked `'practitioner'`, and `request_id` unique per client.
+- Range checks cover `prescribed_sets`, `prescribed_amount` (1–3,600), `prescribed_weight_kg` (0–500), a set's `amount` (1–3,600) and `weight_kg` (0–500), `position` (1–10), `effort` (0–10), and the note (at most 2,000 characters).
+- `as_prescribed` is checked false unless `done`.
+- `numeric(5,1)` columns are read in number mode, and `logged_on` in string mode.
+- Every table has `isolationPolicy` and row-level security.
+- The grants are exactly those in design.md. No `DELETE` is granted on any table. `expectedSchema` pins the five tables and their grants, and the schema checks pass.
+- An integration test against PostgreSQL shows the composite references in action:
+  - a training line pointing at another client's training is refused;
+  - a training pointing at another client's version is refused;
+  - a version saved by a client account is refused.
+- `drizzle-kit generate` produces nothing new after the migrations.
+
+**Test plan:**
+- The existing schema checks and migration tests, with the expected list extended.
+- One integration test of the composite references.
+- Factories make ids with `crypto.randomUUID()`.
+
+---
+
+## Task 4: The honest-record scan
+
+**Status:** NOT STARTED
+**Class:** C1 +security
+**Reviewers (declared):** tqg, sr
+**Files affected:**
+- `apps/api/test-support/source-rules.ts` (modified)
+- `apps/api/src/source-rules.test.ts` (modified)
+
+**Acceptance criteria:**
+- **Honest-record scan.** It fails on a Drizzle `.delete(` of `schemaVersions`, `trainings`, `trainingLines` or `trainingSets`, or a `delete from` naming one of their tables, in any server file. It keeps the list of client-record tables in one place for later features.
+- The rule names no file that does not exist yet; the two rules that name `training/` files arrive with those files (tasks 8 and 9).
+- The rule fails on a planted example and passes on the tree as it stands.
+
+**Test plan:**
+- A planted-example test in `apps/api/src/source-rules.test.ts`, in the way the existing rules are tested.
+
+---
+
+## Task 5: Today in the organisation's time zone
+
+**Status:** NOT STARTED
+**Class:** C3
+**Reviewers (declared):** tqg, pg, sc
+**Files affected:**
+- `apps/api/src/training/today.rules.ts` (new)
+- `apps/api/src/training/today.rules.test.ts` (new)
+- `apps/api/test-support/source-rules.ts` (modified: the directions table gains `training`, which may import `access/`, `db/`, `http/`, `accounts/` and `packages/shared`)
+- `apps/api/src/source-rules.test.ts` (modified: its copy of the directions table)
+
+**Acceptance criteria:**
+- `localDay(now, 'Europe/Amsterdam')` reads the weekday and date from `Intl.DateTimeFormat('en-US', …).formatToParts`. Around each clock change it gives:
+  - Saturday for `2026-03-28T22:59Z` and Sunday for `2026-03-28T23:00Z`;
+  - Saturday for `2026-10-24T21:59Z` and Sunday for `2026-10-24T22:00Z`;
+  - the right day on both sides of midnight UTC.
+  
+  These are the values in spec.md (Research findings).
+- `workoutsOn(document, weekday)` gives the workouts of that weekday in document order. A workout with no weekday is never among them.
+- `nextTrainingDay(document, today)` gives the first later date within seven days whose weekday has a workout, or `null` when no workout has a weekday. It counts on the date string through `Date.UTC`.
+
+**Test plan:**
+- Unit tests with fixed instants. No clock and no database.
+
+---
+
+## Task 6: Settling a saved schema's lines
+
+**Status:** NOT STARTED
+**Class:** C3 +security
+**Reviewers (declared):** tqg, pg, sc, sr
+**Files affected:**
+- `apps/api/src/training/client-schema.rules.ts` (new)
+- `apps/api/src/training/client-schema.rules.test.ts` (new)
+
+**Acceptance criteria:**
+- `settleLines(input, newest, exercises)` keeps a line when `newest` has its key with the same exercise. A kept line keeps that line's `recording`, also when the exercise is now archived or recorded differently.
+- Any other line is added:
+  - it takes its `recording` from `exercises`;
+  - an exercise not in the map answers `NotFoundError`;
+  - an archived exercise answers `ConflictError`.
+- It throws `InvalidInputError` in three cases:
+  - an amount outside its recording's range (repetitions 1–300 for `repetitions` and `weight`, seconds 1–3,600 for `seconds`);
+  - a weight missing on a `weight` line, or present on another;
+  - a key used twice in the document.
+- `exerciseCount(workout)` counts the workout's lines.
+
+**Test plan:**
+- Unit tests over each case of design.md (Line settling).
+- One test settles the first schema, with no `newest`.
+
+---
+
+## Task 7: Building and editing a training
+
+**Status:** NOT STARTED
+**Class:** C3 +security
+**Reviewers (declared):** tqg, pg, sc, sr
+**Files affected:**
+- `apps/api/src/training/trainings.rules.ts` (new)
+- `apps/api/src/training/trainings.rules.test.ts` (new)
+
+**Acceptance criteria:**
+- `buildTraining` copies these from the version it is built against: the workout's name, each exercise's name at this moment, each line's recording, and each line's prescription.
+- It requires every line of the workout exactly once, by key, each with the workout's set count. An unknown workout or line key answers `NotFoundError`, and any other difference answers `InvalidInputError`.
+- A done set needs an amount within its line's range, and a weight exactly when the line records weight (0–500, in steps of 0.5).
+- A set that is not done carries an amount and a weight only when the client entered them. They are held to the same ranges, and a weight is refused on a line that does not record weight.
+- `asPrescribed` is set only on a done set whose amount and weight equal the prescription.
+- The training's `loggedAt` is `now`, and its `loggedOn` is the date of the `today` it is given (`localDay`), never the UTC date of `now`.
+- Effort, pain and the note are kept as sent, and `null` stays `null`.
+- `applyEdit(stored, edit, now)` applies the same rules. A set whose amount, weight or done mark changed loses `asPrescribed`, and no set gains it. When something changed, `editedAt` is `now`; it returns `null` when nothing changed.
+
+**Test plan:**
+- Unit tests:
+  - an untouched training;
+  - a changed set;
+  - a not-done set with and without values;
+  - a weight on a seconds line;
+  - an out-of-range value on a not-done set;
+  - a missing line, an extra line and a wrong set count;
+  - edits that toggle `done`.
+
+---
+
+## Task 8: Reading versions, exercises and the organisation's time zone
+
+**Status:** NOT STARTED
+**Class:** C3 +security
+**Reviewers (declared):** tqg, pg, sc, sr
+**Files affected:**
+- `apps/api/src/training/schema-versions.data.ts` (new)
+- `apps/api/src/training/schema-versions.data.int.test.ts` (new)
+- `apps/api/src/training/exercise-reads.data.ts` (new)
+- `apps/api/src/training/exercise-reads.data.int.test.ts` (new)
+- `apps/api/src/accounts/organisations.data.ts` (modified: `organisationTimeZone`)
+- `apps/api/src/accounts/organisations.data.int.test.ts` (modified)
+- `apps/api/test-support/source-rules.ts` and `apps/api/src/source-rules.test.ts` (modified: the reader rule for `exercises`)
+
+**Acceptance criteria:**
+- `newestVersion`, `versionByNumber` and `versionsSavedAfter` return the client's versions only. Each version's stored document is parsed with `SchemaDocument`, and a document that does not parse throws rather than reading as empty.
+- `insertVersion` uses `insert … on conflict (organisation_id, client_account_id, number) do nothing returning`. It answers `ConflictError` when no row comes back, without catching an error inside the transaction.
+- `exercisesByIds` returns the organisation's exercises by id, with name, recording, instructions, `Video` (provider, id and Vimeo hash) and archived.
+- `organisationTimeZone` returns the stored zone.
+- **Reader of `exercises`.** A source rule lets only files under `library/` and `training/exercise-reads.data.ts` use the `exercises` table imported from `db/schema` (aliased imports included), not the word `exercises`, so the rules' `exercises` parameters do not trip it. `db/schema.ts`, the migrations, `schema-checks.expected.ts` and test support are exempt, written like the existing rules' exemptions. It fails on a planted example.
+- Each module's isolation test shows two things:
+  - a second organisation's rows can be neither read nor changed;
+  - for the version functions, a second client of the same organisation's versions are never returned.
+
+**Test plan:**
+- Integration tests against PostgreSQL with the factories of task 3.
+- One test of two inserts of the same number, where the second answers `conflict`.
+
+---
+
+## Task 9: Storing, reading and editing trainings, and the "updates seen" mark
+
+**Status:** NOT STARTED
+**Class:** C3 +security
+**Reviewers (declared):** tqg, pg, sc, sr
+**Files affected:**
+- `apps/api/src/training/trainings.data.ts` (new)
+- `apps/api/src/training/trainings.data.int.test.ts` (new)
+- `apps/api/src/training/updates.data.ts` (new)
+- `apps/api/src/training/updates.data.int.test.ts` (new)
+- `apps/api/test-support/source-rules.ts` and `apps/api/src/source-rules.test.ts` (modified: the writer rule for the training tables)
+
+**Acceptance criteria:**
+- Every function takes a `ClientSelfScope`, checks it with `isClientSelfScope` first, and filters every statement by `scope.clientId`.
+- `insertTraining` returns `{ id, created: true }` and writes the lines and sets in the same transaction. The same request id returns the stored id with `created: false` and writes nothing. The same request id with another workout key or version answers `ConflictError`. The same request id from a second client, or a second organisation, stores that client's own training.
+- `trainingById` returns `null` for an id that is not in the database's form, and for another client's training.
+- `trainingsOf` lists newest first; `trainingsLoggedOn` gives a day's trainings.
+- `updateTraining` takes `basedOnEditedAt` and `now` and changes the training only when `edited_at is not distinct from` the value sent; otherwise it answers `ConflictError` and changes nothing. It sets `edited_at` from `now`, never from the database's clock. Two edits in a row, each sent with the previous answer's `editedAt`, both succeed.
+- **Writer of the training tables.** A source rule lets only `training/trainings.data.ts` update `trainings`, `trainingLines` or `trainingSets` (the tables imported from `db/schema`, aliased imports included), with the same exemptions as the reader rule of task 8. It fails on a planted example.
+- `markUpdatesSeen(upTo)` stores the later of the stored time and `upTo`, and never moves it back.
+- Each module's isolation test covers a second organisation and a second client of the same organisation.
+
+**Test plan:**
+- Integration tests against PostgreSQL, including:
+  - a concurrent pair of inserts with one request id;
+  - a stale edit;
+  - the two-edit round trip through ISO strings.
+
+---
+
+## Task 10: The schema routes
+
+**Status:** NOT STARTED
+**Class:** C3 +security
+**Reviewers (declared):** tqg, pg, sc, sr
+**Files affected:**
+- `apps/api/src/training/client-schema.service.ts` (new)
+- `apps/api/src/training/client-schema.routes.ts` (new)
+- `apps/api/src/training/client-schema.routes.int.test.ts` (new)
+- `apps/api/src/app.ts` (modified: `appRouteSets`)
+- `apps/api/test-support/source-rules.ts` and `apps/api/src/source-rules.test.ts` (modified: the `app.ts` and `server.ts` rows name `training`, as the rows list modules)
+
+**Acceptance criteria:**
+- `GET` and `PUT /clients/:clientId/schema` answer every caller of kind B as `.ndf/project/testing.md`'s access matrix lists, through `authorise.clientAsPractitioner`. A refused call changes nothing (`stateOf`).
+- `saveSchema` does its work in one transaction:
+  - it reads the newest version;
+  - it answers `conflict` unless `basedOn` is its number, or `null` with none;
+  - it settles the lines against it and inserts the next number;
+  - it records who saved and when.
+- Each value outside requirements 1 to 4 answers `invalid_input`.
+- An earlier version reads back unchanged.
+- An archived exercise on an added line answers `conflict`, while a kept line whose exercise was archived later stays and reads back marked.
+- A `basedOn` older than the newest, or past it, answers `conflict` and stores nothing.
+
+**Test plan:**
+- Integration tests through the HTTP API.
+- The access-matrix test for kind B on both routes.
+
+---
+
+## Task 11: The client's today, "updates seen" and workout routes
+
+**Status:** NOT STARTED
+**Class:** C3 +security
+**Reviewers (declared):** tqg, pg, sc, sr
+**Files affected:**
+- `apps/api/src/training/me.service.ts` (new: `today`, `markSeen`, `workoutForTraining`)
+- `apps/api/src/training/me.routes.ts` (new)
+- `apps/api/src/training/me.today.routes.int.test.ts` (new)
+- `apps/api/src/app.ts` (modified)
+- `apps/api/test-support/route-tests.ts` (modified: the callers of kind E)
+
+**Acceptance criteria:**
+- Each route allows the client themself alone. It answers:
+  - a practitioner (on the team, not on it, and the owner): `not_allowed`;
+  - nobody signed in: `not_signed_in`;
+  - a user of another organisation: never one of this organisation's rows.
+  
+  A refused call changes nothing.
+- With an injected clock, `GET /me/today` answers:
+  - today's workouts, with a workout logged today marked with its time;
+  - the next training day on a rest day;
+  - `schema: null` for a client with no schema;
+  - each version saved since the client's mark, with who saved it and when.
+- The "logged today" mark follows the organisation's day. A training logged at `2026-12-16T23:30Z` (00:30 on the 17th in Amsterdam) marks the workout done on the 17th's today screen, not the 16th's. One logged at `2026-06-16T22:30Z` (00:30 on the 17th, summer time) does the same.
+- `POST /me/updates/seen { upTo }` keeps a version saved after `upTo` on the list. A `upTo` after now answers `invalid_input`.
+- `GET /me/workouts/:workoutKey` answers the newest version's workout with each exercise's name, instructions and video. A key that is not in the database's form, or unknown, answers `not_found`.
+- Each response's keys match the shared schema's allow-list and nothing else.
+
+**Test plan:**
+- Integration tests through the HTTP API, with the kind E callers added to `route-tests.ts` beside the other kinds.
+
+---
+
+## Task 12: Logging, listing, reading and editing trainings
+
+**Status:** NOT STARTED
+**Class:** C3 +security
+**Reviewers (declared):** tqg, pg, sc, sr
+**Files affected:**
+- `apps/api/src/training/me.service.ts` (modified: `logTraining`, `listTrainings`, `trainingView`, `editTraining`)
+- `apps/api/src/training/me.routes.ts` (modified)
+- `apps/api/src/training/me.trainings.routes.int.test.ts` (new)
+- `apps/api/test-support/log-capture.ts` (modified: a note text and a pain value)
+
+**Acceptance criteria:**
+- **Logging.** `POST /me/trainings` answers 201 with the training, and a second send of the same request id answers 200 with the same training, which is stored once. Another client's equal request id stores that client's own training, and the same request id for another workout answers `conflict`.
+- **What a stored training reads back.** Untouched sets read back with the prescribed values and are marked "as prescribed"; changed sets carry the entered values; a not-done set has no amount or weight unless one was sent. Effort, pain and note are empty when not sent. A training logged at `2026-12-16T23:30Z` reads back with `loggedOn` `2026-12-17`, and one logged at `2026-06-16T22:30Z` with `2026-06-17`.
+- **Version and later changes.**
+  - A training logged against an older version keeps that version's prescription.
+  - Changing the exercise's name and recording in the library, and saving a new version, leave a logged training unchanged.
+  - A workout with no weekday, and one of another weekday, can be logged.
+  - Mismatched lines or set counts answer `invalid_input`.
+- **Listing and reading.** `GET /me/trainings` lists newest first. `GET /me/trainings/:id` answers `not_found` for another client's or another organisation's training, and for an id not in the database's form.
+- **Editing.** `PUT /me/trainings/:id`:
+  - stores the changes, sets edited-at, and clears "as prescribed" on a changed set;
+  - deletes no row;
+  - answers `conflict` and changes nothing when the edit's `basedOnEditedAt` is stale.
+- **Access and logs.** Every route answers the kind E callers as in task 11. Each response's keys match the allow-list, and the log-capture test shows no note text or pain value.
+
+**Test plan:**
+- Integration tests through the HTTP API.
+- The kind E access-matrix test.
+- The extended log-capture test.
+
+---
+
+## Task 13: The client audience and the today screen
+
+**Status:** NOT STARTED
+**Class:** C3 +security
+**Reviewers (declared):** tqg, pg, sc, sr
+**Files affected:**
+- `apps/web/src/session/guards.tsx` (modified: `Audience` and `isFor` gain `client`; `RequireRole`)
+- `apps/web/src/router.tsx` (modified: the client's routes under the `client` audience)
+- `apps/web/src/screens/client-home/client-home-page.tsx` (modified: the today screen above the team panel)
+- `apps/web/src/screens/client-home/` (new components and tests)
+- `apps/web/src/router.test.tsx` and `e2e/protected-addresses.json` (modified)
+- `e2e/client-home.spec.ts` (modified)
+- `packages/shared/src/translations/nl.json`, `en.json` (modified)
+
+**Acceptance criteria:**
+- A client's home shows the today screen with the team panel below. A practitioner never reaches a client route, and a client never reaches a practitioner route.
+- The screen shows these states:
+  - today's workouts as cards with name, number of exercises and "Start training";
+  - a workout logged today shows "Done at <time>" and "Log again";
+  - a rest day names the next training day, and names none when no workout has a weekday;
+  - "Log another workout" lists every workout, and "My trainings" opens the list;
+  - with no schema, "Your team has not set your schema yet".
+- The updates list shows who saved each version and when. "Got it" sends the newest `savedAt` shown.
+- Every text comes from both translation files.
+- The look matches the concept.
+  - Verification: rendered-output check — `Herstelcoach-concept-v0.2.html`, `pToday`; binding and incidental parts as listed in design.md (Verification ground truth)
+
+**Test plan:**
+- Component tests with mocked responses built through the shared schemas' `parse`, so a mock cannot carry a field the contract lacks.
+- The router test with the new protected addresses.
+- `e2e/client-home.spec.ts` updated for the new home, and `pnpm e2e` run once.
+
+---
+
+## Task 14: The training screen
+
+**Status:** NOT STARTED
+**Class:** C3 +security
+**Reviewers (declared):** tqg, pg, sc, sr
+**Files affected:**
+- `apps/web/src/screens/training/` (new)
+- `apps/web/src/router.tsx`, `apps/web/src/router.test.tsx` and `e2e/protected-addresses.json` (modified: `/training/:workoutKey`)
+- `packages/shared/src/translations/nl.json`, `en.json` (modified)
+
+**Acceptance criteria:**
+- The page shows the blocks as headings. Each line is an expandable row with its prescription (`3 × 10 @ 12,5 kg`, `3 × 30 sec`). Opened, a row shows:
+  - the instructions as text, never as HTML;
+  - `VideoPanel`, with no player before the tap;
+  - one row per set, filled with the prescription.
+- The client can change a set's values and mark a set or a whole line not done. A set marked not done is sent with no amount or weight unless the client typed one.
+- Effort 0–10 and pain less/same/more start unset, can be cleared, and are sent only for lines where the client set them. There is one note.
+- The page is keyed by `workoutKey`. It makes a request id with `crypto.randomUUID()` when it opens, and a new one after a successful save. The id and the draft are never written to the browser's storage.
+- A failed save keeps every value, and shows `ErrorNotice` with "Try again", which sends the same request id.
+- The look matches the concept.
+  - Verification: rendered-output check — `Herstelcoach-concept-v0.2.html`, `pTraining`; binding and incidental parts as listed in design.md (Verification ground truth)
+
+**Test plan:**
+- Component tests: no player before the tap; values kept with a retry after a failed save; the same request id on the retry and a new one after success; effort and pain only where set; the not-done set's body.
+- `pnpm e2e` run once.
+
+---
+
+## Task 15: The trainings list and the edit of a training
+
+**Status:** NOT STARTED
+**Class:** C3
+**Reviewers (declared):** tqg, pg, sc
+**Files affected:**
+- `apps/web/src/screens/trainings/` (new)
+- `apps/web/src/router.tsx`, `apps/web/src/router.test.tsx` and `e2e/protected-addresses.json` (modified: `/trainings`, `/trainings/:id`)
+- `packages/shared/src/translations/nl.json`, `en.json` (modified)
+
+**Acceptance criteria:**
+- The list shows trainings newest first, each with its workout name, its date and an "edited" mark when edited.
+- A training shows its stored values, with what was prescribed beside what was done, and "edited at <time>" when edited.
+- "Change" opens the training form with the stored values. "Save changes" sends the edit with the `editedAt` it opened with.
+- On a `conflict` the form is kept, `trainings.editConflict` is shown, and the client is offered two choices: "Save mine over it", which resends with the newer `editedAt`, and "Discard mine".
+
+**Test plan:**
+- Component tests of the list, the detail, an edit, and both conflict choices.
+- `pnpm e2e` run once.
+
+---
+
+## Task 16: The schema editor's draft
+
+**Status:** NOT STARTED
+**Class:** C3
+**Reviewers (declared):** tqg, pg, sc
+**Files affected:**
+- `apps/web/src/screens/schema-editor/schema-draft.ts` (new)
+- `apps/web/src/screens/schema-editor/schema-draft.test.ts` (new)
+
+**Acceptance criteria:**
+- The draft is a pure reducer over a `SchemaView`. It adds, renames, moves and removes workouts, blocks and lines, sets a workout's weekdays, and sets a line's sets, amount and weight.
+- Every new workout, block and line gets a new key. A kept line keeps its key.
+- `toInput(draft, basedOn)` gives a `SchemaInput` that the shared schema accepts.
+
+**Test plan:**
+- Unit tests of each action.
+- A round trip from a `SchemaView` to a `SchemaInput` with no change.
+
+---
+
+## Task 17: The schema editor screen and its "Schema" entry
+
+**Status:** NOT STARTED
+**Class:** C3
+**Reviewers (declared):** tqg, pg, sc
+**Files affected:**
+- `apps/web/src/screens/schema-editor/` (new: the screen, the exercise picker, the conflict notice)
+- `apps/web/src/screens/clients/client-summary-page.tsx` (modified: "Schema")
+- `apps/web/src/router.tsx`, `apps/web/src/router.test.tsx` and `e2e/protected-addresses.json` (modified: `/clients/:clientId/schema`)
+- `packages/shared/src/translations/nl.json`, `en.json` (modified)
+
+**Acceptance criteria:**
+- "Schema" on the client's summary opens the editor.
+- The editor shows the workouts as sections, with weekday toggles, blocks and lines. Each line shows its sets, its amount with its unit, kg when the line records weight, and an archived mark. The editor also shows "saved by <name>, <time>" for the version it opened.
+- "Add exercise" opens a picker over the library's unarchived exercises, with search.
+- "Save" sends the whole schema once. Nothing reaches the client before the save.
+- When a save answers `conflict`, the draft is always kept, and the editor reads the schema again:
+  - With a newer version, it names who saved it and when. It offers "Save mine over it", which resends the draft based on the newer number, and "Discard mine and open the newest".
+  - Without a newer version, it reads the library's unarchived exercises again and marks each added line whose exercise is no longer among them.
+- The editor is designed for a PC and usable on a phone.
+- The look matches the concept.
+  - Verification: rendered-output check — `Herstelcoach-concept-v0.2.html`, `fSchema`; binding and incidental parts as listed in design.md (Verification ground truth)
+
+**Test plan:**
+- Component tests:
+  - adding, renaming, reordering and removing, then one save;
+  - both conflict causes and both choices on a newer version;
+  - the archived mark.
+- `pnpm e2e` run once.
+
+---
+
+## Task 18: A browser test of critical paths 2 and 3
+
+**Status:** NOT STARTED
+**Class:** C1
+**Reviewers (declared):** tqg
+**Files affected:**
+- `e2e/schema-and-training.spec.ts` (new)
+- `e2e/fixtures.ts` (modified only if `makePractice` needs a client with a team member and an exercise)
+
+**Acceptance criteria:**
+- At phone size, a practitioner opens the client's page, follows "Schema", and saves a schema with a workout on today's weekday.
+- The client opens the app and reaches today's training in at most two taps. They tap "done", and the training appears in their list.
+- The practitioner changes the schema, and the client's next training shows the change.
+
+**Test plan:**
+- `pnpm e2e`.
+
+---
+
+## Task 19: The testing guide and the domain words
+
+**Status:** NOT STARTED
+**Class:** C1
+**Reviewers (declared):** none
+**Files affected:**
+- `.ndf/project/testing.md` (modified)
+- `.ndf/project/conventions.md` (modified)
+
+**Acceptance criteria:**
+- `testing.md`'s access matrix gains kind E, "the client's own action", with its callers as spec.md Requirement 25 states them.
+- The schema read is listed as kind B.
+- Critical paths 2 and 3 name the browser test of task 18.
+- The honest-record scan is described as built, with its list of tables.
+- `conventions.md` adds the domain words "schema version" and "exercise line". This task starts from `foundation`'s version of each file, once it is on this branch.
+
+**Test plan:**
+- None: planning documents only; `planning-quality` reads them.
