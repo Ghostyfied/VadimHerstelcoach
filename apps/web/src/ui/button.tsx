@@ -36,3 +36,47 @@ export function LinkButton({ variant, to, state, children }: LinkButtonProps) {
     </Link>
   );
 }
+
+interface FileButtonProps {
+  variant: 'primary' | 'secondary';
+  /** The kinds of file the browser offers, as the file input's `accept`. */
+  accept: string;
+  /** Whether a phone offers its camera to make the file, as the file input's `capture`. */
+  capture?: boolean;
+  /** Takes the file chosen; each choice hands its file once, the same file chosen again too. */
+  onChoose: (file: File) => void;
+  children: ReactNode;
+}
+
+/**
+ * A control that looks like the button of `variant` and opens the browser's choice of one file: a
+ * label around a file input that the keyboard and a screen reader reach and the eye does not see,
+ * so the words are the app's own and not the browser's.
+ */
+export function FileButton({
+  variant,
+  accept,
+  capture = false,
+  onChoose,
+  children,
+}: FileButtonProps) {
+  return (
+    <label className={`${styles.button} ${styles[variant]} ${styles.file}`}>
+      <input
+        type="file"
+        className={styles.fileInput}
+        accept={accept}
+        capture={capture}
+        onChange={(event) => {
+          const file = event.target.files?.[0];
+          // Emptied, so that choosing the same file again is a change the input reports.
+          event.target.value = '';
+          if (file !== undefined) {
+            onChoose(file);
+          }
+        }}
+      />
+      {children}
+    </label>
+  );
+}

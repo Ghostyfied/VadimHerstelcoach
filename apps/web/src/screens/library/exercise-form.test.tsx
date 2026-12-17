@@ -9,7 +9,7 @@ import {
   parseVideoAddress,
   type VideoLink,
 } from '@herstelcoach/shared';
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -18,10 +18,13 @@ import {
   exerciseAnswer,
   exerciseCreateAnswer,
   fakeApi,
+  fakeUploads,
+  malformedAnswer,
   meAnswer,
   noAnswer,
   noContentAnswer,
   requestsTo,
+  type SentUpload,
   sessionAnswer,
   signedOutAnswer,
 } from '../../../test-support/fake-api.ts';
@@ -515,12 +518,62 @@ describe('the form for a copy', () => {
     },
   );
 
-  it('opens with an empty video field for an original whose video is uploaded', async () => {
+  it('opens with an empty video field for an original whose video is uploaded, and names that video as the copy’s', async () => {
     const { main, t } = await copyForm({ ...kneeBend, video: { kind: 'upload', state: 'ready' } });
 
     expect(
       await within(main).findByRole('textbox', { name: t('exerciseForm.video.label') }),
     ).toHaveValue('');
+    expect(
+      within(main).getByText(t('exerciseForm.video.original', { name: 'Kniebuiging' })),
+    ).toBeVisible();
+  });
+
+  it('does not name a video for an original whose video is a link, or that has none', async () => {
+    const { main, t } = await copyForm({ ...kneeBend, video: { kind: 'link', ...youtubeLink } });
+
+    await within(main).findByRole('textbox', { name: t('exerciseForm.video.label') });
+    expect(
+      within(main).queryByText(t('exerciseForm.video.original', { name: 'Kniebuiging' })),
+    ).toBeNull();
+    expect(
+      within(main).queryByRole('button', { name: t('exerciseForm.video.leaveOut') }),
+    ).toBeNull();
+  });
+
+  it('sends `videoOf` for an original whose ready uploaded video is left in, and says nothing of a video not copied when it was', async () => {
+    const { main, fake, t, user } = await copyForm(
+      { ...kneeBend, video: { kind: 'upload', state: 'ready' } },
+      exerciseCreateAnswer({ id: newId, videoCopied: true }),
+      exerciseAnswer(saved),
+    );
+
+    await user.click(await within(main).findByRole('button', { name: t('exerciseForm.create') }));
+
+    expect(await within(main).findByRole('heading', { level: 1, name: 'Plank' })).toBeVisible();
+    expect(afterSession(fake)[1]?.body).toMatchObject({ videoOf: originalId });
+    expect(within(main).queryByText(t('exercise.videoNotCopied'))).toBeNull();
+  });
+
+  it('sends no `videoOf` for an original’s uploaded video left out, and says nothing of a video not copied', async () => {
+    const { main, fake, t, user } = await copyForm(
+      { ...kneeBend, video: { kind: 'upload', state: 'ready' } },
+      exerciseCreateAnswer({ id: newId, videoCopied: false }),
+      exerciseAnswer(saved),
+    );
+
+    await user.click(
+      await within(main).findByRole('button', { name: t('exerciseForm.video.leaveOut') }),
+    );
+    await user.click(within(main).getByRole('button', { name: t('exerciseForm.create') }));
+
+    expect(await within(main).findByRole('heading', { level: 1, name: 'Plank' })).toBeVisible();
+    expect(afterSession(fake)[1]?.body).toEqual({
+      name: kneeBend.name,
+      measure: kneeBend.measure,
+      instructions: kneeBend.instructions,
+    });
+    expect(within(main).queryByText(t('exercise.videoNotCopied'))).toBeNull();
   });
 
   it('saves the copy, its link left as it is, with the original’s id as `videoOf` and opens it, handing on the library’s address', async () => {
@@ -1194,4 +1247,525 @@ describe('the form that changes an exercise', () => {
     expect(await within(main).findByText(t('errors.not_found'))).toBeVisible();
     expect(within(main).queryByRole('form')).toBeNull();
   });
+});
+
+describe('uploading a video with the form', () => {
+  /** A video as a phone's camera makes it: eight bytes here, of the type the browser gives it. */
+  function clip(type = 'video/mp4', name = 'kniebuiging.mp4'): File {
+    return new File(['abcdefgh'], name, { type });
+  }
+
+  /** A video that claims `size` bytes, without holding them. */
+  function clipOf(size: number): File {
+    const file = clip();
+    Object.defineProperty(file, 'size', { value: size });
+    return file;
+  }
+
+  const createPlank = {
+    method: 'POST',
+    path: '/api/exercises',
+    body: { name: 'Plank', measure: 'repetitions', instructions: '' },
+  };
+  const changePlank = { method: 'PUT', path: `/api/exercises/${newId}`, body: createPlank.body };
+  const checkOf = (id: string, bytes = 8, contentType = 'video/mp4') => ({
+    method: 'POST',
+    path: `/api/exercises/${id}/video-upload/check`,
+    body: { bytes, contentType },
+  });
+
+  /** The form for a new exercise, opened from the filtered library, its name filled in. */
+  async function newForm(...answers: Answer[]) {
+    const form = await formAt(
+      { pathname: '/library/new', state: { library: filteredLibrary } },
+      'en',
+      ...answers,
+    );
+    await form.user.type(nameField(form.main, form.t), 'Plank');
+    return form;
+  }
+
+  async function choose(
+    { main, t, user }: Awaited<ReturnType<typeof formAt>>,
+    file: File,
+    control: 'choose' | 'film' = 'choose',
+  ) {
+    await user.upload(within(main).getByLabelText(t(`exerciseForm.video.${control}`)), file);
+  }
+
+  async function create({ main, t, user }: Awaited<ReturnType<typeof formAt>>) {
+    await user.click(within(main).getByRole('button', { name: t('exerciseForm.create') }));
+  }
+
+  /** The `n`-th upload, once the form has sent it. */
+  async function sent(uploads: SentUpload[], n = 1): Promise<SentUpload> {
+    await waitFor(() => expect(uploads).toHaveLength(n));
+    const upload = uploads[n - 1];
+    if (upload === undefined) {
+      throw new Error('No upload was sent.');
+    }
+    return upload;
+  }
+
+  it.each(['choose', 'film'] as const)(
+    'saves the new exercise first, then asks the check route, and only after its 204 sends the file chosen with the %s control as the body of a PUT for the saved exercise; then opens its page',
+    async (control) => {
+      const uploads = fakeUploads();
+      const form = await newForm(
+        exerciseCreateAnswer({ id: newId, videoCopied: false }),
+        noContentAnswer(204),
+        exerciseAnswer(saved),
+      );
+      const file = clip();
+      await choose(form, file, control);
+      await create(form);
+
+      const upload = await sent(uploads);
+      expect(afterSession(form.fake)).toEqual([createPlank, checkOf(newId)]);
+      expect(upload.method).toBe('PUT');
+      expect(upload.path).toBe(`/api/exercises/${newId}/video-upload`);
+      expect(upload.contentType).toBe('video/mp4');
+      expect(upload.body).toBe(file);
+
+      await act(() => upload.end(noContentAnswer(202)));
+
+      expect(
+        await within(form.main).findByRole('heading', { level: 1, name: 'Plank' }),
+      ).toBeVisible();
+      expect(form.router.state.location.pathname).toBe(`/library/${newId}`);
+      expect(form.router.state.location.state).toEqual({ library: filteredLibrary });
+      expect(afterSession(form.fake)).toEqual([createPlank, checkOf(newId), loadSaved]);
+    },
+  );
+
+  it('declares to the check route the type the upload sends: the file’s own for a video, `application/octet-stream` for a file of no known type', async () => {
+    const uploads = fakeUploads();
+    const form = await newForm(
+      exerciseCreateAnswer({ id: newId, videoCopied: false }),
+      noContentAnswer(204),
+    );
+    const untyped = userEvent.setup({ applyAccept: false });
+    await untyped.upload(
+      within(form.main).getByLabelText(form.t('exerciseForm.video.choose')),
+      clip('', 'kniebuiging.mov'),
+    );
+    await create(form);
+
+    const upload = await sent(uploads);
+    expect(afterSession(form.fake)[1]).toEqual(checkOf(newId, 8, 'application/octet-stream'));
+    expect(upload.contentType).toBe('application/octet-stream');
+  });
+
+  it('shows the share sent, and takes the upload as done only when the server has answered, not when all of the file is sent', async () => {
+    const uploads = fakeUploads();
+    const form = await newForm(
+      exerciseCreateAnswer({ id: newId, videoCopied: false }),
+      noContentAnswer(204),
+      exerciseAnswer(saved),
+    );
+    await choose(form, clip());
+    await create(form);
+    const upload = await sent(uploads);
+    const { main, t, router } = form;
+
+    act(() => upload.progress(4));
+    expect(within(main).getByRole('progressbar')).toHaveAttribute('value', '0.5');
+    expect(within(main).getByText(t('exerciseForm.video.sending', { percent: 50 }))).toBeVisible();
+
+    act(() => upload.progress(8));
+    expect(within(main).getByText(t('exerciseForm.video.checking'))).toBeVisible();
+    // A turn for anything the form would do on the progress's end, which must be nothing.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+    expect(router.state.location.pathname).toBe('/library/new');
+    expect(nameField(main, t)).toHaveValue('Plank');
+
+    await act(() => upload.end(noContentAnswer(202)));
+
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/library/${newId}`));
+  });
+
+  it.each([
+    ['one byte over the largest upload', clipOf(524_288_001), 'video_too_large'],
+    ['an empty file', new File([], 'leeg.mp4', { type: 'video/mp4' }), 'not_a_video'],
+  ] as const)(
+    'saves the exercise and then refuses %s itself, asking the check route nothing and sending no file',
+    async (_case, file, code) => {
+      const uploads = fakeUploads();
+      const form = await newForm(exerciseCreateAnswer({ id: newId, videoCopied: false }));
+      await choose(form, file);
+      await create(form);
+
+      const notice = await within(form.main).findByRole('alert');
+      expect(notice).toHaveTextContent(
+        `${form.t('exerciseForm.video.refused')} ${form.t(`errors.${code}`)}`,
+      );
+      expect(afterSession(form.fake)).toEqual([createPlank]);
+      expect(uploads).toEqual([]);
+      expect(nameField(form.main, form.t)).toHaveValue('Plank');
+      expect(form.router.state.location.pathname).toBe('/library/new');
+    },
+  );
+
+  it('asks the check route about a file of exactly the largest size', async () => {
+    const uploads = fakeUploads();
+    const form = await newForm(
+      exerciseCreateAnswer({ id: newId, videoCopied: false }),
+      noContentAnswer(204),
+    );
+    await choose(form, clipOf(524_288_000));
+    await create(form);
+
+    await sent(uploads);
+    expect(afterSession(form.fake)[1]).toEqual(checkOf(newId, 524_288_000));
+  });
+
+  it.each([
+    ['video_too_large', 'refused'],
+    ['conflict', 'busy'],
+    ['unexpected', 'notArrived'],
+  ] as const)(
+    'sends no file after the check route refuses it as %s, and says why at the field, keeping every value',
+    async (code, text) => {
+      const uploads = fakeUploads();
+      const form = await newForm(
+        exerciseCreateAnswer({ id: newId, videoCopied: false }),
+        errorOf(code),
+      );
+      await fillTheRest(form);
+      await choose(form, clip());
+      await create(form);
+
+      const notice = await within(form.main).findByRole('alert');
+      expect(notice).toHaveTextContent(form.t(`exerciseForm.video.${text}`));
+      expect(within(form.main).getAllByRole('alert')).toHaveLength(1);
+      expect(uploads).toEqual([]);
+      expect(afterSession(form.fake)).toHaveLength(2);
+      expectValuesKept(form);
+    },
+  );
+
+  it.each([
+    ['refused as video_too_long', errorOf('video_too_long'), 'refused', 'errors.video_too_long'],
+    ['refused as video_too_large', errorOf('video_too_large'), 'refused', 'errors.video_too_large'],
+    ['refused as not_a_video', errorOf('not_a_video'), 'refused', 'errors.not_a_video'],
+    ['refused as conflict', errorOf('conflict'), 'busy', null],
+    ['without an answer (unreachable)', noAnswer, 'notArrived', null],
+    [
+      'by a proxy’s page (unexpected)',
+      malformedAnswer(502, '<h1>Bad Gateway</h1>', 'text/html'),
+      'notArrived',
+      null,
+    ],
+    ['by an error with no code (unexpected)', malformedAnswer(408, ''), 'notArrived', null],
+  ] as const)(
+    'says at the field, for an upload ended %s, that the video did not make it and why, the exercise saved and every value kept',
+    async (_case, answer, text, reason) => {
+      const uploads = fakeUploads(answer);
+      const form = await newForm(
+        exerciseCreateAnswer({ id: newId, videoCopied: false }),
+        noContentAnswer(204),
+      );
+      await fillTheRest(form);
+      await choose(form, clip());
+      await create(form);
+
+      const notice = await within(form.main).findByRole('alert');
+      expect(notice).toHaveTextContent(form.t(`exerciseForm.video.${text}`));
+      if (reason !== null) {
+        expect(notice).toHaveTextContent(form.t(reason));
+      }
+      expect(within(form.main).queryByRole('progressbar')).toBeNull();
+      expect(within(form.main).queryByText(form.t('errors.conflict'))).toBeNull();
+      expect(uploads).toHaveLength(1);
+      expectValuesKept(form);
+    },
+  );
+
+  it('retries an upload that did not arrive on the exercise saved first: a change of it, the check and the upload again, and no second exercise', async () => {
+    const uploads = fakeUploads(noAnswer, noContentAnswer(202));
+    const form = await newForm(
+      exerciseCreateAnswer({ id: newId, videoCopied: false }),
+      noContentAnswer(204),
+      noContentAnswer(204),
+      noContentAnswer(204),
+      exerciseAnswer(saved),
+    );
+    await choose(form, clip());
+    await create(form);
+    expect(
+      await within(form.main).findByText(form.t('exerciseForm.video.notArrived')),
+    ).toBeVisible();
+
+    await create(form);
+
+    await waitFor(() => expect(form.router.state.location.pathname).toBe(`/library/${newId}`));
+    expect(afterSession(form.fake)).toEqual([
+      createPlank,
+      checkOf(newId),
+      changePlank,
+      checkOf(newId),
+      loadSaved,
+    ]);
+    expect(uploads.map((upload) => upload.path)).toEqual([
+      `/api/exercises/${newId}/video-upload`,
+      `/api/exercises/${newId}/video-upload`,
+    ]);
+  });
+
+  it('retries with a link in place of a refused file on the exercise saved first: its change and then its link, and no second exercise', async () => {
+    fakeUploads(errorOf('video_too_long'));
+    const form = await newForm(
+      exerciseCreateAnswer({ id: newId, videoCopied: false }),
+      noContentAnswer(204),
+      noContentAnswer(204),
+      noContentAnswer(204),
+      exerciseAnswer(saved),
+    );
+    await choose(form, clip());
+    await create(form);
+    await within(form.main).findByRole('alert');
+
+    await fill(form.user, videoField(form.main, form.t), otherYoutube);
+    await create(form);
+
+    await waitFor(() => expect(form.router.state.location.pathname).toBe(`/library/${newId}`));
+    expect(afterSession(form.fake)).toEqual([
+      createPlank,
+      checkOf(newId),
+      changePlank,
+      {
+        method: 'PUT',
+        path: `/api/exercises/${newId}/video-link`,
+        body: { address: otherYoutube },
+      },
+      loadSaved,
+    ]);
+  });
+
+  it('sends a link typed after a file was chosen, and no file', async () => {
+    const uploads = fakeUploads();
+    const form = await newForm(
+      exerciseCreateAnswer({ id: newId, videoCopied: false }),
+      exerciseAnswer(saved),
+    );
+    await choose(form, clip());
+    await fill(form.user, videoField(form.main, form.t), otherYoutube);
+    await create(form);
+
+    await waitFor(() => expect(form.router.state.location.pathname).toBe(`/library/${newId}`));
+    expect(afterSession(form.fake)).toEqual([
+      { ...createPlank, body: { ...createPlank.body, videoAddress: otherYoutube } },
+      loadSaved,
+    ]);
+    expect(uploads).toEqual([]);
+  });
+
+  it('sends a file chosen after a link was typed, and no link', async () => {
+    const uploads = fakeUploads(noContentAnswer(202));
+    const form = await newForm(
+      exerciseCreateAnswer({ id: newId, videoCopied: false }),
+      noContentAnswer(204),
+      exerciseAnswer(saved),
+    );
+    await fill(form.user, videoField(form.main, form.t), otherYoutube);
+    await choose(form, clip());
+    expect(videoField(form.main, form.t)).toHaveValue('');
+    await create(form);
+
+    await waitFor(() => expect(form.router.state.location.pathname).toBe(`/library/${newId}`));
+    expect(afterSession(form.fake)).toEqual([createPlank, checkOf(newId), loadSaved]);
+    expect(uploads).toHaveLength(1);
+  });
+
+  it('asks for the session again when the upload is answered not_signed_in, and the guard sends the person to sign in', async () => {
+    fakeUploads(errorOf('not_signed_in'));
+    const form = await newForm(
+      exerciseCreateAnswer({ id: newId, videoCopied: false }),
+      noContentAnswer(204),
+      signedOutAnswer,
+    );
+    await choose(form, clip());
+    await create(form);
+
+    expect(
+      await screen.findByRole('heading', {
+        level: 1,
+        name: createTranslator('nl').t('signIn.heading'),
+      }),
+    ).toBeVisible();
+    expect(form.router.state.location.pathname).toBe('/sign-in');
+    expect(screen.queryByText(form.t('exerciseForm.video.notArrived'))).toBeNull();
+    expect(afterSession(form.fake)).toEqual([
+      createPlank,
+      checkOf(newId),
+      { method: 'GET', path: '/api/auth/session', body: undefined },
+    ]);
+  });
+
+  it('asks the browser to confirm leaving the page while the file is under way, and not before or after', async () => {
+    const uploads = fakeUploads();
+    const form = await newForm(
+      exerciseCreateAnswer({ id: newId, videoCopied: false }),
+      noContentAnswer(204),
+      exerciseAnswer(saved),
+    );
+    const leave = () => {
+      const event = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    await choose(form, clip());
+    expect(leave()).toBe(false);
+    await create(form);
+    const upload = await sent(uploads);
+
+    expect(leave()).toBe(true);
+
+    await act(() => upload.end(noContentAnswer(202)));
+    await waitFor(() => expect(form.router.state.location.pathname).toBe(`/library/${newId}`));
+    expect(leave()).toBe(false);
+  });
+
+  it('opens no page when the upload ends after the person left the form', async () => {
+    const uploads = fakeUploads();
+    const form = await newForm(
+      exerciseCreateAnswer({ id: newId, videoCopied: false }),
+      noContentAnswer(204),
+      exerciseAnswer(kneeBend),
+    );
+    await choose(form, clip());
+    await create(form);
+    const upload = await sent(uploads);
+
+    await act(() => form.router.navigate(`/library/${originalId}`));
+    expect(
+      await within(form.main).findByRole('heading', { level: 1, name: 'Kniebuiging' }),
+    ).toBeVisible();
+    await act(async () => {
+      await upload.end(noContentAnswer(202));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(form.router.state.location.pathname).toBe(`/library/${originalId}`);
+  });
+
+  describe('on a copy', () => {
+    async function copyWithUpload(...answers: Answer[]) {
+      const form = await formAt(
+        { pathname: '/library/new', search: `?copy=${originalId}` },
+        'en',
+        exerciseAnswer({ ...kneeBend, video: { kind: 'upload', state: 'ready' } }),
+        ...answers,
+      );
+      await within(form.main).findByRole('textbox', { name: form.t('exerciseForm.name') });
+      return form;
+    }
+
+    const createCopy = {
+      method: 'POST',
+      path: '/api/exercises',
+      body: {
+        name: kneeBend.name,
+        measure: kneeBend.measure,
+        instructions: kneeBend.instructions,
+      },
+    };
+
+    it('sends no `videoOf` when a chosen file replaces the original’s video, uploads it for the copy and says nothing of a video not copied; a retry changes the copy and creates no second one', async () => {
+      const uploads = fakeUploads(noAnswer, noContentAnswer(202));
+      const form = await copyWithUpload(
+        exerciseCreateAnswer({ id: newId, videoCopied: false }),
+        noContentAnswer(204),
+        noContentAnswer(204),
+        noContentAnswer(204),
+        exerciseAnswer(saved),
+      );
+      await choose(form, clip());
+      expect(
+        within(form.main).queryByText(
+          form.t('exerciseForm.video.original', { name: 'Kniebuiging' }),
+        ),
+      ).toBeNull();
+      await create(form);
+      expect(
+        await within(form.main).findByText(form.t('exerciseForm.video.notArrived')),
+      ).toBeVisible();
+
+      await create(form);
+
+      await waitFor(() => expect(form.router.state.location.pathname).toBe(`/library/${newId}`));
+      expect(afterSession(form.fake)).toEqual([
+        loadOriginal,
+        createCopy,
+        checkOf(newId),
+        { method: 'PUT', path: `/api/exercises/${newId}`, body: createCopy.body },
+        checkOf(newId),
+        loadSaved,
+      ]);
+      expect(uploads.map((upload) => upload.path)).toEqual([
+        `/api/exercises/${newId}/video-upload`,
+        `/api/exercises/${newId}/video-upload`,
+      ]);
+      expect(within(form.main).queryByText(form.t('exercise.videoNotCopied'))).toBeNull();
+    });
+  });
+
+  describe('on an exercise being changed', () => {
+    const withLink: ExerciseResponse = { ...kneeBend, video: { kind: 'link', ...youtubeLink } };
+
+    it('saves the change, sends no link request for the link the file replaces, then checks and sends the file for the exercise', async () => {
+      const uploads = fakeUploads(noContentAnswer(202));
+      const form = await formAt(
+        { pathname: `/library/${originalId}/edit` },
+        'en',
+        exerciseAnswer(withLink),
+        noContentAnswer(204),
+        noContentAnswer(204),
+        exerciseAnswer(withLink),
+      );
+      await within(form.main).findByRole('textbox', { name: form.t('exerciseForm.name') });
+      await choose(form, clip());
+      await form.user.click(
+        within(form.main).getByRole('button', { name: form.t('exerciseForm.save') }),
+      );
+
+      await waitFor(() =>
+        expect(form.router.state.location.pathname).toBe(`/library/${originalId}`),
+      );
+      expect(afterSession(form.fake)).toEqual([
+        loadOriginal,
+        {
+          method: 'PUT',
+          path: `/api/exercises/${originalId}`,
+          body: {
+            name: kneeBend.name,
+            measure: kneeBend.measure,
+            instructions: kneeBend.instructions,
+          },
+        },
+        checkOf(originalId),
+        loadOriginal,
+      ]);
+      expect(uploads.map((upload) => upload.path)).toEqual([
+        `/api/exercises/${originalId}/video-upload`,
+      ]);
+    });
+  });
+
+  async function fillTheRest({ main, t, user }: Awaited<ReturnType<typeof formAt>>) {
+    await user.click(measureChoice(main, t, 'seconds'));
+    await user.type(instructionsField(main, t), 'Adem rustig.');
+  }
+
+  function expectValuesKept({ main, t, router }: Awaited<ReturnType<typeof formAt>>) {
+    expect(nameField(main, t)).toHaveValue('Plank');
+    expect(measureChoice(main, t, 'seconds')).toBeChecked();
+    expect(instructionsField(main, t)).toHaveValue('Adem rustig.');
+    expect(
+      within(main).getByText(t('exerciseForm.video.chosen', { name: 'kniebuiging.mp4' })),
+    ).toBeVisible();
+    expect(router.state.location.pathname).toBe('/library/new');
+    // The save button is the retry.
+    expect(within(main).getByRole('button', { name: t('exerciseForm.create') })).toBeVisible();
+  }
 });

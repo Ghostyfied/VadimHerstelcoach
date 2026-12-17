@@ -63,6 +63,7 @@ export {
   parseVideoAddress,
   playerAddress,
   VIDEO_ADDRESS_MAX_LENGTH,
+  VIDEO_UPLOAD_MAX_BYTES,
   type VideoLink,
   type VideoLinkRequest,
   type VideoState,

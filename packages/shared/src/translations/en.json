@@ -244,7 +244,20 @@
       "remove": "Remove the link",
       "notRecognised": "This link is not recognised. Paste the link of one video on YouTube or Vimeo.",
       "notSaved": "The exercise is saved, but its video link is not. Save again to try once more.",
-      "conflict": "The exercise is saved, but its video was not changed: the exercise has been archived or given another video meanwhile."
+      "conflict": "The exercise is saved, but its video was not changed: the exercise has been archived or given another video meanwhile.",
+      "upload": "Or upload a video of at most 60 seconds:",
+      "film": "Film a video",
+      "choose": "Choose a video",
+      "chosen": "Video to upload: {{name}}",
+      "removeFile": "Remove the video",
+      "original": "The copy gets the uploaded video of {{name}}.",
+      "leaveOut": "Leave the video out",
+      "progress": "Upload of the video",
+      "sending": "Sending the video… {{percent}}%",
+      "checking": "The video has arrived and is being checked…",
+      "refused": "The exercise is saved, without this video.",
+      "busy": "The exercise is saved, but the video cannot be taken right now. Try again in a few minutes by saving again.",
+      "notArrived": "The exercise is saved, but its video did not arrive. Check your connection and save again to send it once more."
     },
     "archived": "This exercise is archived, so it cannot be edited.",
     "conflict": {

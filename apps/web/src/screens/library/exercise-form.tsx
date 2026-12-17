@@ -9,7 +9,7 @@ import {
   exerciseResponseSchema,
   measures,
 } from '@herstelcoach/shared';
-import { type FormEvent, type ReactNode, useState } from 'react';
+import { type FormEvent, type ReactNode, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 import { apiRequest } from '../../api/api-client.ts';
@@ -30,6 +30,8 @@ import {
   linkProblemOf,
   saveVideoLink,
   shownAddressOf,
+  uploadVideo,
+  type VideoChoice,
   VideoField,
   VideoNotSaved,
   type VideoProblem,
@@ -78,6 +80,31 @@ function fieldsOf(exercise: ExerciseResponse): Fields {
 
 const path = (exerciseId: string) => `/exercises/${encodeURIComponent(exerciseId)}`;
 
+/** The video field's choice as an exercise's form opens: its link, or nothing. */
+function linkOf(video: ExerciseResponse['video']): VideoChoice {
+  return { kind: 'link', text: shownAddressOf(video) };
+}
+
+/** What a save answers: the exercise saved, and whether a copy's video was not copied. */
+interface SaveResult {
+  id: string;
+  videoNotCopied: boolean;
+}
+
+/**
+ * The save of a form that creates an exercise, once its first save created it: the created
+ * exercise is changed, and its link sent as an edit sends one, so that saving again never creates
+ * a second exercise. Only a save whose video was a file leaves the form open, so the created
+ * exercise has no video yet as far as the form knows.
+ */
+async function changeCreated(id: string, fields: Fields, choice: VideoChoice): Promise<SaveResult> {
+  await apiRequest(null, path(id), { method: 'PUT', body: fields });
+  if (choice.kind === 'link') {
+    await saveVideoLink(path(id), null, choice.text, async () => {});
+  }
+  return { id, videoNotCopied: false };
+}
+
 /**
  * `/library/new`: a new exercise, empty, or with `?copy=<id>` filled with that exercise's fields.
  * A copy opens with the original's link in its video field and is stored only when it is saved;
@@ -110,10 +137,13 @@ function NewExercise() {
       heading={t('exerciseForm.newHeading')}
       submitLabel={t('exerciseForm.create')}
       initial={{ name: '', measure: 'repetitions', instructions: '' }}
-      initialVideo=""
+      initialVideo={linkOf(null)}
       back={library}
-      save={async (fields, video) => {
-        const videoAddress = video.trim();
+      save={async (fields, choice, createdId) => {
+        if (createdId !== null) {
+          return changeCreated(createdId, fields, choice);
+        }
+        const videoAddress = choice.kind === 'link' ? choice.text.trim() : '';
         const body: ExerciseCreateRequest =
           videoAddress === '' ? fields : { ...fields, videoAddress };
         const { id } = await apiRequest(exerciseCreateResponseSchema, '/exercises', {
@@ -143,16 +173,25 @@ function CopiedExercise({ originalId }: { originalId: string }) {
           help={t('exerciseForm.copyHelp', { name: original.name })}
           submitLabel={t('exerciseForm.create')}
           initial={fieldsOf(original)}
-          initialVideo={shownAddressOf(original.video)}
+          initialVideo={
+            original.video?.kind === 'upload' ? { kind: 'original' } : linkOf(original.video)
+          }
+          originalName={original.name}
           back={exerciseAddress(original.id)}
           conflictText={t('exerciseForm.conflict.copy')}
-          save={async (fields, video) => {
-            // The original's video comes along while the field is as it was shown — its link, or
-            // empty for an uploaded video, which the field does not name. A link typed in its place
-            // is the copy's own; a field emptied of the original's link leaves the copy without a
-            // video, while an empty field over an uploaded one is as shown and brings it along.
-            const videoAddress = video.trim();
-            const videoOf = original.video !== null && isAsShown(video, original.video);
+          save={async (fields, choice, createdId) => {
+            if (createdId !== null) {
+              return changeCreated(createdId, fields, choice);
+            }
+            // The original's video comes along while the field keeps it: its uploaded video left
+            // in, or its link as it was shown. A link typed or a file chosen in its place is the
+            // copy's own; a field emptied of it leaves the copy without a video.
+            const videoAddress = choice.kind === 'link' ? choice.text.trim() : '';
+            const videoOf =
+              choice.kind === 'original' ||
+              (choice.kind === 'link' &&
+                original.video?.kind === 'link' &&
+                isAsShown(choice.text, original.video));
             const body: ExerciseCreateRequest = videoOf
               ? { ...fields, videoOf: original.id }
               : videoAddress === ''
@@ -192,12 +231,15 @@ function EditedExercise({ exerciseId }: { exerciseId: string }) {
             heading={heading}
             submitLabel={t('exerciseForm.save')}
             initial={fieldsOf(exercise)}
-            initialVideo={shownAddressOf(exercise.video)}
+            initialVideo={linkOf(exercise.video)}
             back={back.to}
             conflictText={t('exerciseForm.conflict.edit')}
-            save={async (fields, video) => {
+            save={async (fields, choice) => {
               await apiRequest(null, path(exercise.id), { method: 'PUT', body: fields });
-              await saveVideoLink(path(exercise.id), exercise.video, video, reload);
+              // A file replaces the video once the server has accepted it, not before.
+              if (choice.kind === 'link') {
+                await saveVideoLink(path(exercise.id), exercise.video, choice.text, reload);
+              }
               return { id: exercise.id, videoNotCopied: false };
             }}
           />
@@ -295,26 +337,32 @@ interface ExerciseFormProps {
   help?: string;
   submitLabel: string;
   initial: Fields;
-  /** The video field's text as the form opens: the exercise's link, or nothing. */
-  initialVideo: string;
+  /** The video field's choice as the form opens. */
+  initialVideo: VideoChoice;
+  /** The name of the exercise a copy is made from, which the video field names its video by. */
+  originalName?: string;
   /** The address the form's way back leads to, handed the library's address as the form was. */
   back: string;
   /** The form's own words for a `conflict`; one only the server's state can cause. */
   conflictText?: string;
   /**
-   * Sends the fields and the video field's text, in as many requests as that takes; answers the
-   * exercise saved, and whether a copy's video was not copied. A link's request that failed after
-   * the exercise was saved is thrown as `VideoNotSaved`.
+   * Sends the fields and the video field's link, in as many requests as that takes, but not a file,
+   * which the form sends itself once the exercise is saved; answers the exercise saved, and whether
+   * a copy's video was not copied. A link's request that failed after the exercise was saved is
+   * thrown as `VideoNotSaved`. `createdId` is the exercise an earlier save of this form created,
+   * if one did.
    */
-  save: (fields: Fields, video: string) => Promise<{ id: string; videoNotCopied: boolean }>;
+  save: (fields: Fields, video: VideoChoice, createdId: string | null) => Promise<SaveResult>;
 }
 
 /**
  * The fields of an exercise — its name, its measure, its instructions and its video, in that
  * order — checked with the shared schema and the shared address reader before anything is sent,
- * each refusal at its own field. A save that fails, also one whose link failed after the exercise
- * was saved, keeps what was entered, and the button saves again; one that succeeds opens the
- * exercise's page, handing on the library's address the form was opened with.
+ * each refusal at its own field. A chosen file is sent after the exercise is saved, with its
+ * progress shown. A save that fails, also one whose link or file failed after the exercise was
+ * saved, keeps what was entered, and the button saves again — the exercise this form created, if
+ * it did, and not a second one; one that succeeds opens the exercise's page, handing on the
+ * library's address the form was opened with, unless the person has left the form meanwhile.
  */
 function ExerciseForm({
   heading,
@@ -322,6 +370,7 @@ function ExerciseForm({
   submitLabel,
   initial,
   initialVideo,
+  originalName,
   back,
   conflictText,
   save,
@@ -333,7 +382,28 @@ function ExerciseForm({
   const [problems, setProblems] = useState<Partial<Record<WrittenField, Problem>>>({});
   const [video, setVideo] = useState(initialVideo);
   const [videoProblem, setVideoProblem] = useState<VideoProblem | null>(null);
+  const [createdId, setCreatedId] = useState<string | null>(null);
+  const [progress, setProgress] = useState<number | null>(null);
+  const shown = useRef(true);
   const { failure, submit } = useSubmit();
+
+  useEffect(() => {
+    shown.current = true;
+    return () => {
+      shown.current = false;
+    };
+  }, []);
+
+  // While a file is under way, leaving the page — a reload, or closing it — is asked first.
+  const sending = progress !== null;
+  useEffect(() => {
+    if (!sending) {
+      return;
+    }
+    const ask = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener('beforeunload', ask);
+    return () => window.removeEventListener('beforeunload', ask);
+  }, [sending]);
 
   function change(update: Partial<Fields>) {
     setFields((held) => ({ ...held, ...update }));
@@ -342,7 +412,7 @@ function ExerciseForm({
   function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const found = problemsOf(fields);
-    const linkProblem = linkProblemOf(video);
+    const linkProblem = video.kind === 'link' ? linkProblemOf(video.text) : null;
     setProblems(found);
     setVideoProblem(linkProblem);
     if (Object.keys(found).length > 0 || linkProblem !== null) {
@@ -350,7 +420,19 @@ function ExerciseForm({
     }
     void submit(async () => {
       try {
-        const { id, videoNotCopied } = await save(fields, video);
+        const { id, videoNotCopied } = await save(fields, video, createdId);
+        if (video.kind === 'file') {
+          setCreatedId(id);
+          setProgress(0);
+          try {
+            await uploadVideo(path(id), video.file, setProgress);
+          } finally {
+            setProgress(null);
+          }
+        }
+        if (!shown.current) {
+          return;
+        }
         const state: Saved = videoNotCopied ? { library, videoNotCopied } : { library };
         await navigate(exerciseAddress(id), { replace: true, state });
       } catch (error) {
@@ -415,7 +497,13 @@ function ExerciseForm({
               onChange={(instructions) => change({ instructions })}
             />
             {problemAt('instructions')}
-            <VideoField value={video} onChange={setVideo} problem={videoProblem} />
+            <VideoField
+              choice={video}
+              onChange={setVideo}
+              originalName={originalName}
+              progress={progress}
+              problem={videoProblem}
+            />
             {failure === 'conflict' && conflictText !== undefined ? (
               <Notice>{conflictText}</Notice>
             ) : (

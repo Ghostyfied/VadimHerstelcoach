@@ -5,7 +5,7 @@ import { createMemoryRouter } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
 import { describe, expect, it, vi } from 'vitest';
 import styles from './button.module.css';
-import { Button, LinkButton } from './button.tsx';
+import { Button, FileButton, LinkButton } from './button.tsx';
 
 const label = 'press me';
 const nextPage = 'the next page';
@@ -157,5 +157,64 @@ describe('LinkButton', () => {
 
     expect(router.state.location.pathname).toBe('/next');
     expect(screen.getByText(nextPage)).toBeVisible();
+  });
+});
+
+describe('FileButton', () => {
+  const video = () => new File(['abc'], 'clip.mp4', { type: 'video/mp4' });
+
+  it('is a file input labelled by its words, inside a label styled as the button, with the kinds of file it takes', () => {
+    render(
+      <FileButton variant="secondary" accept="video/*" onChoose={() => {}}>
+        {label}
+      </FileButton>,
+    );
+
+    const input = screen.getByLabelText(label);
+    expect(input).toHaveAttribute('type', 'file');
+    expect(input).toHaveAttribute('accept', 'video/*');
+    expect(input).not.toHaveAttribute('capture');
+    const host = input.closest('label');
+    expect(host).toHaveClass(styles.button ?? '', styles.secondary ?? '', styles.file ?? '');
+    expect(host).not.toHaveAttribute('style');
+  });
+
+  it('asks a phone for its camera with `capture`', () => {
+    render(
+      <FileButton variant="secondary" accept="video/*" capture onChoose={() => {}}>
+        {label}
+      </FileButton>,
+    );
+
+    expect(screen.getByLabelText(label)).toHaveAttribute('capture');
+  });
+
+  it('hands each file chosen to `onChoose`, the same file chosen twice included', async () => {
+    const onChoose = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <FileButton variant="secondary" accept="video/*" onChoose={onChoose}>
+        {label}
+      </FileButton>,
+    );
+    const file = video();
+
+    await user.upload(screen.getByLabelText(label), file);
+    await user.upload(screen.getByLabelText(label), file);
+
+    expect(onChoose.mock.calls).toEqual([[file], [file]]);
+  });
+
+  it('takes focus from the keyboard', async () => {
+    const user = userEvent.setup();
+    render(
+      <FileButton variant="secondary" accept="video/*" onChoose={() => {}}>
+        {label}
+      </FileButton>,
+    );
+
+    await user.tab();
+
+    expect(screen.getByLabelText(label)).toHaveFocus();
   });
 });

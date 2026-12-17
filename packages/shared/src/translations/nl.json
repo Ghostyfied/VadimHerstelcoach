@@ -244,7 +244,20 @@
       "remove": "Link verwijderen",
       "notRecognised": "Deze link wordt niet herkend. Plak de link van één video op YouTube of Vimeo.",
       "notSaved": "De oefening is opgeslagen, maar de videolink niet. Sla opnieuw op om het nog eens te proberen.",
-      "conflict": "De oefening is opgeslagen, maar de video is niet gewijzigd: de oefening is intussen gearchiveerd of heeft een andere video gekregen."
+      "conflict": "De oefening is opgeslagen, maar de video is niet gewijzigd: de oefening is intussen gearchiveerd of heeft een andere video gekregen.",
+      "upload": "Of upload een video van hooguit 60 seconden:",
+      "film": "Video filmen",
+      "choose": "Video kiezen",
+      "chosen": "Video om te uploaden: {{name}}",
+      "removeFile": "Video weghalen",
+      "original": "De kopie krijgt de geüploade video van {{name}}.",
+      "leaveOut": "Video weglaten",
+      "progress": "Uploaden van de video",
+      "sending": "De video wordt verstuurd… {{percent}}%",
+      "checking": "De video is aangekomen en wordt gecontroleerd…",
+      "refused": "De oefening is opgeslagen, zonder deze video.",
+      "busy": "De oefening is opgeslagen, maar de video kan nu niet worden aangenomen. Probeer het over een paar minuten opnieuw door nog eens op te slaan.",
+      "notArrived": "De oefening is opgeslagen, maar de video is niet aangekomen. Controleer je verbinding en sla opnieuw op om hem nog eens te versturen."
     },
     "archived": "Deze oefening is gearchiveerd en kan daarom niet worden bewerkt.",
     "conflict": {

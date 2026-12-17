@@ -1177,7 +1177,8 @@ test.describe('the exercise form at 390 pixels wide', () => {
 
   /**
    * The form's fields, its measures, the video link's field with its remove control (`withLink`:
-   * there only while the field holds a link) and its two buttons, by their names in `words`.
+   * there only while the field holds a link), the two upload controls, and its two buttons, by
+   * their names in `words`.
    */
   function partsOf(page: Page, words: Language, submit: string, withLink: boolean): Locator[] {
     const form = page.getByRole('main').getByRole('form');
@@ -1192,6 +1193,10 @@ test.describe('the exercise form at 390 pixels wide', () => {
       ...(withLink
         ? [form.getByRole('button', { name: textIn(words, 'exerciseForm.video.remove') })]
         : []),
+      form.getByText(textIn(words, 'exerciseForm.video.upload'), { exact: true }),
+      // The controls' labels, which are what is seen of them: their file inputs are not.
+      form.getByText(textIn(words, 'exerciseForm.video.film'), { exact: true }),
+      form.getByText(textIn(words, 'exerciseForm.video.choose'), { exact: true }),
       form.getByRole('button', { name: textIn(words, submit) }),
       form.getByRole('link', { name: textIn(words, 'exerciseForm.cancel') }),
     ];
@@ -1229,8 +1234,22 @@ test.describe('the exercise form at 390 pixels wide', () => {
         `https://www.youtube.com/watch?v=${VIDEO_ID}&list=PLx1x2x3x4x5x6x7x8x9&index=12&t=42s`,
       );
       await expectInsideMain(page, partsOf(page, words, 'exerciseForm.create', true));
-      await main.getByRole('button', { name: textIn(words, 'exerciseForm.video.remove') }).click();
+      // A file chosen in the link's place, by a long name as a phone gives one, and the control
+      // that removes it, fit too. It is removed before the save: uploading has a test of its own.
+      const fileName = 'VID_20261217_093015_kniebuiging_zijwaarts_met_draai.mp4';
+      await main
+        .getByLabel(textIn(words, 'exerciseForm.video.choose'), { exact: true })
+        .setInputFiles({ name: fileName, mimeType: 'video/mp4', buffer: Buffer.from('video') });
       await expect(videoField).toHaveValue('');
+      const removeFile = main.getByRole('button', {
+        name: textIn(words, 'exerciseForm.video.removeFile'),
+      });
+      await expectInsideMain(page, [
+        ...partsOf(page, words, 'exerciseForm.create', false),
+        main.getByText(textIn(words, 'exerciseForm.video.chosen', { name: fileName })),
+        removeFile,
+      ]);
+      await removeFile.click();
       await main.getByRole('button', { name: textIn(words, 'exerciseForm.create') }).click();
 
       await expect(page.getByRole('heading', { level: 1 })).toHaveText(name);

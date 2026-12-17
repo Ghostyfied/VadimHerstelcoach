@@ -133,9 +133,16 @@ export async function apiRequest<T>(
 }
 
 /**
+ * The content type an upload of `file` declares: the file's own type when it names a video, and
+ * `application/octet-stream` otherwise — what `apiUpload` sends, and what the check route is told.
+ */
+export function uploadContentTypeOf(file: File): string {
+  return file.type.startsWith('video/') ? file.type : 'application/octet-stream';
+}
+
+/**
  * Sends `file` as the whole body of a `PUT` to `/api` + `path` on the app's own origin, with the
- * file's own type as the content type when it names a video and `application/octet-stream`
- * otherwise, and reports to `onProgress` the share of the file sent so far, from 0 to 1 — an empty
+ * content type `uploadContentTypeOf` gives, and reports to `onProgress` the share of the file sent so far, from 0 to 1 — an empty
  * file is all sent at once, so it reports 1. Resolves
  * with nothing on a 202. Throws an `ApiError` as `apiRequest` does: with the error envelope's code,
  * with `unexpected` for an answer that is not the API's, and with `unreachable` when the upload
@@ -150,10 +157,7 @@ export function apiUpload(
   return new Promise((resolve, reject) => {
     const request = new XMLHttpRequest();
     request.open('PUT', `/api${path}`);
-    request.setRequestHeader(
-      'Content-Type',
-      file.type.startsWith('video/') ? file.type : 'application/octet-stream',
-    );
+    request.setRequestHeader('Content-Type', uploadContentTypeOf(file));
     request.upload.addEventListener('progress', (event) => {
       onProgress(file.size === 0 ? 1 : event.loaded / file.size);
     });

@@ -4,36 +4,53 @@ import { userEvent } from '@testing-library/user-event';
 import { useState } from 'react';
 import { I18nextProvider } from 'react-i18next';
 import { describe, expect, it } from 'vitest';
-import { linkProblemOf, VideoField, type VideoProblem } from './video-field.tsx';
+import { linkProblemOf, type VideoChoice, VideoField, type VideoProblem } from './video-field.tsx';
 
-/** The field as the form holds it: its text kept by its host, the problem the host was told. */
-function Host({ initial, problem }: { initial: string; problem: VideoProblem | null }) {
-  const [value, setValue] = useState(initial);
-  return <VideoField value={value} onChange={setValue} problem={problem} />;
+interface HostProps {
+  initial: VideoChoice;
+  problem?: VideoProblem | null;
+  progress?: number | null;
+  originalName?: string;
 }
 
-function renderIn(
-  language: (typeof languages)[number],
-  initial = '',
-  problem: VideoProblem | null = null,
-) {
+/** The field as the form holds it: its choice kept by its host, the problem and progress it was told. */
+function Host({ initial, problem = null, progress = null, originalName }: HostProps) {
+  const [choice, setChoice] = useState(initial);
+  return (
+    <VideoField
+      choice={choice}
+      onChange={setChoice}
+      problem={problem}
+      progress={progress}
+      originalName={originalName}
+    />
+  );
+}
+
+function renderIn(language: (typeof languages)[number], props: Partial<HostProps> = {}) {
   const translator = createTranslator(language);
   render(
     <I18nextProvider i18n={translator}>
-      <Host initial={initial} problem={problem} />
+      <Host initial={{ kind: 'link', text: '' }} {...props} />
     </I18nextProvider>,
   );
   const t = translator.t;
-  return { t, field: screen.getByRole('textbox', { name: t('exerciseForm.video.label') }) };
+  return {
+    t,
+    user: userEvent.setup(),
+    field: screen.getByRole('textbox', { name: t('exerciseForm.video.label') }),
+  };
 }
 
 const youtube = 'https://www.youtube.com/watch?v=aqz-KE-bpKQ';
+const link = (text: string): VideoChoice => ({ kind: 'link', text });
+const clip = () => new File(['abcdefgh'], 'kniebuiging.mov', { type: 'video/quicktime' });
 
 describe('VideoField', () => {
   it.each(languages)(
     'is a link input labelled in %s, holding its text as typed: no capital, correction or spelling check',
     (language) => {
-      const { field } = renderIn(language, youtube);
+      const { field } = renderIn(language, { initial: link(youtube) });
 
       expect(field).toHaveValue(youtube);
       expect(field).toHaveAttribute('autocapitalize', 'off');
@@ -46,10 +63,15 @@ describe('VideoField', () => {
     ['notRecognised', 'exerciseForm.video.notRecognised'],
     ['notSaved', 'exerciseForm.video.notSaved'],
     ['conflict', 'exerciseForm.video.conflict'],
+    ['busy', 'exerciseForm.video.busy'],
+    ['notArrived', 'exerciseForm.video.notArrived'],
   ] as const)(
     'shows the %s text at the field, announced, keeping what was typed',
     (problem, key) => {
-      const { t, field } = renderIn('en', 'https://elders.example/video', problem);
+      const { t, field } = renderIn('en', {
+        initial: link('https://elders.example/video'),
+        problem,
+      });
 
       const notice = screen.getByRole('alert');
       expect(notice).toHaveTextContent(t(key));
@@ -58,15 +80,26 @@ describe('VideoField', () => {
     },
   );
 
+  it.each(['video_too_long', 'video_too_large', 'not_a_video'] as const)(
+    'says for a refused upload, %s, that the exercise is saved without the video, and which limit was passed',
+    (problem) => {
+      const { t } = renderIn('en', { initial: { kind: 'file', file: clip() }, problem });
+
+      const notice = screen.getByRole('alert');
+      expect(notice).toHaveTextContent(
+        `${t('exerciseForm.video.refused')} ${t(`errors.${problem}`)}`,
+      );
+    },
+  );
+
   it('shows no text when there is no problem', () => {
-    renderIn('en', youtube);
+    renderIn('en', { initial: link(youtube) });
 
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('empties the field with its remove control, which is there only while the field holds a link', async () => {
-    const user = userEvent.setup();
-    const { t, field } = renderIn('en', youtube);
+    const { t, field, user } = renderIn('en', { initial: link(youtube) });
 
     await user.click(screen.getByRole('button', { name: t('exerciseForm.video.remove') }));
 
@@ -75,9 +108,147 @@ describe('VideoField', () => {
   });
 
   it('offers no remove control for a field of white space only', () => {
-    const { t } = renderIn('en', '   ');
+    const { t } = renderIn('en', { initial: link('   ') });
 
     expect(screen.queryByRole('button', { name: t('exerciseForm.video.remove') })).toBeNull();
+  });
+});
+
+describe('the upload controls', () => {
+  it.each(languages)(
+    'are two, labelled in %s and both limited to videos: one that films, one that chooses an existing video',
+    (language) => {
+      const { t } = renderIn(language);
+
+      const film = screen.getByLabelText(t('exerciseForm.video.film'));
+      const choose = screen.getByLabelText(t('exerciseForm.video.choose'));
+      for (const control of [film, choose]) {
+        expect(control).toHaveAttribute('type', 'file');
+        expect(control).toHaveAttribute('accept', 'video/*');
+        expect(control).not.toHaveAttribute('multiple');
+      }
+      expect(film).toHaveAttribute('capture');
+      expect(choose).not.toHaveAttribute('capture');
+    },
+  );
+
+  it.each([
+    ['film', 'exerciseForm.video.film'],
+    ['choose', 'exerciseForm.video.choose'],
+  ] as const)(
+    'names the file chosen with the %s control, offers to remove it, and empties the link field',
+    async (_control, label) => {
+      const { t, field, user } = renderIn('en', { initial: link(youtube) });
+
+      await user.upload(screen.getByLabelText(t(label)), clip());
+
+      expect(
+        screen.getByText(t('exerciseForm.video.chosen', { name: 'kniebuiging.mov' })),
+      ).toBeVisible();
+      expect(field).toHaveValue('');
+      expect(screen.queryByRole('button', { name: t('exerciseForm.video.remove') })).toBeNull();
+
+      await user.click(screen.getByRole('button', { name: t('exerciseForm.video.removeFile') }));
+
+      expect(
+        screen.queryByText(t('exerciseForm.video.chosen', { name: 'kniebuiging.mov' })),
+      ).toBeNull();
+      expect(field).toHaveValue('');
+    },
+  );
+
+  it('drops the chosen file when a link is typed', async () => {
+    const { t, field, user } = renderIn('en', { initial: { kind: 'file', file: clip() } });
+
+    await user.type(field, 'h');
+
+    expect(
+      screen.queryByText(t('exerciseForm.video.chosen', { name: 'kniebuiging.mov' })),
+    ).toBeNull();
+    expect(screen.queryByRole('button', { name: t('exerciseForm.video.removeFile') })).toBeNull();
+    expect(field).toHaveValue('h');
+  });
+
+  it('takes the same file again after it was removed', async () => {
+    const { t, user } = renderIn('en');
+    const choose = screen.getByLabelText(t('exerciseForm.video.choose'));
+    const file = clip();
+
+    await user.upload(choose, file);
+    await user.click(screen.getByRole('button', { name: t('exerciseForm.video.removeFile') }));
+    await user.upload(choose, file);
+
+    expect(
+      screen.getByText(t('exerciseForm.video.chosen', { name: 'kniebuiging.mov' })),
+    ).toBeVisible();
+  });
+});
+
+describe('a copy’s uploaded video', () => {
+  const original = 'Kniebuiging';
+
+  it.each(languages)(
+    'is named in %s as the original’s video that the copy gets, with a way to leave it out',
+    async (language) => {
+      const { t, user } = renderIn(language, {
+        initial: { kind: 'original' },
+        originalName: original,
+      });
+
+      expect(screen.getByText(t('exerciseForm.video.original', { name: original }))).toBeVisible();
+
+      await user.click(screen.getByRole('button', { name: t('exerciseForm.video.leaveOut') }));
+
+      expect(screen.queryByText(t('exerciseForm.video.original', { name: original }))).toBeNull();
+      expect(screen.queryByRole('button', { name: t('exerciseForm.video.leaveOut') })).toBeNull();
+    },
+  );
+
+  it('is no longer named once a link typed replaces it', async () => {
+    const { t, user, field } = renderIn('en', {
+      initial: { kind: 'original' },
+      originalName: original,
+    });
+
+    await user.type(field, 'h');
+
+    expect(screen.queryByText(t('exerciseForm.video.original', { name: original }))).toBeNull();
+  });
+
+  it('is no longer named once a file chosen replaces it', async () => {
+    const { t, user } = renderIn('en', { initial: { kind: 'original' }, originalName: original });
+
+    await user.upload(screen.getByLabelText(t('exerciseForm.video.choose')), clip());
+
+    expect(screen.queryByText(t('exerciseForm.video.original', { name: original }))).toBeNull();
+    expect(
+      screen.getByText(t('exerciseForm.video.chosen', { name: 'kniebuiging.mov' })),
+    ).toBeVisible();
+  });
+});
+
+describe('an upload’s progress', () => {
+  it('is shown as a bar and as the share sent, while the file is under way', () => {
+    const { t } = renderIn('en', { initial: { kind: 'file', file: clip() }, progress: 0.426 });
+
+    const bar = screen.getByRole('progressbar', { name: t('exerciseForm.video.progress') });
+    expect(bar).toHaveAttribute('value', '0.426');
+    expect(bar).toHaveAttribute('max', '1');
+    expect(screen.getByText(t('exerciseForm.video.sending', { percent: 42 }))).toBeVisible();
+  });
+
+  it('says the video is being checked once all of it is sent, not that the upload is done', () => {
+    const { t } = renderIn('en', { initial: { kind: 'file', file: clip() }, progress: 1 });
+
+    expect(screen.getByRole('progressbar')).toHaveAttribute('value', '1');
+    expect(screen.getByText(t('exerciseForm.video.checking'))).toBeVisible();
+    expect(screen.queryByText(t('exerciseForm.video.sending', { percent: 100 }))).toBeNull();
+  });
+
+  it('is not shown while nothing is being sent', () => {
+    renderIn('en', { initial: { kind: 'file', file: clip() } });
+
+    expect(screen.queryByRole('progressbar')).toBeNull();
   });
 });
 

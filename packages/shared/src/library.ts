@@ -4,6 +4,8 @@ export const EXERCISE_NAME_MAX_LENGTH = 100;
 export const EXERCISE_INSTRUCTIONS_MAX_LENGTH = 2000;
 export const EXERCISE_SEARCH_MAX_LENGTH = 100;
 export const VIDEO_ADDRESS_MAX_LENGTH = 2048;
+/** The largest uploaded video, in bytes: 500 megabytes. */
+export const VIDEO_UPLOAD_MAX_BYTES = 524_288_000;
 const EXERCISE_ID_MAX_LENGTH = 64;
 const CONTENT_TYPE_MAX_LENGTH = 255;
 

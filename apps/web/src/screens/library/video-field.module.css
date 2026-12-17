@@ -1,0 +1,13 @@
+.text {
+  margin: 0;
+}
+
+/* An upload's progress: the bar across the field's width, and below it the share sent. */
+.progress {
+  display: grid;
+  gap: 4px;
+}
+
+.bar {
+  width: 100%;
+}

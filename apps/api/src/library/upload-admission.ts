@@ -1,3 +1,4 @@
+import { VIDEO_UPLOAD_MAX_BYTES } from '@herstelcoach/shared';
 import type { Actor } from '../access/actor.ts';
 import { authorise, type ExerciseChangeScope } from '../access/authorise.ts';
 import { ConflictError, NotAllowedError, VideoTooLargeError } from '../errors.ts';
@@ -9,8 +10,8 @@ import type { ExerciseRow } from './exercises.data.ts';
 import type { VideoStore } from './video-store.ts';
 import { keepsFreeSpaceFloor } from './videos.rules.ts';
 
-/** The largest upload, in bytes: 500 megabytes. */
-export const largestUploadBytes = 524_288_000;
+/** The largest upload, in bytes: 500 megabytes, the limit the web app refuses a larger file by. */
+export const largestUploadBytes = VIDEO_UPLOAD_MAX_BYTES;
 
 /** The content types an upload may declare: any video, or a file whose type is not known. */
 export const uploadContentTypes: StreamBody['contentTypes'] = Object.freeze({
