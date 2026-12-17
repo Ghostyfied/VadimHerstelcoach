@@ -866,10 +866,13 @@ changes a screen or a browser test.
 
 ## Task 29: The video file route
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
 **Class:** C3 +security
 **Reviewers (declared):** tqg, pg, sc, sr
+**Cost:** class=C3+security · reviewers=tqg,pg,sc,sr,pq · promotions=0 · waivers=0 · dispatches=10 · runtime=n/a
 **Files affected:**
+- `apps/api/src/app.int.test.ts` (modified) — the route in the list of registered routes
+- `apps/api/src/library/video-store.test.ts`, `apps/api/test-support/video-files.ts` (modified) — `openFiles` and `until` shared; `plantVideo` takes bytes or a sparse length
 - `apps/api/src/library/video-file.routes.ts` (new)
 - `apps/api/src/library/range.rules.ts` (new)
 - `apps/api/src/library/range.rules.test.ts` (new)
@@ -878,7 +881,7 @@ changes a screen or a browser test.
 
 **Acceptance criteria:**
 - The route's set is made by `videoFileRoutes(videoParts)` and joins `appRouteSets(videoParts)` (Task 24).
-- `GET /exercises/:exerciseId/video-file` answers for a practitioner of the exercise's organisation when its video is *ready*; otherwise `not_found` — for an exercise without an uploaded video, one *being prepared* or failed, and one of another organisation; a client gets `not_allowed`, nobody signed in `not_signed_in`.
+- `GET /exercises/:exerciseId/video-file` answers for a practitioner of the exercise's organisation when its video is *ready*; otherwise `not_found` — for an exercise without an uploaded video, one *being prepared* or failed, one of another organisation, and a ready one whose file is missing, which is logged as `video file missing` with its ids; an archived exercise's ready video is served (`decisions.md`, entry [2026-12-17][ae]); a client gets `not_allowed`, nobody signed in `not_signed_in`.
 - Every answer with a body has `Content-Type: video/mp4`, `Content-Length`, `Accept-Ranges: bytes`, `X-Content-Type-Options: nosniff`, `Content-Disposition: inline`, `Cross-Origin-Resource-Policy: same-origin` and `Cache-Control: no-store`.
 - `Range: bytes=a-b`, `bytes=a-` and `bytes=-n` inside the file: 206, `Content-Range`, exactly those bytes. A range that starts beyond the file: 416 with `Content-Range: bytes */<size>`. The store's `open` takes the range as a function of the size it reads from the open file and refuses one outside the file with a `RangeError` (`decisions.md`, entry [2026-12-17][u]): the range rule clamps a `b` past the file's end to its last byte, and a range starting beyond the file is answered from the rule's own result, never by catching the store's error. Several ranges, `bytes=5-2`, `bytes=-`, another unit, or numbers too large to read: the whole file with 200.
 - When the client goes away the file's stream is closed.
@@ -965,13 +968,13 @@ changes a screen or a browser test.
 - `packages/shared/src/translations/en.json`, `nl.json` (modified)
 
 **Acceptance criteria:**
-- For a *ready* video the exercise page shows a `video` element with `controls`, `playsinline`, `preload="metadata"` and the file route as its source.
+- For a *ready* video the exercise page shows a `video` element with `controls`, `playsinline`, `preload="metadata"` and the file route as its source. When the element cannot load its file — the file route answers `not_found` for a ready video whose file was lost (`decisions.md`, entry [2026-12-17][ae]) — the page says the video cannot be played, in place of a broken player.
 - For one *being prepared* it says so and asks for the exercise again every 5 seconds, shows the player as soon as the state is *ready*, and stops asking when the state changes or the page is left.
 - For a failed one it says that the video could not be used and, to who may change the exercise, offers uploading again.
 - A card's video mark is the same for a link and for an uploaded video in any state.
 
 **Test plan:**
-- Component tests with a controlled timer: each state; the change from *being prepared* to *ready* without an action; no further request after leaving; the offer only with `canChange`.
+- Component tests with a controlled timer: each state; the `video` element's `error` event replacing the player with the "cannot be played" text; a ready video of an archived exercise shown in the player; the change from *being prepared* to *ready* without an action; no further request after leaving; the offer only with `canChange`.
 
 ---
 
@@ -1027,16 +1030,17 @@ changes a screen or a browser test.
 - `deploy/proxy/Caddyfile` (modified)
 - `deploy/compose.test.ts` (modified) — its tests of the Caddyfile
 
-`VERIFY-AT-IMPLEMENT` (`design.md`, #verify): Caddy accepts the limits as its documentation describes them (`docs/references/caddy-request-limits.md`). `caddy validate` in the image's build and the container check of Task 39 are the probe; if `read_body_idle` cannot be used, the whole-body limit of 30 minutes stands alone and `decisions.md` says so.
+`VERIFY-AT-IMPLEMENT` (`design.md`, #verify): Caddy accepts the limits as its documentation describes them (`docs/references/caddy-request-limits.md`). `caddy validate` in the image's build and the container check of Task 39 are the probe; if `read_body_idle` cannot be used, the whole-body limit of 30 minutes stands alone and `decisions.md` says so. Likewise for `write_idle`: the documentation gives it a default of one minute; the Caddyfile sets it to `1m` explicitly so the text test can pin it, and if Caddy refuses the setting `decisions.md` says what ends a silent reader instead.
 
 **Acceptance criteria:**
 - The whole-body limit of 30 seconds is replaced by a limit between two reads (`read_body_idle`) under a whole-body limit of 30 minutes.
 - A body-size limit of `100KiB` holds for every request but a `PUT` on the upload route's path, and one of `500MiB` for that request; the two matchers exclude each other.
-- A request's body is passed on as it arrives (no `request_buffers`); the limit on writing an answer does not end a video part sent to a slow client within a minute of silence.
+- A request's body is passed on as it arrives (no `request_buffers`).
+- The limit on writing an answer, `write_idle 1m` in the server's `timeouts`, does not end a video part sent to a slow client within a minute of silence, and does end one whose reader has taken nothing for longer, so a slow reader cannot hold the video file route's open files (`decisions.md`, entry [2026-12-17][ae]).
 - `caddy validate` accepts the configuration.
 
 **Test plan:**
-- The text tests of the proxy configuration, extended to each line above; `caddy validate` in the build.
+- The text tests of the proxy configuration, extended to each line above, `write_idle 1m` among them (the existing test that pins the `timeouts` block exactly changed with it); `caddy validate` in the build.
 
 ---
 

@@ -1,5 +1,22 @@
 <!-- Append new entries at top. Newest first. -->
 
+## [2026-12-17][ae] — Task 29: the video file route as built; K1 correction: design.md, tasks.md
+
+**Author:** task-implementer and /implement (ghosty session)
+**Decision.** What `[exercise-library][task-29]` settled where the plan left the detail open.
+(1) `videoFileRoutes(videoParts)` takes only the store; the route reads the exercise in the actor's organisation, serves only a video `stateOf` calls *ready* — the rule the opened exercise's state uses — and opens the file under the actor's organisation with the row's video id, the range decided inside `open` from the size of the open file.
+(2) `rangeOf(header, size)` gives the whole file, a part or unsatisfiable: `bytes=-0` and any range of an empty file are unsatisfiable (RFC 9110 §14.1.2), a suffix longer than the file is the whole file as a part, and a number past the safe integers gives the whole file even beside a valid one, as the criterion reads. A 416 has no body and carries the file headers that do not describe a body.
+(3) HEAD — which Hono answers by running the GET handler and dropping the body unread — destroys the stream and answers the headers alone, so no file is left open.
+(4) An archived exercise's ready video plays: the archived exercise keeps its video (requirement 5); a test pins it.
+(5) A ready row whose file is missing — after a restore (#fm-restore) — answers `not_found` and logs `video file missing` with the request's, the exercise's and the video's ids; Task 33's player says the video cannot be played when its file cannot be loaded (corrected here).
+(6) Accepted (security-reviewer): a reader taking nothing holds an open file until the proxy's limit on writing an answer ends it, which Task 36 now requires to end a reader silent for over a minute; a stream once begun runs to its end if the session ends meanwhile; an error reading the file mid-stream cuts the connection with no line beyond the request's.
+(7) `Cache-Control: no-store` is set by the route as well as by `createApp`, so the route's own contract shows it.
+**Rationale.** (3) Hono's HEAD would otherwise leave a file handle per request. (5) A lost file must leave a trace the owner can find.
+**Alternatives considered.** (2) Numbers capped at 15 digits in the pattern — fewer lines, but `bytes=0-<huge>` would answer 200 instead of a clamped part, and the criterion pins the current reading.
+**Review.** security-reviewer passed; its slow reader went to Task 36 and #fm-slow-client. plan-guardian flagged the archived case unpinned and the choices unrecorded, both answered, with the missing file now logged. simplicity-challenger flagged the descriptor scan and the planter copied beside the shared helpers, both moved into `test-support/video-files.ts`. test-quality-gate flagged the disconnect test's time limit, fixed with route-level cases of HEAD with a range, an empty file, `bytes=-0` and a disconnect during a part. The fix is `[exercise-library][task-29][fix] …`.
+**Impact.** `apps/api/src/library/video-file.routes.ts`, `range.rules.ts` and their tests (new), `video-store.test.ts`; `apps/api/src/app.ts`, `app.int.test.ts`; `apps/api/test-support/video-files.ts`. Records: `tasks.md` Task 29 (status, files; the missing file and the archived exercise in its criterion), Task 33 (a file that cannot be loaded; its test plan), Task 36 (`write_idle 1m`, a reader silent for over a minute ended: criterion, note, test plan); `design.md` (the file route: an archived exercise's video, a missing file; the proxy's write limit; #fm-slow-client: a slow reader, a stream outliving its session; #fm-restore: what a file left missing answers).
+**Open questions created.** none
+
 ## [2026-12-17][ad] — Task 28: the upload route and the conversion job as built; K1 correction: design.md, tasks.md
 
 **Author:** task-implementer and /implement (ghosty session)
