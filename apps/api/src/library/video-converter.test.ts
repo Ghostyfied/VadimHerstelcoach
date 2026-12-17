@@ -1,30 +1,404 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { answersVersion } from './video-converter.ts';
+import {
+  answersVersion,
+  type Command,
+  codecWhitelist,
+  conversionCommand,
+  createConverter,
+  nicePath,
+  probeCommands,
+} from './video-converter.ts';
 
-// Programs the tests make to stand where ffmpeg is expected.
+// Programs the tests make to stand where ffmpeg and ffprobe are expected. They run with the empty
+// environment the converter gives them, so every program they start is named by its absolute path.
 const programs = mkdtempSync(join(tmpdir(), 'video-converter-programs-'));
 
 afterAll(() => {
   rmSync(programs, { recursive: true, force: true });
 });
 
+let made = 0;
+
+/** A shell script at a new path in the programs' folder, made executable unless `mode` says not. */
+function program(body: string, mode = 0o755): string {
+  made += 1;
+  const path = join(programs, `program-${made}`);
+  writeFileSync(path, `#!/bin/sh\n${body}\n`, { mode });
+  return path;
+}
+
+/** A new folder holding an empty file named `input`, as the video store gives an upload. */
+function uploadFolder(): { folder: string; input: string; output: string } {
+  made += 1;
+  const folder = join(programs, `upload-${made}`);
+  mkdirSync(folder);
+  const input = join(folder, 'input');
+  writeFileSync(input, '');
+  return { folder, input, output: join(folder, 'output.mp4') };
+}
+
+// A program that writes, to `report` in the folder it was started in, how it was started: its
+// priority, what its input is, the size of its environment, its folder and each argument.
+const reporting = [
+  '{',
+  '  echo "nice=$(/usr/bin/nice)"',
+  '  echo "stdin=$(/usr/bin/readlink /proc/$$/fd/0)"',
+  '  echo "environment=$(/usr/bin/wc -c < /proc/$$/environ)"',
+  '  echo "folder=$(pwd)"',
+  '  for argument in "$@"; do echo "argument=$argument"; done',
+  '  echo "end"',
+  '} >> report',
+].join('\n');
+
+/** The report lines a reporting program wrote, one run after another. */
+function reportsIn(folder: string): string[][] {
+  const text = readFileSync(join(folder, 'report'), 'utf8');
+  return text
+    .split('end\n')
+    .filter((part) => part !== '')
+    .map((part) => part.trimEnd().split('\n'));
+}
+
+const shortLimits = { probeMs: 2000, conversionMs: 2000 };
+
 describe('answersVersion', () => {
   it('answers false within its limit when a process the program started still holds its output open', async () => {
     // Without exec, the shell starts sleep as a process of its own, which keeps the shell's output
     // open after the shell is killed.
-    const program = join(programs, 'ffmpeg-holding-its-output');
-    writeFileSync(program, '#!/bin/sh\nsleep 5\nexit 0\n', { mode: 0o755 });
+    const path = program('/usr/bin/sleep 5\nexit 0');
     const limitMs = 200;
 
     const startedAt = performance.now();
-    const answered = await answersVersion(program, 'ffmpeg', limitMs);
+    const answered = await answersVersion(path, 'ffmpeg', limitMs);
     const tookMs = performance.now() - startedAt;
 
     expect(answered).toBe(false);
     expect(tookMs).toBeGreaterThanOrEqual(limitMs - 20);
     expect(tookMs).toBeLessThan(limitMs + 1000);
+  });
+
+  it('answers true for a program that answers its version, and false for a missing one', async () => {
+    const path = program('echo "ffprobe version 6.1.1-3ubuntu5 Copyright (c) 2007-2023"');
+
+    expect(await answersVersion(path, 'ffprobe')).toBe(true);
+    expect(await answersVersion(join(programs, 'missing'), 'ffprobe')).toBe(false);
+  });
+});
+
+describe('the command lines', () => {
+  const input = '/videos/incoming/0b6f0a4e-6c38-4c4b-9e57-2f1f0c1f7d3a/input';
+  const output = '/videos/incoming/0b6f0a4e-6c38-4c4b-9e57-2f1f0c1f7d3a/output.mp4';
+
+  /** The arguments the program itself is given, after nice's. */
+  function programArguments(command: Command, programPath: string): readonly string[] {
+    expect(command.path).toBe('/usr/bin/nice');
+    expect(command.args.slice(0, 3)).toEqual(['-n', '10', programPath]);
+    return command.args.slice(3);
+  }
+
+  /** The value given after `option`, which must appear once. */
+  function optionValue(args: readonly string[], option: string): string | undefined {
+    expect(args.filter((argument) => argument === option)).toHaveLength(1);
+    return args[args.indexOf(option) + 1];
+  }
+
+  it('starts nice by its absolute path', () => {
+    expect(nicePath).toBe('/usr/bin/nice');
+  });
+
+  it('builds the codec whitelist from the codecs the rules allow', () => {
+    expect(codecWhitelist).toBe('h264,hevc,aac');
+  });
+
+  describe.each([0, 1])('the probe command %i', (which) => {
+    const command = probeCommands('/opt/ffprobe', input)[which];
+
+    it('starts ffprobe through nice', () => {
+      expect(command).toBeDefined();
+      programArguments(command as Command, '/opt/ffprobe');
+    });
+
+    it('gives the three whitelists before the input, which comes last', () => {
+      const args = programArguments(command as Command, '/opt/ffprobe');
+      expect(optionValue(args, '-protocol_whitelist')).toBe('file');
+      expect(optionValue(args, '-format_whitelist')).toBe('mov');
+      expect(optionValue(args, '-codec_whitelist')).toBe('h264,hevc,aac');
+      expect(args.at(-1)).toBe(input);
+    });
+
+    it('prints JSON and gives no -nostdin, which ffprobe does not know', () => {
+      const args = programArguments(command as Command, '/opt/ffprobe');
+      expect(optionValue(args, '-of')).toBe('json');
+      expect(args).not.toContain('-nostdin');
+    });
+  });
+
+  it('counts the packets of the first video stream in the second probe command', () => {
+    const args = probeCommands('/opt/ffprobe', input)[1].args;
+
+    expect(optionValue(args, '-select_streams')).toBe('v:0');
+    expect(args).toContain('-count_packets');
+  });
+
+  describe.each([false, true])('the conversion with hdr %s', (hdr) => {
+    const args = programArguments(
+      conversionCommand('/opt/ffmpeg', input, output, hdr),
+      '/opt/ffmpeg',
+    );
+    const inputAt = args.indexOf('-i');
+
+    it('gives -nostdin and the three whitelists before the input', () => {
+      expect(args[0]).toBe('-nostdin');
+      expect(optionValue(args, '-protocol_whitelist')).toBe('file');
+      expect(optionValue(args, '-format_whitelist')).toBe('mov');
+      expect(optionValue(args, '-codec_whitelist')).toBe('h264,hevc,aac');
+      expect(args.indexOf('-codec_whitelist')).toBeLessThan(inputAt);
+      expect(args[inputAt + 1]).toBe(input);
+      expect(args.at(-1)).toBe(output);
+    });
+
+    it('decodes, filters and encodes with 2 threads', () => {
+      const threadsAt = args.flatMap((argument, index) => (argument === '-threads' ? [index] : []));
+      expect(threadsAt).toHaveLength(2);
+      const [decoding = -1, encoding = -1] = threadsAt;
+      expect(decoding).toBeLessThan(inputAt);
+      expect(encoding).toBeGreaterThan(inputAt);
+      expect(args[decoding + 1]).toBe('2');
+      expect(args[encoding + 1]).toBe('2');
+      expect(optionValue(args, '-filter_threads')).toBe('2');
+    });
+
+    it('takes the first video stream and the first sound, if any', () => {
+      expect(args.filter((_argument, index) => args[index - 1] === '-map')).toEqual([
+        '0:v:0',
+        '0:a:0?',
+      ]);
+    });
+
+    it(hdr ? 'maps the tones to standard colours' : 'does not map the tones', () => {
+      const filters = optionValue(args, '-vf') ?? '';
+      expect(filters.includes('tonemap=tonemap=hable')).toBe(hdr);
+      expect(filters.endsWith(',format=yuv420p')).toBe(true);
+    });
+  });
+});
+
+describe('probe and convert on programs that report how they were started', () => {
+  it.each(['probe', 'convert'] as const)(
+    '%s starts its program through nice, in the input folder, with an empty environment and its input on /dev/null',
+    async (which) => {
+      const path = program(`${reporting}\necho '{}'`);
+      const upload = uploadFolder();
+      const converter = createConverter({ ffmpegPath: path, ffprobePath: path }, shortLimits);
+
+      if (which === 'probe') {
+        await converter.probe(upload.input);
+      } else {
+        await converter.convert(upload.input, upload.output, { hdr: false });
+      }
+
+      const [first] = reportsIn(upload.folder);
+      expect(first?.slice(0, 4)).toEqual([
+        'nice=10',
+        'stdin=/dev/null',
+        'environment=0',
+        `folder=${upload.folder}`,
+      ]);
+      expect(first).toContain(`argument=${upload.input}`);
+    },
+  );
+
+  it('runs both probe commands and returns the documents they printed', async () => {
+    const path = program(`${reporting}\necho '{"streams":[{"nb_read_packets":"30"}]}'`);
+    const upload = uploadFolder();
+    const converter = createConverter({ ffmpegPath: path, ffprobePath: path }, shortLimits);
+
+    const outcome = await converter.probe(upload.input);
+
+    expect(outcome).toEqual({
+      kind: 'probed',
+      probe: {
+        entries: { streams: [{ nb_read_packets: '30' }] },
+        packets: { streams: [{ nb_read_packets: '30' }] },
+      },
+    });
+    expect(reportsIn(upload.folder)).toHaveLength(2);
+  });
+
+  it('returns empty documents, not a failure, when ffprobe refuses the file, and does not run the second command', async () => {
+    // A refusing program that prints a document all the same: the document is not taken.
+    const path = program(`${reporting}\necho '{"format":{"format_name":"mov,mp4"}}'\nexit 1`);
+    const upload = uploadFolder();
+    const converter = createConverter({ ffmpegPath: path, ffprobePath: path }, shortLimits);
+
+    expect(await converter.probe(upload.input)).toEqual({
+      kind: 'probed',
+      probe: { entries: {}, packets: {} },
+    });
+    expect(reportsIn(upload.folder)).toHaveLength(1);
+  });
+
+  it('returns empty documents for output that is not JSON', async () => {
+    const path = program('echo "not a document"');
+    const upload = uploadFolder();
+    const converter = createConverter({ ffmpegPath: path, ffprobePath: path }, shortLimits);
+
+    expect(await converter.probe(upload.input)).toEqual({
+      kind: 'probed',
+      probe: { entries: {}, packets: {} },
+    });
+  });
+
+  it('kills a program that prints more than a megabyte and returns empty documents', async () => {
+    const path = program('/usr/bin/head -c 2000000 /dev/zero\nexit 0');
+    const upload = uploadFolder();
+    const converter = createConverter({ ffmpegPath: path, ffprobePath: path }, shortLimits);
+
+    expect(await converter.probe(upload.input)).toEqual({
+      kind: 'probed',
+      probe: { entries: {}, packets: {} },
+    });
+  });
+
+  it('reports a conversion that ends with a status other than 0 as refused', async () => {
+    const path = program('exit 1');
+    const upload = uploadFolder();
+    const converter = createConverter({ ffmpegPath: path, ffprobePath: path }, shortLimits);
+
+    expect(await converter.convert(upload.input, upload.output, { hdr: true })).toEqual({
+      kind: 'failed',
+      reason: 'refused',
+    });
+  });
+
+  it('reports a conversion that ends with status 0 as converted', async () => {
+    const path = program('exit 0');
+    const upload = uploadFolder();
+    const converter = createConverter({ ffmpegPath: path, ffprobePath: path }, shortLimits);
+
+    expect(await converter.convert(upload.input, upload.output, { hdr: true })).toEqual({
+      kind: 'converted',
+    });
+  });
+});
+
+describe('a program that cannot be started', () => {
+  it.each([
+    ['missing', () => join(programs, 'missing-program')],
+    ['not executable', () => program('exit 0', 0o644)],
+  ])(
+    'is a failure of probe and convert when it is %s, never an exception',
+    async (_how, pathOf) => {
+      const path = pathOf();
+      const upload = uploadFolder();
+      const converter = createConverter({ ffmpegPath: path, ffprobePath: path }, shortLimits);
+
+      expect(await converter.probe(upload.input)).toEqual({
+        kind: 'failed',
+        reason: 'not_started',
+      });
+      expect(await converter.convert(upload.input, upload.output, { hdr: false })).toEqual({
+        kind: 'failed',
+        reason: 'not_started',
+      });
+    },
+  );
+
+  it('is a failure when the input folder is gone', async () => {
+    const path = program('exit 0');
+    const converter = createConverter({ ffmpegPath: path, ffprobePath: path }, shortLimits);
+
+    expect(await converter.probe(join(programs, 'gone', 'input'))).toEqual({
+      kind: 'failed',
+      reason: 'not_started',
+    });
+  });
+});
+
+describe('a run past its limit', () => {
+  /** Whether a process with this id still runs, or is still to be reaped. */
+  function running(pid: number): boolean {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  it.each(['probe', 'convert'] as const)(
+    '%s kills the program at its limit and reports it as a failure',
+    async (which) => {
+      // The program becomes sleep itself, so its id is the one killed.
+      const path = program('echo $$ > pid\nexec /usr/bin/sleep 5');
+      const upload = uploadFolder();
+      const limitMs = 300;
+      const converter = createConverter(
+        { ffmpegPath: path, ffprobePath: path },
+        { probeMs: limitMs, conversionMs: limitMs },
+      );
+
+      const startedAt = performance.now();
+      const outcome =
+        which === 'probe'
+          ? await converter.probe(upload.input)
+          : await converter.convert(upload.input, upload.output, { hdr: false });
+      const tookMs = performance.now() - startedAt;
+
+      expect(outcome).toEqual({ kind: 'failed', reason: 'timed_out' });
+      expect(tookMs).toBeGreaterThanOrEqual(limitMs - 20);
+      expect(tookMs).toBeLessThan(limitMs + 1000);
+      const pid = Number(readFileSync(join(upload.folder, 'pid'), 'utf8'));
+      await expect.poll(() => running(pid), { timeout: 1000 }).toBe(false);
+    },
+  );
+
+  it('ends at its limit when a process the program started still holds its output open', async () => {
+    const path = program('/usr/bin/sleep 5\necho "{}"');
+    const upload = uploadFolder();
+    const converter = createConverter(
+      { ffmpegPath: path, ffprobePath: path },
+      { probeMs: 200, conversionMs: 200 },
+    );
+
+    const startedAt = performance.now();
+    expect(await converter.probe(upload.input)).toEqual({ kind: 'failed', reason: 'timed_out' });
+    expect(performance.now() - startedAt).toBeLessThan(1200);
+  });
+
+  it('gives both probe commands one limit together', async () => {
+    // Each command takes 0.3 seconds: the first ends within the 0.5 seconds, the second does not.
+    const path = program(`${reporting}\n/usr/bin/sleep 0.3\necho '{}'`);
+    const upload = uploadFolder();
+    const converter = createConverter(
+      { ffmpegPath: path, ffprobePath: path },
+      { probeMs: 500, conversionMs: 500 },
+    );
+
+    expect(await converter.probe(upload.input)).toEqual({ kind: 'failed', reason: 'timed_out' });
+    expect(reportsIn(upload.folder)).toHaveLength(2);
+  });
+});
+
+describe('the paths the converter takes', () => {
+  const path = '/opt/never-started';
+  const converter = createConverter({ ffmpegPath: path, ffprobePath: path });
+
+  it('refuses a relative input path', async () => {
+    await expect(converter.probe('incoming/input')).rejects.toThrow(TypeError);
+    await expect(
+      converter.convert('incoming/input', '/videos/output.mp4', { hdr: false }),
+    ).rejects.toThrow(TypeError);
+  });
+
+  it("refuses an output outside the input's folder", async () => {
+    await expect(
+      converter.convert('/videos/incoming/a/input', '/videos/incoming/b/output.mp4', {
+        hdr: false,
+      }),
+    ).rejects.toThrow("The converter writes only into its input's folder.");
   });
 });

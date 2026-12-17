@@ -206,6 +206,12 @@ export const databaseLibraries = [
   { library: 'drizzle-orm/node-postgres', mayImportAsValue: ['db/', 'cli/'] },
 ];
 
+// A module of Node that starts programs, and the files that may import it in any form, a type
+// alone included: every program the server starts is started in one place.
+export const programLibraries = [
+  { library: 'child_process', mayImport: ['library/video-converter.ts'] },
+];
+
 // Within library, the one file that imports the file system module and reads an organisation's
 // id, so that every path to a video is built there.
 export const videoStoreFile = 'library/video-store.ts';
@@ -428,6 +434,7 @@ function violationsIn(file: SourceFile, errorClasses: readonly string[]): Source
     checkWords(file.text, auditLogPattern, path, mayNameTheAuditLog, 26, report);
     checkDatabaseLibraries(file.text, path, imports, report);
     checkVideoFiles(file.text, path, imports, report);
+    checkProgramLibraries(path, imports, report);
     if (isUnder(path, ownerRouteFiles)) {
       checkWords(file.text, otherRegistrationPattern, path, [], 23, report);
     }
@@ -550,6 +557,18 @@ function checkDatabaseLibraries(
       continue;
     }
     report(18, index, `imports ${specifier} as a value, where no pool may be made`);
+  }
+}
+
+/** Rule 28: a module that starts programs, by either of its names, imported outside its files. */
+function checkProgramLibraries(path: string, imports: readonly Import[], report: Report): void {
+  for (const { index, specifier, resolved } of imports) {
+    const entry = programLibraries.find(
+      ({ library }) => specifier === library || specifier === `node:${library}`,
+    );
+    if (resolved === undefined && entry !== undefined && !isUnder(path, entry.mayImport)) {
+      report(28, index, `imports ${specifier}, which only ${entry.mayImport.join(', ')} imports`);
+    }
   }
 }
 

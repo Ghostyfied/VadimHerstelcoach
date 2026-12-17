@@ -53,4 +53,13 @@ describe('the upload refusal texts', () => {
     expect(text.trim()).not.toBe('');
     for (const limit of named) expect(text).toContain(limit);
   });
+
+  // Only the codecs a phone's camera records are converted, so a refused file's owner is told to
+  // choose such a video, not merely an MP4 or MOV one, which their file may already be.
+  it.each([
+    ['nl', nl.errors.not_a_video, ['camera', 'telefoon']],
+    ['en', en.errors.not_a_video, ['camera', 'phone']],
+  ] as const)("%s errors.not_a_video names a phone's camera", (_language, text, words) => {
+    for (const word of words) expect(text.toLowerCase()).toContain(word);
+  });
 });

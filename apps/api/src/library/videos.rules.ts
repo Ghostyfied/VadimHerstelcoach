@@ -34,6 +34,13 @@ export type Probe = { readonly entries: unknown; readonly packets: unknown };
 
 export type ProbeVerdict = 'ok' | 'not_a_video' | 'video_too_long' | 'video_too_large';
 
+/**
+ * The codecs a phone's camera records, and the only ones the converter decodes: the names are both
+ * what ffprobe prints as a stream's `codec_name` and the names of ffmpeg's decoders for them, which
+ * the converter hands both programs as their codec whitelist.
+ */
+export const allowedCodecs = { video: ['h264', 'hevc'], sound: ['aac'] } as const;
+
 const maxStreams = 8;
 const maxSeconds = 60.5;
 const maxLongSide = 3840;
@@ -69,6 +76,7 @@ const streamListSchema = z.object({ streams: z.array(z.unknown()) });
 const streamKind = z.object({ codec_type: z.string() });
 
 const videoStreamSchema = z.object({
+  codec_name: z.enum(allowedCodecs.video),
   disposition: z.object({ attached_pic: z.number().int() }),
   nb_frames: count,
   width: points,
@@ -76,30 +84,33 @@ const videoStreamSchema = z.object({
   avg_frame_rate: rate,
 });
 
+const soundStreamSchema = z.object({ codec_name: z.enum(allowedCodecs.sound) });
+
 const packetsSchema = z.object({
   streams: z.tuple([z.object({ nb_read_packets: count })]),
 });
 
 /**
- * The first stream of the entries whose type is video: the one the packet count selects and the
- * conversion takes (`-map 0:v:0`), so an attached picture before a real video is not looked past.
- * Nothing when the entries have no list of streams or more than 8 streams, which is counted
- * before any stream is read.
+ * The streams the conversion takes: the first stream of the entries whose type is video — the one
+ * the packet count selects and `-map 0:v:0` converts, so an attached picture before a real video is
+ * not looked past — and the first whose type is audio (`-map 0:a:0?`), if any. Nothing when the
+ * entries have no list of streams or more than 8 streams, which is counted before any stream is
+ * read.
  */
-function videoStreamOf(entries: unknown): unknown {
+function takenStreamsOf(entries: unknown): { video: unknown; sound: unknown } | undefined {
   const list = streamListSchema.safeParse(entries);
   if (!list.success || list.data.streams.length > maxStreams) {
     return undefined;
   }
-  return list.data.streams.find(
-    (stream) => streamKind.safeParse(stream).data?.codec_type === 'video',
-  );
+  const firstOf = (type: string): unknown =>
+    list.data.streams.find((stream) => streamKind.safeParse(stream).data?.codec_type === type);
+  return { video: firstOf('video'), sound: firstOf('audio') };
 }
 
 /**
  * Whether ffprobe's reading of a file is a video the app accepts: of the MP4 and MOV family, with
- * at most 8 streams, a first video stream that is not an attached picture and whose stated frames
- * are all counted, a length over 0 and at most 60.5 seconds, a picture of at most 3840 by 2160
+ * at most 8 streams, a first video stream in H.264 or HEVC that is not an attached picture and
+ * whose stated frames are all counted, no sound or a first sound in AAC, a length over 0 and at most 60.5 seconds, a picture of at most 3840 by 2160
  * points either way round, at most 240 frames a second and at most 14,520 frames. Anything missing
  * or malformed is `not_a_video`.
  */
@@ -109,10 +120,13 @@ export function checkProbe(probe: Probe): ProbeVerdict {
     return 'not_a_video';
   }
   const { format } = entries.data;
-  const video = videoStreamSchema.safeParse(videoStreamOf(probe.entries));
+  const taken = takenStreamsOf(probe.entries);
+  const video = videoStreamSchema.safeParse(taken?.video);
+  const soundFits = taken?.sound === undefined || soundStreamSchema.safeParse(taken.sound).success;
   const packets = packetsSchema.safeParse(probe.packets);
   if (
     !video.success ||
+    !soundFits ||
     !packets.success ||
     video.data.disposition.attached_pic !== 0 ||
     video.data.nb_frames === 0 ||
@@ -141,6 +155,6 @@ const hdrTransfers: readonly string[] = ['arib-std-b67', 'smpte2084'];
  * (`arib-std-b67`) or PQ (`smpte2084`) — so its conversion must map the tones to standard colours.
  */
 export function needsToneMapping(probe: Probe): boolean {
-  const transfer = transferOfVideo.safeParse(videoStreamOf(probe.entries));
+  const transfer = transferOfVideo.safeParse(takenStreamsOf(probe.entries)?.video);
   return transfer.success && hdrTransfers.includes(transfer.data.color_transfer);
 }

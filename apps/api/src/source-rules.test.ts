@@ -42,6 +42,7 @@ import {
   ownerRouteFiles,
   ownerRouteMethods,
   passwordsFile,
+  programLibraries,
   routeSetMethods,
   type SourceFile,
   scopeClasses,
@@ -206,6 +207,7 @@ describe('the source rules, on the files under apps/api/src', () => {
     ...mayImportAuditData,
     ...mayNameTheAuditLog,
     videoStoreFile,
+    ...programLibraries.flatMap(({ mayImport }) => mayImport),
   ];
 
   it.each(pathsNamed)('reads %s, which a rule names', (path) => {
@@ -2500,6 +2502,59 @@ describe('findSourceViolations, on the video files within library (rule 27)', ()
   it('reports node:fs loaded with import( by the rule on imports the scan cannot follow (rule 6)', () => {
     expect(rulesBroken(file('library/exercises.service.ts', loading('node:fs')))).toEqual([6]);
   });
+});
+
+describe('findSourceViolations, on a module that starts programs (rule 28)', () => {
+  it('lets only the video converter import child_process', () => {
+    expect(programLibraries).toEqual([
+      { library: 'child_process', mayImport: ['library/video-converter.ts'] },
+    ]);
+  });
+
+  const otherFiles = [
+    'library/video-store.ts',
+    'library/exercises.service.ts',
+    'library/video-converter.rules.ts',
+    'http/routes.ts',
+    'cli/migrate.ts',
+    'server.ts',
+  ];
+  const programModules = ['node:child_process', 'child_process'];
+
+  describe.each(importForms)('in the form "%s"', (_form, form) => {
+    it.each(programModules)('reports %s in any other file', (module) => {
+      for (const path of otherFiles) {
+        expect(rulesBroken(file(path, form(module))), path).toEqual([28]);
+      }
+    });
+
+    it.each(programModules)('reports nothing for %s in the video converter', (module) => {
+      expect(rulesBroken(file('library/video-converter.ts', form(module)))).toEqual([]);
+    });
+  });
+
+  it('reports nothing in a test file', () => {
+    for (const path of ['library/video-converter.int.test.ts', 'cli/migrate.test.ts']) {
+      expect(rulesBroken(file(path, importing('node:child_process'))), path).toEqual([]);
+    }
+  });
+
+  it.each(['node:child_processes', 'child-process', 'node:worker_threads', './child_process.ts'])(
+    'reports nothing for %s, which is not the module',
+    (module) => {
+      expect(rulesBroken(file('library/exercises.service.ts', importing(module)))).toEqual([]);
+    },
+  );
+
+  it.each([
+    ['import(', loading('node:child_process')],
+    ['require(', "const { spawn } = require('node:child_process');"],
+  ])(
+    'reports child_process loaded with %s by the rule on imports the scan cannot follow (rule 6)',
+    (_form, text) => {
+      expect(rulesBroken(file('library/exercises.service.ts', text))).toEqual([6]);
+    },
+  );
 });
 
 describe('findSourceViolations, on test files', () => {

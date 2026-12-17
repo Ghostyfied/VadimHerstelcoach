@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { checkProbe, needsToneMapping, type Probe, stateOf } from './videos.rules.ts';
+import {
+  allowedCodecs,
+  checkProbe,
+  needsToneMapping,
+  type Probe,
+  stateOf,
+} from './videos.rules.ts';
 
 // Contract source: docs/references/ffmpeg.md, "Reading a file before converting" — the two ffprobe
 // commands, the observed results and the conditions of a usable video. The documents below have
@@ -9,16 +15,17 @@ import { checkProbe, needsToneMapping, type Probe, stateOf } from './videos.rule
 // Recorded: the H.264 `.mp4`, the rotated HEVC `.mov`, the renamed JPEG (read without the
 // whitelist), the `.mp4` with sound only, the sound with cover art and the HDR-tagged `.mov` are
 // what ffprobe 6.1.1 (Ubuntu) printed for those two commands, on files made with ffmpeg (testsrc2
-// and a sine tone) and with `-format_whitelist mov`; no phone file.
+// and a sine tone) and with `-format_whitelist mov`; no phone file. So is the empty document `{}`
+// ffprobe prints, with exit 1, for a file it refuses.
+//
+// Recorded without the codec allowlist, from the same commands on 1-second 320×240 files: the
+// MPEG-4 Part 2 video, the H.264 video with MP3 sound, and the H.264 video with sound followed by
+// cover art, by a second sound in MP3, or by a timecode. Under the allowlist ffprobe refuses the
+// first four outright (`{}`, exit 1), so the rule's own codec check is tested on these.
 //
 // Hand edits of the H.264 recording: every probe built with `probeWith`, `videoOf` or
 // `withStreams`, among them the MP4 cut to half its bytes (its 882 of 1800 packets are the
 // reference note's numbers) and the fragmented MP4.
-//
-// Assumed: the empty document for a file ffprobe rejects. The reference note records only exit 1
-// and the message for those files, not what is printed.
-//
-// The reference note itself records Debian 12's ffprobe 5.1.9; Task 22 updates it.
 
 type Document = Record<string, unknown>;
 
@@ -279,6 +286,168 @@ describe('checkProbe', () => {
       expect(checkProbe(probeWith({ format: { format_name: 'quicktime-mov,mp4' } }))).toBe(
         'not_a_video',
       );
+    });
+  });
+
+  describe('the codecs of the streams the conversion takes', () => {
+    /** A 1-second 320×240 H.264 or MPEG-4 stream at 30 frames a second, as recorded. */
+    function videoStream(index: number, codec: string): Document {
+      return {
+        index,
+        codec_name: codec,
+        codec_type: 'video',
+        width: 320,
+        height: 240,
+        pix_fmt: 'yuv420p',
+        avg_frame_rate: '30/1',
+        duration: '1.000000',
+        nb_frames: '30',
+        disposition: { attached_pic: 0 },
+      };
+    }
+
+    /** A 1-second sound stream, as recorded: AAC counts 45 frames, MP3 40. */
+    function soundStream(index: number, codec: 'aac' | 'mp3'): Document {
+      return {
+        index,
+        codec_name: codec,
+        codec_type: 'audio',
+        avg_frame_rate: '0/0',
+        duration: '1.000000',
+        nb_frames: codec === 'aac' ? '45' : '40',
+        disposition: { attached_pic: 0 },
+      };
+    }
+
+    /** The two documents recorded for a 1-second file with these streams. */
+    function recorded(size: string, ...streams: Document[]): Probe {
+      return {
+        entries: {
+          programs: [],
+          streams,
+          format: {
+            format_name: 'mov,mp4,m4a,3gp,3g2,mj2',
+            duration: '1.000000',
+            size,
+            probe_score: 100,
+          },
+        },
+        packets: {
+          programs: [],
+          streams: [{ duration: '1.000000', nb_frames: '30', nb_read_packets: '30' }],
+        },
+      };
+    }
+
+    const coverArt: Document = {
+      index: 2,
+      codec_name: 'mjpeg',
+      codec_type: 'video',
+      width: 320,
+      height: 240,
+      pix_fmt: 'yuvj420p',
+      avg_frame_rate: '0/0',
+      duration: '1.000000',
+      disposition: { attached_pic: 1 },
+    };
+    // A timecode track: ffprobe names no codec for it, since no decoder reads it.
+    const timecode: Document = {
+      index: 2,
+      codec_type: 'data',
+      avg_frame_rate: '15360/512',
+      duration: '1.000000',
+      nb_frames: '1',
+      disposition: { attached_pic: 0 },
+    };
+
+    it('lists H.264 and HEVC for the video and AAC for the sound, nothing else', () => {
+      expect(allowedCodecs).toEqual({ video: ['h264', 'hevc'], sound: ['aac'] });
+    });
+
+    it('refuses an MPEG-4 Part 2 video', () => {
+      expect(checkProbe(recorded('82814', videoStream(0, 'mpeg4')))).toBe('not_a_video');
+    });
+
+    it('refuses an H.264 video whose sound is MP3', () => {
+      const probe = recorded('111632', videoStream(0, 'h264'), soundStream(1, 'mp3'));
+      expect(checkProbe(probe)).toBe('not_a_video');
+    });
+
+    it('takes an H.264 video without sound', () => {
+      expect(checkProbe(recorded('102168', videoStream(0, 'h264')))).toBe('ok');
+    });
+
+    it('does not judge cover art after the video', () => {
+      const probe = recorded('121939', videoStream(0, 'h264'), soundStream(1, 'aac'), coverArt);
+      expect(checkProbe(probe)).toBe('ok');
+    });
+
+    it('does not judge a second sound', () => {
+      const probe = recorded(
+        '121392',
+        videoStream(0, 'h264'),
+        soundStream(1, 'aac'),
+        soundStream(2, 'mp3'),
+      );
+      expect(checkProbe(probe)).toBe('ok');
+    });
+
+    it('does not judge a data track, which has no codec name', () => {
+      const probe = recorded('113126', videoStream(0, 'h264'), soundStream(1, 'aac'), timecode);
+      expect(checkProbe(probe)).toBe('ok');
+    });
+
+    it('judges the first sound, even when an AAC sound follows it', () => {
+      const probe = withStreams(probeWith(), ([video, audio]) => [
+        video,
+        { ...audio, codec_name: 'mp3' },
+        audio,
+      ]);
+      expect(checkProbe(probe)).toBe('not_a_video');
+    });
+
+    it('judges the first sound when it stands before the video', () => {
+      const probe = withStreams(probeWith(), ([video, audio]) => [
+        { ...audio, codec_name: 'mp3' },
+        video,
+      ]);
+      expect(checkProbe(probe)).toBe('not_a_video');
+    });
+
+    it.each<[string, unknown]>([
+      ['missing', undefined],
+      ['N/A', 'N/A'],
+      ['empty', ''],
+      ['not a text', ['aac']],
+      ['in capitals', 'AAC'],
+    ])('refuses a first sound whose codec is %s', (_label, codec) => {
+      const probe = withStreams(probeWith(), ([video, audio]) => [
+        video,
+        { ...audio, codec_name: codec },
+      ]);
+      expect(checkProbe(probe)).toBe('not_a_video');
+    });
+
+    it.each<[string, unknown]>([
+      ['missing', undefined],
+      ['HEVC in capitals', 'HEVC'],
+      ['AAC, a sound codec', 'aac'],
+      ['AV1', 'av1'],
+    ])('refuses a first video stream whose codec is %s', (_label, codec) => {
+      expect(checkProbe(probeWith({ video: { codec_name: codec } }))).toBe('not_a_video');
+    });
+
+    it('takes HEVC for the video', () => {
+      expect(checkProbe(probeWith({ video: { codec_name: 'hevc' } }))).toBe('ok');
+    });
+
+    it('refuses an off-list codec as not a video before a length too long', () => {
+      const probe = videoOf({ seconds: '61.000000', rate: 30 });
+      const offList = withStreams(probe, ([video, ...others]) => [
+        { ...video, codec_name: 'mpeg4' },
+        ...others,
+      ]);
+      expect(checkProbe(offList)).toBe('not_a_video');
     });
   });
 
