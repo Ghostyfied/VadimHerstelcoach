@@ -12,6 +12,7 @@ import {
   ownerRow,
   ownerRows,
   refusedInAFailedTransaction,
+  untilALockIsAwaited,
 } from '../../test-support/databases.ts';
 import {
   type Exercise,
@@ -513,6 +514,42 @@ describe('PUT /api/clients/:clientId/schema', () => {
     expect(rows.map((row) => row.number)).toEqual([1, 2]);
     const winner = answers.findIndex((answer) => answer.status === 200);
     expect(rows[1]?.saved_by).toBe([w.member, w.colleague][winner]?.account.id);
+  });
+
+  it('answers conflict to a save that read the same newest version as one not yet committed: it waits for that insert, then stores nothing', async () => {
+    const clock = testClock(moment);
+    const w = await practice(clock);
+    const routes = await setUp(clock);
+    await viewIn(
+      await routes.call('PUT', schemaOf(w.self.account.id), w.member.cookie, threeLines(w)),
+    );
+    let settled = false;
+
+    const { answer, waited } = await inOrganisation(w.first, async (ctx) => {
+      // The colleague's save of version 2 is inserted and held open while the member's save,
+      // based on the same version 1, reads version 1 as the newest and tries to insert 2 as well.
+      const scope = await authorise.clientAsPractitioner(
+        ctx,
+        actorOf(w.colleague),
+        w.self.account.id,
+      );
+      await saveSchema(ctx, scope, threeLines(w, 1), clock);
+      const sending = Promise.resolve(
+        routes.call('PUT', schemaOf(w.self.account.id), w.member.cookie, threeLines(w, 1)),
+      ).finally(() => {
+        settled = true;
+      });
+      // A send that fails is reported where it is awaited below, not as an unhandled rejection.
+      sending.catch(() => {});
+      await untilALockIsAwaited(() => settled);
+      return { answer: sending, waited: !settled };
+    });
+
+    expect(waited).toBe(true);
+    await expectRefused(await answer, 409, 'conflict');
+    const rows = await versionsOfRobin(w);
+    expect(rows.map((row) => row.number)).toEqual([1, 2]);
+    expect(rows[1]?.saved_by).toBe(w.colleague.account.id);
   });
 
   it('answers conflict for an added line of an archived exercise, also in place of a kept line, storing nothing', async () => {
