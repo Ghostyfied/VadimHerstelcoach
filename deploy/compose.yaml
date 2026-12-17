@@ -110,8 +110,9 @@ services:
       - smtp_password
     volumes:
       - videos:/videos
-    # The server runs ffmpeg and ffprobe on uploaded files. A conversion peaks at about 541 MB of
-    # memory (docs/references/ffmpeg.md); the limits hold a program a crafted file has taken over to
+    # The server runs ffmpeg and ffprobe on uploaded files. Converting 60 seconds of 4K HDR, at 30
+    # or 60 frames a second, took the container to at most 423 MB of memory, Node included
+    # (docs/references/ffmpeg.md); the limits hold a program a crafted file has taken over to
     # this memory with no swap beyond it, and to this many processes and threads, and a program that
     # crashes writes no core file, which would hold the upload's data and the server's secrets. The
     # init process reaps what a killed program started, which Node as the first process would leave

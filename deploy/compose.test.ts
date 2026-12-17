@@ -2290,15 +2290,22 @@ describe('compose.local.yaml and local.env as text', () => {
     expect(local.get('SERVER_MEMORY_LIMIT')).toBe(production.get('SERVER_MEMORY_LIMIT'));
   });
 
+  /**
+   * The least memory the server may be given: the container's peak while the converter tone-mapped
+   * 60 seconds of 4K30 10-bit HLG HEVC — 403 MiB in the image under the server's limits, Node
+   * included; 4K60 peaked lower (docs/references/ffmpeg.md) — and a quarter more, rounded up.
+   */
+  const memoryFloorMiB = 512;
+
   it.each([
     { file: 'production.env.example', path: productionExample },
     { file: 'local.env', path: localEnvironment },
   ])(
-    '$file gives the server a memory Compose reads as a size, at least 600 MiB, room for a conversion’s measured 541 MB',
+    `$file gives the server a memory Compose reads as a size, at least ${memoryFloorMiB} MiB: a 60-second 4K HDR conversion’s measured peak of 403 MiB, Node included, and a quarter more`,
     async ({ path }) => {
       const memory = settingsOf(await text(path)).get('SERVER_MEMORY_LIMIT') ?? '';
 
-      expect(Number(bytesOf(memory))).toBeGreaterThanOrEqual(600 * 1024 ** 2);
+      expect(Number(bytesOf(memory))).toBeGreaterThanOrEqual(memoryFloorMiB * 1024 ** 2);
     },
   );
 

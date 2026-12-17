@@ -214,11 +214,22 @@ seconds, AAC-LC stereo, the index (`moov`) before the data, no rotation left.
 | 1080p30 H.264, 17.2 Mbit/s, `.mp4`, 128.8 MB | 12 s | 10.1 MB, 1280×720; 208 MB of memory at the peak |
 | 1080p30 H.264 with heavy noise, 130.4 MB | 17 s | 19.9 MB |
 
-In the server image, under the server's limits (1 GiB of memory with no swap,
-256 processes, an init process), the converter itself converted a 10-second
-4K30 10-bit HEVC with HLG tags, tone-mapped, in 4.2 seconds: the container's
-memory peaked at 418 MB, Node's own included, and its processes and threads at
-18; a probe of it, alone, ran 4 or fewer, on 16 processors.
+In the server image, under the server's limits (`--memory 1g --memory-swap 1g
+--pids-limit 256 --init`, with `--ulimit core=0 --cap-drop ALL`), the converter
+itself, started by Node in the container, probed and converted a 60-second 4K30
+10-bit HEVC with HLG tags, 99 MB, made there by the image's ffmpeg, tone-mapped.
+Twice, 25.5 and 25.7 seconds; the container's `memory.peak`, Node included, was
+422,596,608 and 415,506,432 bytes (at most 403 MiB, 423 MB), its processes and
+threads at 17, with no out-of-memory event; the output was 5.8 MB. The same at
+60 frames a second, 91 MB, took 44.1 seconds and peaked lower, at 418,041,856
+bytes and 17 tasks: between these two rates the rate added time, not memory (the
+rules accept up to 240, which was not tried). The Node there was a script that
+loads the converter, not the whole server, whose own routes and connections take
+memory besides, not measured; the Compose test's floor for the server's memory,
+512 MiB, is the 4K30 peak and a quarter more, rounded up. A 10-second sample of
+the same kind peaked at 418 MB and 18 tasks; a probe of it, alone, ran 4 or
+fewer, on 16 processors. The 541 MB above was ffmpeg's process alone, run
+without the converter's `-threads 2`.
 
 With `-preset medium` the same inputs took 18 to 41 seconds and gave outputs 10
 to 25 percent larger than with `veryfast`. A clip without sound, one at 60
