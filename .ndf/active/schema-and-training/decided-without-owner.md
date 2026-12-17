@@ -5,6 +5,13 @@ the owner's standing instruction to make plan and execution decisions and write
 them down, chose itself. Each names the choice, why, and what changing it later
 takes. Newest first.
 
+## 10. The check-first helper and the organisation sub-select kept per data file (2026-12-17, Task 9)
+
+**Where it would have stopped:** Task 9's simplicity review (MEDIUM): `selfScopeChecked` is copied in three data files and the organisation sub-select in four; and (TENSION with the plan) rule 33's alias handling repeats rule 30's rename ban. Unfixed blocking findings go to the owner.
+**Chosen:** keep both as they are (`decisions.md` [2026-12-17][o] (6)); the regex pieces rules 30 and 33 shared were taken into module-level constants. The simplicity reviewer accepted this on re-review.
+**Why:** each copy is four lines and follows the library's own data file; the alternative widens the access module the source rules pin. Rule 33 standing alone stays right if rule 30's list changes.
+**To change it later:** export `selfScopeChecked`/`teamScopeChecked` and an `organisationOf(accountId)` SQL helper from one module outside `access/`, and use them in the four data files.
+
 ## 9. The rule for a ready upload left in three files (2026-12-17, Task 8)
 
 **Where it would have stopped:** Task 8's simplicity review (MEDIUM): the rule for a ready upload is written in three files; a blocking finding not fixed goes to the owner.
