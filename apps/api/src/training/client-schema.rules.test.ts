@@ -288,12 +288,31 @@ describe('settleLines', () => {
       expect(linesOf(settled)).toEqual([{ ...line, measure: 'weighted_repetitions' }]);
     });
 
-    it('refuses a weighted_repetitions line with no weight', () => {
-      const line = inputLine({ weightKg: null });
+    it.each<[string, unknown]>([
+      ['no weight', null],
+      ['a weight left out', undefined],
+      ['a weight that is not a number', Number.NaN],
+      ['a weight as a text', '12.5'],
+    ])('refuses a weighted_repetitions line with %s', (_case, weightKg) => {
+      const line = { ...inputLine(), weightKg } as unknown as InputLine;
 
       expect(() =>
         settleLines(inputOf(line), null, exercisesOf([line.exerciseId, 'weighted_repetitions'])),
       ).toThrow(InvalidInputError);
+    });
+
+    it('refuses a repetitions line with a weight left out rather than null', () => {
+      const line = { ...inputLine(), weightKg: undefined } as unknown as InputLine;
+
+      expect(() =>
+        settleLines(inputOf(line), null, exercisesOf([line.exerciseId, 'repetitions'])),
+      ).toThrow(InvalidInputError);
+    });
+
+    it('checks the exercise before the prescription: an unknown exercise with an amount of 0 is not found', () => {
+      const line = inputLine({ amount: 0 });
+
+      expect(() => settleLines(inputOf(line), null, exercisesOf())).toThrow(NotFoundError);
     });
 
     it.each<[Measure, number]>([

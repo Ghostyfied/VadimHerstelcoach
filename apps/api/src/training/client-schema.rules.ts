@@ -6,7 +6,7 @@ type DocumentLine = Workout['blocks'][number]['lines'][number];
 type InputLine = SchemaInput['workouts'][number]['blocks'][number]['lines'][number];
 
 /** What the library holds of an exercise, by its id. */
-export type ExerciseFacts = ReadonlyMap<
+export type ExerciseMeasures = ReadonlyMap<
   string,
   { readonly measure: Measure; readonly archived: boolean }
 >;
@@ -53,7 +53,7 @@ function linesByKey(document: SchemaDocument | null): Map<string, DocumentLine> 
 function measureOf(
   line: InputLine,
   newestLines: Map<string, DocumentLine>,
-  exercises: ExerciseFacts,
+  exercises: ExerciseMeasures,
 ): Measure {
   const kept = newestLines.get(line.key);
   if (kept !== undefined && kept.exerciseId === line.exerciseId) {
@@ -75,7 +75,9 @@ function checkPrescription(line: InputLine, measure: Measure): void {
   if (!(line.amount >= 1 && line.amount <= maxAmountOf[measure])) {
     throw new InvalidInputError('An amount is outside the range of its measure.');
   }
-  if ((measure === 'weighted_repetitions') !== (line.weightKg !== null)) {
+  const weighed = measure === 'weighted_repetitions';
+  const hasWeight = typeof line.weightKg === 'number' && Number.isFinite(line.weightKg);
+  if (weighed ? !hasWeight : line.weightKg !== null) {
     throw new InvalidInputError('A weight is given exactly for a line with weight.');
   }
 }
@@ -86,11 +88,12 @@ function checkPrescription(line: InputLine, measure: Measure): void {
  * measure; any other line is added and takes its measure from `exercises`. Throws
  * `InvalidInputError` for a key used twice or a prescription that does not fit the line's measure,
  * `NotFoundError` for an added line's exercise not in `exercises`, `ConflictError` for an archived one.
+ * `input` has passed `schemaInputSchema`, which holds the limits that do not depend on a measure.
  */
 export function settleLines(
   input: SchemaInput,
   newest: SchemaDocument | null,
-  exercises: ExerciseFacts,
+  exercises: ExerciseMeasures,
 ): SchemaDocument {
   checkKeysOnce(input);
   const newestLines = linesByKey(newest);
