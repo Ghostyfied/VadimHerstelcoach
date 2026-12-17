@@ -5,6 +5,13 @@ the owner's standing instruction to make plan and execution decisions and write
 them down, chose itself. Each names the choice, why, and what changing it later
 takes. Newest first.
 
+## 9. The rule for a ready upload left in three files (2026-12-17, Task 8)
+
+**Where it would have stopped:** Task 8's simplicity review (MEDIUM): the rule for a ready upload is written in three files; a blocking finding not fixed goes to the owner.
+**Chosen:** leave the three three-line copies (`library/exercises.routes.ts`, `library/video-file.routes.ts`, `training/exercise-facts.rules.ts`; `decisions.md` [2026-12-17][n] (2)). A first choice, moving them into Task 20, was dropped at the close-out: it would have widened that task by five files and a new interface.
+**Why:** the callers want different things of the rule, and the database's check constraint is what keeps the three columns together; a shared helper would buy little.
+**To change it later:** one `uploadOf(row, now)` in `library/videos.rules.ts`, used by the three files, with its name added to rule 31's `trainingMayTakeOfLibrary`.
+
 ## 8. An empty note is no note; an edit that changes nothing is no conflict (2026-12-17, Task 7)
 
 **Where it would have stopped:** Task 7's review and re-review: plan-guardian (MEDIUM, twice) — an empty note kept as `""` would mark an untouched training edited, and what an edit that changes nothing answers was unsettled (a parked MEDIUM). A MEDIUM on a re-run halts for the owner.

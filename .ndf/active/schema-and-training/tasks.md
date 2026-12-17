@@ -18,7 +18,7 @@ Built on `main` as it stands with `foundation` and `exercise-library` shipped (r
 | 10 — who saved the opened version | 8, 10, 17 |
 | 11 — the today screen, today in the organisation's time zone | 5, 8, 11, 13, 18 |
 | 12 — rest day, next training day, done today | 5, 11, 13 |
-| 13 — what changed, until marked seen | 9, 11, 13 |
+| 13 — what changed, until marked seen | 8, 9, 11, 13 |
 | 14 — no schema yet | 11, 13 |
 | 15 — any workout on any day | 11, 12, 13 |
 | 16 — the training flow, instructions and video after a tap | 1, 8, 11, 14, 20 |
@@ -253,7 +253,8 @@ Built on `main` as it stands with `foundation` and `exercise-library` shipped (r
 
 ## Task 8: Reading versions, exercises and the organisation's time zone
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
+**Cost:** class=C3+security · reviewers=tqg,pg,sc,sr · promotions=0 · waivers=0 · dispatches=7 · runtime=n/a
 **Class:** C3 +security
 **Reviewers (declared):** tqg, pg, sc, sr
 **Files affected:**
@@ -270,7 +271,7 @@ Built on `main` as it stands with `foundation` and `exercise-library` shipped (r
 - `apps/api/test-support/source-rules.ts` and `apps/api/src/source-rules.test.ts` (modified: the reader rule for `exercises`)
 
 **Acceptance criteria:**
-- `newestVersion`, `versionByNumber` and `versionsSavedAfter` return the client's versions only. Each version's stored document is parsed with `SchemaDocument`, and a document that does not parse throws rather than reading as empty.
+- `newestVersion`, `versionByNumber` and `versionsSavedAfter` return the client's versions only. The two that return a document parse it with `SchemaDocument`, and a document that does not parse throws rather than reading as empty; `versionsSavedAfter` returns each version without its document (number, saver, time), newest first, saved strictly after `since` (`null` for all), so an old document that does not parse cannot break the today screen; `insertVersion` refuses a document that does not parse before storing it (`decisions.md` [2026-12-17][n]).
 - Each version read carries its number, `savedAt` and who saved it, `{ id, name }`, read from `accounts` by `saved_by` in the same statement; a practitioner deactivated since keeps their account row and is shown by the name it holds (`decisions.md` [2026-12-17][m]).
 - After a later save, `versionByNumber` reads an earlier version back unchanged — document, number, saver and time (`decisions.md` [2026-12-17][m]).
 - **The scope first.** Every function of `schema-versions.data.ts` checks the scope it takes before any query — `insertVersion` with `isClientTeamScope`, the readers with the check of the scope class they accept (`isClientTeamScope` or `isClientSelfScope`) — and refuses a copy of a real scope or an object cast to one; a test of each shows the refusal and that nothing was read or written (requirement 6; `decisions.md` [2026-12-17][j]).
@@ -305,6 +306,7 @@ Built on `main` as it stands with `foundation` and `exercise-library` shipped (r
 
 **Acceptance criteria:**
 - Every function takes a `ClientSelfScope`, checks it with `isClientSelfScope` first, and filters every statement by `scope.clientId`.
+- `insertTraining(ctx, scope, training, schemaVersionId)` takes the id of the stored version the training was built against (`StoredVersion.id`) beside `buildTraining`'s rows, and stores it as `schema_version_id` (`decisions.md` [2026-12-17][n]).
 - `insertTraining` returns `{ id, created: true }` and writes the lines and sets in the same transaction. The same request id returns the stored id with `created: false` and writes nothing. The same request id with another workout key or version answers `ConflictError`. The same request id from a second client, or a second organisation, stores that client's own training.
 - `trainingById` returns `null` for an id that is not in the database's form, and for another client's training.
 - `trainingsOf` lists newest first; `trainingsLoggedOn` gives a day's trainings.
@@ -404,7 +406,7 @@ Built on `main` as it stands with `foundation` and `exercise-library` shipped (r
 - `apps/api/src/app.int.test.ts` (modified: the four trainings routes in its pinned list)
 
 **Acceptance criteria:**
-- **Parse, then build.** The routes parse the body with the shared `trainingInputSchema` or `trainingEditSchema` before the service runs, so a weight outside 0–500 or off the 0.5 step answers `invalid_input` and stores nothing (tested). `logTraining` loads the version by `input.versionNumber` — not the newest (requirement 20) — and builds with `input.workoutKey` (`decisions.md` [2026-12-17][l]).
+- **Parse, then build.** The routes parse the body with the shared `trainingInputSchema` or `trainingEditSchema` before the service runs, so a weight outside 0–500 or off the 0.5 step answers `invalid_input` and stores nothing (tested). `logTraining` loads the version by `input.versionNumber` — not the newest (requirement 20) — builds with `input.workoutKey`, and passes that version's `id` to `insertTraining` (`decisions.md` [2026-12-17][l]).
 - **Logging.** `POST /me/trainings` answers 201 with the training, and a second send of the same request id answers 200 with the same training, which is stored once. Another client's equal request id stores that client's own training, and the same request id for another workout answers `conflict`.
 - **What a stored training reads back.** Untouched sets read back with the prescribed values and are marked "as prescribed"; changed sets carry the entered values; a not-done set has no amount or weight unless one was sent. Effort, pain and note are empty when not sent, and a note sent empty reads back as no note. A training logged at `2026-12-16T23:30Z` reads back with `loggedOn` `2026-12-17`, and one logged at `2026-06-16T22:30Z` with `2026-06-17`.
 - **Version and later changes.**
