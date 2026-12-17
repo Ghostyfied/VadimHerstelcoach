@@ -606,9 +606,10 @@ changes a screen or a browser test.
 
 ## Task 20: The video store
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
 **Class:** C3 +security
 **Reviewers (declared):** tqg, pg, sc, sr
+**Cost:** class=C3+security · reviewers=tqg,pg,sc,sr,pq · promotions=1 · waivers=0 · dispatches=14 · runtime=n/a
 **Files affected:**
 - `apps/api/src/library/video-store.ts` (new)
 - `apps/api/src/library/video-store.test.ts` (new)
@@ -617,16 +618,16 @@ changes a screen or a browser test.
 - `apps/api/src/server.ts`, `server.int.test.ts` (modified) — the start check's probe of the directory moves into the store
 
 **Acceptance criteria:**
-- The start check's probe of the video directory, built in `server.ts` by Task 19 at the directory's root, is the store's `checkWritable()`, which `server.ts` calls: it makes `incoming/` if it is missing — not recursively, so a missing `VIDEO_DIR` still fails, as Task 19's test of it shows — and its probe folder inside it, so a probe folder a killed start left is emptied with `incoming/` by `clearIncoming()` (`decisions.md`, entry [2026-12-17][t]).
+- The start check's probe of the video directory, built in `server.ts` by Task 19 at the directory's root, is the store's `checkWritable()`, which `server.ts` calls; it also asks whether the root is writable, making nothing there, and refuses `incoming/` on another file system than the root: it makes `incoming/` if it is missing — not recursively, so a missing `VIDEO_DIR` still fails, as Task 19's test of it shows — and its probe folder inside it, so a probe folder a killed start left is emptied with `incoming/` by `clearIncoming()` (`decisions.md`, entry [2026-12-17][t]).
 - `receive(stream, maxBytes, signal)` writes a stream into `incoming/<random uuid>/`, counting; at `maxBytes` plus one byte it stops and reports `video_too_large`; on that, on a stream error, on an abort and when no byte has arrived for 60 seconds it removes the folder it made; the 60 seconds is a parameter, so a test uses a short one. A folder name that exists is an error, never reused.
-- `place`, `copy`, `remove`, `discard`, `open(…, range?)`, `freeBytes()` and `clearIncoming()` behave as `design.md` (Library, `video-store.ts`) says; `open` returns the size and a stream of the whole file or of the asked part, and refuses anything that is not a regular file, a symbolic link included.
+- `place`, `copy`, `remove`, `discard`, `open(…, range?)`, `size(…)`, `freeBytes()` and `clearIncoming()` behave as `design.md` (Library, `video-store.ts`) says; `open` returns the size and a stream of the whole file or of the asked part, and refuses anything that is not a regular file, a symbolic link included.
 - A file's path is `<VIDEO_DIR>/<organisation id in lower case>/<video id>.mp4`, built from an `OrganisationRef` and a video id — the store lower-cases the id `organisationIdOf` returns, which keeps the case it was made with; a video id that is not a UUID is refused before any path is made. Two organisations' files are in two folders, and no function reaches one organisation's file with the other's reference.
 - `copy` writes the copy in an upload folder of its own and renames it into place; a copy that fails or is cut off leaves nothing in the organisation's folder.
 - Source rules: within `library` only `video-store.ts` imports `node:fs` and `organisationIdOf`.
 - `.ndf/project/testing.md` (Mocking conventions) says that the video store is tested on a temporary directory.
 
 **Test plan:**
-- Unit tests on a temporary directory: each function; `checkWritable()` on a missing `VIDEO_DIR` (refused, nothing made) and on one without `incoming/`; a probe folder a killed start left, emptied by `clearIncoming()`; the limit at its boundary; an aborted stream; a copy that fails part-way, leaving the organisation's folder without it and no upload folder behind; a stream that stalls; a symbolic link planted in the organisation's folder; an upper-case organisation id; the isolation between two organisations; the source rules on planted imports.
+- Unit tests on a temporary directory: each function; `checkWritable()` on a missing `VIDEO_DIR` (refused, nothing made), on one without `incoming/`, on a root that cannot be written and on `incoming/` on another file system; `size()` with the guards of `open`; a probe folder a killed start left, emptied by `clearIncoming()`; the limit at its boundary; an aborted stream; a copy that fails part-way, leaving the organisation's folder without it and no upload folder behind; a stream that stalls; a symbolic link planted in the organisation's folder; an upper-case organisation id; the isolation between two organisations; the source rules on planted imports.
 
 ---
 
@@ -769,7 +770,7 @@ changes a screen or a browser test.
 **Acceptance criteria:**
 - Until this task, such a `videoOf` gives a new exercise without a video and `videoCopied: false` (`decisions.md`, entry [2026-12-16][i]); this task lifts that.
 - `POST /exercises` with `videoOf` naming an exercise whose uploaded video is *ready*: the file is copied under a new video id first, then the exercise is inserted with that video, *ready*; `videoCopied` is true, and the two files are separate.
-- The exercise is created without a video and `videoCopied` is false when the named exercise's video is *being prepared* or failed, when the copy fails or the source's file has gone, and when the copy would leave less than 5 gigabytes free.
+- The exercise is created without a video and `videoCopied` is false when the named exercise's video is *being prepared* or failed, when the copy fails or the source's file has gone, and when the copy would leave less than 5 gigabytes free — the source's size read with the store's `size(organisation, videoId)`, set against `freeBytes()` (`decisions.md`, entry [2026-12-17][u]).
 - When the insert fails after a copy, the copy is removed.
 - Removing or replacing the video of the original or of the copy leaves the other's file and state as they were.
 
@@ -846,11 +847,11 @@ changes a screen or a browser test.
 - The route's set is made by `videoFileRoutes(videoParts)` and joins `appRouteSets(videoParts)` (Task 24).
 - `GET /exercises/:exerciseId/video-file` answers for a practitioner of the exercise's organisation when its video is *ready*; otherwise `not_found` — for an exercise without an uploaded video, one *being prepared* or failed, and one of another organisation; a client gets `not_allowed`, nobody signed in `not_signed_in`.
 - Every answer with a body has `Content-Type: video/mp4`, `Content-Length`, `Accept-Ranges: bytes`, `X-Content-Type-Options: nosniff`, `Content-Disposition: inline`, `Cross-Origin-Resource-Policy: same-origin` and `Cache-Control: no-store`.
-- `Range: bytes=a-b`, `bytes=a-` and `bytes=-n` inside the file: 206, `Content-Range`, exactly those bytes. A range that starts beyond the file: 416 with `Content-Range: bytes */<size>`. Several ranges, `bytes=5-2`, `bytes=-`, another unit, or numbers too large to read: the whole file with 200.
+- `Range: bytes=a-b`, `bytes=a-` and `bytes=-n` inside the file: 206, `Content-Range`, exactly those bytes. A range that starts beyond the file: 416 with `Content-Range: bytes */<size>`. The store's `open` takes the range as a function of the size it reads from the open file and refuses one outside the file with a `RangeError` (`decisions.md`, entry [2026-12-17][u]): the range rule clamps a `b` past the file's end to its last byte, and a range starting beyond the file is answered from the rule's own result, never by catching the store's error. Several ranges, `bytes=5-2`, `bytes=-`, another unit, or numbers too large to read: the whole file with 200.
 - When the client goes away the file's stream is closed.
 
 **Test plan:**
-- Unit tests of the range rule for each form above. Integration tests on the started server: the callers of kind C; a part from the middle compared byte for byte; each header; a second organisation's practitioner; a client that disconnects.
+- Unit tests of the range rule for each form above, a `b` past the file's end clamped among them. Integration tests on the started server: the callers of kind C; a part from the middle compared byte for byte; each header; a second organisation's practitioner; a client that disconnects.
 
 ---
 

@@ -5,6 +5,13 @@ the owner's standing instruction to make plan and execution decisions and write
 them down, chose itself. Each names the choice, why, and what changing it later
 takes. Newest first.
 
+## 11. The video store's tests may stand in for one call of Node's file system or `randomUUID` (2026-12-17, Task 20)
+
+**Where it would have stopped:** the rule written in `testing.md` at Task 20 says the store is never faked in its own tests, and tests the review asked for cannot be made with the real calls: a copy whose read fails part-way, a copy whose original's stream cannot be made, `incoming/` on another device than the video directory, and an upload folder's name already taken. The database's like exception was the owner's ruling (foundation [2026-12-11][j]).
+**Chosen:** an exception of its own, written into `testing.md` (Mocking conventions): a stand-in for one call of Node's file system or `randomUUID`, faking only the value or error that forces the case, the rest passing through, the outcome read back from the real disk where the case changes it, and named in the test.
+**Why:** each case guards a real one — a cut-off copy must leave nothing in an organisation's folder, a rename must not cross file systems, an upload must never reuse a folder — and forcing it through one faked call keeps everything else real.
+**To change it later:** drop the exception from `testing.md` and the tests that use a stand-in from `video-store.test.ts` (each names what it imitates); those behaviours are then held by construction only.
+
 ## 10. The start check's code goes to the store and the converter; the local stack stays down until Task 35, shown by Task 39 (2026-12-17, Task 19)
 
 **Where it would have stopped:** plan-guardian found Task 19's start check at odds with the design — the directory probe in `server.ts` though only `video-store.ts` may touch the video directory, and `answersVersion` in `video-converter.ts` beside the `probe` and `convert` Task 22 will build there — and the owner's local stack (`pnpm stack:up`) refusing to start from Task 19 until the image gains ffmpeg and a video volume. Correcting the design and Tasks 20 and 22 is a design-shaped plan change.
