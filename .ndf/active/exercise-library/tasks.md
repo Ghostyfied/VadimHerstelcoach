@@ -771,10 +771,14 @@ changes a screen or a browser test.
 
 ## Task 26: Copying an uploaded video
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
 **Class:** C2 +security
 **Reviewers (declared):** tqg, pg, sr
+**Cost:** class=C2+security · reviewers=tqg,pg,sc,sr,pq · promotions=1 · waivers=0 · dispatches=11 · runtime=n/a
 **Files affected:**
+- `apps/api/src/library/videos.rules.ts`, `videos.rules.test.ts` (modified) — `keepsFreeSpaceFloor`, the 5-gigabyte floor written once
+- `apps/api/src/library/exercises.data.int.test.ts` (modified) — `insertExercise` takes `copiedVideo`
+- `apps/api/src/library/exercises.change.int.test.ts`, `apps/api/test-support/route-tests.ts` (modified) — `linesBesideRequests` shared
 - `apps/api/src/library/exercises.service.ts` (modified)
 - `apps/api/src/library/exercises.data.ts` (modified) — an insert that carries a copied video
 - `apps/api/src/library/video-link.int.test.ts` (modified) — Task 9's `videoCopied: false` for an original with a *ready* upload becomes a copy
@@ -784,12 +788,12 @@ changes a screen or a browser test.
 **Acceptance criteria:**
 - Until this task, such a `videoOf` gives a new exercise without a video and `videoCopied: false` (`decisions.md`, entry [2026-12-16][i]); this task lifts that.
 - `POST /exercises` with `videoOf` naming an exercise whose uploaded video is *ready*: the file is copied under a new video id first, then the exercise is inserted with that video, *ready*; `videoCopied` is true, and the two files are separate.
-- The exercise is created without a video and `videoCopied` is false when the named exercise's video is *being prepared* or failed, when the copy fails or the source's file has gone, and when the copy would leave less than 5 gigabytes free — the source's size read with the store's `size(organisation, videoId)`, set against `freeBytes()` (`decisions.md`, entry [2026-12-17][u]).
+- The exercise is created without a video and `videoCopied` is false when the named exercise's video is *being prepared* or failed, when the copy fails or the source's file has gone, and when the copy would leave less than 5 gigabytes free — the source's size read with the store's `size(organisation, videoId)`, set against `freeBytes()` by `keepsFreeSpaceFloor` of `videos.rules.ts` (`decisions.md`, entry [2026-12-17][u]).
 - When the insert fails after a copy, the copy is removed.
 - Removing or replacing the video of the original or of the copy leaves the other's file and state as they were.
 
 **Test plan:**
-- Integration tests on a temporary video directory: each case above, with the store's free space and failures given by a test double of `freeBytes` and by removing the source file before the request.
+- Integration tests on a temporary video directory: each case above; the source file removed before the request; the store's free space and failures forced at Node's level within `testing.md`'s exception — `statfs`'s free blocks, one `randomUUID` answering a video id another organisation holds so the insert fails after the copy, and one `rm` rejecting, for a copy that fails after its file was placed and for a copy whose removal fails (`decisions.md`, entry [2026-12-17][ab]).
 
 ---
 
@@ -806,7 +810,7 @@ changes a screen or a browser test.
 
 **Acceptance criteria:**
 - The exercise handed to `authorise.exerciseChange` is the row the data access returned in the request's transaction, as Task 7's routes do (`decisions.md`, entry [2026-12-16][d]).
-- One function decides whether an upload is admitted, in this order, and is the only place these numbers are applied, each written once — here, or for the waiting limit in `conversion-queue.ts`: the exercise exists (`not_found`) and is not archived (`conflict`); `authorise.exerciseChange` (`not_allowed`); the content type starts with `video/` or is `application/octet-stream` (`not_allowed`), judged by `acceptsContentType` of `http/cross-site-check.ts` with the declared types this file writes and exports beside the largest size — `{ prefix: 'video/', exact: ['application/octet-stream'] }` — which Task 28 registers the stream route with, so the check and the upload route read a type alike (`decisions.md`, entry [2026-12-16][q]); the size is at most 524,288,000 bytes (`video_too_large`); fewer than 2 uploads are being received and none by this account, and fewer conversions wait than `waitingLimit` of `conversion-queue.ts` (Task 23), read through the queue's `waiting()` and imported, never written again here (`conflict`); the store would keep 5 gigabytes free after this size (`conflict`, and one log line).
+- One function decides whether an upload is admitted, in this order, and is the only place these numbers are applied, each written once — here, or for the waiting limit in `conversion-queue.ts`, or for the free-space floor in `keepsFreeSpaceFloor` of `videos.rules.ts`, which a copy (Task 26) applies too (`decisions.md`, entry [2026-12-17][ab]): the exercise exists (`not_found`) and is not archived (`conflict`); `authorise.exerciseChange` (`not_allowed`); the content type starts with `video/` or is `application/octet-stream` (`not_allowed`), judged by `acceptsContentType` of `http/cross-site-check.ts` with the declared types this file writes and exports beside the largest size — `{ prefix: 'video/', exact: ['application/octet-stream'] }` — which Task 28 registers the stream route with, so the check and the upload route read a type alike (`decisions.md`, entry [2026-12-16][q]); the size is at most 524,288,000 bytes (`video_too_large`); fewer than 2 uploads are being received and none by this account, and fewer conversions wait than `waitingLimit` of `conversion-queue.ts` (Task 23), read through the queue's `waiting()` and imported, never written again here (`conflict`); the store would keep 5 gigabytes free after this size, judged by `keepsFreeSpaceFloor` with `freeBytes()`, imported and never written again (`conflict`, and one log line).
 - Places for uploads being received are counted in the same step that takes one, with nothing awaited between, and are handed back when the holder ends.
 - `POST /exercises/:exerciseId/video-upload/check` `{ bytes, contentType }` answers 204 or the refusal; it stores nothing, takes no place and writes no file.
 
