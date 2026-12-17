@@ -4,8 +4,11 @@
 # rights, and the ending of every session and open link — and the run's video folder beside the
 # dump, <the dump's name without .dump>.videos, into the empty video directory VIDEO_DIR. Then
 # prints a line for each exercise whose ready video has no file, and their count as its last line.
-# With --without-videos it restores no video folder, so every ready video is listed.
-# A refused or failed restore of a backup that backup.sh made changes nothing; the checks after
+# With --without-videos it restores the database alone, into whatever VIDEO_DIR holds, and writes
+# nothing there; every ready video without its file in VIDEO_DIR is listed.
+# A restore of a backup that backup.sh made, refused or failed before its load commits, changes
+# nothing; one that fails to move the videos into place after the load committed leaves the
+# database restored, lists the exercises left without their file, and exits 1. The checks after
 # the load are a tripwire for a damaged or altered backup, not a proof against one written to pass
 # them.
 # Reads only PGHOST, PGPORT, PGUSER, PGPASSWORD, PGDATABASE, VIDEO_DIR and its arguments.
@@ -45,14 +48,17 @@ if [ ! -d "$VIDEO_DIR" ] || [ ! -r "$VIDEO_DIR" ] || [ ! -w "$VIDEO_DIR" ] || [ 
   echo "restore.sh cannot write the folder VIDEO_DIR names: $VIDEO_DIR" >&2
   exit 1
 fi
-# As the database may hold no relation, the video directory may hold nothing of a library: only
-# the server's own incoming/, from which nothing is served.
-taken=$(find "$VIDEO_DIR/." ! -name . -prune ! \( -name incoming -type d \) -print -quit)
-if [ -n "$taken" ]; then
-  # The name may have been written by a server taken over: shown without control characters.
-  taken=$(printf '%s' "${taken##*/}" | LC_ALL=C tr -c '[:print:]' '?')
-  echo "restore refused: the video directory $VIDEO_DIR is not empty; it holds $taken" >&2
-  exit 1
+# As the database may hold no relation, the video directory the videos are restored into may hold
+# nothing of a library: only the server's own incoming/, from which nothing is served. Without the
+# videos nothing is written there, and what it holds is kept.
+if [ "$with_videos" = yes ]; then
+  taken=$(find "$VIDEO_DIR/." ! -name . -prune ! \( -name incoming -type d \) -print -quit)
+  if [ -n "$taken" ]; then
+    # The name may have been written by a server taken over: shown without control characters.
+    taken=$(printf '%s' "${taken##*/}" | LC_ALL=C tr -c '[:print:]' '?')
+    echo "restore refused: the video directory $VIDEO_DIR is not empty; it holds $taken" >&2
+    exit 1
+  fi
 fi
 
 videos=${file%.dump}.videos

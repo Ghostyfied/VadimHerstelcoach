@@ -2635,6 +2635,54 @@ exec '${onPath('mv')}' "$@"
     slowSetup,
   );
 
+  it(
+    'restores the database without the videos into a video directory that holds files, when told to, and leaves those files as they were',
+    async () => {
+      const { dump, videos } = await backupCopy(join(folder, 'kept'));
+      await putVideo(videos, sourceVideos.meanwhile.organisationId);
+      const kept = await putVideo(restoredVideos, randomUUID());
+      await writeFile(join(restoredVideos, 'left.txt'), 'left there');
+      const held = await filesBelow(restoredVideos);
+
+      const result = await runRestore(dump, {}, ['--without-videos']);
+
+      expect(result.code, result.stderr).toBe(0);
+      expect(await rowsOf(BACKUP_TARGET_DATABASE, { withEndedAt: false })).toEqual(
+        await rowsOf(BACKUP_SOURCE_DATABASE, { withEndedAt: false }),
+      );
+      expect(await filesBelow(restoredVideos)).toEqual(held);
+      expect(await readFile(join(restoredVideos, kept), 'utf8')).toBe(`the video ${kept}`);
+      expect(await readFile(join(restoredVideos, 'left.txt'), 'utf8')).toBe('left there');
+      const ready = [...sourceVideos.held.map(({ exercise }) => exercise), sourceVideos.meanwhile];
+      expect(missingIn(result.stdout).sort()).toEqual(ready.map(missingLine).sort());
+      expect(lastLine(result.stdout)).toBe(missingCount(ready.length));
+    },
+    slowSetup,
+  );
+
+  it(
+    'lists, without the videos, only the ready video whose file the video directory lacks, and counts 1',
+    async () => {
+      const { dump } = await backupCopy(join(folder, 'volume-kept'), { withVideos: false });
+      // The video volume kept whole: the files of the held videos, not of the one the server held
+      // only while the backup was written.
+      for (const { path, bytes } of sourceVideos.held) {
+        await mkdir(dirname(join(restoredVideos, path)), { recursive: true });
+        await writeFile(join(restoredVideos, path), bytes);
+      }
+
+      const result = await runRestore(dump, {}, ['--without-videos']);
+
+      expect(result.code, result.stderr).toBe(0);
+      expect(missingIn(result.stdout)).toEqual([missingLine(sourceVideos.meanwhile)]);
+      expect(lastLine(result.stdout)).toBe(missingCount(1));
+      expect(await filesBelow(restoredVideos)).toEqual(
+        sourceVideos.held.map(({ path }) => path).sort(),
+      );
+    },
+    slowSetup,
+  );
+
   it.each([
     ['an organisation’s folder', (videos: string) => putVideo(videos, randomUUID())],
     ['a file', (videos: string) => writeFile(join(videos, 'left.txt'), '')],
