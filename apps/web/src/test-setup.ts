@@ -1,13 +1,14 @@
 import '@testing-library/jest-dom/vitest';
 import { cleanup } from '@testing-library/react';
 import { afterEach, beforeEach, vi } from 'vitest';
-import { fakeApi } from '../test-support/fake-api.ts';
+import { fakeApi, refuseUploads } from '../test-support/fake-api.ts';
 
 // No test sends a real request: under jsdom the page's address is http://localhost:3000, which on a
 // developer's machine may be other software. Until a test gives the fake API its answers, every
-// request is refused.
+// request is refused, and until it gives `fakeUploads` its answers, every upload.
 beforeEach(() => {
   fakeApi();
+  refuseUploads();
 });
 
 // jsdom's dialog element has no `showModal` and no `close`. These stand in for them by the `open`

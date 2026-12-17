@@ -11,6 +11,8 @@ import {
   pendingAnswer,
   type SentUpload,
   stalledBodyAnswer,
+  stalledBodyAnswerOf,
+  uploadNotFaked,
 } from '../../test-support/fake-api.ts';
 import {
   ApiError,
@@ -230,6 +232,17 @@ describe('apiRequest, the time a request may take', () => {
     expect(apiErrorCodeOf(outcome.failure)).toBe('unreachable');
   });
 
+  // A 204 cannot carry a body at all (the Fetch Standard's null body status), so a 202 stands here.
+  it('resolves a 202 at once, without reading its body, when the caller named no schema', async () => {
+    fakeTimers();
+    fakeApi(stalledBodyAnswerOf(202));
+    const outcome = outcomeOf(apiRequest(null, '/auth/password-reset', { method: 'POST' }));
+
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(outcome).toEqual({ settled: true });
+  });
+
   it.each([
     ['a success', healthAnswer(200, { database: 'reachable' }), undefined],
     [
@@ -314,6 +327,23 @@ describe('apiUpload', () => {
     expect(shares).toEqual([0, 0.25, 1]);
   });
 
+  it('reports an empty file as all sent', async () => {
+    const uploads = fakeUploads();
+    const shares: number[] = [];
+    const request = apiUpload(
+      path,
+      new File([], 'empty.mov', { type: 'video/quicktime' }),
+      (share) => shares.push(share),
+    );
+
+    const upload = onlyUpload(uploads);
+    upload.progress(0);
+    await upload.end(noContentAnswer(202));
+    await request;
+
+    expect(shares).toEqual([1]);
+  });
+
   it.each(errorCodes)('throws an ApiError with the envelope’s code %s', async (code) => {
     fakeUploads(errorAnswer(409, { error: { code, message: leakedMessage } }));
 
@@ -351,8 +381,9 @@ describe('apiUpload', () => {
     expect((await failureOf(apiUpload(path, video, () => {}))).code).toBe('unexpected');
   });
 
-  // A server that refuses a large body may close the connection before the browser reads the
-  // answer, which the browser reports as an upload without one.
+  // A server that refuses a large body may close the connection while the body still arrives; the
+  // reset that follows can erase its answer before the browser reads it (RFC 9112, section 9.6,
+  // "Tear-down"), and the browser reports an upload without one.
   it('throws an ApiError with unreachable when the upload ended without an answer', async () => {
     const uploads = fakeUploads();
     const request = apiUpload(path, video, () => {});
@@ -387,6 +418,11 @@ describe('apiUpload', () => {
       await upload.end(noContentAnswer(202));
       await expect(request).resolves.toBeUndefined();
     });
+  });
+
+  // The setup refuses every upload until a test gives `fakeUploads` its answers.
+  it('is refused, and sends nothing, in a test that gave no fakeUploads', async () => {
+    await expect(apiUpload(path, video, () => {})).rejects.toThrow(uploadNotFaked);
   });
 });
 

@@ -1,7 +1,9 @@
-// A fake of this project's own API, not of an external one. Its contract source is the shared
-// schemas of `packages/shared` and the routes files that answer with them, `apps/api/src/**/*.routes.ts`:
-// every answer below that has a body is parsed with the schema its route answers with, so a fake
-// cannot drift from the contract.
+// A fake of this project's own API, reached through the browser's `fetch` and, for an upload, its
+// `XMLHttpRequest`. The answers' contract source is the shared schemas of `packages/shared` and the
+// routes files that answer with them, `apps/api/src/**/*.routes.ts`: every answer below that has a
+// body is parsed with the schema its route answers with, so a fake cannot drift from the contract.
+// The stand-ins for `XMLHttpRequest` (`fakeUploads`, `refuseUploads`) imitate the browser, not our
+// API; their contract source is the XMLHttpRequest Standard, https://xhr.spec.whatwg.org/.
 import {
   type ActivePractitionerListResponse,
   activePractitionerListResponseSchema,
@@ -200,7 +202,8 @@ export function exerciseCreateAnswer(body: ExerciseCreateResponse): Answer {
 /**
  * A success without a body — `POST /api/auth/sign-out`, a team change, the owner's included, an
  * owner's change of a practitioner's state, `POST /api/me/reconfirm`, the marking and unmarking
- * of a favourite exercise, the change, archiving and unarchiving of one answer 204, a reset request 202.
+ * of a favourite exercise, the change, archiving and unarchiving of one answer 204; a reset request
+ * and `PUT /api/exercises/:exerciseId/video-upload` 202.
  */
 export function noContentAnswer(status: 202 | 204): Answer {
   return async () => new Response(null, { status });
@@ -231,18 +234,23 @@ export const pendingAnswer: Answer = (_input, init) =>
   });
 
 /**
- * A response whose body never finishes arriving: reading it ends only when the app gives the
- * request up, as a body's stream ends in an error once the request's signal is aborted.
+ * A response with `status` whose body never finishes arriving: reading it ends only when the app
+ * gives the request up, as a body's stream ends in an error once the request's signal is aborted.
  */
-export const stalledBodyAnswer: Answer = async (_input, init) =>
-  new Response(
-    new ReadableStream({
-      start(controller) {
-        init?.signal?.addEventListener('abort', () => controller.error(init.signal?.reason));
-      },
-    }),
-    { status: 200, headers: { 'Content-Type': 'application/json' } },
-  );
+export function stalledBodyAnswerOf(status: number): Answer {
+  return async (_input, init) =>
+    new Response(
+      new ReadableStream({
+        start(controller) {
+          init?.signal?.addEventListener('abort', () => controller.error(init.signal?.reason));
+        },
+      }),
+      { status, headers: { 'Content-Type': 'application/json' } },
+    );
+}
+
+/** A 200 whose body never finishes arriving (`stalledBodyAnswerOf`). */
+export const stalledBodyAnswer: Answer = stalledBodyAnswerOf(200);
 
 /**
  * Answers the web app's requests at the HTTP boundary, one answer per request in the given order;
@@ -280,8 +288,15 @@ export interface SentUpload {
 /**
  * Stands in for the browser's `XMLHttpRequest`, which the web app sends an upload with. Each upload
  * is added to the returned list as it is sent; the n-th is ended with the n-th answer at once, and
- * one beyond the answers stays open until the test ends it with `end`. A `timeout` the app sets is
- * kept, as the browser keeps it: the upload is given up when it passes.
+ * one beyond the answers stays open until the test ends it with `end`.
+ *
+ * What it keeps of the XMLHttpRequest Standard (https://xhr.spec.whatwg.org/): an answer sets
+ * `status` and `responseText` and fires `load`, then `loadend`; an upload that ends without an
+ * answer — a network error, `abort()`, or a `timeout` that passed — leaves `status` at 0 and fires
+ * `error`, `abort` or `timeout`, then `loadend`; upload progress is a `progress` event on `upload`.
+ * A `timeout` above 0 gives the upload up when it passes, whether it was set before `send()` or
+ * during the upload; the standard measures it from the send in both cases, the fake from the
+ * setting in the second, which only gives up later.
  */
 export function fakeUploads(...answers: Answer[]): SentUpload[] {
   const sent: SentUpload[] = [];
@@ -290,12 +305,25 @@ export function fakeUploads(...answers: Answer[]): SentUpload[] {
     readonly upload = new EventTarget();
     status = 0;
     responseText = '';
-    timeout = 0;
     #method = '';
     #path = '';
     readonly #headers = new Headers();
+    #sent = false;
     #ended = false;
     #givenUp = false;
+    #timeout = 0;
+    #timer: ReturnType<typeof setTimeout> | undefined;
+
+    get timeout() {
+      return this.#timeout;
+    }
+
+    set timeout(ms: number) {
+      this.#timeout = ms;
+      if (this.#sent) {
+        this.#armTimeout();
+      }
+    }
 
     open(method: string, url: string) {
       this.#method = method;
@@ -324,9 +352,8 @@ export function fakeUploads(...answers: Answer[]): SentUpload[] {
         end: (answer) => this.#end(answer),
       };
       sent.push(upload);
-      if (this.timeout > 0) {
-        setTimeout(() => this.#giveUp('timeout'), this.timeout);
-      }
+      this.#sent = true;
+      this.#armTimeout();
       const answer = answers[sent.length - 1];
       if (answer !== undefined) {
         void upload.end(answer);
@@ -335,6 +362,13 @@ export function fakeUploads(...answers: Answer[]): SentUpload[] {
 
     abort() {
       this.#giveUp('abort');
+    }
+
+    #armTimeout() {
+      clearTimeout(this.#timer);
+      if (this.#timeout > 0 && !this.#ended) {
+        this.#timer = setTimeout(() => this.#giveUp('timeout'), this.#timeout);
+      }
     }
 
     async #end(answer: Answer) {
@@ -349,6 +383,7 @@ export function fakeUploads(...answers: Answer[]): SentUpload[] {
         return;
       }
       this.#ended = true;
+      clearTimeout(this.#timer);
       this.status = response?.status ?? 0;
       this.responseText = responseText;
       this.dispatchEvent(new ProgressEvent(response === undefined ? 'error' : 'load'));
@@ -360,6 +395,7 @@ export function fakeUploads(...answers: Answer[]): SentUpload[] {
         return;
       }
       this.#ended = true;
+      clearTimeout(this.#timer);
       this.#givenUp = true;
       this.dispatchEvent(new ProgressEvent(type));
       this.dispatchEvent(new ProgressEvent('loadend'));
@@ -368,6 +404,24 @@ export function fakeUploads(...answers: Answer[]): SentUpload[] {
 
   vi.stubGlobal('XMLHttpRequest', FakeXmlHttpRequest);
   return sent;
+}
+
+/** The message an upload is refused with in a test that gave no `fakeUploads`. */
+export const uploadNotFaked = 'This test sends an upload but gave no fakeUploads(...) to answer it';
+
+/**
+ * Refuses every upload, so that no test sends a real one: `open` throws, and the upload fails at
+ * once. A test's own `fakeUploads(...)` replaces it.
+ */
+export function refuseUploads(): void {
+  vi.stubGlobal(
+    'XMLHttpRequest',
+    class RefusedXmlHttpRequest {
+      open(): never {
+        throw new Error(uploadNotFaked);
+      }
+    },
+  );
 }
 
 /** Each request the fake was sent, in order: its method, its address and its body as sent. */
