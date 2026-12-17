@@ -9,6 +9,8 @@
 
 ## Parked findings (planning-quality)
 
+- [2026-12-17] LOW — design.md's Screens "Today" still reads "Rest day — next training <day>" and "Log another workout listing all workouts"; as built, a rest day is an eyebrow over "Next training: <day>" with a "Log a training" button, and the list opens from a toggle ([u] (4), (6), (10)); bring it to the build at the feature close (design.md, Screens "Today"; decisions.md [2026-12-17][u])
+
 - [2026-12-17] LOW — spec.md's success criterion on logging says a training whose lines or set counts differ answers `invalid_input`, while an unknown line key answers `not_found` (Task 7, design.md, [s]); the plan texts do not name `not_found` for an unknown `versionNumber` or workout key — only [s] (1) does (spec.md, Success criteria; design.md, Module contracts `me.service.ts`; decisions.md [2026-12-17][s])
 
 - [2026-12-17] LOW — [r] (7) gives no reason for testing only the owner on the team; design.md's `TodayView` does not say `nextTrainingDate` is also answered on training days, as [r] (1) and Task 13 now say (decisions.md [2026-12-17][r]; design.md, Components and interfaces `TodayView`)

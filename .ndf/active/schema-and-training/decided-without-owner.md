@@ -5,6 +5,13 @@ the owner's standing instruction to make plan and execution decisions and write
 them down, chose itself. Each names the choice, why, and what changing it later
 takes. Newest first.
 
+## 12. The today card brought to the concept's look, with seven new tokens and a rest-day log button (2026-12-18, Task 13)
+
+**Where it would have stopped:** the rendered-output check failed Task 13: the today card was a white panel with the app's small button, where the concept's `pToday` card is tinted with a large button, and its rest day has a "Log training" button. Either matching the concept or recording the differences as intended was open; the app's tokens had no tint, second ink or large button.
+**Chosen:** match the concept (`decisions.md` [2026-12-17][u] (9)–(11)): seven tokens in `tokens.css`, `size="large"` on `Button`/`LinkButton`, a hero card, and a rest-day "Log a training" button that opens the "Log another workout" list. Kept as intended divergences: the next training day written in full, no duration, the done card keeping the workout's name. The second check passed.
+**Why:** the owner ranks usability high; the today card is the client's main way into a training, and a larger target with one clear action serves that. The full day name reads more easily than "vr 18 dec".
+**To change it later:** the tokens' values in `tokens.css`; the short date in `when.ts#dayOf`; the rest-day button in `today-section.tsx#RestDayCard`.
+
 ## 11. The client's video route goes through a service, against the design's direct call (2026-12-17, Task 20)
 
 **Where it would have stopped:** Task 20's simplicity review (MEDIUM): the design has the client's file route call `exerciseVideoForClient` itself, which breaks the three-layer rule of `.ndf/project/conventions.md` (routes → services → data access). A plan that contradicts a convention is the owner's to settle.

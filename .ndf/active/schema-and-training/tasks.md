@@ -470,16 +470,17 @@ Built on `main` as it stands with `foundation` and `exercise-library` shipped (r
 
 ## Task 13: The client audience and the today screen
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
+**Cost:** class=C3+security · reviewers=tqg,pg,sc,sr · promotions=0 · waivers=0 · dispatches=15 · runtime=n/a
 **Class:** C3 +security
 **Reviewers (declared):** tqg, pg, sc, sr
 **Files affected:**
 - `apps/web/src/session/guards.tsx` (modified: `Audience` and `isFor` gain `client`; `RequireRole`)
-- `apps/web/src/router.tsx` (modified: the client's routes under the `client` audience)
 - `apps/web/src/screens/client-home/client-home-page.tsx` (modified: the today screen above the team panel)
 - `apps/web/src/screens/client-home/` (new components and tests)
-- `apps/web/src/router.test.tsx` and `e2e/protected-addresses.json` (modified)
+- `apps/web/src/ui/button.tsx`, `button.module.css` and the button's test (modified: `expanded`, `size="large"`), `apps/web/src/styles/tokens.css` and `style-sheets.test.ts` (modified: seven tokens of the today card, `decisions.md` [2026-12-17][u] (9)), `apps/web/test-support/fake-api.ts` (modified: `todayAnswer`), `apps/web/src/session/guards.test.tsx` (modified: the client audience, and every guarded address derived from the route table), and the two web tests that list a client home's requests (`signed-in-layout.test.tsx`, `sign-in-page.test.tsx`)
 - `e2e/client-home.spec.ts` (modified)
+- `router.tsx`, `router.test.tsx` and `e2e/protected-addresses.json` are not changed here: the client's home is the shared index route, and the first client-only routes come in Tasks 14 and 15 (`decisions.md` [2026-12-17][u])
 - `e2e/look.spec.ts`, `e2e/invitation.spec.ts`, `e2e/password-reset.spec.ts` and `e2e/settings.spec.ts` (modified only where they assert the client home's heading, `home.greeting`, or its team texts and the today screen moves them)
 - `packages/shared/src/translations/nl.json`, `en.json` (modified)
 
@@ -489,7 +490,7 @@ Built on `main` as it stands with `foundation` and `exercise-library` shipped (r
   - today's workouts as cards with name, number of exercises and "Start training";
   - a workout logged today shows "Done at <time>" and "Log again";
   - a rest day names the next training day, and names none when no workout has a weekday; a rest day is one where no workout's `today` flag is set — `nextTrainingDate` is answered on training days too, so it does not tell them apart (`decisions.md` [2026-12-17][r]);
-  - "Log another workout" lists every workout, and "My trainings" opens the list;
+  - "Log another workout" lists every workout, shown when the schema has a workout; a rest day's card has a "Log a training" button that opens that list (`decisions.md` [2026-12-17][u] (4), (10)); "My trainings" opens the list of trainings;
   - with no schema, "Your team has not set your schema yet".
 - The updates list shows who saved each version and when. "Got it" sends the newest `savedAt` shown.
 - Every text comes from both translation files.
@@ -498,7 +499,7 @@ Built on `main` as it stands with `foundation` and `exercise-library` shipped (r
 
 **Test plan:**
 - Component tests with mocked responses built through the shared schemas' `parse`, so a mock cannot carry a field the contract lacks.
-- The router test with the new protected addresses.
+- The guard's client audience tested with a page put into the real route table (`guards.test.tsx`); the router's protected addresses change in Tasks 14 and 15.
 - `e2e/client-home.spec.ts` updated for the new home, the other four specs kept passing, and `pnpm e2e` run once, in its phone and desktop projects.
 
 ---
@@ -511,10 +512,11 @@ Built on `main` as it stands with `foundation` and `exercise-library` shipped (r
 **Reviewers (declared):** tqg, pg, sc, sr
 **Files affected:**
 - `apps/web/src/screens/training/` (new)
-- `apps/web/src/router.tsx`, `apps/web/src/router.test.tsx` and `e2e/protected-addresses.json` (modified: `/training/:workoutKey`)
+- `apps/web/src/router.tsx`, `apps/web/src/router.test.tsx`, `apps/web/src/session/guards.test.tsx` and `e2e/protected-addresses.json` (modified: `/training/:workoutKey`)
 - `packages/shared/src/translations/nl.json`, `en.json` (modified)
 
 **Acceptance criteria:**
+- `/training/:workoutKey` sits in the router under `RequireSession status="full"` and a new `RequireRole audience="client"` group — the router's first client-only routes (`decisions.md` [2026-12-17][u]); a practitioner and the owner sent there go to `/clients`, and the router test and `e2e/protected-addresses.json` name it. `guards.test.tsx` derives the client group's addresses with its `addressesFor('client', routes)`, subtracts them in its check against `e2e/protected-addresses.json`, and sends a practitioner from each to `/clients`.
 - The page shows the blocks as headings. Each line is an expandable row with its prescription (`3 × 10 @ 12,5 kg`, `3 × 30 sec`). Opened, a row shows:
   - the instructions as text, never as HTML;
   - a linked video in `LinkedVideoPlayer` with `load="tap"`, so no player before the tap; a ready upload in `UploadedVideoPlayer` with `src` set to the client's address, `/api/me/exercises/:exerciseId/video-file`; no video otherwise; a linked video's `VideoLink` is the flat `ClientVideo` without its `kind` (not the library's `linkIn`, whose input type carries an upload `state`), so `pnpm typecheck` passes;
@@ -528,12 +530,14 @@ Built on `main` as it stands with `foundation` and `exercise-library` shipped (r
 
 **Test plan:**
 - Component tests: no linked video's player before the tap; the uploaded player's address; no video for a line whose `video` is `null`; values kept with a retry after a failed save; the same request id on the retry and a new one after success; effort and pain only where set; the not-done set's body.
+- `guards.test.tsx`: a practitioner and the owner sent from each client address end at `/clients`.
 - `pnpm e2e` run once.
 
 ---
 
 ## Task 15: The trainings list and the edit of a training
 
+**Needs:** Task 14 (the router's client group and the training form), built before this task.
 **Status:** NOT STARTED
 **Class:** C3
 **Reviewers (declared):** tqg, pg, sc
@@ -543,6 +547,7 @@ Built on `main` as it stands with `foundation` and `exercise-library` shipped (r
 - `packages/shared/src/translations/nl.json`, `en.json` (modified)
 
 **Acceptance criteria:**
+- `/trainings` and `/trainings/:id` sit in Task 14's `RequireRole audience="client"` group (`decisions.md` [2026-12-17][u]); a practitioner and the owner sent there go to `/clients`, and the router test and `e2e/protected-addresses.json` name them.
 - The list shows trainings newest first, each with its workout name, its date and an "edited" mark when edited.
 - A training shows its stored values, with what was prescribed beside what was done, and "edited at <time>" when edited.
 - "Change" opens the training form with the stored values. "Save changes" sends the edit with the `editedAt` it opened with.
@@ -609,7 +614,7 @@ Built on `main` as it stands with `foundation` and `exercise-library` shipped (r
 
 ## Task 18: A browser test of critical paths 2 and 3
 
-**Needs:** Tasks 13, 14, 17 and 20 built before it.
+**Needs:** Tasks 13, 14, 15, 17 and 20 built before it.
 **Status:** NOT STARTED
 **Class:** C1
 **Reviewers (declared):** tqg
