@@ -50,9 +50,6 @@ function clientVideoAddress(exerciseId: string): string {
   return `/api/me/exercises/${encodeURIComponent(exerciseId)}/video-file`;
 }
 
-/** Why a save was not sent: a set holds a wrong value, or the note a character it may not hold. */
-type Refusal = 'sets' | 'note';
-
 /**
  * A workout of the client's newest schema, to train and log: its blocks as headings, each exercise a
  * row that opens to its video, its instructions and a row per set filled with the prescription;
@@ -113,7 +110,9 @@ function Training({ opened }: { opened: WorkoutForTraining }) {
   );
   const [note, setNote] = useState('');
   const [openLine, setOpenLine] = useState<string | null>(lines[0]?.key ?? null);
-  const [refused, setRefused] = useState<Refusal | null>(null);
+  const [setsRefused, setSetsRefused] = useState(false);
+  // Said as soon as the note holds it: only a paste brings a character the note may not hold.
+  const noteWrong = !plainNote.safeParse(note).success;
 
   function change(key: string, next: (line: DraftLine) => DraftLine) {
     setDraft((held) => ({ ...held, [key]: next(held[key]) }));
@@ -127,15 +126,14 @@ function Training({ opened }: { opened: WorkoutForTraining }) {
     const wrong = performed.find(({ sent }) => sent === null);
     if (wrong !== undefined) {
       // The exercise with the wrong value is opened, so the client sees what to correct.
-      setRefused('sets');
+      setSetsRefused(true);
       setOpenLine(wrong.key);
       return;
     }
-    if (!plainNote.safeParse(note).success) {
-      setRefused('note');
+    setSetsRefused(false);
+    if (noteWrong) {
       return;
     }
-    setRefused(null);
     const body: TrainingInput = {
       requestId,
       versionNumber,
@@ -170,8 +168,8 @@ function Training({ opened }: { opened: WorkoutForTraining }) {
         </div>
       ))}
       <div className={styles.card}>
-        <NoteField value={note} refused={refused === 'note'} onChange={setNote} />
-        {refused === 'sets' && <Notice>{t('training.checkValues')}</Notice>}
+        <NoteField value={note} wrong={noteWrong} onChange={setNote} />
+        {setsRefused && <Notice>{t('training.checkValues')}</Notice>}
         {failure === 'invalid_input' && <Notice>{t('training.notAccepted')}</Notice>}
         {failure !== null && failure !== 'invalid_input' && (
           <div className={styles.failed}>
@@ -555,15 +553,15 @@ function PainChoice({
 
 /**
  * The one note of the training, which may stay empty. A tab, which the note may not hold, becomes a
- * space as it is typed or pasted; `refused` says the note still holds a character it may not.
+ * space as it is typed or pasted; `wrong` says the note still holds a character it may not.
  */
 function NoteField({
   value,
-  refused,
+  wrong,
   onChange,
 }: {
   value: string;
-  refused: boolean;
+  wrong: boolean;
   onChange: (value: string) => void;
 }) {
   const { t } = useTranslation();
@@ -578,15 +576,15 @@ function NoteField({
       </label>
       <textarea
         id={id}
-        className={refused ? `${styles.textarea} ${styles.wrong}` : styles.textarea}
+        className={wrong ? `${styles.textarea} ${styles.wrong}` : styles.textarea}
         value={value}
         maxLength={NOTE_MAX_LENGTH}
         placeholder={t('training.notePlaceholder')}
-        aria-invalid={refused}
-        aria-describedby={refused ? messageId : undefined}
+        aria-invalid={wrong}
+        aria-describedby={wrong ? messageId : undefined}
         onChange={(event) => onChange(event.target.value.replaceAll('\t', ' '))}
       />
-      {refused && (
+      {wrong && (
         <p id={messageId} role="alert" className={styles.noteRefused}>
           {t('training.noteRefused')}
         </p>

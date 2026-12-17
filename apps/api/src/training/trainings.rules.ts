@@ -1,12 +1,13 @@
-import type {
-  Measure,
-  Pain,
-  SchemaDocument,
-  TrainingEdit,
-  TrainingInput,
+import {
+  amountFits,
+  type Measure,
+  type Pain,
+  type SchemaDocument,
+  type TrainingEdit,
+  type TrainingInput,
 } from '@herstelcoach/shared';
 import { InvalidInputError, NotFoundError } from '../errors.ts';
-import { amountFits, weightFits } from './client-schema.rules.ts';
+import { weightFits } from './client-schema.rules.ts';
 import type { LocalDay } from './today.rules.ts';
 
 type PerformedLine = TrainingInput['lines'][number];

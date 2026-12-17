@@ -1,6 +1,6 @@
 import {
+  amountFits,
   type Measure,
-  maxAmountOf,
   type SchemaDocument,
   type SchemaInput,
 } from '@herstelcoach/shared';
@@ -63,12 +63,6 @@ function measureOf(
     throw new ConflictError('An archived exercise cannot be added to a schema.');
   }
   return exercise.measure;
-}
-
-/** Whether `amount` is within the range of `measure`: 1–300 repetitions or 1–3,600 seconds. */
-export function amountFits(amount: number | null, measure: Measure): boolean {
-  // Written so that NaN is outside the range too.
-  return amount !== null && amount >= 1 && amount <= maxAmountOf[measure];
 }
 
 /** Whether `weightKg` fits `measure`: a number for `weighted_repetitions`, null for the others. */

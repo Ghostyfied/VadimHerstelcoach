@@ -1,14 +1,13 @@
 import {
-  amountSchema,
+  amountFits,
   type Language,
   type Measure,
-  maxAmountOf,
   type Pain,
   type TrainingInput,
   type WorkoutForTraining,
   weightKgSchema,
 } from '@herstelcoach/shared';
-import { locales } from '../client-home/when.ts';
+import { locales } from '../../language/locales.ts';
 
 type Line = WorkoutForTraining['workout']['blocks'][number]['lines'][number];
 type PerformedLine = TrainingInput['lines'][number];
@@ -113,9 +112,7 @@ function amountIn(text: string, measure: Measure): FieldValue {
     return null;
   }
   const amount = /^\d+$/.test(trimmed) ? Number(trimmed) : Number.NaN;
-  return amountSchema.safeParse(amount).success && amount <= maxAmountOf[measure]
-    ? amount
-    : 'wrong';
+  return amountFits(amount, measure) ? amount : 'wrong';
 }
 
 /** A weight, written with a decimal comma or a decimal point. */

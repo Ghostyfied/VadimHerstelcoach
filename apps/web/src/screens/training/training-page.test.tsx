@@ -534,15 +534,22 @@ describe('the training page', () => {
     );
     const zero = () => choiceIn(main, t('training.effort'), '0');
     const reading = (label: string) => t('training.effortReading', { label });
+    // The large number of the effort chosen.
+    const value = () =>
+      within(main)
+        .getByRole('group', { name: t('training.effort') })
+        .querySelector(`.${trainingStyles.value}`);
 
     await user.click(zero());
 
     expect(zero()).toHaveAttribute('aria-pressed', 'true');
+    expect(value()).toHaveTextContent(/^0$/);
     expect(within(main).getByText(reading(t('training.effortScale.0')))).toBeVisible();
 
     await user.click(zero());
 
     expect(zero()).toHaveAttribute('aria-pressed', 'false');
+    expect(value()).toHaveTextContent(t('training.noValue'));
     expect(within(main).getByText(reading(t('training.effortNotSet')))).toBeVisible();
 
     await user.click(zero());
@@ -753,7 +760,7 @@ describe('the training page', () => {
     expect(savesIn(fake)[0]?.note).toBe('Squat 3 x 10');
   });
 
-  it('refuses to send a note with a character the note may not hold, and says so at the note', async () => {
+  it('says at the note that it holds a character it may not, sends nothing, and stops saying so once the note is fixed', async () => {
     const { main, user, fake, router, t } = await training(
       'nl',
       trainingAnswer(201, stored),
@@ -762,15 +769,23 @@ describe('the training page', () => {
 
     // A control character no keyboard types, as a paste from another program may bring.
     fireEvent.change(noteIn(main, t), { target: { value: 'Knie\u0007stijf' } });
-    await user.click(within(main).getByRole('button', { name: t('training.save') }));
 
     expect(within(main).getByRole('alert')).toHaveTextContent(t('training.noteRefused'));
     expect(noteIn(main, t)).toHaveAttribute('aria-invalid', 'true');
     expect(noteIn(main, t)).toHaveAccessibleDescription(t('training.noteRefused'));
+    expect(noteIn(main, t)).toHaveClass(trainingStyles.wrong ?? '');
+
+    await user.click(within(main).getByRole('button', { name: t('training.save') }));
+
     expect(savesIn(fake)).toEqual([]);
 
     await user.clear(noteIn(main, t));
     await user.type(noteIn(main, t), 'Knie stijf');
+
+    expect(within(main).queryByRole('alert')).toBeNull();
+    expect(noteIn(main, t)).toHaveAttribute('aria-invalid', 'false');
+    expect(noteIn(main, t)).not.toHaveClass(trainingStyles.wrong ?? '');
+
     await user.click(within(main).getByRole('button', { name: t('training.save') }));
 
     await waitFor(() => expect(router.state.location.pathname).toBe('/'));
@@ -808,6 +823,42 @@ describe('the training page', () => {
 
     await waitFor(() => expect(router.state.location.pathname).toBe('/'));
     expect(savesIn(fake)[0]?.lines[1]?.sets[1]).toEqual({ amount: 8, weightKg: 12.5, done: true });
+  });
+
+  it('outlines a weight off the half-kilo steps and not the repetitions beside it, and sends the weight once it is fixed', async () => {
+    const { main, user, fake, router, t } = await training(
+      'nl',
+      trainingAnswer(201, stored),
+      ...homeAnswers,
+    );
+
+    await user.click(rowOf(main, 'Squat'));
+    const weight = within(main).getByRole('textbox', {
+      name: t('training.fields.kg', { number: 1 }),
+    });
+    const reps = within(main).getByRole('textbox', {
+      name: t('training.fields.repetitions', { number: 1 }),
+    });
+    await user.clear(weight);
+    await user.type(weight, '12,3');
+
+    expect(weight).toHaveAttribute('aria-invalid', 'true');
+    expect(reps).toHaveAttribute('aria-invalid', 'false');
+
+    await user.click(within(main).getByRole('button', { name: t('training.save') }));
+
+    expect(within(main).getByRole('alert')).toHaveTextContent(t('training.checkValues'));
+    expect(savesIn(fake)).toEqual([]);
+
+    await user.clear(weight);
+    await user.type(weight, '12,0');
+
+    expect(weight).toHaveAttribute('aria-invalid', 'false');
+
+    await user.click(within(main).getByRole('button', { name: t('training.save') }));
+
+    await waitFor(() => expect(router.state.location.pathname).toBe('/'));
+    expect(savesIn(fake)[0]?.lines[1]?.sets[0]).toEqual({ amount: 10, weightKg: 12, done: true });
   });
 
   it('opens another workout as another page, with nothing held from the one before', async () => {

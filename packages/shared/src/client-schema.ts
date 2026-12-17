@@ -57,6 +57,12 @@ export const maxAmountOf: Readonly<Record<Measure, number>> = {
   seconds: 3600,
 };
 
+/** Whether `amount` is within the range of `measure`: 1–300 repetitions or 1–3,600 seconds. */
+export function amountFits(amount: number | null, measure: Measure): boolean {
+  // Written so that NaN is outside the range too.
+  return amount !== null && amount >= 1 && amount <= maxAmountOf[measure];
+}
+
 /** Repetitions or seconds; which of the two, and its own limit, follow from the line's measure. */
 export const amountSchema = z.int().min(1).max(maxAmountOf.seconds);
 
