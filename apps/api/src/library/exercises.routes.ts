@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import {
   type ExerciseCreateResponse,
   type ExerciseListResponse,
@@ -37,10 +38,11 @@ import {
   setVideoLink,
   unarchive,
   unmarkFavourite,
+  type VideoCopier,
 } from './exercises.service.ts';
 import type { Converter } from './video-converter.ts';
 import type { VideoStore } from './video-store.ts';
-import { stateOf } from './videos.rules.ts';
+import { keepsFreeSpaceFloor, stateOf } from './videos.rules.ts';
 
 /**
  * The video store, the converter and the conversion queue: what the library's routes that handle
@@ -129,8 +131,9 @@ async function changeOfExercise(
 
 /**
  * Removes the file of the organisation's uploaded video `videoId`, which a committed change of
- * the exercise let go of. A removal that fails is logged — the exercise's and the video's ids, the
- * error's class and code — and the request goes on: the file is left on disk, never served.
+ * the exercise let go of, or which was copied from it for a new exercise not stored. A removal
+ * that fails is logged — the exercise's and the video's ids, the error's class and code — and the
+ * request goes on: the file is left on disk, never served.
  */
 async function removeVideoFile(
   c: Context<AppEnv>,
@@ -152,6 +155,48 @@ async function removeVideoFile(
       error: errorClass(error),
       ...(code === undefined ? {} : { code }),
     });
+  }
+}
+
+/**
+ * Copies the file of the organisation's uploaded video `videoId`, of the exercise `exerciseId`,
+ * under a new video id the server makes, and answers that id. Null, and logged with the ids and a
+ * reason, when the video has no file (`no_file`), when the copy would leave less than the disk's
+ * floor free (`no_room`), or when the copy fails (`failed`, with the error's class and code).
+ */
+async function copyVideoFile(
+  c: Context<AppEnv>,
+  log: SignedInDependencies['log'],
+  store: VideoStore,
+  organisation: OrganisationRef,
+  { exerciseId, videoId }: { readonly exerciseId: string; readonly videoId: string },
+): Promise<string | null> {
+  const notCopied = (reason: 'no_file' | 'no_room' | 'failed', error?: unknown) => {
+    const code = errorCode(error);
+    log({
+      event: 'video not copied',
+      requestId: c.get('requestId'),
+      reason,
+      exerciseId,
+      videoId,
+      ...(error === undefined ? {} : { error: errorClass(error) }),
+      ...(code === undefined ? {} : { code }),
+    });
+    return null;
+  };
+  try {
+    const bytes = await store.size(organisation, videoId);
+    if (bytes === undefined) {
+      return notCopied('no_file');
+    }
+    if (!keepsFreeSpaceFloor({ freeBytes: await store.freeBytes(), bytes })) {
+      return notCopied('no_room');
+    }
+    const copyId = randomUUID();
+    await store.copy(organisation, videoId, copyId);
+    return copyId;
+  } catch (error) {
+    return notCopied('failed', error);
   }
 }
 
@@ -183,8 +228,10 @@ export function logOwnerChange(
  * the filter, each with its creator's name, the kind of its video and the caller's own favourite
  * mark.
  * `POST /exercises`: a new exercise of the caller's, with a name, a measure and instructions, and
- * a video: a link from `videoAddress`, or the link of the exercise `videoOf` names, which must be
- * of the organisation and not archived; 201 with its id and whether a link was copied.
+ * a video: a link from `videoAddress`, or the video of the exercise `videoOf` names, which must be
+ * of the organisation and not archived — its link, or a copy of its uploaded video's file when
+ * that video is ready, the copy has room and succeeds; 201 with its id and whether a video was
+ * copied. A copy whose exercise is then not stored has its file removed.
  * `GET /exercises/:exerciseId`: one exercise, archived or not, with the caller's favourite mark and
  * whether the caller may change it. An id of another organisation, and a text that is no id, are
  * `not_found`.
@@ -200,8 +247,8 @@ export function logOwnerChange(
  * `PUT` and `DELETE /exercises/:exerciseId/favourite`: the caller's own favourite mark on any
  * exercise of the organisation, set or removed; 204 whether or not it was there. A new mark on an
  * archived exercise is `conflict`; removing one stays possible.
- * `videoParts` is for the routes of an uploaded video: the two video routes above take the store
- * from it.
+ * `videoParts` is for the routes of an uploaded video: the create route and the two video routes
+ * above take the store from it.
  */
 export function exercisesRoutes({ store }: VideoParts) {
   /**
@@ -249,7 +296,7 @@ export function exercisesRoutes({ store }: VideoParts) {
       };
       return c.json(body);
     })
-    .full('POST', '/exercises', async (c, { db, clock }, actor) => {
+    .full('POST', '/exercises', async (c, { db, clock, log }, actor) => {
       const scope = authorise.practitioner(actor);
       const { videoAddress, videoOf, ...input } = await requestBody(c, exerciseCreateRequestSchema);
       const video =
@@ -258,11 +305,27 @@ export function exercisesRoutes({ store }: VideoParts) {
           : videoOf !== undefined
             ? { copyOf: videoOf }
             : undefined;
-      const { id, videoCopied } = await db.inOrganisation(actor, (ctx) =>
-        create(ctx, scope, { ...input, video }, clock),
-      );
-      const body: ExerciseCreateResponse = { id, videoCopied };
-      return c.json(body, 201);
+      // The copies made in the actor's organisation, removed when the exercise is not stored.
+      const copies: { exerciseId: string; videoId: string }[] = [];
+      const copyVideo: VideoCopier = async (original) => {
+        const copyId = await copyVideoFile(c, log, store, actor.organisation, original);
+        if (copyId !== null) {
+          copies.push({ exerciseId: original.exerciseId, videoId: copyId });
+        }
+        return copyId;
+      };
+      try {
+        const { id, videoCopied } = await db.inOrganisation(actor, (ctx) =>
+          create(ctx, scope, { ...input, video }, clock, copyVideo),
+        );
+        const body: ExerciseCreateResponse = { id, videoCopied };
+        return c.json(body, 201);
+      } catch (error) {
+        for (const { exerciseId, videoId } of copies) {
+          await removeVideoFile(c, log, store, actor.organisation, exerciseId, videoId);
+        }
+        throw error;
+      }
     })
     .full('GET', '/exercises/:exerciseId', async (c, { db, clock }, actor) => {
       const scope = authorise.practitioner(actor);

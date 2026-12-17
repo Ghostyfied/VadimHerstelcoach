@@ -793,30 +793,19 @@ describe('POST /api/exercises with a video', () => {
     },
   );
 
-  it.each([
-    ['without a video', 'plain'],
-    // Copying an uploaded video's file is not built yet: the new exercise starts without one.
-    ['with an uploaded video', 'uploaded'],
-  ] as const)(
-    'answers videoCopied false and stores no video for an exercise to copy %s',
-    async (_what, originalOf) => {
-      const clock = testClock(moment);
-      const w = await practice(clock);
-      const routes = await setUp(clock);
+  // An exercise to copy with an uploaded video has its file copied: `video-copy.int.test.ts`.
+  it('answers videoCopied false and stores no video for an exercise to copy without a video', async () => {
+    const clock = testClock(moment);
+    const w = await practice(clock);
+    const routes = await setUp(clock);
 
-      const response = await createWith(routes, w.bo.cookie, { videoOf: w[originalOf].id });
+    const response = await createWith(routes, w.bo.cookie, { videoOf: w.plain.id });
 
-      expect(response.status).toBe(201);
-      const { id, videoCopied } = exerciseCreateResponseSchema.parse(await response.json());
-      expect(videoCopied).toBe(false);
-      expect(await ownerRow('exercises', id)).toMatchObject({
-        ...noLink,
-        video_id: null,
-        video_state: null,
-        video_uploaded_at: null,
-      });
-    },
-  );
+    expect(response.status).toBe(201);
+    const { id, videoCopied } = exerciseCreateResponseSchema.parse(await response.json());
+    expect(videoCopied).toBe(false);
+    expect(await ownerRow('exercises', id)).toMatchObject({ ...noLink, ...noUpload });
+  });
 
   it.each<[string, number, string, (w: World) => string]>([
     ['an archived exercise', 409, 'conflict', (w) => w.archived.id],

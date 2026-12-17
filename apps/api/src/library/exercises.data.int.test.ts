@@ -593,7 +593,13 @@ describe('insertExercise', () => {
       insertExercise(
         ctx,
         authorise.practitioner(s.bo),
-        { name: 'Zijplank', measure: 'seconds', instructions: 'Heup omhoog.', link: null },
+        {
+          name: 'Zijplank',
+          measure: 'seconds',
+          instructions: 'Heup omhoog.',
+          link: null,
+          copiedVideo: null,
+        },
         moment,
       ),
     );
@@ -617,7 +623,36 @@ describe('insertExercise', () => {
     expect(await ownerRows('exercises', s.second)).toEqual(beforeSecond);
   });
 
-  it('stores only the name, measure, instructions and link of what it is handed, whatever else the value holds', async () => {
+  it("stores a copied video as the exercise's uploaded video, ready, with the time the copy was made", async () => {
+    const s = await libraryScene();
+    const videoId = randomUUID();
+
+    const id = await inOrganisation(s.first, (ctx) =>
+      insertExercise(
+        ctx,
+        authorise.practitioner(s.bo),
+        {
+          name: 'Zijplank',
+          measure: 'seconds',
+          instructions: null,
+          link: null,
+          copiedVideo: { videoId, uploadedAt: moment },
+        },
+        moment,
+      ),
+    );
+
+    expect(await ownerRow('exercises', id)).toMatchObject({
+      video_site: null,
+      video_ref: null,
+      video_key: null,
+      video_id: videoId,
+      video_state: 'ready',
+      video_uploaded_at: moment,
+    });
+  });
+
+  it('stores only the name, measure, instructions and video of what it is handed, whatever else the value holds', async () => {
     const s = await libraryScene();
     const other = await signedIn(s.first, 'Ander Proef');
     const handed = {
@@ -625,6 +660,7 @@ describe('insertExercise', () => {
       measure: 'seconds',
       instructions: null,
       link: null,
+      copiedVideo: null,
       id: '00000000-0000-4000-8000-000000000001',
       createdBy: other.account.id,
       createdAt: archivedAt,
@@ -659,7 +695,7 @@ describe('insertExercise', () => {
       insertExercise(
         ctx,
         authorise.practitioner(s.bo),
-        { name: 'Zijplank', measure: 'seconds', instructions: null, link: null },
+        { name: 'Zijplank', measure: 'seconds', instructions: null, link: null, copiedVideo: null },
         moment,
       ),
     );
@@ -679,7 +715,13 @@ describe('insertExercise', () => {
         insertExercise(
           ctx,
           authorise.practitioner(s.elsewhereActor),
-          { name: 'Zijplank', measure: 'seconds', instructions: null, link: null },
+          {
+            name: 'Zijplank',
+            measure: 'seconds',
+            instructions: null,
+            link: null,
+            copiedVideo: null,
+          },
           moment,
         ),
       ),
@@ -710,7 +752,13 @@ describe('insertExercise', () => {
           insertExercise(
             ctx,
             wrong as PractitionerScope,
-            { name: 'Zijplank', measure: 'seconds', instructions: null, link: null },
+            {
+              name: 'Zijplank',
+              measure: 'seconds',
+              instructions: null,
+              link: null,
+              copiedVideo: null,
+            },
             moment,
           ),
         ),

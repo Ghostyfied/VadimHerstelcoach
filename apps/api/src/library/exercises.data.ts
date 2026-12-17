@@ -57,8 +57,17 @@ export type ExerciseFields = {
   readonly instructions: string | null;
 };
 
-/** A new exercise to store: what a practitioner writes of it, and its video's link, null for none. */
-export type ExerciseToStore = ExerciseFields & { readonly link: VideoLink | null };
+/** An uploaded video copied for a new exercise: its file's id, and when the copy was made. */
+export type CopiedVideo = { readonly videoId: string; readonly uploadedAt: Date };
+
+/**
+ * A new exercise to store: what a practitioner writes of it, and its video — the link, or the
+ * ready uploaded video copied for it, each null for none; the table refuses both at once.
+ */
+export type ExerciseToStore = ExerciseFields & {
+  readonly link: VideoLink | null;
+  readonly copiedVideo: CopiedVideo | null;
+};
 
 // The creator's account, in whatever state, a deactivated one included.
 const creatorJoin = and(
@@ -180,14 +189,14 @@ function linkColumns(link: VideoLink | null) {
 }
 
 /**
- * Stores a new exercise created by the scope's practitioner at `now`, with its `link` as its video
- * or none, and answers its id. A value that is not a real `PractitionerScope` is refused before any
- * query.
+ * Stores a new exercise created by the scope's practitioner at `now`, with its `link` or its
+ * `copiedVideo`, ready, as its video, or none, and answers its id. A value that is not a real
+ * `PractitionerScope` is refused before any query.
  */
 export async function insertExercise(
   ctx: OrganisationContext,
   scope: PractitionerScope,
-  { name, measure, instructions, link }: ExerciseToStore,
+  { name, measure, instructions, link, copiedVideo }: ExerciseToStore,
   now: Date,
 ): Promise<string> {
   if (!isPractitionerScope(scope)) {
@@ -205,6 +214,13 @@ export async function insertExercise(
       measure,
       instructions,
       ...linkColumns(link),
+      ...(copiedVideo === null
+        ? {}
+        : {
+            videoId: copiedVideo.videoId,
+            videoState: 'ready' as const,
+            videoUploadedAt: copiedVideo.uploadedAt,
+          }),
     })
     .returning({ id: exercises.id });
   if (row === undefined) {

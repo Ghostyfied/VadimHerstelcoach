@@ -8,6 +8,7 @@ import {
   changeExercise,
   type ExerciseListQuery,
   type ExerciseRow,
+  type ExerciseToStore,
   exerciseById,
   finishPreparation,
   insertExercise,
@@ -71,47 +72,84 @@ export async function open(
 }
 
 /**
- * A new exercise's fields, and its video: a link, or the exercise `copyOf` names, whose link the
+ * A new exercise's fields, and its video: a link, or the exercise `copyOf` names, whose video the
  * new exercise starts with.
  */
 export type ExerciseToCreate = NewExercise & {
   readonly video?: { readonly link: VideoLink } | { readonly copyOf: string } | undefined;
 };
 
-/** The link of the exercise `id`, to copy; `not_found` as `open`, `conflict` when it is archived. */
-async function linkToCopy(
+/**
+ * Copies the file of the organisation's uploaded video `videoId`, of the exercise `exerciseId`,
+ * under a new video id, and answers that id; null when it did not copy it.
+ */
+export type VideoCopier = (original: {
+  readonly exerciseId: string;
+  readonly videoId: string;
+}) => Promise<string | null>;
+
+type NewVideo = Pick<ExerciseToStore, 'link' | 'copiedVideo'>;
+
+const noVideo: NewVideo = { link: null, copiedVideo: null };
+
+/**
+ * The video a copy of the exercise `id` starts with: its link, or a copy of its uploaded video
+ * made at `now` by `copyVideo` when that video is ready; none for any other. `not_found` as
+ * `open`, `conflict` when the exercise is archived.
+ */
+async function videoToCopy(
   ctx: OrganisationContext,
   scope: PractitionerScope,
   id: string,
-): Promise<VideoLink | null> {
+  now: Date,
+  copyVideo: VideoCopier,
+): Promise<NewVideo> {
   const original = await open(ctx, scope, id);
   if (original.archivedAt !== null) {
     throw new ConflictError('The exercise to copy is archived.');
   }
-  return linkOf(original);
+  const link = linkOf(original);
+  if (link !== null) {
+    return { link, copiedVideo: null };
+  }
+  if (original.videoId === null || original.videoState !== 'ready') {
+    return noVideo;
+  }
+  const copied = await copyVideo({ exerciseId: original.id, videoId: original.videoId });
+  return copied === null
+    ? noVideo
+    : { link: null, copiedVideo: { videoId: copied, uploadedAt: now } };
 }
 
 /**
  * Stores a new exercise made by the scope's practitioner at the clock's time, with its video, and
- * answers its id and whether a link was copied; an exercise to copy without a link gives the new
- * one no video.
+ * answers its id and whether a video was copied: a link, or an uploaded video that is ready, whose
+ * file `copyVideo` copies before the exercise is stored. An exercise to copy without either gives
+ * the new one no video. A file copied for a new exercise that is then not stored is the caller's
+ * to remove.
  */
 export async function create(
   ctx: OrganisationContext,
   scope: PractitionerScope,
   { name, measure, instructions, video }: ExerciseToCreate,
   clock: Clock,
+  copyVideo: VideoCopier,
 ): Promise<{ id: string; videoCopied: boolean }> {
-  const copied =
-    video !== undefined && 'copyOf' in video ? await linkToCopy(ctx, scope, video.copyOf) : null;
-  const link = video !== undefined && 'link' in video ? video.link : copied;
+  const now = clock.now();
+  const start =
+    video === undefined
+      ? noVideo
+      : 'link' in video
+        ? { link: video.link, copiedVideo: null }
+        : await videoToCopy(ctx, scope, video.copyOf, now, copyVideo);
   const id = await insertExercise(
     ctx,
     scope,
-    { name, measure, instructions: instructions ?? null, link },
-    clock.now(),
+    { name, measure, instructions: instructions ?? null, ...start },
+    now,
   );
-  return { id, videoCopied: copied !== null };
+  const copied = start.link !== null || start.copiedVideo !== null;
+  return { id, videoCopied: video !== undefined && 'copyOf' in video && copied };
 }
 
 /** Changes the name, measure and instructions of the scope's exercise; `conflict` when it is archived. */

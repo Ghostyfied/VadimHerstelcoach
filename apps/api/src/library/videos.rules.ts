@@ -33,6 +33,23 @@ export function stateOf(
   return 'being_prepared';
 }
 
+// The free space the video directory's file system keeps, for the database on the same disk.
+const freeSpaceFloor = 5 * 1024 ** 3;
+
+/**
+ * Whether writing a file of `bytes` would leave at least 5 gigabytes of `freeBytes` free: the one
+ * rule for room on the disk, for a copy and an upload alike.
+ */
+export function keepsFreeSpaceFloor({
+  freeBytes,
+  bytes,
+}: {
+  readonly freeBytes: number;
+  readonly bytes: number;
+}): boolean {
+  return freeBytes - bytes >= freeSpaceFloor;
+}
+
 /**
  * What ffprobe printed for a file, each document parsed from its JSON and not yet checked:
  * `entries` from the command that shows the format and the streams, `packets` from the one that

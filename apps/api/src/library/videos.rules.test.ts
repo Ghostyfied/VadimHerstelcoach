@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   allowedCodecs,
   checkProbe,
+  keepsFreeSpaceFloor,
   needsToneMapping,
   type Probe,
   stateOf,
@@ -903,5 +904,22 @@ describe('stateOf', () => {
     expect(stateOf({ videoState: 'failed', videoUploadedAt: uploadedAt }, uploadedAt)).toBe(
       'failed',
     );
+  });
+});
+
+describe('keepsFreeSpaceFloor', () => {
+  const floor = 5 * 1024 ** 3;
+
+  it('takes a file that leaves exactly 5 gigabytes (5,368,709,120 bytes) free, or more', () => {
+    expect(floor).toBe(5_368_709_120);
+    expect(keepsFreeSpaceFloor({ freeBytes: floor + 24_000_000, bytes: 24_000_000 })).toBe(true);
+    expect(keepsFreeSpaceFloor({ freeBytes: floor + 24_000_001, bytes: 24_000_000 })).toBe(true);
+    expect(keepsFreeSpaceFloor({ freeBytes: floor, bytes: 0 })).toBe(true);
+  });
+
+  it('refuses a file that would leave one byte less than 5 gigabytes free, or less', () => {
+    expect(keepsFreeSpaceFloor({ freeBytes: floor + 23_999_999, bytes: 24_000_000 })).toBe(false);
+    expect(keepsFreeSpaceFloor({ freeBytes: floor - 1, bytes: 0 })).toBe(false);
+    expect(keepsFreeSpaceFloor({ freeBytes: 0, bytes: 24_000_000 })).toBe(false);
   });
 });
