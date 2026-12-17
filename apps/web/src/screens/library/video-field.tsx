@@ -53,7 +53,8 @@ export type VideoChoice =
   | { readonly kind: 'file'; readonly file: File }
   | { readonly kind: 'original' };
 
-const noVideo: VideoChoice = { kind: 'link', text: '' };
+/** The field holding no video: an empty link. */
+export const noVideo: VideoChoice = { kind: 'link', text: '' };
 
 /** What the field finds wrong with its text before anything is sent: none for no link at all. */
 export function linkProblemOf(text: string): 'notRecognised' | null {

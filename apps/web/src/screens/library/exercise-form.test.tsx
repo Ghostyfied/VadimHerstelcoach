@@ -1297,6 +1297,9 @@ describe('uploading a video with the form', () => {
     await user.click(within(main).getByRole('button', { name: t('exerciseForm.create') }));
   }
 
+  /** Caddy's 502 with the server gone: no body, no content type. */
+  const proxysBadGateway: Answer = async () => new Response(null, { status: 502 });
+
   /** The `n`-th upload, once the form has sent it. */
   async function sent(uploads: SentUpload[], n = 1): Promise<SentUpload> {
     await waitFor(() => expect(uploads).toHaveLength(n));
@@ -1368,6 +1371,8 @@ describe('uploading a video with the form', () => {
     const upload = await sent(uploads);
     const { main, t, router } = form;
 
+    // The upload is under way: a second press, ignored, is shown as out of use.
+    expect(within(main).getByRole('button', { name: t('exerciseForm.create') })).toBeDisabled();
     act(() => upload.progress(4));
     expect(within(main).getByRole('progressbar')).toHaveAttribute('value', '0.5');
     expect(within(main).getByText(t('exerciseForm.video.sending', { percent: 50 }))).toBeVisible();
@@ -1450,13 +1455,13 @@ describe('uploading a video with the form', () => {
     ['refused as not_a_video', errorOf('not_a_video'), 'refused', 'errors.not_a_video'],
     ['refused as conflict', errorOf('conflict'), 'busy', null],
     ['without an answer (unreachable)', noAnswer, 'notArrived', null],
-    [
-      'by a proxy’s page (unexpected)',
-      malformedAnswer(502, '<h1>Bad Gateway</h1>', 'text/html'),
-      'notArrived',
-      null,
-    ],
-    ['by an error with no code (unexpected)', malformedAnswer(408, ''), 'notArrived', null],
+    // Caddy's answer with the server gone: 502 with an empty body and no content type, as the
+    // container check of 2026-12-15 recorded it (`testing.md`, Verification recipes, step 4); an
+    // answer of no code reaches the form as `unexpected` (`decisions.md`, [2026-12-17][ag], (3)).
+    ['by the proxy’s 502 (unexpected)', proxysBadGateway, 'notArrived', null],
+    // Node's answer at its limit on a whole request, also of no code ([ag], (3)); its status and
+    // empty body are no source — implementation-derived.
+    ['by Node’s 408 (unexpected)', malformedAnswer(408, ''), 'notArrived', null],
   ] as const)(
     'says at the field, for an upload ended %s, that the video did not make it and why, the exercise saved and every value kept',
     async (_case, answer, text, reason) => {
@@ -1708,6 +1713,52 @@ describe('uploading a video with the form', () => {
       ]);
       expect(within(form.main).queryByText(form.t('exercise.videoNotCopied'))).toBeNull();
     });
+    it('says, when the retry’s change of the copy is refused as conflict, that the copy itself was archived meanwhile — not the original — keeping every value and creating no second copy', async () => {
+      fakeUploads(errorOf('video_too_long'));
+      const form = await copyWithUpload(
+        exerciseCreateAnswer({ id: newId, videoCopied: false }),
+        noContentAnswer(204),
+        errorOf('conflict'),
+      );
+      await fill(form.user, nameField(form.main, form.t), 'Kniebuiging, mijn versie');
+      await choose(form, clip());
+      await create(form);
+      await within(form.main).findByRole('alert');
+
+      await create(form);
+
+      expect(
+        await within(form.main).findByText(form.t('exerciseForm.conflict.edit')),
+      ).toBeVisible();
+      expect(within(form.main).queryByText(form.t('exerciseForm.conflict.copy'))).toBeNull();
+      expect(nameField(form.main, form.t)).toHaveValue('Kniebuiging, mijn versie');
+      expect(instructionsField(form.main, form.t)).toHaveValue(kneeBend.instructions);
+      expect(
+        within(form.main).getByText(
+          form.t('exerciseForm.video.chosen', { name: 'kniebuiging.mp4' }),
+        ),
+      ).toBeVisible();
+      expect(form.router.state.location.pathname).toBe('/library/new');
+      const body = { ...createCopy.body, name: 'Kniebuiging, mijn versie' };
+      expect(afterSession(form.fake)).toEqual([
+        loadOriginal,
+        { ...createCopy, body },
+        checkOf(newId),
+        { method: 'PUT', path: `/api/exercises/${newId}`, body },
+      ]);
+    });
+
+    it('still says, for a conflict on its first save, that the original was archived meanwhile', async () => {
+      const uploads = fakeUploads();
+      const form = await copyWithUpload(errorOf('conflict'));
+      await choose(form, clip());
+      await create(form);
+
+      expect(
+        await within(form.main).findByText(form.t('exerciseForm.conflict.copy')),
+      ).toBeVisible();
+      expect(uploads).toEqual([]);
+    });
   });
 
   describe('on an exercise being changed', () => {
@@ -1750,6 +1801,51 @@ describe('uploading a video with the form', () => {
         `/api/exercises/${originalId}/video-upload`,
       ]);
     });
+
+    it('retries as an edit, from the exercise as it is: a file refused and then removed removes the exercise’s link, which the field no longer holds', async () => {
+      fakeUploads(errorOf('not_a_video'));
+      const form = await formAt(
+        { pathname: `/library/${originalId}/edit` },
+        'en',
+        exerciseAnswer(withLink),
+        noContentAnswer(204),
+        noContentAnswer(204),
+        noContentAnswer(204),
+        noContentAnswer(204),
+        exerciseAnswer(kneeBend),
+      );
+      await within(form.main).findByRole('textbox', { name: form.t('exerciseForm.name') });
+      await choose(form, clip());
+      const save = within(form.main).getByRole('button', { name: form.t('exerciseForm.save') });
+      await form.user.click(save);
+      await within(form.main).findByRole('alert');
+
+      await form.user.click(
+        within(form.main).getByRole('button', { name: form.t('exerciseForm.video.removeFile') }),
+      );
+      await form.user.click(save);
+
+      await waitFor(() =>
+        expect(form.router.state.location.pathname).toBe(`/library/${originalId}`),
+      );
+      const put = {
+        method: 'PUT',
+        path: `/api/exercises/${originalId}`,
+        body: {
+          name: kneeBend.name,
+          measure: kneeBend.measure,
+          instructions: kneeBend.instructions,
+        },
+      };
+      expect(afterSession(form.fake)).toEqual([
+        loadOriginal,
+        put,
+        checkOf(originalId),
+        put,
+        { method: 'DELETE', path: `/api/exercises/${originalId}/video`, body: undefined },
+        loadOriginal,
+      ]);
+    });
   });
 
   async function fillTheRest({ main, t, user }: Awaited<ReturnType<typeof formAt>>) {
@@ -1765,7 +1861,7 @@ describe('uploading a video with the form', () => {
       within(main).getByText(t('exerciseForm.video.chosen', { name: 'kniebuiging.mp4' })),
     ).toBeVisible();
     expect(router.state.location.pathname).toBe('/library/new');
-    // The save button is the retry.
-    expect(within(main).getByRole('button', { name: t('exerciseForm.create') })).toBeVisible();
+    // The save button is the retry, in use again once the upload has ended.
+    expect(within(main).getByRole('button', { name: t('exerciseForm.create') })).toBeEnabled();
   }
 });

@@ -28,6 +28,7 @@ import type { Saved } from './exercise-page.tsx';
 import {
   isAsShown,
   linkProblemOf,
+  noVideo,
   saveVideoLink,
   shownAddressOf,
   uploadVideo,
@@ -137,12 +138,10 @@ function NewExercise() {
       heading={t('exerciseForm.newHeading')}
       submitLabel={t('exerciseForm.create')}
       initial={{ name: '', measure: 'repetitions', instructions: '' }}
-      initialVideo={linkOf(null)}
+      initialVideo={noVideo}
       back={library}
-      save={async (fields, choice, createdId) => {
-        if (createdId !== null) {
-          return changeCreated(createdId, fields, choice);
-        }
+      creates
+      save={async (fields, choice) => {
         const videoAddress = choice.kind === 'link' ? choice.text.trim() : '';
         const body: ExerciseCreateRequest =
           videoAddress === '' ? fields : { ...fields, videoAddress };
@@ -179,10 +178,8 @@ function CopiedExercise({ originalId }: { originalId: string }) {
           originalName={original.name}
           back={exerciseAddress(original.id)}
           conflictText={t('exerciseForm.conflict.copy')}
-          save={async (fields, choice, createdId) => {
-            if (createdId !== null) {
-              return changeCreated(createdId, fields, choice);
-            }
+          creates
+          save={async (fields, choice) => {
             // The original's video comes along while the field keeps it: its uploaded video left
             // in, or its link as it was shown. A link typed or a file chosen in its place is the
             // copy's own; a field emptied of it leaves the copy without a video.
@@ -346,13 +343,17 @@ interface ExerciseFormProps {
   /** The form's own words for a `conflict`; one only the server's state can cause. */
   conflictText?: string;
   /**
+   * Whether the form creates an exercise, new or a copy: once a save of it has created one, each
+   * save after changes that exercise with `changeCreated` in place of `save`.
+   */
+  creates?: boolean;
+  /**
    * Sends the fields and the video field's link, in as many requests as that takes, but not a file,
    * which the form sends itself once the exercise is saved; answers the exercise saved, and whether
    * a copy's video was not copied. A link's request that failed after the exercise was saved is
-   * thrown as `VideoNotSaved`. `createdId` is the exercise an earlier save of this form created,
-   * if one did.
+   * thrown as `VideoNotSaved`.
    */
-  save: (fields: Fields, video: VideoChoice, createdId: string | null) => Promise<SaveResult>;
+  save: (fields: Fields, video: VideoChoice) => Promise<SaveResult>;
 }
 
 /**
@@ -373,6 +374,7 @@ function ExerciseForm({
   originalName,
   back,
   conflictText,
+  creates = false,
   save,
 }: ExerciseFormProps) {
   const { t } = useTranslation();
@@ -409,6 +411,19 @@ function ExerciseForm({
     setFields((held) => ({ ...held, ...update }));
   }
 
+  /** Sends a chosen file for the exercise saved as `id`, showing its progress while it goes. */
+  async function sendFile(id: string, file: File) {
+    if (creates) {
+      setCreatedId(id);
+    }
+    setProgress(0);
+    try {
+      await uploadVideo(path(id), file, setProgress);
+    } finally {
+      setProgress(null);
+    }
+  }
+
   function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const found = problemsOf(fields);
@@ -420,15 +435,12 @@ function ExerciseForm({
     }
     void submit(async () => {
       try {
-        const { id, videoNotCopied } = await save(fields, video, createdId);
+        const { id, videoNotCopied } =
+          createdId === null
+            ? await save(fields, video)
+            : await changeCreated(createdId, fields, video);
         if (video.kind === 'file') {
-          setCreatedId(id);
-          setProgress(0);
-          try {
-            await uploadVideo(path(id), video.file, setProgress);
-          } finally {
-            setProgress(null);
-          }
+          await sendFile(id, video.file);
         }
         if (!shown.current) {
           return;
@@ -459,6 +471,9 @@ function ExerciseForm({
   }
 
   const from: OpenedFromLibrary = { library };
+  // Once the form has created its exercise, a `conflict` is that exercise's, archived meanwhile,
+  // as on an edit — not the original's of a copy.
+  const conflictShown = createdId === null ? conflictText : t('exerciseForm.conflict.edit');
 
   return (
     <div className={styles.page}>
@@ -504,13 +519,13 @@ function ExerciseForm({
               progress={progress}
               problem={videoProblem}
             />
-            {failure === 'conflict' && conflictText !== undefined ? (
-              <Notice>{conflictText}</Notice>
+            {failure === 'conflict' && conflictShown !== undefined ? (
+              <Notice>{conflictShown}</Notice>
             ) : (
               failure !== null && <ErrorNotice code={failure} />
             )}
             <div className={formStyles.actions}>
-              <Button variant="primary" type="submit">
+              <Button variant="primary" type="submit" disabled={sending}>
                 {submitLabel}
               </Button>
               <LinkButton variant="secondary" to={back} state={from}>

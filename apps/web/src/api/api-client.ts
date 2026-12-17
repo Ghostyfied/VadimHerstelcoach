@@ -142,12 +142,12 @@ export function uploadContentTypeOf(file: File): string {
 
 /**
  * Sends `file` as the whole body of a `PUT` to `/api` + `path` on the app's own origin, with the
- * content type `uploadContentTypeOf` gives, and reports to `onProgress` the share of the file sent so far, from 0 to 1 — an empty
- * file is all sent at once, so it reports 1. Resolves
- * with nothing on a 202. Throws an `ApiError` as `apiRequest` does: with the error envelope's code,
- * with `unexpected` for an answer that is not the API's, and with `unreachable` when the upload
- * ended without an answer. It is not given up after `requestTimeLimitMs`: an upload takes as long
- * as the file takes to travel.
+ * content type `uploadContentTypeOf` gives, and reports to `onProgress` the share of the file sent
+ * so far, from 0 to 1 — an empty file is all sent at once, so it reports 1. Resolves with nothing
+ * on a 202. Throws an `ApiError` as `apiRequest` does: with the error envelope's code, with
+ * `unexpected` for an answer that is not the API's, and with `unreachable` when the upload ended
+ * without an answer. It is not given up after `requestTimeLimitMs`: an upload takes as long as the
+ * file takes to travel.
  */
 export function apiUpload(
   path: string,

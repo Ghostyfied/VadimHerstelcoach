@@ -4,6 +4,8 @@ import styles from './button.module.css';
 
 type ButtonProps = {
   variant: 'primary' | 'secondary';
+  /** Whether it is out of use for now, as while what it started is still under way. */
+  disabled?: boolean;
   children: ReactNode;
 } & (
   | { type?: 'button'; onClick: () => void }
@@ -11,9 +13,20 @@ type ButtonProps = {
   | { type: 'submit'; onClick?: () => void }
 );
 
-export function Button({ variant, type = 'button', onClick, children }: ButtonProps) {
+export function Button({
+  variant,
+  type = 'button',
+  disabled = false,
+  onClick,
+  children,
+}: ButtonProps) {
   return (
-    <button type={type} className={`${styles.button} ${styles[variant]}`} onClick={onClick}>
+    <button
+      type={type}
+      className={`${styles.button} ${styles[variant]}`}
+      disabled={disabled}
+      onClick={onClick}
+    >
       {children}
     </button>
   );

@@ -97,6 +97,27 @@ describe('Button', () => {
     expect(onSubmit).toHaveBeenCalledTimes(1);
   });
 
+  it('acts on no click while it is disabled, and is in use again once it is not', async () => {
+    const onClick = vi.fn();
+    const { rerender } = render(
+      <Button variant="primary" disabled onClick={onClick}>
+        {label}
+      </Button>,
+    );
+
+    await userEvent.click(screen.getByRole('button', { name: label }));
+    expect(screen.getByRole('button', { name: label })).toBeDisabled();
+    expect(onClick).not.toHaveBeenCalled();
+
+    rerender(
+      <Button variant="primary" onClick={onClick}>
+        {label}
+      </Button>,
+    );
+    await userEvent.click(screen.getByRole('button', { name: label }));
+    expect(onClick).toHaveBeenCalledTimes(1);
+  });
+
   it('submits no form as a plain button inside one', async () => {
     const onSubmit = vi.fn((event: SubmitEvent) => event.preventDefault());
     const onClick = vi.fn();

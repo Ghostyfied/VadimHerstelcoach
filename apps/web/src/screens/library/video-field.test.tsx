@@ -59,16 +59,17 @@ describe('VideoField', () => {
     },
   );
 
-  it.each([
-    ['notRecognised', 'exerciseForm.video.notRecognised'],
-    ['notSaved', 'exerciseForm.video.notSaved'],
-    ['conflict', 'exerciseForm.video.conflict'],
-    ['busy', 'exerciseForm.video.busy'],
-    ['notArrived', 'exerciseForm.video.notArrived'],
-  ] as const)(
-    'shows the %s text at the field, announced, keeping what was typed',
-    (problem, key) => {
-      const { t, field } = renderIn('en', {
+  it.each(
+    languages.flatMap((language) =>
+      (['notRecognised', 'notSaved', 'conflict', 'busy', 'notArrived'] as const).map(
+        (problem) => [problem, language] as const,
+      ),
+    ),
+  )(
+    'shows the %s text at the field in %s, announced, keeping what was typed',
+    (problem, language) => {
+      const key = `exerciseForm.video.${problem}` as const;
+      const { t, field } = renderIn(language, {
         initial: link('https://elders.example/video'),
         problem,
       });
@@ -80,10 +81,16 @@ describe('VideoField', () => {
     },
   );
 
-  it.each(['video_too_long', 'video_too_large', 'not_a_video'] as const)(
-    'says for a refused upload, %s, that the exercise is saved without the video, and which limit was passed',
-    (problem) => {
-      const { t } = renderIn('en', { initial: { kind: 'file', file: clip() }, problem });
+  it.each(
+    languages.flatMap((language) =>
+      (['video_too_long', 'video_too_large', 'not_a_video'] as const).map(
+        (problem) => [problem, language] as const,
+      ),
+    ),
+  )(
+    'says for a refused upload, %s, in %s, that the exercise is saved without the video, and which limit was passed',
+    (problem, language) => {
+      const { t } = renderIn(language, { initial: { kind: 'file', file: clip() }, problem });
 
       const notice = screen.getByRole('alert');
       expect(notice).toHaveTextContent(
@@ -228,22 +235,31 @@ describe('a copy’s uploaded video', () => {
 });
 
 describe('an upload’s progress', () => {
-  it('is shown as a bar and as the share sent, while the file is under way', () => {
-    const { t } = renderIn('en', { initial: { kind: 'file', file: clip() }, progress: 0.426 });
+  it.each(languages)(
+    'is shown as a bar and as the share sent, in %s, while the file is under way',
+    (language) => {
+      const { t } = renderIn(language, {
+        initial: { kind: 'file', file: clip() },
+        progress: 0.426,
+      });
 
-    const bar = screen.getByRole('progressbar', { name: t('exerciseForm.video.progress') });
-    expect(bar).toHaveAttribute('value', '0.426');
-    expect(bar).toHaveAttribute('max', '1');
-    expect(screen.getByText(t('exerciseForm.video.sending', { percent: 42 }))).toBeVisible();
-  });
+      const bar = screen.getByRole('progressbar', { name: t('exerciseForm.video.progress') });
+      expect(bar).toHaveAttribute('value', '0.426');
+      expect(bar).toHaveAttribute('max', '1');
+      expect(screen.getByText(t('exerciseForm.video.sending', { percent: 42 }))).toBeVisible();
+    },
+  );
 
-  it('says the video is being checked once all of it is sent, not that the upload is done', () => {
-    const { t } = renderIn('en', { initial: { kind: 'file', file: clip() }, progress: 1 });
+  it.each(languages)(
+    'says in %s that the video is being checked once all of it is sent, not that the upload is done',
+    (language) => {
+      const { t } = renderIn(language, { initial: { kind: 'file', file: clip() }, progress: 1 });
 
-    expect(screen.getByRole('progressbar')).toHaveAttribute('value', '1');
-    expect(screen.getByText(t('exerciseForm.video.checking'))).toBeVisible();
-    expect(screen.queryByText(t('exerciseForm.video.sending', { percent: 100 }))).toBeNull();
-  });
+      expect(screen.getByRole('progressbar')).toHaveAttribute('value', '1');
+      expect(screen.getByText(t('exerciseForm.video.checking'))).toBeVisible();
+      expect(screen.queryByText(t('exerciseForm.video.sending', { percent: 100 }))).toBeNull();
+    },
+  );
 
   it('is not shown while nothing is being sent', () => {
     renderIn('en', { initial: { kind: 'file', file: clip() } });
