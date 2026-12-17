@@ -622,8 +622,9 @@ memory and do not hold across two.
 **Uploaded videos, the disk and the memory.** A practitioner can upload a video
 of at most 60 seconds to an exercise. The server converts it, which takes from
 about 10 seconds to a minute, and keeps only the converted file, usually 5 to
-20 MB. The videos are kept in a Docker volume named `herstelcoach_videos`, on
-the host's own disk, the same disk as the database and the backups (section 7).
+20 MB and at most about 25 MB. The videos are kept in a Docker volume named
+`herstelcoach_videos`, on the host's own disk, the same disk as the database
+and the backups (section 7).
 So the videos, the database and the backups share one disk, and a full disk
 stops all three.
 
@@ -1722,13 +1723,14 @@ starts a new server each time, even when nothing has changed.
 
 Before any host existed, the files this guide uses were run once on the
 owner's computer, with Docker Desktop, in what the project calls the container
-check. It ran on 2026-12-15, on the local version of the stack: the same files
-plus one that changes them for a developer's computer. There the server ran in
-development mode, over plain HTTP, at `http://localhost:8480` in place of your
-domain name, publishing its port on the computer itself only, with a mail
-viewer in place of an email service. It started from a fresh
-copy of the code, with nothing of the app left on Docker. All nine steps
-passed, and no file needed a change. Where a command did something this guide
+check. It ran on 2026-12-15, and again on 2026-12-17 once the exercise
+library's videos had come in, each time on the local version of the stack: the
+same files plus one that changes them for a developer's computer. There the
+server ran in development mode, over plain HTTP, at `http://localhost:8480` in
+place of your domain name, publishing its port on the computer itself only,
+with a mail viewer in place of an email service. Each run started from a fresh
+copy of the code, with nothing of the app left on Docker. Every step passed
+both times, and no file needed a fix. Where a command did something this guide
 had not said, the section that gives the command now says it. What ran and
 what it showed, in this order:
 
@@ -1737,7 +1739,9 @@ what it showed, in this order:
    those two commands, and the `cli` part brought the database up to date and
    finished with status 0. The database's first start made the app's two
    database accounts and closed the database to everyone but those two and
-   the database's own administrator.
+   the database's own administrator. The videos volume was made with the
+   server as its only user, though the part that runs the backup mounted it
+   first.
 2. **The images.** Neither image holds the project's tests, a settings file
    (`.env`), a secrets file or the code's history (`.git`). The server runs as an
    ordinary user, not as `root`, and its backup tools are of PostgreSQL 16.
@@ -1748,6 +1752,10 @@ what it showed, in this order:
    reachable. The pages and the health check carried each security header
    once, and the health check was marked never to be stored. The app's files
    came compressed, and a request with an oversized header was refused (431).
+   A page's answer carried the rules for what it may load: the two video
+   players' addresses, and the camera, microphone and the like switched off
+   (section 4). The proxy refused every request with a body over 100 KB (413)
+   before it reached the server, but let a video upload through.
    With the server stopped, the proxy answered `502 Bad Gateway` with an empty
    body, without the security headers and with a line `Server: Caddy`; the
    app's first page, reloaded, showed its general error message with a button
@@ -1755,7 +1763,8 @@ what it showed, in this order:
    Started again, the server came back healthy.
 5. **The production refusal.** The server, started with production settings
    and the example file's placeholder addresses, refused to start and named
-   `PUBLIC_BASE_URL`, `SMTP_HOST` and `MAIL_FROM`.
+   `PUBLIC_BASE_URL`, `SMTP_HOST` and `MAIL_FROM`, and since the videos also
+   `VIDEO_DIR`.
 6. **The setup command of section 5**, run as written, in development mode:
    one invitation email
    arrived in the mail viewer; its link opened the invitation page; after a
@@ -1774,7 +1783,14 @@ what it showed, in this order:
    status 0; the app started again. The session from before the backup was
    refused; the owner signed in again with the password and a code and landed
    on the client list. Docker warned about the old volume until it was
-   removed. One departure: the new volume's name was given to Docker Compose
+   removed. On 2026-12-17 the backup also held its videos folder, the second
+   backup sharing the first one's videos as hard links, and the restore was
+   run as section 9 now gives it: refused while the old videos volume held
+   videos, and again for a holding folder left behind, which the removal
+   command removed; then the videos came back, the same to the byte, and the
+   list of exercises without their video was empty. Restored without the
+   videos into an empty volume, it listed each uploaded video, and such an
+   exercise's page said its video cannot be played. One departure: the new volume's name was given to Docker Compose
    in the shell that ran its commands, not written into `deploy/.env` by
    hand. Docker Compose's own rule is that it reads the shell first; the run
    showed the new volume in use, not the edit of the file.
@@ -1786,12 +1802,28 @@ what it showed, in this order:
    nightly backup's two commands, by hand (section 7); `owner-recovery`, and
    its refusal to change the address of an owner who has set a password
    (section 10); the update commands and the two ways to end a server
-   (section 11). They did what this guide says.
+   (section 11). They did what this guide says. On 2026-12-17 also: the look
+   for the newest backup, the encrypted copy of a dump and of its videos
+   folder and their decryption beside the dump (on the developer's own
+   folder, without `sudo`), a damaged copy refused, and the check for a
+   setting `.env` lacks after an update.
+10. **The videos** (2026-12-17). Through the proxy, an uploaded video was
+    converted and played; a part of it was sent as asked and marked never to
+    be stored. An upload sent slowly, with pauses under a minute, went
+    through; one that stopped for over a minute, or crept along at below
+    about 1 KB a second, was ended within one to two minutes. Someone not
+    signed in who announced a 500 MB upload was turned away before the upload
+    was sent. A video paused for over a minute played on. The server ran with
+    the limits section 1 describes — no core files, 256 processes, its memory
+    and no swap beyond it — and stopped within a second, also in the middle of
+    a conversion, whose exercise then showed its video could not be used.
 
 Not run, because they need a host, administrator rights or a domain name, or
 stop a container by its name on a computer with other software in Docker:
 sections 1 to 3 and 8, the scheduled backup, the commands that begin with
-`sudo`, the encrypted copies, and stopping a hanging host command (section 5).
+`sudo`, the encrypted copies on a host, and stopping a hanging host command
+(section 5). The check of the exercise library on real phones (section 5) is
+yours.
 A stop of the server that hangs (section 11) could not be made to happen.
 
 What it cannot show, because it ran on a desktop computer and not on a host:
@@ -1814,6 +1846,9 @@ What it cannot show, because it ran on a desktop computer and not on a host:
   a rule of production mode, and is first met on the host.
 - The copy of the backups you keep off the host (section 7), and a second
   stop signal on a stop that hangs (section 11).
+- The two checks of section 1, `core_pattern` and swap: they are about the
+  host's own system. (On the developer's computer `core_pattern` began with
+  `|`: exactly the case that check is for.)
 
 The record of the run, step by step, is in the project's testing guide,
 `.ndf/project/testing.md`, under "Verification recipes", where the check is
