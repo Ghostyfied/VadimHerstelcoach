@@ -4,11 +4,12 @@ import { join, relative } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import { type ExerciseResponse, exerciseResponseSchema } from '@herstelcoach/shared';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { testClock } from '../../test-support/clock.ts';
 import { ownerRow, workerAppPool, workerDatabase } from '../../test-support/databases.ts';
 import { testDependencies, testSettings } from '../../test-support/dependencies.ts';
 import { makeExercise, makeOrganisation } from '../../test-support/factories.ts';
+import { freeSpaceWillBe, plentyOfSpace } from '../../test-support/free-space.ts';
 import { captureLog } from '../../test-support/log-capture.ts';
 import { errorCodeOf } from '../../test-support/responses.ts';
 import { linesBesideRequests } from '../../test-support/route-tests.ts';
@@ -28,9 +29,16 @@ import { createVideoStore } from './video-store.ts';
 
 // An upload through the server's own app on a started server: the real check and upload routes,
 // the real video store on a temporary directory, the real conversion queue and the converter on
-// the real ffmpeg and ffprobe, whose paths FFMPEG_PATH and FFPROBE_PATH give. Nothing stands in.
-// These tests are never skipped: without the programs the samples cannot be made, and every test
-// fails naming ffmpeg.
+// the real ffmpeg and ffprobe, whose paths FFMPEG_PATH and FFPROBE_PATH give. The one stand-in is
+// the free space Node's statfs answers, so that the machine's own disk cannot refuse an upload;
+// the store, ffmpeg, ffprobe and every write to the disk stay real. These tests are never skipped:
+// without the programs the samples cannot be made, and every test fails naming ffmpeg.
+
+// Node's statfs through a spy that calls Node's own, until the setup stands in for its free space.
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:fs/promises')>();
+  return { ...actual, statfs: vi.fn(actual.statfs) };
+});
 
 const execFileAsync = promisify(execFile);
 
@@ -45,6 +53,11 @@ afterAll(() => {
 });
 
 const stops: (() => Promise<void>)[] = [];
+
+beforeEach(() => {
+  // Room on the disk for every upload, whatever the machine's own disk holds.
+  freeSpaceWillBe(plentyOfSpace);
+});
 
 afterEach(async () => {
   for (const stop of stops.splice(0)) {
@@ -135,7 +148,7 @@ async function videoOf(s: Served): Promise<ExerciseResponse['video']> {
  * Reads `read` until `done` answers true for what it read, and answers that; fails naming `what`
  * and the last thing read after `limitMs`, timed with `performance.now()`.
  */
-async function until<T>(
+async function untilRead<T>(
   what: string,
   read: () => Promise<T>,
   done: (value: T) => boolean,
@@ -214,25 +227,26 @@ describe('an uploaded video, end to end', { timeout: testTimeoutMs }, () => {
 
       expect(checked.status).toBe(204);
       expect(uploaded.status).toBe(202);
-      const video = await until(
+      const video = await untilRead(
         'The video was not converted',
         () => videoOf(s),
         (shown) => shown?.kind !== 'upload' || shown.state !== 'being_prepared',
       );
       expect(video).toEqual({ kind: 'upload', state: 'ready' });
-      // Nothing went wrong on the way: no line beside the requests' own.
-      expect(linesBesideRequests(s)).toEqual([]);
 
       const videoId = String((await ownerRow('exercises', s.exercise.id))?.video_id);
       const stored = `${s.organisation.id}/${videoId}.mp4`;
       expect(
-        await until(
+        await untilRead(
           'The upload folder was not removed',
           () => incomingOf(s.dir),
           (names) => names.length === 0,
         ),
       ).toEqual([]);
       expect(await filesUnder(s.dir)).toEqual([stored]);
+      // Nothing went wrong in the whole job, its folder's removal included: no line beside the
+      // requests' own.
+      expect(linesBesideRequests(s)).toEqual([]);
 
       const streams = await streamsOf(join(s.dir, stored));
       expect(streams.map((stream) => stream.codec_type)).toEqual(['video', 'audio']);
