@@ -1,6 +1,9 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { MeResponse, TodayView } from '@herstelcoach/shared';
 import { screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
+import { isValidElement } from 'react';
 import type { RouteObject } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -20,7 +23,7 @@ import {
 } from '../../test-support/fake-api.ts';
 import { renderApp } from '../../test-support/render-app.tsx';
 import { routes } from '../router.tsx';
-import { addressFor, isFor, RequireRole } from './guards.tsx';
+import { type Audience, addressFor, isFor, RequireRole } from './guards.tsx';
 
 const person: MeResponse = {
   id: '3c5e0a7d-2b1f-4e8a-9d6c-7f0b1a2c3d4e',
@@ -100,6 +103,48 @@ function withClientPage(table: RouteObject[]): RouteObject[] {
     return { ...route, children: route.children && withClientPage(route.children) };
   });
 }
+
+/**
+ * The address of every page of the table that sits under a `RequireRole` for `audience`, at any
+ * depth, with the paths of the routes above it joined in front of its own.
+ */
+function addressesFor(
+  audience: Audience,
+  table: RouteObject[],
+  above = '',
+  under = false,
+): string[] {
+  return table.flatMap((route) => {
+    const element = isValidElement<{ audience: Audience }>(route.element) ? route.element : null;
+    const inside = under || (element?.type === RequireRole && element.props.audience === audience);
+    const address = route.path === undefined ? above : `${above}/${route.path}`;
+    const isPage =
+      (route.index === true || route.path !== undefined) && route.children === undefined;
+    return [
+      ...(inside && isPage ? [address === '' ? '/' : address] : []),
+      ...addressesFor(audience, route.children ?? [], address, inside),
+    ];
+  });
+}
+
+/** `address` with an id in place of each of its parameters. */
+function filledIn(address: string): string {
+  return address.replace(/:[A-Za-z]+/g, '3c5e0a7d-2b1f-4e8a-9d6c-7f0b1a2c3d4f');
+}
+
+// Every address a person reaches only with a session, the list the browser tests read too.
+const protectedAddresses: string[] = JSON.parse(
+  readFileSync(
+    join(import.meta.dirname, '..', '..', '..', '..', 'e2e', 'protected-addresses.json'),
+    'utf8',
+  ),
+);
+
+// The pages of a full session open to every role, and those of the other kinds of session.
+const forEveryRole = ['/', '/settings', '/setup', '/sign-in/code'];
+
+const practitionerAddresses = addressesFor('practitioner', routes);
+const ownerAddresses = addressesFor('owner', routes);
 
 beforeEach(() => {
   localStorage.clear();
@@ -251,20 +296,56 @@ describe('the guards by role', () => {
     },
   );
 
-  it.each([
-    ['client', '/clients', '/'],
-    ['client', '/clients/3c5e0a7d-2b1f-4e8a-9d6c-7f0b1a2c3d4f', '/'],
-    ['client', '/practitioners', '/'],
-    ['client', '/team-overview', '/'],
-    ['practitioner', '/practitioners', '/clients'],
-    ['practitioner', '/team-overview', '/clients'],
-  ] as const)('send a %s from %s, which is not for them, to %s', async (who, from, to) => {
-    fakeApi(...fullSessionOf(who));
+  it('find the pages under a role’s guard at any depth, with the paths above them, and a group inside another under both', () => {
+    const table: RouteObject[] = [
+      { index: true, element: null },
+      {
+        element: <RequireRole audience="practitioner" />,
+        children: [
+          { path: 'clients', children: [{ path: ':clientId', element: null }] },
+          {
+            element: <RequireRole audience="owner" />,
+            children: [{ path: 'practitioners', element: null }],
+          },
+        ],
+      },
+      { path: 'settings', element: null },
+    ];
 
-    const { router } = renderApp(from);
-
-    await waitFor(() => expect(router.state.location.pathname).toBe(to));
+    expect(addressesFor('practitioner', table)).toEqual(['/clients/:clientId', '/practitioners']);
+    expect(addressesFor('owner', table)).toEqual(['/practitioners']);
+    expect(addressesFor('client', table)).toEqual([]);
   });
+
+  it('keep every page that needs a full session under the practitioners’ guard, but for those open to every role', () => {
+    expect([...practitionerAddresses].sort()).toEqual(
+      protectedAddresses.filter((address) => !forEveryRole.includes(address)).sort(),
+    );
+    expect(ownerAddresses.length).toBeGreaterThan(0);
+    expect(practitionerAddresses).toEqual(expect.arrayContaining(ownerAddresses));
+  });
+
+  it.each(practitionerAddresses)(
+    'send a client from %s, which is for practitioners, to their home',
+    async (address) => {
+      fakeApi(...fullSessionOf('client'));
+
+      const { router } = renderApp(filledIn(address));
+
+      await waitFor(() => expect(router.state.location.pathname).toBe('/'));
+    },
+  );
+
+  it.each(ownerAddresses)(
+    'send a practitioner from %s, which is for the owner, to the client list',
+    async (address) => {
+      fakeApi(...fullSessionOf('practitioner'));
+
+      const { router } = renderApp(filledIn(address));
+
+      await waitFor(() => expect(router.state.location.pathname).toBe('/clients'));
+    },
+  );
 
   it.each(['practitioner', 'owner'] as const)(
     'leave a %s at a client’s summary, inside the signed-in layout',

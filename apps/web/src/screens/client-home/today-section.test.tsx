@@ -223,6 +223,7 @@ describe('the today screen', () => {
       expect(within(main).getByRole('heading', { level: 2, name: next })).toBeVisible();
       expect(within(main).queryByRole('link', { name: t('today.start') })).toBeNull();
       expect(within(main).queryByText(t('today.noTrainingDays'))).toBeNull();
+      expect(within(main).getByText(t('today.restDayHint'))).toBeVisible();
     },
   );
 
@@ -249,6 +250,7 @@ describe('the today screen', () => {
       expect(
         within(main).getByRole('heading', { level: 2, name: t('today.noTrainingDays') }),
       ).toBeVisible();
+      expect(within(main).getByText(t('today.restDayHint'))).toBeVisible();
     },
   );
 
@@ -304,11 +306,12 @@ describe('the today screen', () => {
     },
   );
 
-  it('offers "log another workout" only when the schema has a workout', async () => {
+  it('offers "log another workout", and says a training can be logged anyway, only when the schema has a workout', async () => {
     const { main, t } = await home('en', todayAnswer(todayWith([], { nextTrainingDate: null })));
 
     expect(await within(main).findByText(t('today.restDay'))).toBeVisible();
     expect(within(main).queryByRole('button', { name: t('today.logAnother') })).toBeNull();
+    expect(within(main).queryByText(t('today.restDayHint'))).toBeNull();
     expect(within(main).getByRole('link', { name: t('today.myTrainings') })).toBeVisible();
   });
 
@@ -377,11 +380,18 @@ describe('the updates list', () => {
     expect(within(main).queryByRole('button', { name: t('today.gotIt') })).toBeNull();
   });
 
-  it('sends the newest time the list showed on "got it", then shows today as answered again', async () => {
+  it('sends the newest time the list showed on "got it", wherever it stands in the list, then shows today as answered again', async () => {
     const user = userEvent.setup();
+    const between = '2026-12-12T15:00:00.000Z';
+    // The newest neither first nor last, so neither end of the list stands in for it.
+    const unordered: TodayView['updates'] = [
+      { kind: 'schema', savedAt: between, savedBy: { name: 'Kees Kracht' } },
+      { kind: 'schema', savedAt: newer, savedBy: { name: 'Pim Fysio' } },
+      { kind: 'schema', savedAt: older, savedBy: { name: 'Kees Kracht' } },
+    ];
     const { main, fake, t } = await home(
       'en',
-      todayAnswer(todayWith([workoutA], { updates })),
+      todayAnswer(todayWith([workoutA], { updates: unordered })),
       noContentAnswer(204),
       todayAnswer(todayWith([workoutA])),
     );

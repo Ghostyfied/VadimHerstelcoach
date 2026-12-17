@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { dayOf, momentOf, timeOf } from './when.ts';
 
 /** `at`'s hours and minutes on this device's clock, as two digits each. */
@@ -9,13 +9,35 @@ function clockOf(at: string): string {
 }
 
 describe('dayOf', () => {
+  // A zone behind UTC, where the start of a date in UTC is still the day before. Node takes a
+  // change of `TZ` at once, for `Date` and `Intl` alike.
+  const westOfUtc = 'America/Los_Angeles';
+  const deviceZone = process.env.TZ;
+
+  beforeEach(() => {
+    process.env.TZ = westOfUtc;
+  });
+
+  afterEach(() => {
+    if (deviceZone === undefined) {
+      delete process.env.TZ;
+    } else {
+      process.env.TZ = deviceZone;
+    }
+  });
+
+  it('runs its cases on a device whose time zone is behind UTC', () => {
+    expect(new Intl.DateTimeFormat().resolvedOptions().timeZone).toBe(westOfUtc);
+    expect(new Date('2026-12-18T00:00:00Z').getDate()).toBe(17);
+  });
+
   it.each([
     ['nl', '2026-12-18', 'vrijdag 18 december'],
     ['en', '2026-12-18', 'Friday 18 December'],
     ['nl', '2027-03-28', 'zondag 28 maart'],
     ['en', '2027-01-01', 'Friday 1 January'],
   ] as const)(
-    'names the date in %s: %s is %s, whatever the device’s time zone',
+    'names the date in %s: %s is %s, on a device behind UTC too',
     (language, date, named) => {
       expect(dayOf(date, language)).toBe(named);
     },

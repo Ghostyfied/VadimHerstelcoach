@@ -66,12 +66,11 @@ export function TodaySection() {
   );
 }
 
-/** The newest of the times the list shows. */
+/** The newest of the times the list shows; the list is never empty. */
 function newestOf(updates: readonly Update[]): string {
-  return updates.reduce(
-    (newest, { savedAt }) => (Date.parse(savedAt) > Date.parse(newest) ? savedAt : newest),
-    updates[0]?.savedAt ?? '',
-  );
+  return updates
+    .map(({ savedAt }) => savedAt)
+    .reduce((newest, savedAt) => (Date.parse(savedAt) > Date.parse(newest) ? savedAt : newest));
 }
 
 /**
