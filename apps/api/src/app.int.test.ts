@@ -65,7 +65,7 @@ describe('GET /api/health', () => {
 });
 
 describe('buildApp — registered routes', () => {
-  it("registers the health check, sign-in, the two invitation routes, the opening of a setup link and the request and completion of a password reset as public routes, the second step for a second-step session, the two setup routes for a setup session, the session and sign-out routes for any session, the four account routes for a full session, the owner's practitioners routes, the list as an owner read and the six actions as owner changes, the seven clients routes for a full session, and the owner's team-overview routes, the overview as an owner read and its two team changes as owner changes, and the twelve exercise routes for a full session, the upload among them a stream route", () => {
+  it("registers the health check, sign-in, the two invitation routes, the opening of a setup link and the request and completion of a password reset as public routes, the second step for a second-step session, the two setup routes for a setup session, the session and sign-out routes for any session, the four account routes for a full session, the owner's practitioners routes, the list as an owner read and the six actions as owner changes, the seven clients routes for a full session, and the owner's team-overview routes, the overview as an owner read and its two team changes as owner changes, and the thirteen exercise routes for a full session, the upload among them a stream route and the video file last", () => {
     const { routes } = buildApp(
       testDependencies({ config: testSettings, db: workerDatabase(), log: captureLog().log }),
     );
@@ -148,6 +148,7 @@ describe('buildApp — registered routes', () => {
       },
       { method: 'PUT', path: '/api/exercises/:exerciseId/favourite', kind: 'full' },
       { method: 'DELETE', path: '/api/exercises/:exerciseId/favourite', kind: 'full' },
+      { method: 'GET', path: '/api/exercises/:exerciseId/video-file', kind: 'full' },
     ]);
   });
 
