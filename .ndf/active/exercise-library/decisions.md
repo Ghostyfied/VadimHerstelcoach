@@ -1,5 +1,19 @@
 <!-- Append new entries at top. Newest first. -->
 
+## [2026-12-17][ag] — Task 31: `apiUpload` as built; K1 correction: tasks.md
+
+**Author:** task-implementer and /implement (ghosty session)
+**Decision.** What `[exercise-library][task-31]` settled where the plan left the detail open.
+(1) `apiUpload(path, file, onProgress)` sends a `PUT` with `XMLHttpRequest`, the file as the body, its own type when it starts with `video/` and `application/octet-stream` otherwise; it reports progress as a share from 0 to 1 (an empty file reports 1, never `NaN`), resolves with nothing on a 202, has no time limit and no abort — no criterion of Task 32 cancels an upload, and a later one can add a signal.
+(2) An answer is read by `answerOf`, shared with `apiRequest`: an error code from the envelope; `unexpected` for an answer not the API's. `apiUpload` itself throws `unreachable` when the upload ended without an answer (status 0). `apiRequest`'s behaviour is unchanged: with no schema, a 202 or 204 is answered before its body is read (plan-guardian).
+(3) Which answers the form shows as "did not arrive": an upload ended by Node's 30-minute limit, or by the proxy, carries no error code and reaches the page as `unexpected` — or, behind a reset, as `unreachable` — so Task 32's form shows its "did not arrive" text, with a retry, for both (Task 32's criterion, corrected here). Task 32 also takes an upload as done when `apiUpload` resolves, not when its progress ends, since the server answers after its probe.
+(4) The web tests now refuse an upload a test did not fake: `test-setup.ts` installs `refuseUploads()`, whose `open` throws naming `fakeUploads`, so no test sends a request to `localhost:3000`, which jsdom names as its own address and which on the owner's machine is another service. `fakeUploads(...answers)` imitates `XMLHttpRequest` as the XHR Standard describes it — `load` then `loadend` on an answer; status 0 and `error`, `abort` or `timeout` then `loadend` on a give-up; progress on `upload` — with its give-up paths tested in `fake-api.test.ts`.
+**Rationale.** (3) The proxy's and Node's answers to a broken upload are not the API's, and the person uploading can do one thing about either: try again. (4) The setup already refused `fetch` for that reason; an upload is the first request that does not go through it.
+**Alternatives considered.** (3) Mapping 408, 502, 503 and 504 to `unreachable` in `apiUpload` — a list of statuses the browser may not even show behind a reset.
+**Review.** simplicity-challenger passed. plan-guardian flagged `apiRequest` reading a bodiless answer, restored, and the form's texts and the unguarded `XMLHttpRequest`, answered in (3) and (4). test-quality-gate flagged the fake's missing contract source, the unguarded `XMLHttpRequest`, the fake's give-up path untested and an empty file's progress — all fixed. The fix is `[exercise-library][task-31][fix] …`.
+**Impact.** `apps/web/src/api/api-client.ts` and its test; `apps/web/test-support/fake-api.ts`, `fake-api.test.ts` (new); `apps/web/src/test-setup.ts`. Records: `tasks.md` Task 31 (status, files), Task 32 (what shows "did not arrive"; an upload done when it resolves; its test plan); `design.md` (Web app, the upload flow).
+**Open questions created.** none
+
 ## [2026-12-17][af] — Task 30: the end-to-end upload test as built; K1 correction: tasks.md
 
 **Author:** task-implementer and /implement (ghosty session)

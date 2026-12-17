@@ -911,13 +911,16 @@ changes a screen or a browser test.
 
 ## Task 31: `apiUpload`
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
 **Class:** C3
 **Reviewers (declared):** tqg, pg, sc
+**Cost:** class=C3 · reviewers=tqg,pg,sc,pq · promotions=0 · waivers=0 · dispatches=8 · runtime=n/a
 **Files affected:**
 - `apps/web/src/api/api-client.ts` (modified)
 - `apps/web/src/api/api-client.test.ts` (modified)
-- `apps/web/test-support/fake-api.ts` (modified)
+- `apps/web/test-support/fake-api.ts` (modified) — `fakeUploads`, `refuseUploads`, `stalledBodyAnswerOf`
+- `apps/web/test-support/fake-api.test.ts` (new) — the fake upload's give-up paths, held to the XHR Standard
+- `apps/web/src/test-setup.ts` (modified) — every test refuses an upload it did not fake
 
 **Acceptance criteria:**
 - `apiUpload(path, file, onProgress)` sends the file as the body of a `PUT` with `XMLHttpRequest`, with the file's own type as the content type when it starts with `video/` and `application/octet-stream` otherwise, and reports progress.
@@ -945,14 +948,14 @@ changes a screen or a browser test.
 **Acceptance criteria:**
 - The field has two upload controls, both limited to videos: one that films (`accept="video/*"` with `capture`) and one that chooses an existing video.
 - For a chosen file the form saves the exercise first, then refuses a file over 524,288,000 bytes itself, then calls the check route, and only after a 204 sends the file with `apiUpload`; a refusal by the check route sends no file. A retry after the exercise was saved changes that exercise and never creates a second one: the new form holds the created exercise's id from its first save on.
-- It shows the upload's progress; on a refusal the reason — too long, too large, not a video, no room right now — and on an upload that did not arrive that text; in each case the entered values stay, the exercise is saved, and a retry is offered.
+- It shows the upload's progress, and takes the upload as done only when `apiUpload` resolves, not when the progress reaches its end, since the server answers after its probe; on a refusal the reason — too long, too large, not a video, no room right now — and on an upload that did not arrive that text, which an upload's `unreachable` and its `unexpected` both show — a proxy's or Node's answer to a broken upload carries no error code (`decisions.md`, entry [2026-12-17][ag]); in each case the entered values stay, the exercise is saved, and a retry is offered.
 - After a successful upload the exercise's page opens. A link and an upload are never both sent: choosing one clears the other.
 - A `conflict` from the check or the upload — the server busy, no room, the queue full after the body, or the exercise archived meanwhile, which the server answers alike — shows the one "try again in a few minutes" text; a `not_signed_in` after a long upload goes the way every signed-out answer goes (`decisions.md`, entry [2026-12-17][ad]).
 - On a copy of an exercise with an uploaded video, the field says that the original's video will be copied and offers to leave it out; left in, the save sends `videoOf`; left out, or replaced by a link or a chosen file, it does not (`decided-without-owner.md`, entry 8).
 - The field works at 390 pixels wide.
 
 **Test plan:**
-- Component tests with the fake API and a fake upload: the order save, check, upload; each refusal's text; progress; no upload after a refused check; retry, which on a new exercise sends no second `POST /exercises`; the two controls' attributes. The upload controls in the form's 390-pixel look test. On a copy of an exercise with an uploaded video: the field names the video; left in, the save sends `videoOf`; left out, or replaced by a link or a chosen file, it sends no `videoOf`, and no "not copied" notice shows.
+- Component tests with the fake API and a fake upload: the order save, check, upload; each refusal's text; progress; an upload ending `unreachable`, and one ending `unexpected`, each showing the "did not arrive" text with a retry and the entered values kept; progress at its end not showing the upload as done until `apiUpload` resolves; no upload after a refused check; retry, which on a new exercise sends no second `POST /exercises`; the two controls' attributes. The upload controls in the form's 390-pixel look test. On a copy of an exercise with an uploaded video: the field names the video; left in, the save sends `videoOf`; left out, or replaced by a link or a chosen file, it sends no `videoOf`, and no "not copied" notice shows.
 
 ---
 
