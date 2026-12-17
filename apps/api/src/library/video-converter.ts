@@ -28,8 +28,11 @@ const niceCouldNotStart: readonly number[] = [125, 126, 127];
 /** The decoders both programs may open: those of the codecs the rules allow, and no other. */
 export const codecWhitelist = [...allowedCodecs.video, ...allowedCodecs.sound].join(',');
 
-/** Why a run gave no answer: the program could not be started, or it ran past its limit. */
-export type RunFailure = 'not_started' | 'timed_out';
+/**
+ * Why a run gave no answer: the program could not be started, it ran past its limit, it was
+ * cancelled, or its output, where that is read, broke off with an error.
+ */
+export type RunFailure = 'not_started' | 'timed_out' | 'cancelled' | 'output_failed';
 
 /** A program to start: its absolute path and its arguments. */
 export type Command = { readonly path: string; readonly args: readonly string[] };
@@ -46,41 +49,71 @@ type RunOptions = {
   readonly limitMs: number;
   readonly readOutput: boolean;
   readonly cwd?: string;
+  readonly signal?: AbortSignal;
 };
 
 /**
- * Starts a program and waits for its end; what every start of a program in the server shares: the
- * program by its absolute path, an argument array, no shell, an empty environment, and its input
- * on `/dev/null`. Its output is read only when `readOutput` is set, and its error output never.
- * Past `limitMs` the program is killed and the run ends as `timed_out` at once, even when a
- * process the program started still holds its output open. A program that cannot be started ends
- * as `not_started`; nothing is thrown.
+ * Kills the process group `pid` leads: the program and every process it started. A group that
+ * has already ended is let be.
  */
-function run(command: Command, { limitMs, readOutput, cwd }: RunOptions): Promise<Run> {
+function killGroup(pid: number | undefined): void {
+  if (pid === undefined) {
+    return;
+  }
+  try {
+    process.kill(-pid, 'SIGKILL');
+  } catch {
+    // The group has ended already.
+  }
+}
+
+/**
+ * Starts a program and waits for its end; what every start of a program in the server shares: the
+ * program by its absolute path, an argument array, no shell, an empty environment, its input on
+ * `/dev/null`, and a process group of its own, which the processes it starts join. Its output is
+ * read only when `readOutput` is set, and its error output never. Past `limitMs`, or when `signal`
+ * aborts, the whole group is killed and the run ends at once as `timed_out` or `cancelled`, even
+ * when a process the program started still holds its output open. A program that cannot be
+ * started ends as `not_started`, output that breaks off as `output_failed`; nothing is thrown.
+ */
+function run(command: Command, { limitMs, readOutput, cwd, signal }: RunOptions): Promise<Run> {
   return new Promise((resolve) => {
     let child: ChildProcess | undefined;
     let ended = false;
+    const stop = (): void => {
+      killGroup(child?.pid);
+      child?.stdout?.destroy();
+    };
+    const cancel = (): void => {
+      stop();
+      end({ kind: 'failed', reason: 'cancelled' });
+    };
     const end = (result: Run): void => {
       if (!ended) {
         ended = true;
         clearTimeout(limit);
+        signal?.removeEventListener('abort', cancel);
         resolve(result);
       }
-    };
-    const stop = (): void => {
-      child?.kill('SIGKILL');
-      child?.stdout?.destroy();
     };
     const limit = setTimeout(() => {
       stop();
       end({ kind: 'failed', reason: 'timed_out' });
     }, limitMs);
+    if (signal?.aborted) {
+      end({ kind: 'failed', reason: 'cancelled' });
+      return;
+    }
+    signal?.addEventListener('abort', cancel, { once: true });
 
     try {
       child = spawn(command.path, command.args, {
         cwd,
         env: {},
         shell: false,
+        // The program leads a process group of its own, so that killing the group reaches every
+        // process it started; nice replaces itself with the program and keeps its id.
+        detached: true,
         stdio: ['ignore', readOutput ? 'pipe' : 'ignore', 'ignore'],
       });
     } catch {
@@ -98,6 +131,10 @@ function run(command: Command, { limitMs, readOutput, cwd }: RunOptions): Promis
         return;
       }
       chunks.push(chunk);
+    });
+    child.stdout?.on('error', () => {
+      stop();
+      end({ kind: 'failed', reason: 'output_failed' });
     });
     child.on('error', () => {
       stop();
@@ -283,13 +320,16 @@ export type ConversionOutcome =
   | { readonly kind: 'converted' }
   | { readonly kind: 'failed'; readonly reason: RunFailure | 'refused' };
 
-/** What reads and converts an uploaded video. */
+/**
+ * What reads and converts an uploaded video. A `signal` that aborts kills the running program and
+ * ends the call as `cancelled`.
+ */
 export type Converter = {
-  probe(path: string): Promise<ProbeOutcome>;
+  probe(path: string, options?: { readonly signal?: AbortSignal }): Promise<ProbeOutcome>;
   convert(
     inputPath: string,
     outputPath: string,
-    options: { readonly hdr: boolean },
+    options: { readonly hdr: boolean; readonly signal?: AbortSignal },
   ): Promise<ConversionOutcome>;
 };
 
@@ -324,13 +364,13 @@ export function createConverter(
   limits: { readonly probeMs: number; readonly conversionMs: number } = defaultLimits,
 ): Converter {
   return {
-    async probe(path) {
+    async probe(path, { signal } = {}) {
       const cwd = folderOf(path);
       const startedAt = performance.now();
       const documents: unknown[] = [];
       for (const command of probeCommands(programs.ffprobePath, path)) {
         const limitMs = limits.probeMs - (performance.now() - startedAt);
-        const result = await runLowered(command, { limitMs, readOutput: true, cwd });
+        const result = await runLowered(command, { limitMs, readOutput: true, cwd, signal });
         if (result.kind === 'failed') {
           return result;
         }
@@ -343,7 +383,7 @@ export function createConverter(
       return { kind: 'probed', probe: { entries, packets } };
     },
 
-    async convert(inputPath, outputPath, { hdr }) {
+    async convert(inputPath, outputPath, { hdr, signal }) {
       const cwd = folderOf(inputPath);
       if (folderOf(outputPath) !== cwd) {
         throw new TypeError("The converter writes only into its input's folder.");
@@ -353,6 +393,7 @@ export function createConverter(
         limitMs: limits.conversionMs,
         readOutput: false,
         cwd,
+        signal,
       });
       if (result.kind === 'failed') {
         return result;

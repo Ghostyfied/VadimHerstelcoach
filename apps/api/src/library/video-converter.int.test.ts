@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -193,6 +193,8 @@ describe('probe and checkProbe on the samples', () => {
     ['textFile', 'not_a_video'],
     ['soundOnlyMp4', 'not_a_video'],
     ['playlist', 'not_a_video'],
+    // Under the allowlist ffprobe refuses the AVIF still for its AV1 decoder, so the rules see it
+    // empty: what refuses it is the allowlist, not the rule on a missing length.
     ['avifStill', 'not_a_video'],
     ['mpeg4Mp4', 'not_a_video'],
     ['mp3SoundMp4', 'not_a_video'],
@@ -213,6 +215,13 @@ describe('probe and checkProbe on the samples', () => {
     'secondMp3SoundMp4',
   ])('returns empty documents for %s, which ffprobe refuses', async (name) => {
     expect(await probed(samples.paths[name])).toEqual(recordedProbes.refused);
+  });
+
+  it('reads the long sample as about 70 seconds', async () => {
+    const { format } = (await probed(samples.paths.longMp4)).entries as {
+      format: { duration: string };
+    };
+    expect(Number(format.duration)).toBeCloseTo(70, 0);
   });
 
   it('counts fewer packets than the cut file states', async () => {
@@ -239,6 +248,7 @@ describe('ffprobe under the codec allowlist', () => {
     ['mp3SoundMp4', 'mp3float'],
     ['coverArtMp4', 'mjpeg'],
     ['secondMp3SoundMp4', 'mp3float'],
+    ['avifStill', 'libdav1d'],
   ];
 
   it.each(offList)(
@@ -303,6 +313,37 @@ describe("the playlist's local file", () => {
   });
 });
 
+describe("the external-reference sample's target", () => {
+  it('is opened by ffprobe when it follows external references, so the watch would see it read', async () => {
+    const watch = watchForReader(samples.externalReferenceTarget);
+    try {
+      const [entries] = probeCommands(samples.ffprobePath, samples.paths.externalReferenceMov);
+      const args = entries.args.slice(3);
+      await runOwn(samples.ffprobePath, ['-enable_drefs', '1', ...args]);
+      expect(watch.seen()).toBe(true);
+    } finally {
+      watch.stop();
+    }
+  });
+
+  it('is opened by neither probe nor convert, which both finish', async () => {
+    const watch = watchForReader(samples.externalReferenceTarget);
+    const input = samples.paths.externalReferenceMov;
+    try {
+      const probedOutcome = await converter.probe(input);
+      const converted = await converter.convert(input, join(dirname(input), 'output.mp4'), {
+        hdr: false,
+      });
+
+      expect(probedOutcome.kind).toBe('probed');
+      expect(converted.kind === 'converted' || converted.reason === 'refused').toBe(true);
+      expect(watch.seen()).toBe(false);
+    } finally {
+      watch.stop();
+    }
+  });
+});
+
 describe('the conversion of each video sample', () => {
   it.each<[SampleName, { width: number; height: number; rate: number; sound: boolean }]>([
     // Stored at 1280×800 with a rotation of 90 degrees: upright, its shorter side made 720.
@@ -311,7 +352,7 @@ describe('the conversion of each video sample', () => {
     // 60 frames a second, halved.
     ['h264Mp4', { width: 640, height: 360, rate: 30, sound: true }],
     ['silentMp4', { width: 320, height: 240, rate: 30, sound: false }],
-    ['longMp4', { width: 160, height: 120, rate: 10, sound: false }],
+    ['longMp4', { width: 64, height: 48, rate: 5, sound: false }],
     ['timecodeMov', { width: 320, height: 240, rate: 30, sound: true }],
   ])(
     'converts %s to H.264 High in 8-bit colour, upright, not enlarged, its index first',
@@ -350,18 +391,21 @@ describe('the conversion of each video sample', () => {
       expect(boxes.indexOf('moov')).toBeGreaterThanOrEqual(0);
       expect(boxes.indexOf('moov')).toBeLessThan(boxes.indexOf('mdat'));
     },
+    30_000,
   );
 
-  it('converts no more than 61 seconds of the long sample', async () => {
+  it('converts no more than 61 seconds of the 70-second sample', async () => {
     const input = samples.paths.longMp4;
     const output = join(dirname(input), 'output-length.mp4');
-    await converter.convert(input, output, { hdr: false });
+    expect(await converter.convert(input, output, { hdr: false })).toEqual({ kind: 'converted' });
 
     const { format } = (await probed(output)).entries as { format: { duration: string } };
     expect(Number(format.duration)).toBeCloseTo(61, 1);
-  });
+  }, 30_000);
 
-  it('maps the HDR sample to standard colours, read back in 8-bit bt709', async () => {
+  it('maps the HDR sample to standard colours, read back in 8-bit bt709', {
+    timeout: 30_000,
+  }, async () => {
     const input = samples.paths.hdrHevcMov;
     const output = join(dirname(input), 'output-tags.mp4');
     await converter.convert(input, output, { hdr: needsToneMapping(await probed(input)) });
@@ -375,7 +419,9 @@ describe('the conversion of each video sample', () => {
     });
   });
 
-  it('makes the HDR sample darker with the hdr needsToneMapping gives it than with it flipped', async () => {
+  it('makes the HDR sample darker with the hdr needsToneMapping gives it than with it flipped', {
+    timeout: 30_000,
+  }, async () => {
     // The tags are bt709 either way, so only the picture tells a wrong or inverted choice.
     const input = samples.paths.hdrHevcMov;
     const hdr = needsToneMapping(await probed(input));
@@ -398,12 +444,31 @@ describe('the conversion of each video sample', () => {
     ).toEqual({ kind: 'failed', reason: 'refused' });
   });
 
-  it('kills a conversion that runs past a limit shorter than it takes, and leaves no program running', async () => {
-    const input = samples.paths.longMp4;
+  /**
+   * Whether `output` is a whole MP4: with `+faststart` ffmpeg writes the index at the very end of
+   * a conversion and moves it before the data, so a conversion killed part-way leaves none.
+   */
+  function complete(output: string): boolean {
+    return existsSync(output) && topLevelBoxes(output).includes('moov');
+  }
+
+  it('converts the rotated sample to a whole MP4 when nothing stops it', async () => {
+    // The two tests below rely on this: left alone, the same conversion ends with an index.
+    const input = samples.paths.rotatedHevcMov;
+    const output = join(dirname(input), 'output-unstopped.mp4');
+
+    expect(await converter.convert(input, output, { hdr: false })).toEqual({ kind: 'converted' });
+    expect(complete(output)).toBe(true);
+  });
+
+  it('kills a conversion that runs past a limit shorter than it takes, leaving no program running and no whole output', async () => {
+    // The rotated sample takes about 0.2 seconds to convert; ffmpeg alone takes longer than
+    // 0.03 seconds to start.
+    const input = samples.paths.rotatedHevcMov;
     const output = join(dirname(input), 'output-limited.mp4');
     const limited = createConverter(
       { ffmpegPath: samples.ffmpegPath, ffprobePath: samples.ffprobePath },
-      { probeMs: 10_000, conversionMs: 50 },
+      { probeMs: 10_000, conversionMs: 30 },
     );
 
     expect(await limited.convert(input, output, { hdr: false })).toEqual({
@@ -411,6 +476,23 @@ describe('the conversion of each video sample', () => {
       reason: 'timed_out',
     });
     await expect.poll(() => processesNaming(output), { timeout: 2000 }).toEqual([]);
+    expect(complete(output)).toBe(false);
+  });
+
+  it('kills a conversion whose signal aborts mid-run, leaving no program running and no whole output', async () => {
+    const input = samples.paths.rotatedHevcMov;
+    const output = join(dirname(input), 'output-cancelled.mp4');
+    const controller = new AbortController();
+
+    const pending = converter.convert(input, output, { hdr: false, signal: controller.signal });
+    await expect.poll(() => processesNaming(output).length, { interval: 2 }).toBeGreaterThan(0);
+    const abortedAt = performance.now();
+    controller.abort();
+
+    expect(await pending).toEqual({ kind: 'failed', reason: 'cancelled' });
+    expect(performance.now() - abortedAt).toBeLessThan(200);
+    await expect.poll(() => processesNaming(output), { timeout: 2000 }).toEqual([]);
+    expect(complete(output)).toBe(false);
   });
 });
 

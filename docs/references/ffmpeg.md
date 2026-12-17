@@ -56,7 +56,8 @@ with nothing else beside it, and the codec whitelist:
 | A playlist under another name (an upload's input is named `input`) | exit 1, "Not detecting m3u8/hls with non standard extension"; 6.1.1 reads a file as a playlist only when its name ends in `.m3u8`. Without `-format_whitelist`, a `.m3u8` playlist naming a `.ts` beside it opens that file; with it, it does not (a named pipe in its place shows it) |
 | An MP4 with its index first, cut to half its bytes | exit 0; 29 of 60 packets counted |
 | An MP4 with sound only | exit 0; no video stream, nothing for `-select_streams v:0` to count |
-| An AVIF still (ffmpeg 6.0 and later write one; 5.1.9 does not) | read as the MOV family with one `av1` stream and no length when the codec whitelist is left out; under it, exit 1, since the AV1 decoder is not on the list. No HEIC was tried: 6.1.1 has no writer for one |
+| An AVIF still (ffmpeg 6.0 and later write one; 5.1.9 does not, so the samples carry a 422-byte one 6.1.1 made) | read as the MOV family with one `av1` stream and no length when the codec whitelist is left out; under it, exit 1, "Codec (libdav1d) not on whitelist": the allowlist refuses it, not the rule on a missing length. No HEIC was tried: 6.1.1 has no writer for one |
+| A `.mov` whose video track's data reference is a Macintosh alias record naming a file beside it (made by rewriting the `dref` box of a file ffmpeg wrote) | exit 0, "Skipped opening external track … Set enable_drefs to allow this": the MOV reader leaves an external reference unfollowed by default (`-enable_drefs` 0, `-use_absolute_path` 0), which the converter never changes; with `-enable_drefs 1` it opens the named file (a named pipe in its place shows it) |
 | An MPEG-4 Part 2 video; an H.264 video with MP3 sound; an H.264 video with sound followed by cover art in MJPEG, or by a second sound in MP3 | exit 1, "Codec (mpeg4) not on whitelist 'h264,hevc,aac'" (`mjpeg`, `mp3float`), printing `{` or `{}` and no field of a stream. Without the codec whitelist each reads in full, exit 0 |
 
 **The codec whitelist.** `-codec_whitelist` names decoders, given before the
@@ -134,7 +135,7 @@ was not enlarged). Without `-xerror` the half-cut file converted to a
 On 6.1.1 (2026-12-17, 1-second samples): each conversion took under 0.6
 seconds, the probes and the read-back of its output included; the rotated 1280×800 HEVC came out 720×1152 with no rotation left; 60
 frames a second came out at 30; 640×360 and 320×240 were not enlarged; the
-61-second input came out at 61 seconds. `-metadata:s:v rotate=` no longer writes
+70-second input came out at 61 seconds. `-metadata:s:v rotate=` no longer writes
 a rotation from 6.0 on; the samples use `-display_rotation 90` there and the
 metadata on 5.1.9.
 
@@ -156,9 +157,11 @@ every real phone file.
 
 ffmpeg's documentation has no guide for untrusted input. What the options and
 the measurements support: the protocol, format and codec whitelists, `-nostdin`
-for ffmpeg, `-t`, a time limit on the started program, a lowered priority, an
-unprivileged user, and file paths the server makes itself, never from a name a
-user sent. The 5.1.9 build refused an HLS playlist naming
+for ffmpeg, `-t`, a time limit on the started program — the converter starts
+each program as the leader of a process group of its own and kills the whole
+group, so a process the program started dies with it — a lowered priority, the
+external data references left unfollowed, an unprivileged user, and file paths
+the server makes itself, never from a name a user sent. The 5.1.9 build refused an HLS playlist naming
 `file:///etc/passwd`.
 
 ## What phones record (from documentation, no device tested)
