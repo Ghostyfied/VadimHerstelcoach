@@ -226,7 +226,7 @@ bytes and 17 tasks: between these two rates the rate added time, not memory (the
 rules accept up to 240, which was not tried). The Node there was a script that
 loads the converter, not the whole server, whose own routes and connections take
 memory besides, not measured; the Compose test's floor for the server's memory,
-512 MiB, is the 4K30 peak and a quarter more, rounded up. A 10-second sample of
+768 MiB, is the 4K30 peak and 365 MiB of room for that. A 10-second sample of
 the same kind peaked at 418 MB and 18 tasks; a probe of it, alone, ran 4 or
 fewer, on 16 processors. The 541 MB above was ffmpeg's process alone, run
 without the converter's `-threads 2`.
