@@ -4,10 +4,12 @@ import { describe, expect, it } from 'vitest';
 import {
   accountsDataFile,
   actorFile,
+  allowedClientRecordRemovals,
   apiPackageName,
   applicationPool,
   auditDataFile,
   bareIdAccountFunctions,
+  clientRecordTables,
   cliFilesOnTheDatabaseItself,
   databaseLibraries,
   errorClassesIn,
@@ -210,6 +212,7 @@ describe('the source rules, on the files under apps/api/src', () => {
     videoStoreFile,
     ...programLibraries.flatMap(({ mayImport }) => mayImport),
     libraryMayTakeOfAccounts.file,
+    ...allowedClientRecordRemovals.map(({ file: path }) => path),
   ];
 
   it.each(pathsNamed)('reads %s, which a rule names', (path) => {
@@ -258,6 +261,17 @@ describe('the source rules, on the files under apps/api/src', () => {
 
     expect([...exported].sort()).toEqual([...scopeClasses].sort());
   });
+
+  it.each(clientRecordTables)(
+    'finds db/schema.ts declaring $identifier as the table $sqlName, which the honest-record scan names',
+    ({ identifier, sqlName }) => {
+      const text = files.find((source) => source.path === 'apps/api/src/db/schema.ts')?.text ?? '';
+
+      expect(text).toMatch(
+        new RegExp(`\\bexport const ${identifier} = pgTable\\(\\s*'${sqlName}'`),
+      );
+    },
+  );
 
   it.each(guardedValueClasses)(
     'finds $file exporting the class $name, which the rule on scopes and locked values names',
@@ -2732,6 +2746,110 @@ describe('findSourceViolations, on what library takes of accounts (rule 29)', ()
   });
 });
 
+describe('findSourceViolations, on deleting from a client record (rule 30)', () => {
+  it("names the four tables of a client's training record, by the schema's identifier and the SQL name", () => {
+    expect(clientRecordTables).toEqual([
+      { identifier: 'schemaVersions', sqlName: 'schema_versions' },
+      { identifier: 'trainings', sqlName: 'trainings' },
+      { identifier: 'trainingLines', sqlName: 'training_lines' },
+      { identifier: 'trainingSets', sqlName: 'training_sets' },
+    ]);
+  });
+
+  it('lists no allowed removal yet', () => {
+    expect(allowedClientRecordRemovals).toEqual([]);
+  });
+
+  const removals = [
+    ['through the query builder', 'await ctx.tx.delete(trainings).where(eq(trainings.id, id));'],
+    [
+      'over several lines',
+      'await ctx.tx\n  .delete(\n    trainingSets,\n  )\n  .where(condition);',
+    ],
+    ['with a comment before the table', 'await tx.delete(/* the lines */ trainingLines);'],
+    ['on an optional chain', 'await tx?.delete(schemaVersions);'],
+    ['by a quoted method name', "await tx['delete'](trainings);"],
+    ['of a table reached through a namespace', 'await tx.delete(schema.trainingLines);'],
+    ['of a table reached by a quoted key', "await tx.delete(schema['trainingSets']);"],
+    ['of a table reached by a key in double quotes', 'await tx.delete(schema["schemaVersions"]);'],
+    [
+      'of a table imported under another name',
+      "import { trainings as records } from '../db/schema.ts';\nawait tx.delete(records);",
+    ],
+    [
+      'of a table imported under another name, over several lines',
+      "import {\n  accounts,\n  trainingSets as sets,\n} from '../db/schema.ts';\nawait tx.delete(sets);",
+    ],
+    [
+      'of a table imported under another name by the name of the api package',
+      "import { trainingLines as lines } from '@herstelcoach/api/src/db/schema.ts';\nawait tx.delete(lines);",
+    ],
+    ['in SQL', "await ctx.tx.execute(sql`delete from training_lines where id = 'x'`);"],
+    ['in SQL, in capitals', "await pool.query('DELETE FROM SCHEMA_VERSIONS WHERE id = $1', [id]);"],
+    ['in SQL, over two lines', "await pool.query('delete\n  from trainings where id = $1', [id]);"],
+    ['in SQL, with its schema', "const statement = 'delete from public.training_sets';"],
+    ['in SQL, quoted', 'const statement = \'delete from "public"."trainings"\';'],
+    ['in SQL, with only', "const statement = 'delete from only training_lines';"],
+    [
+      'in SQL, with the table placed in the text',
+      `await tx.execute(sql\`delete from \${schema.trainingSets} where id = 'x'\`);`,
+    ],
+  ] as const;
+
+  it.each(removals)('reports a deletion %s in a file that is not a test', (_how, text) => {
+    for (const path of [
+      'library/exercises.data.ts',
+      'people/clients.service.ts',
+      'db/database.ts',
+      'db/migrations/0010_more.sql',
+      'app.ts',
+    ]) {
+      expect(rulesBroken(file(path, text)), path).toEqual([30]);
+    }
+  });
+
+  it.each(removals)('reports nothing for a deletion %s in a test file', (_how, text) => {
+    for (const path of ['library/exercises.data.test.ts', 'library/exercises.data.int.test.ts']) {
+      expect(rulesBroken(file(path, text)), path).toEqual([]);
+    }
+  });
+
+  it('names the file, the line and the deletion', () => {
+    expect(
+      findSourceViolations([
+        file('library/exercises.data.ts', '// first line\nawait tx.delete(trainings);'),
+      ]),
+    ).toEqual([
+      {
+        rule: 30,
+        path: 'apps/api/src/library/exercises.data.ts',
+        detail: 'line 2: deletes from a client record: ".delete(trainings"',
+      },
+    ]);
+  });
+
+  it('reports nothing for a deletion from another table, a longer name, a read or update of a client record, or a delete on a map', () => {
+    const text = [
+      "import { trainings as records, trainingSets } from '../db/schema.ts';",
+      'await tx.delete(exerciseFavourites).where(condition);',
+      'await tx.delete(trainingsArchive);',
+      'await tx.delete(schema.trainingSetsOld);',
+      "await pool.query('delete from public.sign_in_attempts where id = $1', [id]);",
+      "const statement = 'delete from trainings_archive';",
+      "const other = 'delete from old_training_lines';",
+      'await tx.select().from(records).where(eq(trainingSets.done, true));',
+      'await tx.update(trainingSets).set({ done: true });',
+      "await pool.query('update training_sets set done = true');",
+      "await pool.query('select * from trainings');",
+      'holders.delete(holder);',
+      'seen.delete(trainingId);',
+      '// A training is never deleted, nor are its lines.',
+    ].join('\n');
+
+    expect(rulesBroken(file('library/exercises.data.ts', text))).toEqual([]);
+  });
+});
+
 describe('findSourceViolations, on test files', () => {
   const errors = file('errors.ts', 'export class NotFoundError extends Error {}');
 
@@ -2789,6 +2907,11 @@ describe('findSourceViolations, on test files', () => {
     ['the query builder on pg as a value (rule 18)', importing('drizzle-orm/node-postgres')],
     ['the file that appends to the audit log (rule 25)', importing('../audit/audit.data.ts')],
     ["the audit log's table (rule 26)", 'await tx.insert(auditLog).values(entry);'],
+    ['a deletion from a client record (rule 30)', 'await tx.delete(trainings);'],
+    [
+      'a deletion from a client record in SQL (rule 30)',
+      "await pool.query('delete from trainings');",
+    ],
   ])('reports nothing for %s', (_what, text) => {
     expect(rulesBroken(file('http/routes.test.ts', text))).toEqual([]);
     expect(rulesBroken(file('http/routes.int.test.ts', text))).toEqual([]);

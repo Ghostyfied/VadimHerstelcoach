@@ -225,6 +225,21 @@ export const libraryMayTakeOfAccounts = {
   names: ['sessionStillUsable'],
 } as const;
 
+// The tables of a client's record, by the schema's identifier and the SQL name, which no file but a
+// test deletes from; the grants give no DELETE on them either.
+export const clientRecordTables = [
+  { identifier: 'schemaVersions', sqlName: 'schema_versions' },
+  { identifier: 'trainings', sqlName: 'trainings' },
+  { identifier: 'trainingLines', sqlName: 'training_lines' },
+  { identifier: 'trainingSets', sqlName: 'training_sets' },
+] as const;
+// The removals of a client's record a feature has built: the file that deletes, and the table, by
+// its identifier, it may delete from. Each is the only exception to the rule above.
+export const allowedClientRecordRemovals: readonly {
+  readonly file: string;
+  readonly table: (typeof clientRecordTables)[number]['identifier'];
+}[] = [];
+
 // An import by this name, followed by a path, names a file under apps/api.
 export const apiPackageName = '@herstelcoach/api';
 
@@ -447,6 +462,7 @@ function violationsIn(file: SourceFile, errorClasses: readonly string[]): Source
     checkDatabaseLibraries(file.text, path, imports, report);
     checkVideoFiles(file.text, path, imports, report);
     checkProgramLibraries(path, imports, report);
+    checkClientRecordRemovals(file.text, path, imports, report);
     if (isUnder(path, ownerRouteFiles)) {
       checkWords(file.text, otherRegistrationPattern, path, [], 23, report);
     }
@@ -683,6 +699,63 @@ function checkLibraryTakesOfAccounts(
       names.every((name) => (allowed as readonly string[]).includes(name));
     if (!takesListedNames) {
       report(29, index, `takes of ${specifier} more than ${allowed.join(', ')} of ${file}`);
+    }
+  }
+}
+
+/**
+ * Rule 30: a deletion from a table of a client's record that `allowedClientRecordRemovals` does
+ * not list for the file — by the query builder's `.delete(` of the table, by its identifier, reached
+ * through a namespace or a quoted key, or under a name an import gave it; or by `delete from` in SQL
+ * text, naming the table or placing its identifier in a template.
+ */
+function checkClientRecordRemovals(
+  text: string,
+  path: string,
+  imports: readonly Import[],
+  report: Report,
+): void {
+  const guarded = clientRecordTables.filter(
+    ({ identifier }) =>
+      !isUnder(
+        path,
+        allowedClientRecordRemovals
+          .filter(({ table }) => table === identifier)
+          .map(({ file }) => file),
+      ),
+  );
+  if (guarded.length === 0) {
+    return;
+  }
+  const identifiers = guarded.map(({ identifier }) => identifier).join('|');
+  const sqlNames = guarded.map(({ sqlName }) => sqlName).join('|');
+  const aliasPattern = new RegExp(String.raw`(?<![\w$])(?:${identifiers})\s+as\s+([\w$]+)`, 'g');
+  const aliases = imports.flatMap(({ index }) => {
+    const statement = text.slice(statementStart(text, index), index);
+    const list = /\{([^{}]*)\}/.exec(statement)?.[1] ?? '';
+    return [...list.matchAll(aliasPattern)].map((match) => (match[1] ?? '').replaceAll('$', '\\$'));
+  });
+  const named = [identifiers, ...aliases].join('|');
+  const gap = String.raw`(?:\s|/\*[^]*?\*/)*`;
+  const builderPattern = new RegExp(
+    [
+      String.raw`(?:\.${gap}delete|\[\s*(['"\`])delete\1\s*\])${gap}\(${gap}`,
+      String.raw`(?:(?:[\w$]+\s*\.\s*)*(?:${named})`,
+      String.raw`|[\w$]+\s*(?:\.\s*)?\[\s*(['"\`])(?:${identifiers})\2\s*\])(?![\w$])`,
+    ].join(''),
+    'g',
+  );
+  const sqlPattern = new RegExp(
+    [
+      String.raw`\bdelete\s+from\s+(?:only\s+)?`,
+      String.raw`(?:(?:"?[\w$]+"?\s*\.\s*)?"?(?:${sqlNames})"?`,
+      String.raw`|\$\{\s*(?:[\w$]+\s*\.\s*)*(?:${named})\s*\})(?![\w$])`,
+    ].join(''),
+    'gi',
+  );
+  for (const pattern of [builderPattern, sqlPattern]) {
+    for (const match of text.matchAll(pattern)) {
+      report(30, match.index, `deletes from a client record: "${match[0]}"`);
     }
   }
 }
