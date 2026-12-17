@@ -9,6 +9,9 @@
 
 ## Parked findings (planning-quality)
 
+- [2026-12-17] LOW — Task 10: name a weighted line sent without a weight as an `invalid_input` case that stores nothing, and say the access check comes before the body's parse, so a refused caller is `not_allowed` whatever the body holds (decisions.md [2026-12-17][k]; design.md, #fm-bad-document; .ndf/active/schema-and-training/tasks.md, Task 10)
+- [2026-12-17] LOW — design.md's contract of `settleLines` gives neither the map type's name `ExerciseMeasures` nor the order of checks [k] records, nor why the key check is repeated (defence in depth for the kept-line lookup) (decisions.md [2026-12-17][k]; design.md, Module contracts `client-schema.rules.ts`; .ndf/active/schema-and-training/tasks.md, Task 6)
+
 - [2026-12-17] LOW — Task 10's "The scope first" criterion needs a test calling `schemaView` and `saveSchema` directly with a forged scope, which an HTTP route test cannot do; its Test plan and Files affected name only the route test — say where the direct-call test sits (.ndf/active/schema-and-training/tasks.md, Task 10; design.md, Module contracts `client-schema.service.ts`)
 
 - [2026-12-17] LOW — Task 19's criterion says the honest-record scan is "described as built, with its list of tables"; it should say the scope [h] records (every non-test file, the forms scanned, the four tables, the empty list, the known limits), and testing.md's "scans the data-access layer" and "the two allowed removals being the only listed exceptions" are not true as built (decisions.md [2026-12-17][h]; .ndf/project/testing.md, Other required tests; .ndf/active/schema-and-training/tasks.md, Task 19)

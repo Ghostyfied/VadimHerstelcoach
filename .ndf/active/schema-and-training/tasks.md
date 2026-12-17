@@ -193,7 +193,8 @@ Built on `main` as it stands with `foundation` and `exercise-library` shipped (r
 
 ## Task 6: Settling a saved schema's lines
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
+**Cost:** class=C3+security · reviewers=tqg,pg,sc,sr · promotions=0 · waivers=0 · dispatches=7 · runtime=n/a
 **Class:** C3 +security
 **Reviewers (declared):** tqg, pg, sc, sr
 **Files affected:**
@@ -332,6 +333,7 @@ Built on `main` as it stands with `foundation` and `exercise-library` shipped (r
 **Acceptance criteria:**
 - `GET` and `PUT /clients/:clientId/schema` answer every caller of kind B as `.ndf/project/testing.md`'s access matrix lists, through `authorise.clientAsPractitioner`. A refused call changes nothing (`stateOf`).
 - **The scope first.** `schemaView` and `saveSchema` check their `ClientTeamScope` with `isClientTeamScope` before any query, and refuse a copy of a real scope or an object cast to one, storing nothing; tested. With Task 8's check in `insertVersion`, this is what keeps a scheduled job, which has no `Actor`, from saving a schema (requirement 6; `decisions.md` [2026-12-17][j]).
+- The route parses the body with the shared `SchemaInput` before `saveSchema` is called, so `settleLines` only ever sees a parsed input (`decisions.md` [2026-12-17][k]).
 - `saveSchema` does its work in one transaction:
   - it reads the newest version;
   - it answers `conflict` unless `basedOn` is its number, or `null` with none;

@@ -1,5 +1,14 @@
 <!-- Append new entries at top. Newest first. -->
 
+## [2026-12-17][k] — K2 correction: design.md, tasks.md — `settleLines` checks what depends on a measure, after the shared parse
+
+**Author:** main agent (ghosty session), under the owner's standing instruction to make plan calls (`decided-without-owner.md` header)
+**Decision.** `settleLines` (`apps/api/src/training/client-schema.rules.ts`) takes an input that has passed the shared `SchemaInput`, which holds every limit of requirements 1–4 that does not depend on a measure (counts, names, sets, weight range and step, whole amounts); it checks a key used twice, the amount against the line's measure (1–300 repetitions, 1–3,600 seconds), and the weight against it — a `weighted_repetitions` line's weight a finite number, every other line's `null`. A kept line is found by key anywhere in the newest version and keeps that line's measure without a library lookup; within a line the exercise is looked up before the prescription is checked. The output is built from the known fields only. Its map type is `ExerciseMeasures`, named apart from `exercise-facts.rules.ts#exerciseFacts`. Edited: design.md (Module contracts `client-schema.rules.ts`, which said it throws "for a value or limit outside requirements 1–4"); tasks.md Task 10 (the route parses the body before `saveSchema`).
+**Rationale.** The limits that do not depend on a measure have one owner, the shared schema (Task 1); the review found the design's contract wider than the code and nothing stating the order. A weight left out or not a number on a weighted line would have stored a line with no weight, which the document parse on every read would then refuse (#fm-bad-document).
+**Alternatives considered.** `settleLines` repeating every limit of the shared schema.
+**Impact.** Task 10 (`saveSchema` behind the route's parse, reading the newest version and the exercises in its one transaction).
+**Open questions created.** none
+
 ## [2026-12-17][j] — K2 correction: design.md, tasks.md — the `training` directions row lists `library`, and what keeps a scheduled job from changing a schema
 
 **Author:** main agent (ghosty session), under the owner's standing instruction (see `decided-without-owner.md`, 7)
