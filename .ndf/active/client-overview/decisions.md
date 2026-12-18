@@ -1,5 +1,14 @@
 <!-- Append new entries at top. Newest first. -->
 
+## [2026-12-18][i] — The team's training readers: strict "later than", their orders, and two criteria verified by review
+
+**Author:** task-implementer (ghosty session)
+**Decision.** As built in `[client-overview][task-8]` (`apps/api/src/training/trainings.data.ts`): (1) "Later than `since`" is strict: a training whose item time (`coalesce(edited_at, logged_at)`) equals `since` is not counted or open, so a mark's `upTo` clears the item it was taken from (#fm-mark-race). (2) `openTrainingsOf` answers the newest item time first, then id descending — the order the overview's open items carry to the web panel, which sends the newest `itemTime` it shows as a mark's `upTo` (Task 19); `trainingEventsOf` the latest logged first, which the feed re-sorts. (3) The readers' answers are `TrainingTally { count, newestItemTime, morePain, lastLoggedOn }`, `OpenTraining` and `TrainingEvent`. (4) The team's route reaches `trainingForTeam` through a service, `me.service.ts#clientTrainingView`, which reuses the client's own `viewOf`, so the team and the client are answered the same fields; `trainingById` and `trainingForTeam` share one private reader of a stored training. (5) Two criteria of Task 8 are properties of the SQL's form that no caller can observe — the tally is one aggregate statement, and no pain value is read into the server's memory (only the boolean `bool_or(exists(… pain = 'more'))`); they are verified by code review of `[client-overview][task-8]` (simplicity-challenger, security-reviewer, plan-guardian), not by a test. Task 13's log-capture test on the overview route is the first place a leaked pain value would show.
+**Rationale.** (1) [2026-12-17][b] (2): the mark carries the newest item time the screen showed. (5) A statement-recording test would have to wrap the query builder below `ctx.tx`, pinning how Drizzle is driven rather than what the code does; test-quality-gate accepted the record on its re-run.
+**Alternatives considered.** (5) A test recording the statements sent.
+**Impact.** design.md (Module contracts `openTrainingsOf`; Data flows); tasks.md, Task 8 (Files affected).
+**Open questions created.** none
+
 ## [2026-12-18][h] — A change that changes nothing is refused too while no trajectory runs; the gate's day is the organisation's
 
 **Author:** task-implementer (ghosty session)

@@ -236,7 +236,8 @@ Built on `main` once `schema-and-training` has shipped and been merged into it, 
 
 ## Task 8: The team's readers of trainings and the team's training route
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
+**Cost:** class=C3+security · reviewers=tqg,pg,sc,sr · promotions=0 · waivers=0 · dispatches=5 · runtime=n/a
 **Class:** C3 +security
 **Reviewers (declared):** tqg, pg, sc, sr
 **Files affected:**
@@ -246,6 +247,7 @@ Built on `main` once `schema-and-training` has shipped and been merged into it, 
 - `apps/api/src/training/team-trainings.routes.int.test.ts` (new)
 - `apps/api/test-support/factories.ts` (modified: `makeTraining` takes a pain per line; it stores every line with none)
 - `apps/api/src/app.ts` and `apps/api/src/app.int.test.ts` (modified: `teamTrainingsRoutes`)
+- `apps/api/src/training/me.service.ts` (modified: `clientTrainingView`, the route's service, reusing `viewOf`)
 
 **Acceptance criteria:**
 - The four readers are those of design.md (Module contracts, `training/trainings.data.ts`): each checks `isClientTeamScope`, or `isClientScope` for `trainingForTeam`, first, and filters by the scope's client.
@@ -258,6 +260,7 @@ Built on `main` once `schema-and-training` has shipped and been merged into it, 
 **Test plan:**
 - `trainings.data.int.test.ts` gains the readers' cases: a training before and after `since`, an edit after it, pain `more` on one line, on no line and none reported, the newest `logged_on` unchanged by `since`, and the isolation cases.
 - `team-trainings.routes.int.test.ts` per caller of kind A, with the response's keys compared with `TrainingView`'s allow-list.
+- "One aggregate statement" and "neither reads a pain value into memory" are verified by code review, not a test (`decisions.md` [2026-12-18][i] (5)).
 
 ---
 
