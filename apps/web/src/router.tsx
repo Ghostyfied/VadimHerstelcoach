@@ -11,6 +11,7 @@ import { NotFoundPage } from './screens/not-found/not-found-page.tsx';
 import { ForgotPasswordPage } from './screens/password-reset/forgot-password-page.tsx';
 import { ResetPasswordPage } from './screens/password-reset/reset-password-page.tsx';
 import { PractitionersPage } from './screens/practitioners/practitioners-page.tsx';
+import { SchemaEditorPage } from './screens/schema-editor/schema-editor-page.tsx';
 import { SecondStepPage } from './screens/second-step/second-step-page.tsx';
 import { SettingsPage } from './screens/settings/settings-page.tsx';
 import { SetupPage } from './screens/setup/setup-page.tsx';
@@ -79,6 +80,7 @@ export const routes: RouteObject[] = [
                 children: [
                   { path: 'clients', element: <ClientListPage /> },
                   { path: 'clients/:clientId', element: <ClientSummaryPage /> },
+                  { path: 'clients/:clientId/schema', element: <SchemaEditorPage /> },
                   { path: 'library', element: <LibraryPage /> },
                   // The router ranks the fixed `new` above an exercise's id, in any order.
                   { path: 'library/new', element: <NewExercisePage /> },

@@ -38,12 +38,14 @@ import {
   practitionerInvitationResendResponseSchema,
   practitionerInviteResponseSchema,
   practitionerListResponseSchema,
+  type SchemaView,
   type SecondStepResponse,
   type SessionResponse,
   type SetupConfirmResponse,
   type SetupLinkOpenResponse,
   type SetupStartResponse,
   type SignInResponse,
+  schemaViewSchema,
   secondStepResponseSchema,
   sessionResponseSchema,
   setupConfirmResponseSchema,
@@ -214,6 +216,11 @@ export function trainingAnswer(status: 200 | 201, body: TrainingView): Answer {
 /** `GET /api/me/trainings`, parsed with `trainingListSchema`. */
 export function trainingListAnswer(body: TrainingList): Answer {
   return jsonAnswer(200, trainingListSchema.parse(body));
+}
+
+/** `GET` and `PUT /api/clients/:clientId/schema`, parsed with `schemaViewSchema`. */
+export function schemaViewAnswer(body: SchemaView): Answer {
+  return jsonAnswer(200, schemaViewSchema.parse(body));
 }
 
 /** `GET /api/exercises`, parsed with `exerciseListResponseSchema`. */

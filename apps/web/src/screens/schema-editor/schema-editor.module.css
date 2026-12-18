@@ -1,0 +1,506 @@
+/* The schema editor, after the concept's `fSchema`: its workouts as panels, one below another, spaced as the concept's detail spaces its panels. */
+.page {
+  display: grid;
+  gap: 20px;
+}
+
+.text {
+  margin: 0;
+}
+
+/* Who saved the version opened, and when; and that the client sees nothing before a save. */
+.when {
+  display: grid;
+  gap: 2px;
+}
+
+.sub {
+  margin: 0;
+  font-size: var(--font-size-button);
+  color: var(--colour-ink-3);
+}
+
+/* A workout: its name and tools, its training days, its blocks, and "add block". */
+.workout {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+/* A name that is the title of its workout or block, with its tools at the right. */
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.nameField {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 10px;
+  border: var(--border-width) solid var(--colour-line);
+  border-radius: var(--radius-field);
+  background: var(--colour-surface);
+  color: var(--colour-ink);
+  font: inherit;
+  font-weight: var(--font-weight-strong);
+  line-height: var(--line-height-heading);
+}
+
+.nameField::placeholder {
+  color: var(--colour-ink-3);
+  font-weight: var(--font-weight-medium);
+}
+
+/* The concept's panel title: 16px. */
+.workoutName {
+  font-size: var(--font-size-panel-title);
+}
+
+/* The concept's block title: the text's size. */
+.blockName {
+  font-size: var(--font-size-body);
+}
+
+.dayField {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.label {
+  margin: 0 0 6px;
+  padding: 0;
+  font-size: var(--font-size-button);
+  font-weight: var(--font-weight-medium);
+  color: var(--colour-ink-3);
+}
+
+/* The training days: seven toggles, Monday first. */
+.days {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.day {
+  width: 42px;
+  height: 38px;
+  padding: 0;
+  border: var(--border-width) solid var(--colour-line);
+  border-radius: var(--radius-field);
+  background: var(--colour-surface);
+  color: var(--colour-ink-2);
+  font-size: var(--font-size-small);
+  font-weight: var(--font-weight-medium);
+  cursor: pointer;
+}
+
+.day[aria-pressed="true"] {
+  border-color: var(--colour-brand);
+  background: var(--colour-brand-soft);
+  color: var(--colour-brand);
+  font-weight: var(--font-weight-strong);
+}
+
+/* A block: its title row with the number of exercises, its table, and "add exercise". */
+.block {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  margin-top: 6px;
+}
+
+.count {
+  font-size: var(--font-size-button);
+  color: var(--colour-ink-3);
+  white-space: nowrap;
+}
+
+/* The concept's table scrolls sideways rather than squeeze; on a phone it is laid out per line below. */
+.wrap {
+  overflow-x: auto;
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.th {
+  padding: 6px 8px;
+  border-bottom: var(--border-width) solid var(--colour-line);
+  color: var(--colour-ink-3);
+  font-size: var(--font-size-table-head);
+  font-weight: var(--font-weight-medium);
+  text-align: left;
+  white-space: nowrap;
+}
+
+/* The columns of the fields as wide as a field (and the amount's unit), the tools' as narrow as
+   they are, so the name takes the rest and the blocks' tables line up. */
+.fieldColumn {
+  width: 80px;
+}
+
+.amountColumn {
+  width: 112px;
+}
+
+.narrow {
+  width: 1%;
+}
+
+.td {
+  padding: 8px;
+  border-bottom: var(--border-width) solid var(--colour-line);
+  vertical-align: middle;
+}
+
+.row:last-child .td {
+  border-bottom: 0;
+}
+
+/* A field and its unit stay on one line. */
+.number {
+  white-space: nowrap;
+}
+
+/* The exercise's name and its marks; what a mark explains takes a line of its own. */
+.exercise {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  min-width: 180px;
+  font-weight: var(--font-weight-medium);
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: var(--radius-pill);
+  background: var(--colour-surface-2);
+  color: var(--colour-ink-2);
+  font-size: var(--font-size-unit);
+  font-weight: var(--font-weight-medium);
+  white-space: nowrap;
+}
+
+.measureChanged {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--colour-warn);
+  font-size: var(--font-size-button);
+  font-weight: normal;
+}
+
+.field {
+  width: 64px;
+  padding: 6px 8px;
+  border: var(--border-width) solid var(--colour-line);
+  border-radius: var(--radius-cell-field);
+  background: var(--colour-surface);
+  color: var(--colour-ink);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.unit {
+  font-size: var(--font-size-button);
+  color: var(--colour-ink-3);
+  white-space: nowrap;
+}
+
+.dash {
+  color: var(--colour-ink-3);
+}
+
+/* A column's name above a field, shown only where the table is laid out per line. */
+.cellLabel {
+  display: none;
+}
+
+/* Text only a screen reader reads. */
+.hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Move up, move down and remove: quiet until pointed at, as the concept's remove. */
+.tools {
+  display: flex;
+  justify-content: flex-end;
+  gap: 2px;
+  white-space: nowrap;
+}
+
+.tool {
+  display: inline-grid;
+  place-items: center;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: var(--radius-tool);
+  background: transparent;
+  color: var(--colour-ink-3);
+  line-height: 1;
+  cursor: pointer;
+}
+
+.tool:hover:not([aria-disabled="true"]) {
+  background: var(--colour-surface-2);
+  color: var(--colour-ink);
+}
+
+.tool[aria-disabled="true"] {
+  cursor: default;
+  opacity: 0.35;
+}
+
+.remove:hover:not([aria-disabled="true"]) {
+  background: var(--colour-crit-soft);
+  color: var(--colour-crit);
+}
+
+.toolIcon {
+  width: 16px;
+  height: 18px;
+}
+
+/* The concept's small ghost button: "add exercise", "add block". */
+.ghost {
+  display: inline-flex;
+  justify-self: start;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 11px;
+  border: var(--border-width) solid transparent;
+  border-radius: var(--radius-button);
+  background: transparent;
+  color: var(--colour-brand);
+  font-size: var(--font-size-button);
+  font-weight: var(--font-weight-strong);
+  line-height: 1.2;
+  cursor: pointer;
+}
+
+.ghost:hover {
+  background: var(--colour-brand-soft);
+}
+
+.ghostIcon {
+  width: 12px;
+  height: 12px;
+}
+
+/* The reasons the schema cannot be saved, at their place; beside a line's name, on a line of their own. */
+.problems {
+  display: grid;
+  flex-basis: 100%;
+  gap: 2px;
+}
+
+.problem {
+  margin: 0;
+  color: var(--colour-crit);
+  font-size: var(--font-size-button);
+  font-weight: normal;
+}
+
+/* A field whose value is not sent as it stands; last, so it outlines any field. */
+.wrong {
+  border-color: var(--colour-crit);
+}
+
+/* The end of the editor: what the last save said, the conflict's choices, and the save. */
+.end {
+  display: grid;
+  gap: 12px;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.addWorkout {
+  justify-self: start;
+}
+
+/* The picker: the concept's modal over a dimmed page. */
+.dialog {
+  width: calc(100% - 32px);
+  max-width: 560px;
+  max-height: 80vh;
+  padding: 20px;
+  border: 0;
+  border-radius: var(--radius-panel);
+  background: var(--colour-surface);
+  color: var(--colour-ink);
+  box-shadow: var(--shadow-dialog);
+}
+
+.dialog::backdrop {
+  background: var(--colour-overlay);
+}
+
+.dialogBody {
+  display: grid;
+  gap: 12px;
+}
+
+.dialogTitle {
+  margin: 0;
+  font-size: var(--font-size-app-name);
+  font-weight: var(--font-weight-strong);
+  line-height: var(--line-height-heading);
+}
+
+.search {
+  width: 100%;
+  padding: 9px 12px;
+  border: 0;
+  border-radius: var(--radius-field);
+  background: var(--colour-surface-2);
+  color: var(--colour-ink);
+  font: inherit;
+  font-size: var(--font-size-small);
+}
+
+.search::placeholder {
+  color: var(--colour-ink-3);
+}
+
+.list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.item + .item {
+  border-top: var(--border-width) solid var(--colour-line);
+}
+
+.pick {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 11px 2px;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.grow {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+
+.itemName {
+  font-weight: var(--font-weight-medium);
+  overflow-wrap: anywhere;
+}
+
+.itemSub {
+  color: var(--colour-ink-3);
+  font-size: var(--font-size-button);
+}
+
+.chipBrand {
+  background: var(--colour-brand-soft);
+  color: var(--colour-brand);
+}
+
+.close {
+  justify-self: end;
+}
+
+/* A phone: each line of a table is laid out on two rows, its name and tools above its three fields,
+   each field under its column's name; a field's text is large enough that the phone does not zoom in. */
+@media (max-width: 640px) {
+  .table,
+  .table tbody {
+    display: block;
+  }
+
+  .table thead {
+    display: none;
+  }
+
+  .row {
+    display: grid;
+    grid-template-areas:
+      "name name tools"
+      "sets amount weight";
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px 8px;
+    padding: 10px 0;
+    border-bottom: var(--border-width) solid var(--colour-line);
+  }
+
+  .row:last-child {
+    border-bottom: 0;
+  }
+
+  .td {
+    display: block;
+    padding: 0;
+    border-bottom: 0;
+  }
+
+  .nameCell {
+    grid-area: name;
+  }
+
+  .setsCell {
+    grid-area: sets;
+  }
+
+  .amountCell {
+    grid-area: amount;
+  }
+
+  .weightCell {
+    grid-area: weight;
+  }
+
+  .toolsCell {
+    grid-area: tools;
+  }
+
+  .exercise {
+    min-width: 0;
+  }
+
+  .tool {
+    padding: 4px 6px;
+  }
+
+  .cellLabel {
+    display: block;
+    color: var(--colour-ink-3);
+    font-size: var(--font-size-table-head);
+    font-weight: var(--font-weight-medium);
+  }
+
+  .field,
+  .nameField,
+  .search {
+    font-size: var(--font-size-entry);
+  }
+}

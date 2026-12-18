@@ -14,6 +14,10 @@
   --colour-good-soft: rgb(236, 253, 243);
   --colour-crit: rgb(180, 35, 24);
   --colour-crit-soft: rgb(254, 243, 242);
+  --colour-brand-soft: rgb(238, 244, 244);
+  --colour-warn: rgb(181, 71, 8);
+  --colour-overlay: rgba(16, 24, 40, 0.32);
+  --shadow-dialog: 0 12px 32px rgba(16, 24, 40, 0.1);
 
   --font-family: "Figtree", system-ui, sans-serif;
   --font-size-body: 15px;
@@ -23,6 +27,8 @@
   --font-size-button-large: 15px;
   --font-size-small: 14px;
   --font-size-heading: 22px;
+  --font-size-panel-title: 16px;
+  --font-size-table-head: 12.5px;
   --font-size-unit: 12px;
   /* 16px or more keeps iOS from zooming in on a field as it is focused. */
   --font-size-entry: 16px;
@@ -34,6 +40,9 @@
 
   --border-width: 1px;
   --radius-button: 9px;
+  --radius-tool: 6px;
+  --radius-cell-field: 8px;
+  --radius-pill: 999px;
   --radius-button-large: 12px;
   --radius-field: 10px;
   --radius-icon: 7px;

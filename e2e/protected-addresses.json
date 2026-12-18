@@ -8,6 +8,7 @@
   "/trainings/:id",
   "/clients",
   "/clients/:clientId",
+  "/clients/:clientId/schema",
   "/library",
   "/library/new",
   "/library/:exerciseId",
