@@ -5,6 +5,13 @@ the owner's standing instruction to make plan and execution decisions and write
 them down, chose itself. Each names the choice, why, and what changing it later
 takes. Newest first.
 
+## 7. A new mark racing an undo is let through, not made to wait (2026-12-18, Task 14)
+
+**Where it would have stopped:** test-quality-gate's review of Task 14 asked for a test that a new mark sent just before an undo of the previous newest makes the undo `conflict`; under the code both are answered. Making it `conflict` means the undo takes the marking lock too — a choice of behaviour, not a test fix.
+**Chosen:** the undo takes no lock; both are answered, the older mark is undone and the new one stands, and a test pins it (`decisions.md` [2026-12-18][p] (2)).
+**Why:** the end state is the one an undo arriving first would give; nothing is lost, each row names who made and who undid it, and two undos of the same mark are still one undone and one `conflict`.
+**To change it later:** call `lockMarking` at the start of `undo` in `apps/api/src/overview/overview.service.ts`; the test "undoes the mark it read when a new mark sent just before it has not committed yet…" in `handled.routes.int.test.ts` then expects `conflict` for the undo.
+
 ## 6. The client's state for the overview is read by widening `clientSummaryFields` to the team scope (2026-12-18, Task 13)
 
 **Where it would have stopped:** Task 13's implementer halted `plan-suspect`: the planned `clientSummaryFields` refuses the team scope the overview holds. Correcting it changes a built, security-checked reader, a decision the owner would otherwise make.

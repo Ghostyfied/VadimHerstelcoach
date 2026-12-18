@@ -397,13 +397,16 @@ Built on `main` once `schema-and-training` has shipped and been merged into it, 
 
 ## Task 14: Marking a client handled, and undoing it
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
+**Cost:** class=C3+security · reviewers=tqg,pg,sc,sr · promotions=0 · waivers=0 · dispatches=7 · runtime=n/a
 **Class:** C3 +security
 **Reviewers (declared):** tqg, pg, sc, sr
 **Files affected:**
 - `apps/api/src/overview/overview.service.ts` (modified: `markHandled`, `undo`)
 - `apps/api/src/overview/overview.routes.ts` (modified: `POST /clients/:clientId/handled`, `POST /clients/:clientId/handled/:markId/undo`)
 - `apps/api/src/overview/handled.routes.int.test.ts` (new)
+- `apps/api/src/overview/handled-marks.data.ts` and `handled-marks.data.int.test.ts` (modified: `lockMarking`, `decisions.md` [2026-12-18][p])
+- `apps/api/src/app.int.test.ts` (modified: the two POST routes pinned)
 
 **Acceptance criteria:**
 - Both routes are kind B; a refused call changes nothing.
@@ -411,6 +414,7 @@ Built on `main` once `schema-and-training` has shipped and been merged into it, 
 - `POST /clients/:clientId/handled/:markId/undo` reads the client's marks first: a text that is no id, or an id not among this client's marks (another client's mark id included), is `not_found`; a mark that is not the newest, or is undone, is `conflict`; then `undoMark`, whose own `conflict` covers a mark made in between.
 - The spec's "handled" criterion holds through the HTTP API, with the second team member's view read through `GET /clients/:clientId/overview` here and through the client list in Task 15: one member marks the client handled and the second member sees no open item; a training logged after the mark's item time stays open; undoing the newest mark opens the items again and records who undid it; a second undo, an undo of the mark before an undone one, or of a mark that is not the newest, answers `conflict`; no row is deleted, and the database refuses an update of an undone mark.
 - Two members sending the same `upTo` store one mark; the second answers `conflict` (design.md #fm-two-marks).
+- Marks of one client are made one after the other (`lockMarking`): a second mark sent at the same instant reads the first — `conflict` with an `upTo` not later than the first's, stored with a later one; a mark that waited is stored with the time after its wait, so the newest mark is the last stored; an undo does not wait, and a new mark not yet committed when it runs stands once committed (`decisions.md` [2026-12-18][p]).
 - A team member removed between the shared check and the write follows Task 6's choice.
 
 **Test plan:**
