@@ -309,7 +309,8 @@ describe('undoMark', () => {
   it("answers conflict for a second client's mark of the organisation and for the second organisation's, undoing nothing", async () => {
     const s = await marksScene();
     await makeHandledMark(s.ana.account, s.bo.account, { markedAt: markedFirst });
-    const ben = await makeHandledMark(s.ben.account, s.bo.account);
+    // Ben's mark is later than every mark of Ana's, so only the filter on the client can refuse it.
+    const ben = await makeHandledMark(s.ben.account, s.bo.account, { markedAt: markedThird });
     const elsewhereMark = await makeHandledMark(s.elsewhereClient.account, s.elsewhere.account);
     const scopes = await scopesOf(s);
     const before = await rowsOf(s);
