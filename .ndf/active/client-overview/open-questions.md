@@ -20,7 +20,6 @@
 - [2026-12-17] LOW — "An end is a plain conditional update which waits behind the share lock": it is now the end's `for update` read of the open rows that waits (design.md, #fm-end-during-save, trajectories.data.ts endTrajectory; decisions.md [2026-12-17][b] (6); .ndf/active/client-overview/tasks.md, Task 5, Task 7)
 - [2026-12-18] MEDIUM — `people/clients.service.ts#list` changes signature; `apps/api/src/people/clients.service.int.test.ts` calls it and is not in Files affected; grep for other callers (design.md, Module contracts; .ndf/active/client-overview/tasks.md, Task 15)
 - [2026-12-18] MEDIUM — No task names how author names reach `by`/`startedBy`/`ended.by`/`handled.by`; a new accounts reader needs rule 22's `mayImportOfAccountsData` list changed (design.md, Shared contracts, overview.service.ts; .ndf/active/client-overview/tasks.md, Task 5, Task 13, Task 14)
-- [2026-12-18] MEDIUM — #fm-backdated has no acceptance criterion: a past start date accepted and running at once; `today == startDate` is running (design.md, #fm-backdated; .ndf/active/client-overview/tasks.md, Task 11)
 - [2026-12-18] MEDIUM — Task 13 (rowOf, clientOverview, feed, two routes) is too large for one cycle; split the feed out (.ndf/active/client-overview/tasks.md, Task 13)
 - [2026-12-18] LOW — Task 1 speaks of "the rule numbers tasks 9 and 10 cite"; they cite rule names (.ndf/active/client-overview/tasks.md, Task 1, Task 9, Task 10)
 - [2026-12-18] LOW — Task 3's honest-record list and "twenty-one tables" are not marked planned (.ndf/active/client-overview/tasks.md, Task 3)

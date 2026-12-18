@@ -1,5 +1,14 @@
 <!-- Append new entries at top. Newest first. -->
 
+## [2026-12-18][j] — K1 correction: tasks.md — Task 11 states the backdated start's signal
+
+**Author:** /implement (ghosty session)
+**Decision.** Task 11's first-success-criterion list gains what design.md #fm-backdated already states: a start date already the inactivity days or more in the past, with nothing logged, turns "nothing logged" on at once. The parked MEDIUM finding "#fm-backdated has no acceptance criterion", which named only Task 11 after [c] and [f], is removed.
+**Rationale.** The parked finding, read before Task 11's dispatch; nobody would have decided otherwise had the entry said it.
+**Alternatives considered.** none
+**Impact.** tasks.md, Task 11; open-questions.md, Parked findings.
+**Open questions created.** none
+
 ## [2026-12-18][i] — The team's training readers: strict "later than", their orders, and two criteria verified by review
 
 **Author:** task-implementer (ghosty session)
