@@ -1,5 +1,14 @@
 <!-- Append new entries at top. Newest first. -->
 
+## [2026-12-18][f] — K1 correction: tasks.md — Task 6 states the backdated start
+
+**Author:** /implement (ghosty session)
+**Decision.** Task 6's integration criterion gains what design.md #fm-backdated already states: a start date before today is accepted through the HTTP API and the trajectory runs at once. Task 6 is dropped from the parked MEDIUM finding "#fm-backdated has no acceptance criterion", which still names Task 11.
+**Rationale.** The parked finding, read before Task 6's dispatch; nobody would have decided otherwise had the entry said it.
+**Alternatives considered.** none
+**Impact.** tasks.md, Task 6; open-questions.md, Parked findings.
+**Open questions created.** none
+
 ## [2026-12-18][e] — How the trajectories data module holds a locked row, and the shapes its readers answer
 
 **Author:** task-implementer (ghosty session)
