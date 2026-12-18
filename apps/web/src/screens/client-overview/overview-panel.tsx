@@ -14,7 +14,7 @@ import { LoadFailed } from '../../ui/load-failed.tsx';
 import { Panel } from '../../ui/panel.tsx';
 import headingStyles from '../../ui/section-heading.module.css';
 import listStyles from '../../ui/separated-list.module.css';
-import { dayOf, momentOf } from '../client-home/when.ts';
+import { dayWithYearOf, momentOf } from '../client-home/when.ts';
 import styles from './overview-panel.module.css';
 import { teamTrainingAddress } from './team-training-address.ts';
 
@@ -213,7 +213,7 @@ function signalTexts(
       return [t('overview.signal.morePain'), t('overview.signal.morePainHelp')];
     case 'endDatePassed':
       return [
-        t('overview.signal.endDatePassed', { date: dayOf(signal.endDate, language) }),
+        t('overview.signal.endDatePassed', { date: dayWithYearOf(signal.endDate, language) }),
         t('overview.signal.endDatePassedHelp'),
       ];
   }

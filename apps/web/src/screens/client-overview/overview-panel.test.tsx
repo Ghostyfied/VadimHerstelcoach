@@ -25,7 +25,7 @@ import {
 } from '../../../test-support/fake-api.ts';
 import { renderApp } from '../../../test-support/render-app.tsx';
 import { AlertIcon } from '../../ui/alert-icon.tsx';
-import { dayOf, momentOf } from '../client-home/when.ts';
+import { dayWithYearOf, momentOf } from '../client-home/when.ts';
 import { teamTrainingAddress } from './team-training-address.ts';
 
 const leakedMessage = 'A developer message that must never reach the screen';
@@ -490,7 +490,7 @@ describe('the signals on the client’s page', () => {
         nothingLogged,
         within(main).getByText(t('overview.signal.morePain')),
         within(main).getByText(
-          t('overview.signal.endDatePassed', { date: dayOf('2026-12-13', language) }),
+          t('overview.signal.endDatePassed', { date: dayWithYearOf('2026-12-13', language) }),
         ),
       ].map((text) => text.parentElement?.parentElement as HTMLElement);
       expect(cards[0]).toHaveTextContent(t('overview.signal.expected', { count: 5 }));
@@ -523,6 +523,22 @@ describe('the signals on the client’s page', () => {
       expect(text.parentElement).toHaveTextContent(`${nothingLogged} ${expected}`);
     },
   );
+
+  it('words the end date passed in English with its year, as it may be last year’s', async () => {
+    const { main } = await pageOf(
+      'en',
+      clientOverviewAnswer({
+        ...nothing,
+        signals: [{ kind: 'endDatePassed', endDate: '2026-12-13' }],
+      }),
+    );
+
+    expect(
+      await within(main).findByText(
+        "The trajectory's end date, Sunday, 13 December 2026, has passed.",
+      ),
+    ).toBeVisible();
+  });
 
   it('shows no signal card for a client without signals', async () => {
     const { main, fake, t } = await pageOf('en', clientOverviewAnswer(twoOpen));

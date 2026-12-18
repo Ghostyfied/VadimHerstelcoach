@@ -17,7 +17,7 @@ import { LoadFailed } from '../../ui/load-failed.tsx';
 import { Panel } from '../../ui/panel.tsx';
 import headingStyles from '../../ui/section-heading.module.css';
 import listStyles from '../../ui/separated-list.module.css';
-import { dayOf, momentOf } from '../client-home/when.ts';
+import { dayWithYearOf, momentOf } from '../client-home/when.ts';
 import styles from './feed-panel.module.css';
 import { teamTrainingAddress } from './team-training-address.ts';
 
@@ -147,7 +147,7 @@ function titleOf(item: FeedItem, t: Translate): string {
 }
 
 function detailOf(item: FeedItem, clientId: string, t: Translate, language: Language): ReactNode {
-  const day = (date: string) => dayOf(date, language);
+  const day = (date: string) => dayWithYearOf(date, language);
   switch (item.kind) {
     case 'trainingLogged':
       return (

@@ -23,7 +23,7 @@ import {
   sessionAnswer,
 } from '../../../test-support/fake-api.ts';
 import { renderApp } from '../../../test-support/render-app.tsx';
-import { dayOf, momentOf } from '../client-home/when.ts';
+import { dayWithYearOf, momentOf } from '../client-home/when.ts';
 import { teamTrainingAddress } from './team-training-address.ts';
 
 const leakedMessage = 'A developer message that must never reach the screen';
@@ -156,7 +156,7 @@ describe('the activity on the client’s page', () => {
         feedAnswer({ items: everyKind, hasMore: false }),
         nothing,
       );
-      const day = (date: string) => dayOf(date, language);
+      const day = (date: string) => dayWithYearOf(date, language);
       const when = (at: string) => momentOf(at, language);
 
       await waitFor(() => expect(itemsIn(activity)).toHaveLength(everyKind.length));
@@ -203,6 +203,14 @@ describe('the activity on the client’s page', () => {
       'Trajectory dates changed by Sam Proef',
       'Next trajectory set up by Kees Kracht',
       'Trajectory started by Sam Proef',
+    ]);
+    const details = itemsIn(activity)
+      .slice(5)
+      .map((item) => item.querySelectorAll('p')[1]?.textContent);
+    expect(details).toEqual([
+      'Was Monday, 7 December 2026 to Sunday, 28 February 2027, now Monday, 7 December 2026 to Sunday, 7 March 2027',
+      'Monday, 8 March 2027 to Sunday, 30 May 2027',
+      'Monday, 7 December 2026 to Sunday, 28 February 2027',
     ]);
   });
 
