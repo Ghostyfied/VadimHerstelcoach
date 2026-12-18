@@ -27,7 +27,7 @@ Built on `main` once `schema-and-training` has shipped and been merged into it, 
 | 19 — the feed, its limit, opening a training | 2, 8, 11, 13, 18, 19 |
 | 20 — each route's callers by kind; a refused call changes nothing | 6, 7, 8, 9, 10, 13, 14, 15 |
 | 21 — translations; PC and phone | 16, 17, 18, 19, 20, 21 |
-| 22 — organisation isolation; the honest-record list | 3, 5, 8, 9, 10, 12 |
+| 22 — organisation isolation; the honest-record list | 3, 5, 7, 8, 9, 10, 12 |
 | 23 — no pain value or note text in logs | 8, 13 |
 
 **Design-stage verification map: V-fixtures → tasks**
@@ -43,7 +43,8 @@ Built on `main` once `schema-and-training` has shipped and been merged into it, 
 
 ## Task 1: Check the plan against the built `schema-and-training`
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
+**Cost:** class=C1 · reviewers=pq · promotions=0 · waivers=0 · dispatches=2 · runtime=n/a
 **Class:** C1
 **Reviewers (declared):** none
 **Files affected:**
@@ -51,7 +52,7 @@ Built on `main` once `schema-and-training` has shipped and been merged into it, 
 
 **Acceptance criteria:**
 - `/implement` builds no other task of this list until `schema-and-training` is merged into `main` and `main` into `feature/client-overview`; until then this task stops with that as the reason.
-- Each name design.md marks *planned* is read in the built code and found as the design uses it, or the plan is corrected first through `/implement`'s plan-correction rungs: `authorise.clientSelf`, `ClientSelfScope` and `isClientSelfScope`; `idSchema`; `TodayView`, `TrainingView`, `TrainingInput` and `TrainingEdit` in `packages/shared/src/training.ts`; the training tables' `logged_at`, `logged_on`, `edited_at`, `request_id` and the per-line pain values `less`, `same`, `more` or null; `logTraining`'s request-id lookup and `editTraining` in `training/me.service.ts`; `trainingById` and `trainings.data.int.test.ts`; `localDay` in `training/today.rules.ts` and `organisationTimeZone` in `accounts/organisations.data.ts`; the honest-record scan's list of client-record tables and list of allowed removals in `apps/api/test-support/source-rules.ts`; `mayNotReadTheDatabaseClock` holding `training/`; the `training` row of the directions table; the expected schema's seventeen tables; the web paths `apps/web/src/screens/client-home/`, `training/` and `trainings/`, and `e2e/schema-and-training.spec.ts`; testing.md's kind E and the kind A example; the migrations `0010`/`0011`; a factory of logged trainings in `apps/api/test-support/factories.ts`; and the tests Task 7 modifies, `me.trainings.routes.int.test.ts` and `me.today.routes.int.test.ts`.
+- Each name design.md marks *planned* is read in the built code and found as the design uses it, or the plan is corrected first through `/implement`'s plan-correction rungs: `authorise.clientSelf`, `ClientSelfScope` and `isClientSelfScope`; `idSchema`; `TodayView`, `TrainingView`, `TrainingInput` and `TrainingEdit` in `packages/shared/src/training.ts`; the training tables' `logged_at`, `logged_on`, `edited_at`, `request_id` and the per-line pain values `less`, `same`, `more` or null; `logTraining`'s path to a stored request id and `editTraining` in `training/me.service.ts`; `trainingById` and `trainings.data.int.test.ts`; `localDay` in `training/today.rules.ts` and `organisationTimeZone` in `accounts/organisations.data.ts`; the honest-record scan's list of client-record tables and list of allowed removals in `apps/api/test-support/source-rules.ts`; `mayNotReadTheDatabaseClock` holding `training/`; the `training` row of the directions table; the expected schema's seventeen tables; the web paths `apps/web/src/screens/client-home/`, `training/` and `trainings/`, and `e2e/schema-and-training.spec.ts`; testing.md's kind E and the kind A example; the migrations `0010`/`0011`; a factory of logged trainings in `apps/api/test-support/factories.ts`; and the tests Task 7 modifies, `me.trainings.routes.int.test.ts` and `me.today.routes.int.test.ts`.
 - The source rules this plan extends are found by their names (`mayNotReadTheDatabaseClock`, the owner-routes rule that names `ownerRead` and `ownerChange`), and the rule numbers tasks 9 and 10 cite are those in the built `source-rules.test.ts`.
 - The isolation level `db.inOrganisation`'s transactions run at is read in `apps/api/src/db/` and found to be READ COMMITTED, PostgreSQL's default, on which design.md #fm-end-during-save relies; any other level is a plan correction before Task 7.
 - What was checked, and anything corrected, is one entry in `decisions.md`.
@@ -209,6 +210,7 @@ Built on `main` once `schema-and-training` has shipped and been merged into it, 
 
 **Acceptance criteria:**
 - `logTraining` looks up the stored request id right before the insert, through `trainingOfRequest` (the built `logTraining` finds it only inside `insertTraining`), and answers a stored one as `storedOfRequest` does — the stored training when it is of the same workout and version, `ConflictError` otherwise — whatever the trajectory; only then does it call `runningTrajectoryHeld` and throw `ConflictError` on `null`, in the same transaction as the insert. `editTraining` calls `runningTrajectoryHeld` before it writes, in the same transaction.
+- `trainingOfRequest(ctx, scope: ClientSelfScope, requestId)` checks the scope with `isClientSelfScope` first, filters by the scope's client, and answers the training's `id`, `workoutKey` and `schemaVersionId`, or `null`; against PostgreSQL, a second organisation's and a second client's training of the same request id are not read.
 - `today` adds `trajectory`, built field by field from `trajectoryForClient` into `ClientTrajectory`: `none`, `planned` with its dates, `running` with its dates and `weekOf`, `ended` with its dates and `endedOn`, the day of `ended_at` in the organisation's time zone. A next trajectory is never in it.
 - The spec's client-logging criterion holds: with a planned, a running, an ended and no trajectory, only with a running one is a training stored or changed; the others answer `conflict` with nothing stored; a stored request id sent again after the trajectory ended answers as a stored one does; reading trainings, a training, the workouts and the today view works in every case.
 - On two database connections: an end of the current trajectory waits while a client's save holds it, and the training saved first is kept; a save after a committed end answers `conflict` with nothing stored. The isolation level Task 1 confirmed is the one this relies on.
@@ -217,6 +219,7 @@ Built on `main` once `schema-and-training` has shipped and been merged into it, 
 
 **Test plan:**
 - `trajectory-gate.int.test.ts` for the four states, the replay and the two-connection cases.
+- `trainings.data.int.test.ts` gains `trainingOfRequest`'s cases: found, none, a forged scope, and the two isolation cases.
 - The *planned* tests updated, and `pnpm e2e` run once, since logging is on critical path 2: the browser tests give the client a running trajectory through `apps/api/test-support/factories.ts#makeTrajectory`, as `e2e/library.spec.ts` makes exercises.
 
 ---
