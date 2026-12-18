@@ -1,7 +1,14 @@
 import type { Measure, Pain } from '@herstelcoach/shared';
 import { and, asc, desc, eq, inArray, type SQL, sql } from 'drizzle-orm';
 import { isAccountId as isIdInTheDatabasesForm } from '../access/access.rules.ts';
-import { type ClientSelfScope, isClientSelfScope } from '../access/authorise.ts';
+import {
+  type ClientScope,
+  type ClientSelfScope,
+  type ClientTeamScope,
+  isClientScope,
+  isClientSelfScope,
+  isClientTeamScope,
+} from '../access/authorise.ts';
 import type { OrganisationContext } from '../db/database.ts';
 import { accounts, trainingLines, trainingSets, trainings } from '../db/schema.ts';
 import { ConflictError, NotFoundError } from '../errors.ts';
@@ -45,9 +52,55 @@ export type TrainingListItem = {
   readonly editedAt: Date | null;
 };
 
+/**
+ * A client's trainings since a time, for the team: how many, the newest of their item times — a
+ * training's latest edit, else its logging — and whether one of them has a line with pain `more`;
+ * and the newest day the client logged a training on, whatever the time.
+ */
+export type TrainingTally = {
+  readonly count: number;
+  readonly newestItemTime: Date | null;
+  readonly morePain: boolean;
+  readonly lastLoggedOn: string | null;
+};
+
+/** A training open for the team, in the shape every provider of open items answers. */
+export type OpenTraining = {
+  readonly kind: 'training';
+  readonly id: string;
+  readonly workoutName: string;
+  readonly loggedAt: Date;
+  readonly editedAt: Date | null;
+  readonly itemTime: Date;
+  readonly morePain: boolean;
+};
+
+/** A training as the team's feed tells it: when it was logged and last edited. */
+export type TrainingEvent = {
+  readonly id: string;
+  readonly workoutName: string;
+  readonly loggedAt: Date;
+  readonly editedAt: Date | null;
+  readonly morePain: boolean;
+};
+
 function selfScopeChecked(scope: ClientSelfScope): ClientSelfScope {
   if (!isClientSelfScope(scope)) {
     throw new Error('Not a client self scope.');
+  }
+  return scope;
+}
+
+function teamScopeChecked(scope: ClientTeamScope): ClientTeamScope {
+  if (!isClientTeamScope(scope)) {
+    throw new Error('Not a client team scope.');
+  }
+  return scope;
+}
+
+function clientScopeChecked(scope: ClientScope): ClientScope {
+  if (!isClientScope(scope)) {
+    throw new Error('Not a client scope.');
   }
   return scope;
 }
@@ -176,6 +229,29 @@ export async function trainingById(
   id: string,
 ): Promise<LoggedTraining | null> {
   const { clientId } = selfScopeChecked(scope);
+  return storedTraining(ctx, clientId, id);
+}
+
+/**
+ * The scope's client's training `id` as `trainingById` reads it, for a member of the client's team
+ * or the client themself; null for none, and, before any query, for a text that is not an id in the
+ * database's form. A value that is not a real `ClientScope` is refused before any query.
+ */
+export async function trainingForTeam(
+  ctx: OrganisationContext,
+  scope: ClientScope,
+  id: string,
+): Promise<LoggedTraining | null> {
+  const { clientId } = clientScopeChecked(scope);
+  return storedTraining(ctx, clientId, id);
+}
+
+/** The client `clientId`'s training `id` with its lines and sets, or null for none. */
+async function storedTraining(
+  ctx: OrganisationContext,
+  clientId: string,
+  id: string,
+): Promise<LoggedTraining | null> {
   if (!isIdInTheDatabasesForm(id)) {
     return null;
   }
@@ -247,6 +323,101 @@ export async function trainingById(
         })),
     })),
   };
+}
+
+// A training's item time: its latest edit, else its logging.
+const itemTime = sql`coalesce(${trainings.editedAt}, ${trainings.loggedAt})`;
+
+/** Whether the client `clientId`'s training of the row has a line with pain `more`, in SQL. */
+const morePainOf = (clientId: string): SQL<boolean> =>
+  sql<boolean>`exists (select 1 from ${trainingLines} where ${and(
+    eq(trainingLines.clientAccountId, clientId),
+    eq(trainingLines.trainingId, trainings.id),
+    eq(trainingLines.pain, 'more'),
+  )})`;
+
+/** A training whose item time is later than `since`; every training when `since` is null. */
+const laterThan = (since: Date | null): SQL =>
+  since === null ? sql`true` : sql`${itemTime} > ${sql.param(since, trainings.loggedAt)}`;
+
+/**
+ * The scope's client's tally since `since`, in one statement: the trainings whose item time is
+ * later than `since` — all of them when it is null — counted, the newest of those times, and
+ * whether one of them has a line with pain `more`, worked out in SQL; and the newest day logged
+ * over all of the client's trainings. A value that is not a real `ClientTeamScope` is refused
+ * before any query.
+ */
+export async function trainingTallyOf(
+  ctx: OrganisationContext,
+  scope: ClientTeamScope,
+  since: Date | null,
+): Promise<TrainingTally> {
+  const { clientId } = teamScopeChecked(scope);
+  const later = laterThan(since);
+  const [tally] = await ctx.tx
+    .select({
+      count: sql<number>`(count(*) filter (where ${later}))::int`,
+      newestItemTime: sql<Date | null>`max(${itemTime}) filter (where ${later})`.mapWith(
+        trainings.loggedAt,
+      ),
+      morePain: sql<boolean>`coalesce(bool_or(${morePainOf(clientId)}) filter (where ${later}), false)`,
+      lastLoggedOn: sql<string | null>`max(${trainings.loggedOn})`,
+    })
+    .from(trainings)
+    .where(eq(trainings.clientAccountId, clientId));
+  if (tally === undefined) {
+    throw new Error('An aggregate answered no row.');
+  }
+  return tally;
+}
+
+/**
+ * The scope's client's trainings whose item time is later than `since` — all of them when it is
+ * null — the newest item time first, each with whether a line of it has pain `more`, worked out in
+ * SQL. A value that is not a real `ClientTeamScope` is refused before any query.
+ */
+export async function openTrainingsOf(
+  ctx: OrganisationContext,
+  scope: ClientTeamScope,
+  since: Date | null,
+): Promise<OpenTraining[]> {
+  const { clientId } = teamScopeChecked(scope);
+  const rows = await ctx.tx
+    .select({
+      id: trainings.id,
+      workoutName: trainings.workoutName,
+      loggedAt: trainings.loggedAt,
+      editedAt: trainings.editedAt,
+      itemTime: sql<Date>`${itemTime}`.mapWith(trainings.loggedAt),
+      morePain: morePainOf(clientId),
+    })
+    .from(trainings)
+    .where(and(eq(trainings.clientAccountId, clientId), laterThan(since)))
+    .orderBy(desc(itemTime), desc(trainings.id));
+  return rows.map((row) => ({ kind: 'training' as const, ...row }));
+}
+
+/**
+ * The scope's client's trainings, the latest logged first, each with when it was logged and last
+ * edited and whether a line of it has pain `more`, worked out in SQL. A value that is not a real
+ * `ClientTeamScope` is refused before any query.
+ */
+export async function trainingEventsOf(
+  ctx: OrganisationContext,
+  scope: ClientTeamScope,
+): Promise<TrainingEvent[]> {
+  const { clientId } = teamScopeChecked(scope);
+  return ctx.tx
+    .select({
+      id: trainings.id,
+      workoutName: trainings.workoutName,
+      loggedAt: trainings.loggedAt,
+      editedAt: trainings.editedAt,
+      morePain: morePainOf(clientId),
+    })
+    .from(trainings)
+    .where(eq(trainings.clientAccountId, clientId))
+    .orderBy(desc(trainings.loggedAt), desc(trainings.id));
 }
 
 /** The client `clientId`'s trainings that meet `condition`, the latest logged first. */

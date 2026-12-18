@@ -20,17 +20,26 @@ import {
   twoOrganisations,
 } from '../../test-support/factories.ts';
 import { actorOf, type SignedIn, signInAs } from '../../test-support/sign-in.ts';
-import { authorise, type ClientSelfScope, type ClientTeamScope } from '../access/authorise.ts';
+import {
+  authorise,
+  type ClientScope,
+  type ClientSelfScope,
+  type ClientTeamScope,
+} from '../access/authorise.ts';
 import type { OrganisationContext } from '../db/database.ts';
 import { ConflictError, NotFoundError } from '../errors.ts';
 import {
   insertTraining,
   type LoggedTraining,
+  openTrainingsOf,
   storedOfRequest,
   type TrainingListItem,
   trainingById,
+  trainingEventsOf,
+  trainingForTeam,
   trainingsLoggedOn,
   trainingsOf,
+  trainingTallyOf,
   updateTraining,
 } from './trainings.data.ts';
 import type { NewTraining, TrainingChanges } from './trainings.rules.ts';
@@ -214,6 +223,7 @@ async function trainingsScene() {
     ben,
     bo,
     elsewhereClient,
+    elsewhere,
     anaFirst: await versionFor(ana, bo, 1),
     anaSecond: await versionFor(ana, bo, 2),
     benVersion: await versionFor(ben, bo, 1),
@@ -1059,4 +1069,372 @@ describe('the scope, checked before any query', () => {
       expect(await rowsOf(s)).toEqual(before);
     },
   );
+});
+
+/** Runs `read` in the first organisation with the scope `authorise.clientAsPractitioner` gives Bo. */
+function asBo<T>(
+  s: Scene,
+  client: SignedIn,
+  read: (ctx: OrganisationContext, scope: ClientTeamScope) => Promise<T>,
+): Promise<T> {
+  return inOrganisation(s.first, async (ctx) =>
+    read(ctx, await authorise.clientAsPractitioner(ctx, actorOf(s.bo), client.account.id)),
+  );
+}
+
+/** The scope `authorise.clientAsPractitioner` gives the second organisation's practitioner. */
+const elsewhereTeamOf = (s: Scene): Promise<ClientTeamScope> =>
+  inOrganisation(s.second, (ctx) =>
+    authorise.clientAsPractitioner(ctx, actorOf(s.elsewhere), s.elsewhereClient.account.id),
+  );
+
+/**
+ * Ana's three trainings: `quiet`, on 2 March, no pain reported; `painful`, on 3 March, pain `more`
+ * on its second line alone; `edited`, logged on 1 March and edited on 4 March, pain `same` and
+ * `less`. Ben's, later than all of hers, edited, with pain `more`; and one in the second
+ * organisation, later still, with pain `more` on both lines.
+ */
+async function teamScene() {
+  const s = await trainingsScene();
+  const at = (iso: string) => new Date(iso);
+  const quiet = await makeTraining(s.anaFirst, {
+    loggedAt: at('2026-03-02T08:00:00.000Z'),
+    loggedOn: '2026-03-02',
+  });
+  const painful = await makeTraining(s.anaFirst, {
+    loggedAt: at('2026-03-03T08:00:00.000Z'),
+    loggedOn: '2026-03-03',
+    pains: [null, 'more'],
+  });
+  const edited = await makeTraining(s.anaSecond, {
+    loggedAt: at('2026-03-01T08:00:00.000Z'),
+    loggedOn: '2026-03-01',
+    editedAt: at('2026-03-04T10:00:00.000Z'),
+    pains: ['same', 'less'],
+  });
+  const ben = await makeTraining(s.benVersion, {
+    loggedAt: at('2026-03-05T08:00:00.000Z'),
+    loggedOn: '2026-03-05',
+    editedAt: at('2026-03-06T08:00:00.000Z'),
+    pains: ['more'],
+  });
+  const elsewhere = await makeTraining(s.elsewhereVersion, {
+    loggedAt: at('2026-03-05T09:00:00.000Z'),
+    loggedOn: '2026-03-06',
+    editedAt: at('2026-03-07T08:00:00.000Z'),
+    pains: ['more', 'more'],
+  });
+  return { ...s, quiet, painful, edited, benTraining: ben, elsewhereTraining: elsewhere };
+}
+
+type TeamScene = Awaited<ReturnType<typeof teamScene>>;
+type Made = Awaited<ReturnType<typeof makeTraining>>;
+
+const noTally = { count: 0, newestItemTime: null, morePain: false, lastLoggedOn: null };
+
+describe('trainingTallyOf', () => {
+  it.each([
+    [
+      'all of them when since is null',
+      null,
+      { count: 3, newestItemTime: '2026-03-04T10:00:00.000Z', morePain: true },
+    ],
+    [
+      'the painful one and the one edited after since, though logged before it',
+      '2026-03-02T12:00:00.000Z',
+      { count: 2, newestItemTime: '2026-03-04T10:00:00.000Z', morePain: true },
+    ],
+    [
+      'none at its own logged time: only one later than since counts',
+      '2026-03-03T08:00:00.000Z',
+      { count: 1, newestItemTime: '2026-03-04T10:00:00.000Z', morePain: false },
+    ],
+    [
+      'the edited one a millisecond before its edit',
+      '2026-03-04T09:59:59.999Z',
+      { count: 1, newestItemTime: '2026-03-04T10:00:00.000Z', morePain: false },
+    ],
+    ['none at the time of the edit', '2026-03-04T10:00:00.000Z', { count: 0, morePain: false }],
+  ] as const)(
+    "counts Ana's trainings whose latest edit, else logging, is later than since — %s — and answers her newest day logged whatever since",
+    async (_what, since, expected) => {
+      const s = await teamScene();
+
+      const tally = await asBo(s, s.ana, (ctx, scope) =>
+        trainingTallyOf(ctx, scope, since === null ? null : new Date(since)),
+      );
+
+      expect(tally).toEqual({
+        count: expected.count,
+        newestItemTime: 'newestItemTime' in expected ? new Date(expected.newestItemTime) : null,
+        morePain: expected.morePain,
+        lastLoggedOn: '2026-03-03',
+      });
+    },
+  );
+
+  it('answers no training, no time, no more pain and no day for a client who logged none', async () => {
+    const s = await trainingsScene();
+    await makeTraining(s.benVersion, { pains: ['more'] });
+
+    expect(await asBo(s, s.ana, (ctx, scope) => trainingTallyOf(ctx, scope, null))).toEqual(
+      noTally,
+    );
+  });
+
+  it("reads none of the second organisation's trainings from the first organisation's context, even with a scope of their client, and their own in theirs", async () => {
+    const s = await teamScene();
+    const elsewhereTeam = await elsewhereTeamOf(s);
+
+    const read = [
+      await inOrganisation(s.first, (ctx) => trainingTallyOf(ctx, elsewhereTeam, null)),
+      await inOrganisation(s.second, (ctx) => trainingTallyOf(ctx, elsewhereTeam, null)),
+    ];
+
+    expect(read).toEqual([
+      noTally,
+      {
+        count: 1,
+        newestItemTime: s.elsewhereTraining.editedAt,
+        morePain: true,
+        lastLoggedOn: '2026-03-06',
+      },
+    ]);
+  });
+});
+
+/** `training` as `openTrainingsOf` answers it. */
+const openItemOf = (training: Made, morePain: boolean) => ({
+  kind: 'training',
+  id: training.id,
+  workoutName: training.workoutName,
+  loggedAt: training.loggedAt,
+  editedAt: training.editedAt,
+  itemTime: training.editedAt ?? training.loggedAt,
+  morePain,
+});
+
+describe('openTrainingsOf', () => {
+  it.each([
+    [
+      'every training when since is null',
+      null,
+      (s: TeamScene) => [
+        openItemOf(s.edited, false),
+        openItemOf(s.painful, true),
+        openItemOf(s.quiet, false),
+      ],
+    ],
+    [
+      'the one logged after since and the one edited after it, though logged before it',
+      '2026-03-02T12:00:00.000Z',
+      (s: TeamScene) => [openItemOf(s.edited, false), openItemOf(s.painful, true)],
+    ],
+    ['none at the time of the edit', '2026-03-04T10:00:00.000Z', () => []],
+  ] as const)(
+    "answers Ana's open trainings, %s, newest item time first, each with more pain worked out over its lines",
+    async (_what, since, expected) => {
+      const s = await teamScene();
+
+      const open = await asBo(s, s.ana, (ctx, scope) =>
+        openTrainingsOf(ctx, scope, since === null ? null : new Date(since)),
+      );
+
+      expect(open).toEqual(expected(s));
+    },
+  );
+
+  it("answers Ben's own alone, and none of the second organisation's from the first organisation's context, even with a scope of their client", async () => {
+    const s = await teamScene();
+    const elsewhereTeam = await elsewhereTeamOf(s);
+
+    const read = [
+      await asBo(s, s.ben, (ctx, scope) => openTrainingsOf(ctx, scope, null)),
+      await inOrganisation(s.first, (ctx) => openTrainingsOf(ctx, elsewhereTeam, null)),
+      await inOrganisation(s.second, (ctx) => openTrainingsOf(ctx, elsewhereTeam, null)),
+    ];
+
+    expect(read).toEqual([
+      [openItemOf(s.benTraining, true)],
+      [],
+      [openItemOf(s.elsewhereTraining, true)],
+    ]);
+  });
+});
+
+/** `training` as `trainingEventsOf` answers it. */
+const eventOf = (training: Made, morePain: boolean) => ({
+  id: training.id,
+  workoutName: training.workoutName,
+  loggedAt: training.loggedAt,
+  editedAt: training.editedAt,
+  morePain,
+});
+
+describe('trainingEventsOf', () => {
+  it("answers each of Ana's trainings, the latest logged first, with its edit and more pain worked out over its lines", async () => {
+    const s = await teamScene();
+
+    const events = await asBo(s, s.ana, (ctx, scope) => trainingEventsOf(ctx, scope));
+
+    expect(events).toEqual([
+      eventOf(s.painful, true),
+      eventOf(s.quiet, false),
+      eventOf(s.edited, false),
+    ]);
+  });
+
+  it("answers Ben's own alone, and none of the second organisation's from the first organisation's context, even with a scope of their client", async () => {
+    const s = await teamScene();
+    const elsewhereTeam = await elsewhereTeamOf(s);
+
+    const read = [
+      await asBo(s, s.ben, (ctx, scope) => trainingEventsOf(ctx, scope)),
+      await inOrganisation(s.first, (ctx) => trainingEventsOf(ctx, elsewhereTeam)),
+      await inOrganisation(s.second, (ctx) => trainingEventsOf(ctx, elsewhereTeam)),
+    ];
+
+    expect(read).toEqual([
+      [eventOf(s.benTraining, true)],
+      [],
+      [eventOf(s.elsewhereTraining, true)],
+    ]);
+  });
+});
+
+describe('trainingForTeam', () => {
+  /** The scope `authorise.client` gives `who` for Ana, in the first organisation. */
+  const anaScopeFor = (s: Scene, who: SignedIn) => (ctx: OrganisationContext) =>
+    authorise.client(ctx, actorOf(who), s.ana.account.id);
+
+  it("reads Ana's training as trainingById does, for a member of her team and for Ana herself", async () => {
+    const s = await trainingsScene();
+    const { id, training } = await anaTrained(s);
+
+    const read = await inOrganisation(s.first, async (ctx) => [
+      await trainingForTeam(ctx, await anaScopeFor(s, s.bo)(ctx), id),
+      await trainingForTeam(ctx, await anaScopeFor(s, s.ana)(ctx), id),
+    ]);
+
+    expect(read).toEqual([asLogged(id, training), asLogged(id, training)]);
+  });
+
+  it("reads null for Ben's training under Ana's scope, to the team and to Ana, and for the second organisation's, even with a scope of its client", async () => {
+    const s = await trainingsScene();
+    await anaTrained(s);
+    const ben = await makeTraining(s.benVersion);
+    const elsewhere = await makeTraining(s.elsewhereVersion);
+    const elsewhereScope = await inOrganisation(s.second, (ctx) =>
+      authorise.client(ctx, actorOf(s.elsewhere), s.elsewhereClient.account.id),
+    );
+
+    const read = await inOrganisation(s.first, async (ctx) => [
+      await trainingForTeam(ctx, await anaScopeFor(s, s.bo)(ctx), ben.id),
+      await trainingForTeam(ctx, await anaScopeFor(s, s.ana)(ctx), ben.id),
+      await trainingForTeam(ctx, await anaScopeFor(s, s.bo)(ctx), elsewhere.id),
+      await trainingForTeam(ctx, elsewhereScope, elsewhere.id),
+    ]);
+
+    expect(read).toEqual([null, null, null, null]);
+    // The second organisation's own reader is served it.
+    expect(
+      await inOrganisation(s.second, (ctx) => trainingForTeam(ctx, elsewhereScope, elsewhere.id)),
+    ).toEqual(expect.objectContaining({ id: elsewhere.id }));
+  });
+
+  it('reads null, before any query, for an id not in the database form — the stored id in capitals among them', async () => {
+    const s = await trainingsScene();
+    const { id } = await anaTrained(s);
+    const read: unknown[] = [];
+
+    const refused = await refusedInAFailedTransaction(
+      s.first,
+      async (ctx, scope: ClientScope) => {
+        for (const wrong of [id.toUpperCase(), `{${id}}`, id.replaceAll('-', ''), 'training']) {
+          read.push(await trainingForTeam(ctx, scope, wrong));
+        }
+      },
+      anaScopeFor(s, s.bo),
+    );
+
+    expect(refused).toBeUndefined();
+    expect(read).toEqual([null, null, null, null]);
+  });
+});
+
+describe("the team's readers, the scope checked before any query", () => {
+  /** Values that hold a real scope's fields but are not one: copies and casts. */
+  const copiesOf = (scope: object): unknown[] => [
+    { ...scope },
+    Object.freeze({ ...scope }),
+    Object.create(Object.getPrototypeOf(scope), Object.getOwnPropertyDescriptors(scope)),
+  ];
+
+  type Scopes = { team: ClientTeamScope; client: ClientScope; self: ClientSelfScope };
+
+  /** Bo's team scope and client scope for Ana, and Ana's self scope, made in `ctx`. */
+  const scopesIn = async (s: Scene, ctx: OrganisationContext): Promise<Scopes> => ({
+    team: await authorise.clientAsPractitioner(ctx, actorOf(s.bo), s.ana.account.id),
+    client: await authorise.client(ctx, actorOf(s.bo), s.ana.account.id),
+    self: selfScopeOf(s.ana),
+  });
+
+  const teamReaders: readonly (readonly [
+    string,
+    (ctx: OrganisationContext, value: unknown) => Promise<unknown>,
+  ])[] = [
+    ['trainingTallyOf', (ctx, value) => trainingTallyOf(ctx, value as ClientTeamScope, null)],
+    ['openTrainingsOf', (ctx, value) => openTrainingsOf(ctx, value as ClientTeamScope, null)],
+    ['trainingEventsOf', (ctx, value) => trainingEventsOf(ctx, value as ClientTeamScope)],
+  ];
+
+  it.each(teamReaders)(
+    'refuses, in %s, a copy or cast of the team scope, a client scope and a client self scope',
+    async (_name, read) => {
+      const s = await teamScene();
+      const refusals: unknown[] = [];
+      let wrong: unknown[] = [];
+
+      await inOrganisation(s.first, async (ctx) => {
+        const { team, client, self } = await scopesIn(s, ctx);
+        wrong = [
+          ...copiesOf(team),
+          { clientId: team.clientId, practitionerId: team.practitionerId },
+          client,
+          self,
+        ];
+      });
+      for (const value of wrong) {
+        refusals.push(await refusedInAFailedTransaction(s.first, (ctx) => read(ctx, value)));
+      }
+
+      expect(refusals).toEqual(Array(wrong.length).fill(new Error('Not a client team scope.')));
+    },
+  );
+
+  it('refuses, in trainingForTeam, a copy or cast of the client scope, a team scope and a client self scope', async () => {
+    const s = await trainingsScene();
+    const { id } = await anaTrained(s);
+    const refusals: unknown[] = [];
+    let wrong: unknown[] = [];
+
+    await inOrganisation(s.first, async (ctx) => {
+      const { team, client, self } = await scopesIn(s, ctx);
+      wrong = [
+        ...copiesOf(client),
+        { clientId: client.clientId, viewer: client.viewer },
+        team,
+        self,
+      ];
+    });
+    for (const value of wrong) {
+      refusals.push(
+        await refusedInAFailedTransaction(s.first, (ctx) =>
+          trainingForTeam(ctx, value as ClientScope, id),
+        ),
+      );
+    }
+
+    expect(refusals).toEqual(Array(wrong.length).fill(new Error('Not a client scope.')));
+  });
 });

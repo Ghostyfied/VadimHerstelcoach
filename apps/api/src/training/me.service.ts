@@ -9,7 +9,7 @@ import type {
 } from '@herstelcoach/shared';
 // The one form the database gives an id, a workout's key alike.
 import { isAccountId as isIdInTheDatabasesForm } from '../access/access.rules.ts';
-import { type ClientSelfScope, isClientSelfScope } from '../access/authorise.ts';
+import { type ClientScope, type ClientSelfScope, isClientSelfScope } from '../access/authorise.ts';
 import { organisationTimeZone } from '../accounts/organisations.data.ts';
 import type { Clock } from '../clock.ts';
 import type { OrganisationContext } from '../db/database.ts';
@@ -24,6 +24,7 @@ import {
   type LoggedTraining,
   storedOfRequest,
   trainingById,
+  trainingForTeam,
   trainingsLoggedOn,
   trainingsOf,
   updateTraining,
@@ -343,6 +344,24 @@ export async function trainingView(
 ): Promise<TrainingView> {
   const checked = selfScopeChecked(scope);
   const stored = await trainingById(ctx, checked, id);
+  if (stored === null) {
+    throw new NotFoundError('The training was not found.');
+  }
+  return viewOf(stored);
+}
+
+/**
+ * The scope's client's training `id` as stored, for a member of the client's team or the client
+ * themself: the same fields the client reads of it. `NotFoundError` for another client's, another
+ * organisation's or none, and, before any query, for a text that is not an id in the database's
+ * form. A value that is not a real `ClientScope` is refused before any query.
+ */
+export async function clientTrainingView(
+  ctx: OrganisationContext,
+  scope: ClientScope,
+  id: string,
+): Promise<TrainingView> {
+  const stored = await trainingForTeam(ctx, scope, id);
   if (stored === null) {
     throw new NotFoundError('The training was not found.');
   }

@@ -11,6 +11,7 @@ import { practitionersRoutes } from './people/practitioners.routes.ts';
 import { teamOverviewRoutes } from './people/team-overview.routes.ts';
 import { clientSchemaRoutes } from './training/client-schema.routes.ts';
 import { meRoutes } from './training/me.routes.ts';
+import { teamTrainingsRoutes } from './training/team-trainings.routes.ts';
 import { trajectoriesRoutes } from './training/trajectories.routes.ts';
 
 /**
@@ -34,6 +35,7 @@ export function appRouteSets(videoParts: VideoParts): readonly RouteSet[] {
     clientSchemaRoutes,
     meRoutes,
     trajectoriesRoutes,
+    teamTrainingsRoutes,
   ];
 }
 

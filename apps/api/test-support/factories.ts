@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { type SchemaDocument, schemaDocumentSchema } from '@herstelcoach/shared';
+import { type Pain, type SchemaDocument, schemaDocumentSchema } from '@herstelcoach/shared';
 import { inArray } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import type { Pool } from 'pg';
@@ -406,18 +406,22 @@ type TrainingOptions = Partial<
     typeof trainings.$inferInsert,
     'workoutKey' | 'requestId' | 'loggedAt' | 'loggedOn' | 'note' | 'editedAt'
   >
->;
+> & {
+  /** The pain of each line of the workout, in order; a line with none given has none. */
+  pains?: readonly (Pain | null)[];
+};
 
 const trainingLogged = new Date('2026-01-05T08:00:00.000Z');
 
 /**
  * Inserts a training of `version`'s client on a workout of `version` — its first unless given —
  * logged at a fixed time early in 2026 with a new request id: every line of the workout in order,
- * each with the exercise's name as it is now and every set done as prescribed.
+ * each with the exercise's name as it is now, every set done as prescribed, and no effort or pain
+ * unless `pains` gives a line's pain.
  */
 export async function makeTraining(
   version: SchemaVersion,
-  fields: TrainingOptions = {},
+  { pains = [], ...fields }: TrainingOptions = {},
 ): Promise<TrainingWithLines> {
   const { workouts } = schemaDocumentSchema.parse(version.document);
   const workout =
@@ -428,6 +432,9 @@ export async function makeTraining(
     throw new Error(`The version has no workout ${fields.workoutKey}.`);
   }
   const lines = workout.blocks.flatMap((block) => block.lines);
+  if (pains.length > lines.length) {
+    throw new Error(`The workout has ${lines.length} lines, not ${pains.length}.`);
+  }
   const names = new Map<string, string>(
     (
       await factoryDb()
@@ -481,6 +488,7 @@ export async function makeTraining(
           prescribedSets: line.sets,
           prescribedAmount: line.amount,
           prescribedWeightKg: line.weightKg,
+          pain: pains[index] ?? null,
         })
         .returning(),
       'training line',
