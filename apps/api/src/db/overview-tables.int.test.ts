@@ -254,6 +254,55 @@ describe.each(fourTables)('$table, with two organisations', (spec) => {
   });
 });
 
+// The three tables with columns the application role may update, each with an update of every row
+// that its grants and checks allow.
+const updatableTables = [
+  { table: 'trajectories' as const, key: 'id', set: sql`end_date = end_date + 1` },
+  {
+    table: 'handled_marks' as const,
+    key: 'id',
+    set: sql`undone_at = marked_at, undone_by = marked_by`,
+  },
+  { table: 'client_inactivity_days' as const, key: 'client_account_id', set: sql`days = 42` },
+];
+
+describe.each(updatableTables)('$table, updated across organisations', (spec) => {
+  const made = fourTables.find((each) => each.table === spec.table);
+  if (made === undefined) {
+    throw new Error(`No rows are made for ${spec.table}.`);
+  }
+
+  it("changes no row of the other organisation from inside one organisation's context", async () => {
+    const [first, second] = await twoOrganisations();
+    await made.make(second);
+    const before = await ownerRows(spec.table, second);
+
+    const changed = await asApplication(first, (tx) =>
+      tx.execute(
+        sql`update ${sql.identifier(spec.table)} set ${spec.set} returning ${sql.identifier(spec.key)}`,
+      ),
+    );
+
+    expect(changed.rows).toEqual([]);
+    expect(await ownerRows(spec.table, second)).toEqual(before);
+  });
+
+  it('changes the row of its own organisation with the same update, so the update is a real one', async () => {
+    const [first] = await twoOrganisations();
+    const own = await made.make(first);
+    const before = await ownerRows(spec.table, first);
+
+    const changed = await asApplication(first, (tx) =>
+      tx.execute(
+        sql`update ${sql.identifier(spec.table)} set ${spec.set} returning ${sql.identifier(spec.key)} as key`,
+      ),
+    );
+
+    expect(changed.rows.map((row) => row.key)).toEqual(own);
+    expect(await ownerRows(spec.table, first)).not.toEqual(before);
+  });
+});
+
 describe('the overview tables, each row tied to its client and its authors by its references', () => {
   it("refuses a trajectory change that points at another client's trajectory", async () => {
     const [first] = await twoOrganisations();
