@@ -4,6 +4,7 @@ import {
   makeAccount,
   makeExercise,
   makeFavourite,
+  makeTrajectory,
 } from '@herstelcoach/api/test-support/factories.ts';
 import type { Language } from '@herstelcoach/shared';
 import type { Locator, Page } from '@playwright/test';
@@ -25,6 +26,8 @@ import {
 const INK = 'rgb(28, 33, 38)';
 const WHITE = 'rgb(255, 255, 255)';
 const LINE = 'rgb(231, 233, 236)';
+// The concept's `--surface-3`: the track of a progress bar.
+const SURFACE_3 = 'rgb(233, 235, 238)';
 // A practitioner's column at 1280 pixels wide, as read from the running page: 60rem, in the middle
 // of the 1196 pixels beside the 84-pixel rail.
 const MAIN_WIDTH = 960;
@@ -802,6 +805,34 @@ test.describe('the client home screen, at both widths', () => {
 
   test('has no navigation rail', async ({ page }) => {
     await expect(page.getByRole('navigation')).toHaveCount(0);
+  });
+});
+
+test.describe('the client home screen with a running trajectory, at both widths', () => {
+  test('the week’s bar is 4px high and round, on the concept’s grey track', async ({
+    page,
+    language,
+  }) => {
+    const { practitioner, client } = await makePractice(language, {
+      practitioner: 'Pim Fysio',
+      client: 'Chris Cliënt',
+    });
+    if (client === undefined) {
+      throw new Error('The practice has no client.');
+    }
+    await makeTrajectory(client, practitioner);
+    await page.goto('/sign-in');
+    await signIn(page, client, language);
+    await expect(page).toHaveURL('/');
+    const bar = page.getByRole('main').getByRole('progressbar');
+    await expect(bar).toBeVisible();
+
+    // The bar's own background is its track; Chromium computes no style for the parts inside it.
+    await expectStyle(bar, {
+      height: '4px',
+      'background-color': SURFACE_3,
+      ...radiusOf('999px'),
+    });
   });
 });
 

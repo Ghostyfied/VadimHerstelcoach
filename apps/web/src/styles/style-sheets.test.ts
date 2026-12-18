@@ -502,6 +502,7 @@ describe('tokens.css', () => {
       '--colour-ink-2': 'rgb(74, 83, 92)',
       '--colour-ink-3': 'rgb(100, 108, 117)',
       '--colour-surface-2': 'rgb(245, 246, 247)',
+      '--colour-surface-3': 'rgb(233, 235, 238)',
       '--colour-good': 'rgb(6, 118, 71)',
       '--colour-good-soft': 'rgb(236, 253, 243)',
       '--colour-crit': 'rgb(180, 35, 24)',

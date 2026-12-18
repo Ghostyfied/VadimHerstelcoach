@@ -66,7 +66,7 @@
   gap: 6px;
 }
 
-/* A thin bar in the brand colour on a track of the line colour, as the concept draws it. */
+/* A thin bar in the brand colour on the concept's grey track. */
 .bar {
   display: block;
   width: 100%;
@@ -75,11 +75,11 @@
   border: 0;
   border-radius: var(--radius-pill);
   appearance: none;
-  background: var(--colour-line);
+  background: var(--colour-surface-3);
 }
 
 .bar::-webkit-progress-bar {
-  background: var(--colour-line);
+  background: var(--colour-surface-3);
 }
 
 .bar::-webkit-progress-value {
