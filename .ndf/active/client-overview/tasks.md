@@ -138,6 +138,7 @@ Built on `main` once `schema-and-training` has shipped and been merged into it, 
 - `checkStart` answers the slot `current` when no current is open and `next` when only a current is open; `ConflictError` when both are open; `InvalidInputError` for an end before the start, and for a next whose start date is not after the current's.
 - `checkChange` answers `ConflictError` for an ended trajectory and for a change of a running one's start date; `InvalidInputError` for an end before the start, a next's start date not after the current's, and a planned current's start date not before an open next's.
 - The trajectory's state and its slot are kept apart as design.md has them: `trajectoryState` answers `next` for the next slot whatever its dates.
+- A backdated start (design.md #fm-backdated): `checkStart` accepts a start date before today, and `trajectoryState` answers `running` for a current whose start date is today or in the past, and `planned` only while today is before it.
 
 **Test plan:**
 - Unit tests, one table per function, with today injected; the week cases above are those of the spec's "week x of y" success criterion.

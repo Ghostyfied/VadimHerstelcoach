@@ -1,5 +1,14 @@
 <!-- Append new entries at top. Newest first. -->
 
+## [2026-12-18][c] — K1 correction: tasks.md — Task 4 states the backdated start
+
+**Author:** /implement (ghosty session)
+**Decision.** Task 4 gains the criterion design.md #fm-backdated and the `trajectoryState` contract already state: `checkStart` accepts a start date before today, and a current trajectory is `running` when its start date is today or in the past, `planned` only while today is before it. Task 4 is dropped from the parked MEDIUM finding "#fm-backdated has no acceptance criterion", which still names Tasks 6 and 11.
+**Rationale.** The parked finding, read before Task 4's dispatch; nobody would have decided otherwise had the entry said it.
+**Alternatives considered.** none
+**Impact.** tasks.md, Task 4; open-questions.md, Parked findings.
+**Open questions created.** none
+
 ## [2026-12-18][b] — The overview tables' author columns each have a role column, and the names Task 3 chose
 
 **Author:** task-implementer (ghosty session)
