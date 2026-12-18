@@ -366,7 +366,8 @@ Built on `main` once `schema-and-training` has shipped and been merged into it, 
 
 ## Task 13: A client's overview and feed
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
+**Cost:** class=C3+security · reviewers=tqg,pg,sc,sr · promotions=0 · waivers=0 · dispatches=7 · runtime=n/a
 **Class:** C3 +security
 **Reviewers (declared):** tqg, pg, sc, sr
 **Files affected:**
@@ -376,6 +377,7 @@ Built on `main` once `schema-and-training` has shipped and been merged into it, 
 - `apps/api/src/overview/overview.service.int.test.ts` (new)
 - `apps/api/src/accounts/accounts.data.ts` and `accounts.data.int.test.ts` (modified: `practitionerNames`; `clientSummaryFields` takes a `ClientTeamScope` too)
 - `apps/api/test-support/source-rules.ts` and `apps/api/src/source-rules.test.ts` (modified: rule 22's `mayImportOfAccountsData` gains `practitionerNames`)
+- `apps/api/src/people/clients.service.ts` (modified: `summary` refuses a team scope itself, since `clientSummaryFields` now takes one) and `apps/api/src/app.int.test.ts` (modified: the two GET routes pinned)
 
 **Acceptance criteria:**
 - Authors are named through `accounts/accounts.data.ts#practitionerNames(ctx, scope: ClientTeamScope, ids)`: it checks the scope first, answers `{ id, name }` for the organisation's practitioner accounts among `ids` in any state — a deactivated author keeps their name — and leaves out any other id — duplicates and texts not in the database's id form before any query, an empty list answering an empty map without one — answering a `Map` keyed by id; the service throws for an author it does not find; against PostgreSQL, a second organisation's practitioner and a client account are not named, and a forged scope is refused before any query; rule 22's list gains it, so a file outside `accounts` may import it, and the other names of `accounts.data.ts` stay refused (`decisions.md` [2026-12-18][m]).

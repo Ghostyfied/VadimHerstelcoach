@@ -1,10 +1,19 @@
 <!-- Append new entries at top. Newest first. -->
 
+## [2026-12-18][o] — K1 correction: design.md, tasks.md — the feed takes no clock, and its query; Task 13's other files and choices
+
+**Author:** /implement (ghosty session)
+**Decision.** As built in `[client-overview][task-13]` (`apps/api/src/overview/`), the design's description of the service is corrected and the choices it left open recorded: (1) `feed(ctx, scope, limit)` takes no clock — nothing in `feedItems` or `feedSlice` needs a today — where design.md listed `feed(ctx, scope, limit, clock)`. (2) The feed route answers a request with no `limit` as `limit=30`, and any other query key, or `limit` given twice, as `invalid_input`; it reads the query only after the shared check, so a refused caller is answered as refused whatever it holds. (3) `rowOf`, `clientOverview` and `feed` check their `ClientTeamScope` first, before any query — needed since `clientSummaryFields` also takes a `ClientScope` ([n]). (4) For a client who is not active, the tally is still read and the count and signals are zeroed; their trajectory is still answered (#fm-not-active). (5) Authors are named through one private helper that collects every author column and calls `practitionerNames` once ([m]). (6) `people/clients.service.ts#summary` now refuses a team scope itself — it relied on `clientSummaryFields` for that — so the client summary's access is as before; Task 13's Files affected gains it and `app.int.test.ts`.
+**Rationale.** The reviews of Task 13 (plan-guardian, test-quality-gate, simplicity-challenger); nobody's intent changes.
+**Alternatives considered.** none
+**Impact.** design.md, Module contracts `overview/overview.service.ts`; tasks.md, Task 13 (Files affected).
+**Open questions created.** none
+
 ## [2026-12-18][n] — K2 correction: design.md, tasks.md — `clientSummaryFields` takes the team scope too
 
 **Author:** /implement (ghosty session)
 **Decision.** The plan has `clientOverview(ctx, scope: ClientTeamScope, clock)` read the client's state through `accounts/accounts.data.ts#clientSummaryFields`, but the built reader takes a `ClientScope` only and refuses every other scope before any query (its test "refuses, before any query, a copy of a ClientScope, an object with its fields, and a scope of another class" lists the team scope); Task 13's implementer stopped on it (`plan-suspect`). `clientSummaryFields` now takes a `ClientScope` or a `ClientTeamScope`, checked with `isClientScope` or `isClientTeamScope` before any query, and still answers the client's name and state only; its refusal test keeps refusing copies, casts and other scope classes and gains a team scope answered. Built in Task 13. Passages: design.md, Module contracts (`accounts/accounts.data.ts`, `overview/overview.service.ts`); tasks.md, Task 13 (Files affected, the `clientOverview` criterion).
-**Rationale.** A `ClientTeamScope` is issued only to an active member of the client's team, who can reach the same name and state through `authorise.client` (kind A admits the team); widening exposes nothing new, adds no reader, and keeps rule 22's list as it is. The client's summary (`people/clients.service.ts`), its one other caller, is unchanged.
+**Rationale.** A `ClientTeamScope` is issued only to an active member of the client's team, who can reach the same name and state through `authorise.client` (kind A admits the team); widening exposes nothing new, adds no reader, and keeps rule 22's list as it is. The client's summary (`people/clients.service.ts`), its one other caller, keeps its access — it refuses a team scope itself ([2026-12-18][o] (6)).
 **Alternatives considered.** A separate state reader taking a `ClientTeamScope`, added to rule 22's list — more surface for the same two fields; the overview route also asking `authorise.client` and passing its scope — a second membership check per request, and the service's signature changed.
 **Impact.** design.md; tasks.md, Task 13; reviewed as one fan-out (simplicity-challenger, plan-guardian, planning-quality) on this delta; the security reviewer sees the widened reader in Task 13's review set.
 **Open questions created.** none
