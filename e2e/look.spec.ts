@@ -547,6 +547,46 @@ test.describe('the client list, at both widths', () => {
     );
   });
 
+  test('the filters, as the concept’s: one group on the lighter grey band as wide as the list, padding 3px, radius 10px; each button padding 6px 8px, radius 8px, weight 500; the chosen one white, weight 600, raised by the small shadow', async ({
+    page,
+    text,
+  }) => {
+    const main = page.getByRole('main');
+    const group = main.getByRole('group', { name: text('clients.filters') });
+
+    await expectStyle(group, {
+      'background-color': 'rgb(245, 246, 247)',
+      'padding-top': '3px',
+      'padding-right': '3px',
+      'padding-bottom': '3px',
+      'padding-left': '3px',
+      'border-top-left-radius': '10px',
+      'border-bottom-right-radius': '10px',
+    });
+    const [groupBox, listBox] = [await boxOf(group), await boxOf(main.getByRole('list'))];
+    expect([groupBox.x, groupBox.width]).toEqual([listBox.x, listBox.width]);
+    const unchosen = group.getByRole('button', { pressed: false });
+    await expect(unchosen).toHaveCount(2);
+    for (const button of await unchosen.all()) {
+      await expectStyle(button, {
+        'padding-top': '6px',
+        'padding-left': '8px',
+        'border-top-left-radius': '8px',
+        'font-weight': '500',
+        'box-shadow': 'none',
+      });
+    }
+    await expectStyle(group.getByRole('button', { pressed: true }), {
+      'padding-top': '6px',
+      'padding-left': '8px',
+      'border-top-left-radius': '8px',
+      'background-color': WHITE,
+      color: INK,
+      'font-weight': '600',
+      'box-shadow': 'rgba(16, 24, 40, 0.06) 0px 1px 2px 0px',
+    });
+  });
+
   test('the navigation rail is white, and holds the owner’s five entries', async ({
     page,
     text,

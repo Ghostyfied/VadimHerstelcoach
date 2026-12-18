@@ -16,31 +16,32 @@
   margin: 0;
 }
 
-/* The filters as one segmented control, as the library's, above the clients they choose: the chosen one raised on the band. */
+/* The filters as the concept's one group above the clients, as wide as the list: the chosen one raised on the band. */
 .filters {
   display: flex;
   flex-wrap: wrap;
   gap: 2px;
-  width: fit-content;
   min-width: 0;
-  max-width: 100%;
   margin: 0 0 16px;
-  padding: 2px;
+  padding: 3px;
   border: 0;
-  border-radius: var(--radius-button);
-  background: var(--colour-line);
+  border-radius: var(--radius-field);
+  background: var(--colour-surface-2);
 }
 
 .filter {
   display: inline-flex;
+  flex: auto;
   align-items: center;
+  justify-content: center;
   gap: 5px;
-  padding: 4px 11px;
+  padding: 6px 8px;
   border: 0;
-  border-radius: var(--radius-button);
+  border-radius: var(--radius-cell-field);
   background: transparent;
   color: var(--colour-ink-2);
   font-size: var(--font-size-button);
+  font-weight: var(--font-weight-medium);
   white-space: nowrap;
   cursor: pointer;
 }
@@ -49,6 +50,7 @@
   background: var(--colour-surface);
   color: var(--colour-ink);
   font-weight: var(--font-weight-strong);
+  box-shadow: var(--shadow-raised);
 }
 
 .count {

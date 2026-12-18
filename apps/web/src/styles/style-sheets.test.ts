@@ -510,6 +510,7 @@ describe('tokens.css', () => {
       '--colour-warn': 'rgb(181, 71, 8)',
       '--colour-overlay': 'rgba(16, 24, 40, 0.32)',
       '--shadow-dialog': '0 12px 32px rgba(16, 24, 40, 0.1)',
+      '--shadow-raised': '0 1px 2px rgba(16, 24, 40, 0.06)',
       '--font-family': '"Figtree", system-ui, sans-serif',
       '--font-size-body': '15px',
       '--line-height-body': '1.5',
