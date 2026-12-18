@@ -5,6 +5,13 @@ the owner's standing instruction to make plan and execution decisions and write
 them down, chose itself. Each names the choice, why, and what changing it later
 takes. Newest first.
 
+## 5. Authors' names come from a new reader in the accounts module, and Task 13 stays one task (2026-12-18, before Task 13)
+
+**Where it would have stopped:** two parked MEDIUM findings name Task 13: no task says how author ids become names, and Task 13 may be too large for one cycle; a finding whose fix changes what was decided is the owner's.
+**Chosen:** a new `practitionerNames(ctx, scope: ClientTeamScope, ids)` in `accounts/accounts.data.ts`, answering names in any state, built in Task 13 (`decisions.md` [2026-12-18][m]); Task 13 kept as one task.
+**Why:** a deactivated author must keep their name in the record, which the existing active-only reader would lose; Task 13's review set already includes security-reviewer, so the new reader is reviewed for security there, and a separate task would add a cycle for one small function.
+**To change it later:** the reader and rule 22's list (`apps/api/test-support/source-rules.ts`); splitting the feed out is a `/planning` change before Task 13 starts.
+
 ## 4. A no-change edit after the trajectory ended is refused, not answered as stored (2026-12-18, Task 7)
 
 **Where it would have stopped:** the plan does not say what an edit that changes nothing answers while no trajectory runs; plan-guardian found the reading unrecorded and named the alternative below.
