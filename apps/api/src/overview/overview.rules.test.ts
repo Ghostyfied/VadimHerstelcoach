@@ -6,6 +6,8 @@ import {
 } from '@herstelcoach/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { localDay } from '../training/today.rules.ts';
+import type { TrainingEvent } from '../training/trainings.data.ts';
+import type { TrajectoryRow } from '../training/trajectories.data.ts';
 import type { TrajectoryFacts } from '../training/trajectories.rules.ts';
 import {
   feedItems,
@@ -15,8 +17,6 @@ import {
   newestMark,
   type SignalFacts,
   signals,
-  type TrainingFacts,
-  type TrajectoryHistoryFacts,
 } from './overview.rules.ts';
 
 const at = (iso: string) => new Date(iso);
@@ -143,14 +143,12 @@ function facts(over: Partial<SignalFacts> = {}): SignalFacts {
 describe('signals', () => {
   it.each<[string, Partial<SignalFacts>, number | null]>([
     [
-      // The readers answer the last day logged over all trainings, whatever the handled time, so a
-      // mark in force leaves it as it is.
-      'from the last training, not the start date, also with a mark in force, at exactly the number of days',
+      'from the last training, not the start date, at exactly the number of days',
       { tally: { morePain: false, lastLoggedOn: '2026-12-10' } },
       7,
     ],
     [
-      'from the last training, not the start date, also with a mark in force, one day short',
+      'from the last training, not the start date, one day short',
       { tally: { morePain: false, lastLoggedOn: '2026-12-11' } },
       null,
     ],
@@ -243,6 +241,7 @@ describe('signals', () => {
       false,
     ],
     ['not for no trajectory', null, false],
+    ['not for a next trajectory', { ...current('2026-09-07', '2026-12-06'), slot: 'next' }, false],
   ])('sets end date passed %s', (_case, trajectory, on) => {
     expect(signals(facts({ trajectory })).filter((s) => s.kind === 'endDatePassed')).toEqual(
       on && trajectory !== null ? [{ kind: 'endDatePassed', endDate: trajectory.endDate }] : [],
@@ -462,7 +461,7 @@ function training(
   loggedAt: string,
   editedAt: string | null,
   morePain: boolean,
-): TrainingFacts {
+): TrainingEvent {
   return {
     id: id(n),
     workoutName,
@@ -472,7 +471,9 @@ function training(
   };
 }
 
-const noHistory: TrajectoryHistoryFacts = { trajectories: [], changes: [] };
+type History = Parameters<typeof feedItems>[2];
+
+const noHistory: History = { trajectories: [], changes: [] };
 
 describe('feedItems', () => {
   const trainings = [
@@ -486,7 +487,7 @@ describe('feedItems', () => {
     }),
     mark(12, '2026-12-04T10:00:00.000Z', '2026-12-03T09:00:00.000Z', null, eva),
   ];
-  const history: TrajectoryHistoryFacts = {
+  const history: History = {
     trajectories: [
       {
         id: id(21),
@@ -551,7 +552,7 @@ describe('feedItems', () => {
       kind: 'trajectoryStarted',
       by: evaPerson,
       at: '2026-12-01T12:00:00.000Z',
-      slot: 'current',
+      slot: 'next',
       startDate: '2027-01-04',
       endDate: '2027-03-28',
     },
@@ -596,7 +597,7 @@ describe('feedItems', () => {
   });
 
   it('answers the same whatever order its rows come in', () => {
-    const reversed: TrajectoryHistoryFacts = {
+    const reversed: History = {
       trajectories: history.trajectories.toReversed(),
       changes: history.changes.toReversed(),
     };
@@ -633,6 +634,73 @@ describe('feedItems', () => {
         morePain: false,
       },
     ]);
+  });
+
+  function trajectory(n: number, startedAt: string, endedAt: string | null): TrajectoryRow {
+    return {
+      id: id(n),
+      slot: 'current',
+      startDate: '2026-11-02',
+      endDate: '2026-12-27',
+      startedBy: bo,
+      startedAt: at(startedAt),
+      endedBy: endedAt === null ? null : bo,
+      endedAt: endedAt === null ? null : at(endedAt),
+    };
+  }
+
+  it.each<[string, string | null, 'current' | 'next']>([
+    ['while the previous one was open, as the next — though it is the current now', null, 'next'],
+    ['after the previous one was ended, as the current', '2026-11-30T09:00:00.000Z', 'current'],
+    [
+      'the moment the previous one was ended, as the current',
+      '2026-12-01T09:00:00.000Z',
+      'current',
+    ],
+  ])('tells a trajectory started %s, and the first as the current', (_case, endedAt, slot) => {
+    const started = feedItems(
+      [],
+      [],
+      {
+        trajectories: [
+          trajectory(1, '2026-11-01T09:00:00.000Z', endedAt),
+          trajectory(2, '2026-12-01T09:00:00.000Z', null),
+        ],
+        changes: [],
+      },
+      personOf,
+    ).filter((item) => item.kind === 'trajectoryStarted');
+
+    expect(started.map((item) => [item.at, item.slot])).toEqual([
+      ['2026-12-01T09:00:00.000Z', slot],
+      ['2026-11-01T09:00:00.000Z', 'current'],
+    ]);
+  });
+
+  it('starts a trajectory with the dates before the change of the lower id, of two made at once', () => {
+    const changedAt = at('2026-11-10T09:00:00.000Z');
+    const change = (n: number, endDate: string) => ({
+      id: id(n),
+      trajectoryId: id(1),
+      from: { startDate: '2026-11-02', endDate },
+      to: { startDate: '2026-11-02', endDate: '2026-12-27' },
+      changedBy: bo,
+      changedAt,
+    });
+
+    const items = feedItems(
+      [],
+      [],
+      {
+        trajectories: [trajectory(1, '2026-11-01T09:00:00.000Z', null)],
+        changes: [change(32, '2026-12-20'), change(31, '2026-12-13')],
+      },
+      personOf,
+    );
+
+    expect(items.find((item) => item.kind === 'trajectoryStarted')).toMatchObject({
+      endDate: '2026-12-13',
+    });
   });
 
   it('answers no item for a client with no record', () => {

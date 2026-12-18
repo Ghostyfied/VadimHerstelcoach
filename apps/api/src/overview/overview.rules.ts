@@ -1,7 +1,8 @@
 import type { AccountState, FeedItem, Signal, TrajectorySlot } from '@herstelcoach/shared';
+import type { TrainingEvent } from '../training/trainings.data.ts';
+import type { TrajectoryChangeRow, TrajectoryRow } from '../training/trajectories.data.ts';
 import {
   daysBetween,
-  type TrajectoryDates,
   type TrajectoryFacts,
   trajectoryState,
 } from '../training/trajectories.rules.ts';
@@ -28,37 +29,6 @@ export type SignalFacts = {
   readonly tally: { readonly morePain: boolean; readonly lastLoggedOn: string | null };
   readonly days: number;
   readonly today: string;
-};
-
-/** A training as the feed tells it. */
-export type TrainingFacts = {
-  readonly id: string;
-  readonly workoutName: string;
-  readonly loggedAt: Date;
-  readonly editedAt: Date | null;
-  readonly morePain: boolean;
-};
-
-/** Every trajectory of a client and every change of one; authors are account ids. */
-export type TrajectoryHistoryFacts = {
-  readonly trajectories: readonly {
-    readonly id: string;
-    readonly slot: TrajectorySlot;
-    readonly startDate: string;
-    readonly endDate: string;
-    readonly startedBy: string;
-    readonly startedAt: Date;
-    readonly endedBy: string | null;
-    readonly endedAt: Date | null;
-  }[];
-  readonly changes: readonly {
-    readonly id: string;
-    readonly trajectoryId: string;
-    readonly from: TrajectoryDates;
-    readonly to: TrajectoryDates;
-    readonly changedBy: string;
-    readonly changedAt: Date;
-  }[];
 };
 
 type Person = Extract<FeedItem, { kind: 'handled' }>['by'];
@@ -121,12 +91,17 @@ export function signals(facts: SignalFacts): Signal[] {
 /**
  * The client's feed, newest first by time, then by the id of the row it tells of, the higher first.
  * `personOf` names an author by account id. A trajectory's start shows the dates before its first
- * change.
+ * change, and the slot it started in: `next` when another trajectory of the client was open then,
+ * since a start beside an open current makes the next and one beside an open current and next is
+ * refused; a promotion has since overwritten the row's slot.
  */
 export function feedItems(
-  trainings: readonly TrainingFacts[],
+  trainings: readonly TrainingEvent[],
   marks: readonly MarkFacts[],
-  history: TrajectoryHistoryFacts,
+  history: {
+    readonly trajectories: readonly TrajectoryRow[];
+    readonly changes: readonly TrajectoryChangeRow[];
+  },
   personOf: (account: string) => Person,
 ): FeedItem[] {
   const entries: { id: string; item: FeedItem }[] = [];
@@ -175,7 +150,7 @@ export function feedItems(
         kind: 'trajectoryStarted',
         by: personOf(trajectory.startedBy),
         at: trajectory.startedAt.toISOString(),
-        slot: trajectory.slot,
+        slot: slotStartedIn(trajectory, history.trajectories),
         startDate: dates.startDate,
         endDate: dates.endDate,
       },
@@ -209,10 +184,22 @@ export function feedItems(
     .map((entry) => entry.item);
 }
 
-type Change = TrajectoryHistoryFacts['changes'][number];
+function slotStartedIn(
+  trajectory: TrajectoryRow,
+  trajectories: readonly TrajectoryRow[],
+): TrajectorySlot {
+  const { startedAt } = trajectory;
+  const openThen = trajectories.some(
+    (other) => other.startedAt < startedAt && (other.endedAt === null || other.endedAt > startedAt),
+  );
+  return openThen ? 'next' : 'current';
+}
 
-function firstChangeOf(changes: readonly Change[], trajectoryId: string): Change | null {
-  let first: Change | null = null;
+function firstChangeOf(
+  changes: readonly TrajectoryChangeRow[],
+  trajectoryId: string,
+): TrajectoryChangeRow | null {
+  let first: TrajectoryChangeRow | null = null;
   for (const change of changes) {
     if (
       change.trajectoryId === trajectoryId &&
