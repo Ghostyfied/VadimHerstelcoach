@@ -47,9 +47,30 @@ export type ClientSummary = {
 };
 
 /**
+ * The shared check's scope of the client for the actor, or null when it answers that the actor
+ * cannot reach them: a membership ended since the list's clients were read.
+ */
+async function teamScopeOrNone(
+  ctx: OrganisationContext,
+  actor: Actor,
+  clientId: string,
+): Promise<ClientTeamScope | null> {
+  try {
+    return await authorise.clientAsPractitioner(ctx, actor, clientId);
+  } catch (error) {
+    if (error instanceof NotFoundError) {
+      return null;
+    }
+    throw error;
+  }
+}
+
+/**
  * The clients on whose team the actor, a practitioner, is an active member, by name, each with
  * their row's overview on today in the organisation's time zone. Each client's facts are read with
- * the scope the shared access check gives for that client. A client's actor is not allowed.
+ * the scope the shared access check gives for that client; a client it no longer gives, the
+ * actor having left their team since the clients were read, is left out. A client's actor is not
+ * allowed.
  */
 export async function list(
   ctx: OrganisationContext,
@@ -61,7 +82,10 @@ export async function list(
   const today = await todayOf(ctx, clock);
   const listed: ListedClient[] = [];
   for (const client of clients) {
-    const scope = await authorise.clientAsPractitioner(ctx, actor, client.id);
+    const scope = await teamScopeOrNone(ctx, actor, client.id);
+    if (scope === null) {
+      continue;
+    }
     listed.push({
       ...client,
       overview: await rowOf(ctx, scope, client.state, practiceDays, today),

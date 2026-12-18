@@ -498,12 +498,13 @@ describe("GET /api/clients, each client's row", () => {
   it('writes neither the note nor the pain value of an open training to the application log', async () => {
     const clock = testClock(moment);
     const w = await practice(clock);
-    await rowsRecord(w);
+    const { robinsTraining } = await rowsRecord(w);
     const routes = await setUp(clock);
 
     const listed = await listIn(await routes.call('GET', '/api/clients', w.member.cookie));
 
-    // The record has the pain the log must not show.
+    // The record has the note and the pain the log must not show.
+    expect(await ownerRow('trainings', robinsTraining.id)).toMatchObject({ note: robinsNote });
     expect(signalsOf(listed, 'Robin Cliënt')).toEqual([{ kind: 'morePain' }]);
     expect(routes.capture.entries.map((entry) => entry.route)).toEqual(['/api/clients']);
     const logText = JSON.stringify(routes.capture.entries);

@@ -5,8 +5,16 @@ import {
   ownerRows,
   refusal,
   refusedInAFailedTransaction,
+  untilALockIsAwaited,
+  workerOwnerPool,
 } from '../../test-support/databases.ts';
-import { makeAccount, makeInvitation, twoOrganisations } from '../../test-support/factories.ts';
+import {
+  makeAccount,
+  makeInvitation,
+  makeMembership,
+  makeTrajectory,
+  twoOrganisations,
+} from '../../test-support/factories.ts';
 import { actorOf, signInAs } from '../../test-support/sign-in.ts';
 import type { Actor } from '../access/actor.ts';
 import {
@@ -15,6 +23,7 @@ import {
   type ClientTeamScope,
   type PractitionerScope,
 } from '../access/authorise.ts';
+import type { Clock } from '../clock.ts';
 import type { OrganisationContext } from '../db/database.ts';
 import { NotAllowedError } from '../errors.ts';
 import { activePractitioners, create, list, resendInvitation, summary } from './clients.service.ts';
@@ -178,5 +187,80 @@ describe('the clients service, on the scope it is handed', () => {
 
     expect(refused.code).toBe('42501');
     expect(await stored()).toEqual(before);
+  });
+});
+
+/**
+ * A practitioner of the first of two organisations, signed in, on the teams of two active clients,
+ * Kim and Lex, each with a trajectory from 6 December 2026 to 31 January 2027 and nothing logged.
+ */
+async function teamOfTwo() {
+  const [first] = await twoOrganisations();
+  const kim = await makeAccount(first, { role: 'client', name: 'Kim Proef' });
+  const lex = await makeAccount(first, { role: 'client', name: 'Lex Proef' });
+  const signedIn = await signInAs(first, 'practitioner', {
+    clock: testClock(moment),
+    memberOf: kim,
+  });
+  await makeMembership(lex, signedIn.account);
+  for (const client of [kim, lex]) {
+    await makeTrajectory(client, signedIn.account, {
+      startDate: '2026-12-06',
+      endDate: '2027-01-31',
+    });
+  }
+  return { first, kim, lex, practitioner: signedIn.account, actor: actorOf(signedIn) };
+}
+
+describe('list', () => {
+  it("leaves out a client whose team the practitioner left after the list's clients were read, answering the others", async () => {
+    const t = await teamOfTwo();
+    const holder = await workerOwnerPool().connect();
+    let settled = false;
+    try {
+      await holder.query('begin');
+      // The list reads the practice's days right after its clients, so it waits here, its clients
+      // already read and no client's access check yet asked.
+      await holder.query('lock table organisations in access exclusive mode');
+      const listing = inOrganisation(t.first, (ctx) =>
+        list(ctx, t.actor, testClock(moment)),
+      ).finally(() => {
+        settled = true;
+      });
+      listing.catch(() => {});
+      await untilALockIsAwaited(() => settled);
+      await holder.query(
+        `update team_memberships set ended_at = $1, ended_by = $2
+         where client_account_id = $3 and practitioner_account_id = $2`,
+        [moment, t.practitioner.id, t.lex.id],
+      );
+      await holder.query('commit');
+
+      const listed = await listing;
+
+      expect(listed.map(({ id, name }) => ({ id, name }))).toEqual([
+        { id: t.kim.id, name: 'Kim Proef' },
+      ]);
+    } finally {
+      await holder.query('rollback');
+      holder.release();
+    }
+  });
+
+  it("counts every row on the one today it read, though the clock passes midnight in the practice's time zone while the list is made", async () => {
+    const t = await teamOfTwo();
+    // Its first reading is 23:59:59.999 on 13 December in Amsterdam, every later one midnight.
+    let reads = 0;
+    const passingMidnight: Clock = {
+      now: () => new Date(reads++ === 0 ? '2026-12-13T22:59:59.999Z' : '2026-12-13T23:00:00.000Z'),
+    };
+
+    const listed = await inOrganisation(t.first, (ctx) => list(ctx, t.actor, passingMidnight));
+
+    // Seven days from the start on the 13th; it would be eight on the 14th.
+    expect(listed.map(({ name, overview }) => [name, overview.signals])).toEqual([
+      ['Kim Proef', [{ kind: 'nothingLogged', days: 7 }]],
+      ['Lex Proef', [{ kind: 'nothingLogged', days: 7 }]],
+    ]);
   });
 });
