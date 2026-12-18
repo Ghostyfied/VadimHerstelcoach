@@ -394,7 +394,8 @@
     "inactivity": "Signal when nothing is logged",
     "inactivityHelp": "Applies to every client of the practice. The treatment team can give a client a number of days of their own.",
     "inactivityDays": "Signal when a client has logged nothing for this many days",
-    "daysUnit": "days",
+    "daysUnit_one": "day",
+    "daysUnit_other": "days",
     "wrongDays": "Enter a whole number from 1 to {{max}}.",
     "save": "Save",
     "saved": "Saved."

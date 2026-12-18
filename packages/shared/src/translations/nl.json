@@ -394,7 +394,8 @@
     "inactivity": "Signaal bij stilvallen",
     "inactivityHelp": "Geldt voor elke cliënt van de praktijk. Het behandelteam kan een cliënt een eigen aantal dagen geven.",
     "inactivityDays": "Geef een signaal als een cliënt zoveel dagen niets heeft gelogd",
-    "daysUnit": "dagen",
+    "daysUnit_one": "dag",
+    "daysUnit_other": "dagen",
     "wrongDays": "Vul een heel getal in van 1 tot en met {{max}}.",
     "save": "Opslaan",
     "saved": "Opgeslagen."

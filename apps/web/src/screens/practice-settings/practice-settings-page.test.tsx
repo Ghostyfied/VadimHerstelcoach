@@ -123,7 +123,7 @@ describe('the practice settings page', () => {
       ).toBeVisible();
       expect(field).toHaveValue('12');
       expect(field).not.toHaveAttribute('aria-invalid', 'true');
-      expect(within(form).getByText(t('practiceSettings.daysUnit'))).toBeVisible();
+      expect(within(form).getByText(t('practiceSettings.daysUnit', { count: 12 }))).toBeVisible();
       expect(within(form).queryByRole('alert')).toBeNull();
       expect(within(form).queryByRole('status')).toBeNull();
     },
@@ -147,6 +147,7 @@ describe('the practice settings page', () => {
   it.each([
     ['1', 1],
     [String(MAX_INACTIVITY_DAYS), MAX_INACTIVITY_DAYS],
+    ['90', 90],
     [' 30 ', 30],
   ])('sends %j, a whole number from 1 to 90, as %i', async (typed, sent) => {
     const page = await settingsPage('en', [noContentAnswer(204)]);
@@ -159,7 +160,8 @@ describe('the practice settings page', () => {
 
   it.each([
     ['0', 'below one'],
-    [String(MAX_INACTIVITY_DAYS + 1), 'above 90'],
+    [String(MAX_INACTIVITY_DAYS + 1), 'above the most'],
+    ['91', 'above 90'],
     ['-5', 'negative'],
     ['7.5', 'not whole'],
     ['7,5', 'not whole, with a decimal comma'],
@@ -182,6 +184,45 @@ describe('the practice settings page', () => {
       expect(within(page.form).queryByRole('status')).toBeNull();
     },
   );
+
+  it.each([
+    ['nl', 'dag', 'dagen'],
+    ['en', 'day', 'days'],
+  ] as const)(
+    'says, in %s, one day in the singular and every other number in the plural, loaded or typed',
+    async (language, one, other) => {
+      const page = await settingsPage(language, [], 1);
+      /** The unit beside the field, read as the whole of its text. */
+      const unit = () => within(page.form).getByText(new RegExp(`^(${one}|${other})$`));
+
+      expect(unit().textContent).toBe(one);
+      expect(unit().textContent).toBe(page.t('practiceSettings.daysUnit', { count: 1 }));
+
+      await page.user.clear(page.field);
+      await page.user.type(page.field, '2');
+      expect(unit().textContent).toBe(other);
+
+      await page.user.clear(page.field);
+      await page.user.type(page.field, '1');
+      expect(unit().textContent).toBe(one);
+    },
+  );
+
+  it('replaces the failure of a save with the notice about the number, once a wrong number is saved', async () => {
+    const page = await settingsPage('en', [errorOf('unexpected', leakedMessage)]);
+    await saveDays(page, '14');
+    expect(await within(page.form).findByRole('alert')).toHaveTextContent(
+      page.t('errors.unexpected'),
+    );
+
+    await saveDays(page, '0');
+
+    const alerts = within(page.form).getAllByRole('alert');
+    expect(alerts.map((alert) => alert.textContent)).toEqual([
+      page.t('practiceSettings.wrongDays', { max: MAX_INACTIVITY_DAYS }),
+    ]);
+    expect(changeRequests(page.fake)).toEqual([saveOf(14)]);
+  });
 
   it('takes the mark away once a right number is saved', async () => {
     const page = await settingsPage('en', [noContentAnswer(204)]);
@@ -299,7 +340,8 @@ describe('the practice settings page', () => {
       'practiceSettings.inactivity',
       'practiceSettings.inactivityHelp',
       'practiceSettings.inactivityDays',
-      'practiceSettings.daysUnit',
+      'practiceSettings.daysUnit_one',
+      'practiceSettings.daysUnit_other',
       'practiceSettings.wrongDays',
       'practiceSettings.save',
       'practiceSettings.saved',

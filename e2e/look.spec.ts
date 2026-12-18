@@ -295,6 +295,38 @@ async function openTeamOverview(page: Page, browser: Language, language = browse
 }
 
 /**
+ * The owner, signed in through both steps, on the practice settings reached from the rail, once
+ * the practice's inactivity days are shown in their field. The sign-in screens are in the
+ * browser's language, `browser`; what follows is in the account's, `language`, the browser's
+ * unless given.
+ */
+async function openPracticeSettings(
+  page: Page,
+  browser: Language,
+  language = browser,
+): Promise<void> {
+  const { practitioner: owner } = await makePractice(language, {
+    practitioner: 'Olga Eigenaar',
+    owner: true,
+  });
+  await page.goto('/sign-in');
+  await signIn(page, owner, browser);
+  await giveCode(page, browser);
+  await expect(page).toHaveURL('/clients');
+  await page
+    .getByRole('navigation', { name: textIn(language, 'rail.label') })
+    .getByRole('link', { name: textIn(language, 'rail.practiceSettings') })
+    .click();
+  await expect(page).toHaveURL('/practice');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(
+    textIn(language, 'practiceSettings.heading'),
+  );
+  await expect(
+    page.getByRole('main').getByLabel(textIn(language, 'practiceSettings.inactivityDays')),
+  ).toHaveValue('7');
+}
+
+/**
  * A practitioner, signed in through both steps, on the exercise library reached from the rail: four
  * exercises, theirs and a colleague's, one with a linked video and one marked a favourite. The
  * sign-in screens are in the browser's language, `browser`; what follows is in the account's,
@@ -437,6 +469,12 @@ const signedInScreens: SignedInScreen[] = [
     open: openTeamOverview,
     // Each client's block is the one child of a panel of its own.
     panel: (page) => page.getByRole('main').getByRole('region').first().locator('..'),
+  },
+  {
+    name: 'the practice settings',
+    open: openPracticeSettings,
+    // The form is the panel's one child.
+    panel: (page) => page.getByRole('main').getByRole('form').locator('..'),
   },
 ];
 
@@ -650,13 +688,24 @@ test.describe('the client list at 390 pixels wide', () => {
       for (const entry of entries) {
         expect(entry.y).toBe(entries[0]?.y);
       }
-      // A row wider than the window scrolls inside the bar: each entry can be brought into view.
-      for (const link of links) {
-        await link.scrollIntoViewIfNeeded();
-        const entry = await boxOf(link);
-        expect(entry.x).toBeGreaterThanOrEqual(0);
-        expect(entry.x + entry.width).toBeLessThanOrEqual(390);
+      // The owner's row is wider than the window, so it scrolls inside the bar, as the concept's
+      // does, and the last entry can be brought into view.
+      const scrolling = await rail.evaluate((element) => ({
+        overflowX: getComputedStyle(element).overflowX,
+        scrollWidth: element.scrollWidth,
+        clientWidth: element.clientWidth,
+      }));
+      expect(['auto', 'scroll']).toContain(scrolling.overflowX);
+      expect(scrolling.scrollWidth).toBeGreaterThan(scrolling.clientWidth);
+      const last = links.at(-1);
+      if (last === undefined) {
+        throw new Error('The rail has no entry.');
       }
+      await last.scrollIntoViewIfNeeded();
+      expect(await rail.evaluate((element) => element.scrollLeft)).toBeGreaterThan(0);
+      const lastBox = await boxOf(last);
+      expect(lastBox.x).toBeGreaterThanOrEqual(0);
+      expect(lastBox.x + lastBox.width).toBeLessThanOrEqual(390);
       await expectNoSidewaysScrolling(page, 390);
     });
   }

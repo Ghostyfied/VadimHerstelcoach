@@ -16,13 +16,15 @@ import { PageHeading } from '../../ui/page-heading.tsx';
 import { Panel } from '../../ui/panel.tsx';
 import styles from './practice-settings-page.module.css';
 
-/** The settings as `text` sends them: whole digits the shared schema takes, else `null`. */
-function settingsIn(text: string): PracticeSettings | null {
+/** The whole number `text` holds, written in digits only, else `null`. */
+function wholeNumberIn(text: string): number | null {
   const trimmed = text.trim();
-  if (!/^\d+$/.test(trimmed)) {
-    return null;
-  }
-  const parsed = practiceSettingsSchema.safeParse({ inactivityDays: Number(trimmed) });
+  return /^\d+$/.test(trimmed) ? Number(trimmed) : null;
+}
+
+/** The settings as `text` sends them: a whole number the shared schema takes, else `null`. */
+function settingsIn(text: string): PracticeSettings | null {
+  const parsed = practiceSettingsSchema.safeParse({ inactivityDays: wholeNumberIn(text) });
   return parsed.success ? parsed.data : null;
 }
 
@@ -111,7 +113,9 @@ function InactivityDaysForm({ held, reload }: { held: number; reload: () => Prom
               value={text}
               onChange={(event) => change(event.target.value)}
             />
-            <span className={styles.unit}>{t('practiceSettings.daysUnit')}</span>
+            <span className={styles.unit}>
+              {t('practiceSettings.daysUnit', { count: wholeNumberIn(text) ?? held })}
+            </span>
           </span>
         </div>
         {wrong && <Notice>{t('practiceSettings.wrongDays', { max: MAX_INACTIVITY_DAYS })}</Notice>}
