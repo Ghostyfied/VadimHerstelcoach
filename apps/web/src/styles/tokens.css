@@ -16,6 +16,7 @@
   --colour-crit-soft: rgb(254, 243, 242);
   --colour-brand-soft: rgb(238, 244, 244);
   --colour-warn: rgb(181, 71, 8);
+  --colour-warn-soft: rgb(255, 248, 235);
   --colour-overlay: rgba(16, 24, 40, 0.32);
   --shadow-dialog: 0 12px 32px rgba(16, 24, 40, 0.1);
   /* The chosen control of a segmented group, raised a little off its band. */
@@ -49,6 +50,8 @@
   --radius-field: 10px;
   --radius-icon: 7px;
   --radius-media: 12px;
+  /* The concept's signal card and the bar of a client's open items. */
+  --radius-card: 12px;
   --radius-panel: 16px;
   --panel-padding-block: 18px;
   --panel-padding-inline: 20px;

@@ -1,0 +1,4 @@
+/* Kept at the size its caller gives, beside text that wraps. */
+.icon {
+  flex: none;
+}

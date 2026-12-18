@@ -1,9 +1,10 @@
 import {
   clientInvitationResendResponseSchema,
+  clientOverviewSchema,
   clientSummaryResponseSchema,
   type InvitationResendRequest,
 } from '@herstelcoach/shared';
-import { type FormEvent, useEffect, useId, useState } from 'react';
+import { type FormEvent, useCallback, useEffect, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { apiRequest } from '../../api/api-client.ts';
@@ -18,6 +19,8 @@ import { PageHeading } from '../../ui/page-heading.tsx';
 import { Panel } from '../../ui/panel.tsx';
 import headingStyles from '../../ui/section-heading.module.css';
 import { TextField } from '../../ui/text-field.tsx';
+import { FeedPanel, useFeed } from '../client-overview/feed-panel.tsx';
+import { OverviewPanel } from '../client-overview/overview-panel.tsx';
 import { schemaAddress } from '../schema-editor/schema-editor-page.tsx';
 import styles from './client-summary-page.module.css';
 import { TeamPanel } from './team-panel.tsx';
@@ -39,8 +42,8 @@ export function summaryAddress(clientId: string): string {
 
 /**
  * A client's summary, for a practitioner on the client's team: the client's name and state, the
- * way to the client's schema, an open invitation to send again or to a corrected address, and the treatment team with its
- * changes. A practitioner who does not reach the client is shown the not-found text and nothing of
+ * way to the client's schema, an open invitation to send again or to a corrected address, the
+ * client's open items, signals and activity, and the treatment team with its changes. A practitioner who does not reach the client is shown the not-found text and nothing of
  * the client.
  */
 export function ClientSummaryPage() {
@@ -106,10 +109,38 @@ function Summary({ clientId }: { clientId: string }) {
             created={created}
             reload={load}
           />
+          <ClientRecord clientId={clientId} />
           <TeamPanel clientId={clientId} team={summary.value.team} reload={load} />
         </>
       )}
     </div>
+  );
+}
+
+/**
+ * The client's open items and signals, and their activity: asked for once the summary is shown, and
+ * both asked for again after a change in either, since a change shows in both.
+ */
+function ClientRecord({ clientId }: { clientId: string }) {
+  const { state: overview, load: loadOverview } = useLoaded(() =>
+    apiRequest(clientOverviewSchema, `/clients/${encodeURIComponent(clientId)}/overview`),
+  );
+  const feed = useFeed(clientId);
+  const loadFeed = feed.load;
+  const reload = useCallback(async () => {
+    await Promise.all([loadOverview(), loadFeed()]);
+  }, [loadOverview, loadFeed]);
+
+  return (
+    <>
+      <OverviewPanel
+        clientId={clientId}
+        overview={overview}
+        reload={reload}
+        onRetry={() => void loadOverview()}
+      />
+      <FeedPanel clientId={clientId} feed={feed} />
+    </>
   );
 }
 

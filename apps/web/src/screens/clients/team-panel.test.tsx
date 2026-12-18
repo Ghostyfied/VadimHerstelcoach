@@ -19,6 +19,7 @@ import {
   meAnswer,
   noAnswer,
   noContentAnswer,
+  quietClientPageAnswers,
   requestsTo,
   sessionAnswer,
 } from '../../../test-support/fake-api.ts';
@@ -80,6 +81,7 @@ async function teamOf(language: Language, team: TeamMember[], ...answers: Answer
     sessionAnswer({ kind: 'full' }),
     meAnswer(samIn(language)),
     clientSummaryAnswer(summaryWith(...team)),
+    ...quietClientPageAnswers(),
     ...answers,
   );
   const { router } = renderApp(`/clients/${clientId}`, {
@@ -173,7 +175,7 @@ describe('removing a member from the team', () => {
 
     await waitFor(() => expect(namesIn(main)).toEqual(['Sam Proef']));
     expect(within(main).queryByRole('alert')).toBeNull();
-    expect(requestsTo(fake).slice(3)).toEqual([
+    expect(requestsTo(fake).slice(5)).toEqual([
       { method: 'DELETE', path: `${membersPath}/${kees.id}`, body: undefined },
       { method: 'GET', path: summaryPath, body: undefined },
     ]);
@@ -191,13 +193,13 @@ describe('removing a member from the team', () => {
       expect(within(own()).queryByRole('button', { name: t('teamPanel.leave') })).toBeNull();
       const confirm = within(own()).getByRole('button', { name: t('teamPanel.leaveConfirm') });
       expect(confirm).toHaveClass(buttonStyles.secondary ?? 'secondary');
-      expect(requestsTo(fake)).toHaveLength(3);
+      expect(requestsTo(fake)).toHaveLength(5);
 
       await user.click(within(own()).getByRole('button', { name: t('teamPanel.leaveCancel') }));
 
       expect(within(own()).queryByText(t('teamPanel.leaveQuestion'))).toBeNull();
       expect(within(own()).getByRole('button', { name: t('teamPanel.leave') })).toBeVisible();
-      expect(requestsTo(fake)).toHaveLength(3);
+      expect(requestsTo(fake)).toHaveLength(5);
     },
   );
 
@@ -218,7 +220,7 @@ describe('removing a member from the team', () => {
 
     await waitFor(() => expect(router.state.location.pathname).toBe('/clients'));
     expect(await screen.findByText(t('clients.empty'))).toBeVisible();
-    expect(requestsTo(fake).slice(3)).toEqual([
+    expect(requestsTo(fake).slice(5)).toEqual([
       { method: 'DELETE', path: `${membersPath}/${sam.id}`, body: undefined },
       { method: 'GET', path: '/api/clients', body: undefined },
     ]);
@@ -332,7 +334,7 @@ describe('adding a member to the team', () => {
       expect(within(form).getByRole('button', { name: t('addMember.cancel') })).toHaveClass(
         buttonStyles.secondary ?? 'secondary',
       );
-      expect(requestsTo(fake).slice(3)).toEqual([
+      expect(requestsTo(fake).slice(5)).toEqual([
         { method: 'GET', path: '/api/active-practitioners', body: undefined },
       ]);
     },
@@ -354,7 +356,7 @@ describe('adding a member to the team', () => {
     await waitFor(() => expect(namesIn(main)).toEqual(['Sam Proef', 'Tara Techniek']));
     expect(within(main).queryByRole('form')).toBeNull();
     expect(within(main).getByRole('button', { name: t('teamPanel.add') })).toBeVisible();
-    expect(requestsTo(fake).slice(4)).toEqual([
+    expect(requestsTo(fake).slice(6)).toEqual([
       { method: 'POST', path: membersPath, body: { practitionerId: tara.id } },
       { method: 'GET', path: summaryPath, body: undefined },
     ]);
@@ -371,7 +373,7 @@ describe('adding a member to the team', () => {
     await user.click(within(form).getByRole('button', { name: t('addMember.submit') }));
 
     expect(await within(form).findByRole('alert')).toHaveTextContent(t('addMember.chooseFirst'));
-    expect(requestsTo(fake)).toHaveLength(4);
+    expect(requestsTo(fake)).toHaveLength(6);
   });
 
   it('says so when every active practitioner is on the team already, and closes on cancel', async () => {

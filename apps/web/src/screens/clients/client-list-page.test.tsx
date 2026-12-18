@@ -7,7 +7,7 @@ import {
   type Language,
   type MeResponse,
 } from '@herstelcoach/shared';
-import { screen, waitFor, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -23,6 +23,7 @@ import {
   signedOutAnswer,
 } from '../../../test-support/fake-api.ts';
 import { renderApp } from '../../../test-support/render-app.tsx';
+import { AlertIcon } from '../../ui/alert-icon.tsx';
 import { dayOf } from '../client-home/when.ts';
 
 const leakedMessage = 'A developer message that must never reach the screen';
@@ -474,6 +475,26 @@ describe('a row of the client list', () => {
       }
     },
   );
+
+  it('draws each flag’s alert triangle as the shared AlertIcon, 14 pixels and hidden from screen readers', async () => {
+    const { main, t } = await clientList('en', clientListAnswer(practiceList));
+    await within(main).findAllByRole('listitem');
+    const { container } = render(<AlertIcon size={14} />);
+    const shared = container.querySelector('svg')?.outerHTML;
+
+    const flags = [
+      within(rowOf(main, 'Anna Actief')).getByText(t('clients.signal.morePain')),
+      within(rowOf(main, 'Chris Stil')).getByText(t('clients.signal.nothingLogged', { count: 9 })),
+      within(rowOf(main, 'Chris Stil')).getByText(t('clients.signal.endDatePassed')),
+    ];
+    for (const flag of flags) {
+      const icons = flag.querySelectorAll('svg');
+      expect(icons).toHaveLength(1);
+      expect(icons[0]?.outerHTML).toBe(shared);
+      expect(icons[0]).toHaveAttribute('aria-hidden', 'true');
+      expect(icons[0]).toHaveAttribute('width', '14');
+    }
+  });
 
   it.each([
     ['nl', '1 dag niets gelogd', '2 dagen niets gelogd'],

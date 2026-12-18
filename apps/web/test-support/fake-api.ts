@@ -10,11 +10,13 @@ import {
   type ClientCreateResponse,
   type ClientInvitationResendResponse,
   type ClientListResponse,
+  type ClientOverview,
   type ClientSummaryResponse,
   type ClientTrajectory,
   clientCreateResponseSchema,
   clientInvitationResendResponseSchema,
   clientListResponseSchema,
+  clientOverviewSchema,
   clientSummaryResponseSchema,
   type ErrorCode,
   type ErrorEnvelope,
@@ -25,6 +27,8 @@ import {
   exerciseCreateResponseSchema,
   exerciseListResponseSchema,
   exerciseResponseSchema,
+  type FeedPage,
+  feedPageSchema,
   type HealthResponse,
   healthResponseSchema,
   type InvitationAcceptResponse,
@@ -159,6 +163,34 @@ export function clientSummaryAnswer(body: ClientSummaryResponse): Answer {
   return jsonAnswer(200, clientSummaryResponseSchema.parse(body));
 }
 
+/** `GET /api/clients/:clientId/overview`, parsed with `clientOverviewSchema`. */
+export function clientOverviewAnswer(body: ClientOverview): Answer {
+  return jsonAnswer(200, clientOverviewSchema.parse(body));
+}
+
+/** `GET /api/clients/:clientId/feed?limit=`, parsed with `feedPageSchema`. */
+export function feedAnswer(body: FeedPage): Answer {
+  return jsonAnswer(200, feedPageSchema.parse(body));
+}
+
+/**
+ * What a client's page asks for once it shows the client's summary, the client's overview and
+ * activity, answered with nothing open, no signal, no trajectory and no activity.
+ */
+export function quietClientPageAnswers(): Answer[] {
+  return [
+    clientOverviewAnswer({
+      signals: [],
+      openItems: [],
+      handled: null,
+      trajectory: null,
+      next: null,
+      days: { own: null, practice: 7 },
+    }),
+    feedAnswer({ items: [], hasMore: false }),
+  ];
+}
+
 /** `POST /api/clients`: 201, parsed with `clientCreateResponseSchema`. */
 export function clientCreateAnswer(body: ClientCreateResponse): Answer {
   return jsonAnswer(201, clientCreateResponseSchema.parse(body));
@@ -261,8 +293,9 @@ export function exerciseCreateAnswer(body: ExerciseCreateResponse): Answer {
  * A success without a body — `POST /api/auth/sign-out`, a team change, the owner's included, an
  * owner's change of a practitioner's state, `PUT /api/practice-settings`,
  * `POST /api/me/reconfirm`, the marking and unmarking of a favourite exercise, the change,
- * archiving and unarchiving of one, and `POST /api/me/updates/seen` answer 204; a reset request and
- * `PUT /api/exercises/:exerciseId/video-upload` 202.
+ * archiving and unarchiving of one, `POST /api/me/updates/seen`, and a client's "handled" mark and
+ * its undo (`POST /api/clients/:clientId/handled` and `…/handled/:markId/undo`) answer 204; a reset
+ * request and `PUT /api/exercises/:exerciseId/video-upload` 202.
  */
 export function noContentAnswer(status: 202 | 204): Answer {
   return async () => new Response(null, { status });

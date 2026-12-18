@@ -314,6 +314,59 @@
     "retry": "Try again",
     "toClient": "Back to the client"
   },
+  "overview": {
+    "loading": "Loading the open items…",
+    "retry": "Try again",
+    "open_one": "{{count}} item is open:",
+    "open_other": "{{count}} items are open:",
+    "openWhat": "{{what}}. Seen and answered where needed? Then click Handled.",
+    "kinds": {
+      "training_one": "{{count}} training",
+      "training_other": "{{count}} trainings"
+    },
+    "handle": "Handled",
+    "handledBy": "Handled by {{name}}, {{when}}.",
+    "undoneBy": "Undone by {{name}}, {{when}}.",
+    "undo": "Undo",
+    "items": "Open items",
+    "item": {
+      "logged": "Logged {{when}}",
+      "edited": "Edited",
+      "morePain": "More pain"
+    },
+    "conflict": {
+      "handle": "Not marked as handled: the open items changed in the meantime. They are shown as they are now.",
+      "undo": "Not undone: the client was marked handled again, or this was undone already. The open items are shown as they are now."
+    },
+    "signal": {
+      "nothingLogged_one": "No training logged in {{count}} day.",
+      "nothingLogged_other": "No training logged in {{count}} days.",
+      "expected_one": "Expected: at least every day.",
+      "expected_other": "Expected: at least every {{count}} days.",
+      "morePain": "More pain reported.",
+      "morePainHelp": "Look at the open trainings and adjust the schema where needed.",
+      "endDatePassed": "The trajectory's end date, {{date}}, has passed.",
+      "endDatePassedHelp": "End the trajectory or change its dates."
+    }
+  },
+  "feed": {
+    "heading": "Activity",
+    "loading": "Loading the activity…",
+    "retry": "Try again",
+    "none": "No activity yet.",
+    "showMore": "Show more",
+    "trainingLogged": "Training logged",
+    "trainingEdited": "Training edited",
+    "morePain": "more pain",
+    "handled": "Marked handled by {{name}}",
+    "undone": "Handled mark undone by {{name}}",
+    "trajectoryStarted": "Trajectory started by {{name}}",
+    "nextTrajectoryStarted": "Next trajectory set up by {{name}}",
+    "trajectoryChanged": "Trajectory dates changed by {{name}}",
+    "trajectoryEnded": "Trajectory ended by {{name}}",
+    "dates": "{{start}} to {{end}}",
+    "datesChanged": "Was {{fromStart}} to {{fromEnd}}, now {{toStart}} to {{toEnd}}"
+  },
   "teamPanel": {
     "heading": "Treatment team",
     "remove": "Remove from the team",

@@ -314,6 +314,59 @@
     "retry": "Opnieuw proberen",
     "toClient": "Terug naar de cliënt"
   },
+  "overview": {
+    "loading": "De openstaande items worden geladen…",
+    "retry": "Opnieuw proberen",
+    "open_one": "{{count}} item staat open:",
+    "open_other": "{{count}} items staan open:",
+    "openWhat": "{{what}}. Bekeken en zo nodig beantwoord? Klik dan op Afgehandeld.",
+    "kinds": {
+      "training_one": "{{count}} training",
+      "training_other": "{{count}} trainingen"
+    },
+    "handle": "Afgehandeld",
+    "handledBy": "Afgehandeld door {{name}}, {{when}}.",
+    "undoneBy": "Ongedaan gemaakt door {{name}}, {{when}}.",
+    "undo": "Ongedaan maken",
+    "items": "Openstaande items",
+    "item": {
+      "logged": "Gelogd {{when}}",
+      "edited": "Aangepast",
+      "morePain": "Meer pijn"
+    },
+    "conflict": {
+      "handle": "Niet afgehandeld: de openstaande items zijn intussen veranderd. Ze staan nu zoals ze zijn.",
+      "undo": "Niet ongedaan gemaakt: de cliënt is intussen opnieuw afgehandeld, of dit was al ongedaan gemaakt. De openstaande items staan nu zoals ze zijn."
+    },
+    "signal": {
+      "nothingLogged_one": "Geen training gelogd in {{count}} dag.",
+      "nothingLogged_other": "Geen training gelogd in {{count}} dagen.",
+      "expected_one": "Verwacht: minstens elke dag.",
+      "expected_other": "Verwacht: minstens elke {{count}} dagen.",
+      "morePain": "Meer pijn gemeld.",
+      "morePainHelp": "Bekijk de openstaande trainingen en stuur zo nodig het schema bij.",
+      "endDatePassed": "De einddatum van het traject, {{date}}, is verstreken.",
+      "endDatePassedHelp": "Sluit het traject af of pas de data aan."
+    }
+  },
+  "feed": {
+    "heading": "Activiteit",
+    "loading": "De activiteit wordt geladen…",
+    "retry": "Opnieuw proberen",
+    "none": "Nog geen activiteit.",
+    "showMore": "Meer tonen",
+    "trainingLogged": "Training gelogd",
+    "trainingEdited": "Training aangepast",
+    "morePain": "meer pijn",
+    "handled": "Afgehandeld door {{name}}",
+    "undone": "Afhandeling ongedaan gemaakt door {{name}}",
+    "trajectoryStarted": "Traject gestart door {{name}}",
+    "nextTrajectoryStarted": "Volgend traject klaargezet door {{name}}",
+    "trajectoryChanged": "Data van het traject aangepast door {{name}}",
+    "trajectoryEnded": "Traject afgesloten door {{name}}",
+    "dates": "{{start}} tot en met {{end}}",
+    "datesChanged": "Was {{fromStart}} tot en met {{fromEnd}}, nu {{toStart}} tot en met {{toEnd}}"
+  },
   "teamPanel": {
     "heading": "Behandelteam",
     "remove": "Uit het team halen",

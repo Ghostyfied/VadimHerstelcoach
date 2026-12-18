@@ -11,6 +11,7 @@ import { Link, useSearchParams } from 'react-router';
 import { apiRequest } from '../../api/api-client.ts';
 import { useLanguage } from '../../language/language-provider.tsx';
 import { useLoaded } from '../../session/use-loaded.ts';
+import { AlertIcon } from '../../ui/alert-icon.tsx';
 import { Button } from '../../ui/button.tsx';
 import { LoadFailed } from '../../ui/load-failed.tsx';
 import { PageHeading } from '../../ui/page-heading.tsx';
@@ -152,19 +153,7 @@ function ClientRow({ client }: { client: ClientEntry }) {
             key={signal.kind}
             className={`${styles.flag} ${signal.kind === 'morePain' ? styles.critical : styles.warning}`}
           >
-            <svg
-              className={styles.icon}
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
-              <path d="M12 3 2 20h20z" />
-              <path d="M12 10v4M12 17h.01" />
-            </svg>
+            <AlertIcon size={14} />
             {signalText(signal, t)}
           </span>
         ))}
