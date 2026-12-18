@@ -529,7 +529,8 @@ Built on `main` once `schema-and-training` has shipped and been merged into it, 
 
 ## Task 19: The client's page: signals, open items, "Handled" and the feed
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
+**Cost:** class=C3 · reviewers=tqg,pg,sc · promotions=0 · waivers=0 · dispatches=8 · runtime=n/a
 **Class:** C3
 **Reviewers (declared):** tqg, pg, sc
 **Files affected:**
@@ -537,13 +538,14 @@ Built on `main` once `schema-and-training` has shipped and been merged into it, 
 - `apps/web/src/ui/alert-icon.tsx` (new) and its test (new): the concept's alert triangle the client list's flags draw inline today, lifted so the signal cards and the list share it; `apps/web/src/screens/clients/client-list-page.tsx`, its module CSS and test (modified: the list draws it) (`decisions.md` [2026-12-18][u] (8))
 - `apps/web/src/screens/clients/client-summary-page.tsx` and its test (modified: the panels above the team panel)
 - `apps/web/test-support/fake-api.ts` (modified)
-- `apps/web/src/screens/client-overview/team-training-page.tsx` (modified: `teamTrainingAddress(clientId, trainingId)` exported beside the page, the one place the panels build its address; `decisions.md` [2026-12-18][w] (5))
+- `apps/web/src/screens/client-overview/team-training-address.ts` (new): `teamTrainingAddress(clientId, trainingId)` and its test (new), the one place the panels build the team's training page's address, in a module of its own that imports nothing (`decisions.md` [2026-12-18][w] (5), [x] (9))
+- `apps/web/src/ui/alert-icon.module.css` (new), `apps/web/src/styles/tokens.css` and `style-sheets.test.ts` (modified: `--colour-warn-soft`, `--radius-card`), and `apps/web/src/screens/clients/team-panel.test.tsx`, `create-client-form.test.tsx`, `apps/web/src/session/guards.test.tsx`, `apps/web/src/screens/schema-editor/schema-editor-page.test.tsx` (modified: the overview's and the feed's answers in their in-order fakes) (`decisions.md` [2026-12-18][x] (7), (10))
 - `packages/shared/src/translations/nl.json`, `en.json` (modified)
 
 **Acceptance criteria:**
-- `OverviewPanel` shows the signals as cards, the open items (workout, when, "edited", "more pain"), each a link to the team's training page of Task 18, and "Handled" only while there are open items; "Handled" sends the newest `itemTime` the panel shows, exactly as the server gave it. After a mark it shows "Handled by <name> at <time>" with "Undo" while `canUndo`, or "Undone by <name>". A `conflict` reloads the panel.
+- `OverviewPanel` shows the signals as cards, the open items (workout, when, "edited", "more pain"), each a link to the team's training page of Task 18, and "Handled" only while there are open items; "Handled" sends the newest `itemTime` the panel shows, exactly as the server gave it. After a mark it shows "Handled by <name>, <day, month and time>" with "Undo" while `canUndo`, or "Undone by <name>". A `conflict` reloads the panel.
 - `FeedPanel` shows the feed newest first, each item's text by its kind, a training linking to the team's training page, and "Show more" while `hasMore`, which asks again with 30 more and replaces the list.
-- A change in one panel reloads the overview; each panel loads with `useLoaded` and changes with `useChange`.
+- The page loads the overview once with `useLoaded` and hands it to the panels; the feed loads with `useLoaded` beside it; each panel changes with `useChange`, and a change in one reloads the overview and the feed (`decisions.md` [2026-12-18][x]).
 - The signal cards and the client list's flags draw the one `AlertIcon` of `apps/web/src/ui/alert-icon.tsx`, decorative (hidden from screen readers), its size given by the caller — the list's 14 pixels kept, so the client list's tests and its rendered look stay as they are (`decisions.md` [2026-12-18][u] (8)).
 - Every text comes from both translation files; the page is designed for a PC and usable on a phone.
 - The look matches the concept.
@@ -568,11 +570,12 @@ Built on `main` once `schema-and-training` has shipped and been merged into it, 
 **Acceptance criteria:**
 - `TrajectoryPanel` shows each state as design.md (Screens, *Client's page*) describes: none, planned or running, a waiting next, ended with nothing open; "End trajectory" and "Remove" ask first with `AskFirst`; "Set up the next trajectory" opens the same form while a current is open and no next. A change or an end sends the slot the panel showed as `expectedSlot`; a `conflict` reloads.
 - `TrajectoryForm` takes a start date and either an end date or a number of weeks, showing the end date `endDateForWeeks` gives; the start date cannot be changed while running; a date outside 2000 to 2099, an end before the start, or weeks outside 1 to 104 are refused before sending; `invalid_input` from the server is shown; a failed save keeps the values entered.
+- `TrajectoryPanel` and `InactivityDaysPanel` sit inside `client-summary-page.tsx#ClientRecord`, between `OverviewPanel` and `FeedPanel`, and read the overview `ClientRecord` loaded — no request of their own for it; they show nothing while it is loading or failed, which `OverviewPanel` shows; a change in either reloads the overview and the feed (`decisions.md` [2026-12-18][x]).
 - `InactivityDaysPanel` shows the days that apply and whose they are, a form for the client's own (1 to 90) with the same handling of invalid input and a failed save, and "Use the practice setting", which clears them. Its field, unit ("day"/"days") and parse are the practice settings page's, moved to one shared place both pages use — no second copy — and the practice settings page's tests stay green unchanged in what they assert (`decisions.md` [2026-12-18][s] (5)).
 - Every text comes from both translation files; the page is designed for a PC and usable on a phone.
 
 **Test plan:**
-- Component tests with mocked responses built through the shared schemas' `parse`: start, set up a next, change dates, end with the question asked first, remove a next, a stale-slot `conflict` reloading, set and clear the client's days.
+- Component tests with mocked responses built through the shared schemas' `parse`: start, set up a next, change dates, end with the question asked first, remove a next, a stale-slot `conflict` reloading, set and clear the client's days; the two panels show nothing while the page's overview loads or has failed, and ask for no overview of their own.
 
 ---
 

@@ -5,6 +5,13 @@ the owner's standing instruction to make plan and execution decisions and write
 them down, chose itself. Each names the choice, why, and what changing it later
 takes. Newest first.
 
+## 12. The client's page words "more pain" for any open training, and shows the mark's date (2026-12-18, Task 19)
+
+**Where it would have stopped:** the rendered-output check of Task 19 found the page departing from the concept where you see it: the "more pain" card reads "Meer pijn gemeld. Bekijk de openstaande trainingen …" where the concept says "… bij de laatste training. Bekijk de notitie …"; the mark's line reads "Afgehandeld door <name>, <day, month and time>" where the concept shows a time alone; the card's text is 14 pixels against 14.5; the feed has no per-kind dots.
+**Chosen:** keep them (`decisions.md` [2026-12-18][x] (4), (6)); the open bar's "meldingen" was changed to the concept's.
+**Why:** the signal is on for "more pain" on any open training, not only the last, and that training need not have a note, so the concept's words would sometimes be untrue; a mark can be days old, so a time alone would mislead; 14 pixels is the app's small size; the dots carry no information the text does not.
+**To change it later:** the keys `overview.signal.morePain*`, `overview.handledBy` and `overview.undoneBy` in the translation files; `apps/web/src/screens/client-overview/overview-panel.module.css` and `feed-panel.tsx`.
+
 ## 11. The client list says "Trajectory ended", and "All" is the bare address (2026-12-18, Task 17)
 
 **Where it would have stopped:** plan-guardian's review of Task 17 found the built page departing from the plan's words in places you see: "Trajectory ended" where the plan quotes "Ended", "All" leaving no `filter` in the address where the library writes `filter=all`, and the filters hidden on an empty list with a text when a filter leaves nobody.
