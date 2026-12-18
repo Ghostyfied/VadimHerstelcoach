@@ -1,5 +1,14 @@
 <!-- Append new entries at top. Newest first. -->
 
+## [2026-12-18][v] — K1 correction: tasks.md — Task 18 names the client's stored-training page, whose display it reuses
+
+**Author:** /implement (ghosty session)
+**Decision.** Task 18 shows a stored training "through the read-only display of `apps/web/src/screens/trainings/`, not a second one"; as built (`schema-and-training`), that display is `Stored` (with `StoredExercise`), private to `apps/web/src/screens/trainings/stored-training-page.tsx` and drawn with the client's "Edit" action. Task 18's Files affected gains that file and its test: the display is exported, its edit action optional, so the client's page shows it as today and the team's page without "Edit"; the client's page's tests stay green unchanged in what they assert.
+**Rationale.** Read before Task 18's dispatch; nobody would have decided otherwise had the entry said it.
+**Alternatives considered.** none
+**Impact.** tasks.md, Task 18 (Files affected).
+**Open questions created.** none
+
 ## [2026-12-18][u] — The client list's filters and rows: the words, the address, the empty texts, one screen-reader style
 
 **Author:** /implement (ghosty session)

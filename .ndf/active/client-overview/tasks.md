@@ -511,6 +511,7 @@ Built on `main` once `schema-and-training` has shipped and been merged into it, 
 **Reviewers (declared):** tqg, pg, sc
 **Files affected:**
 - `apps/web/src/screens/client-overview/team-training-page.tsx` (new) and its test (new)
+- `apps/web/src/screens/trainings/stored-training-page.tsx` and its test (modified: its read-only display, `Stored`, exported with its edit action optional; `decisions.md` [2026-12-18][v])
 - `apps/web/src/router.tsx`, `apps/web/src/router.test.tsx` and `e2e/protected-addresses.json` (modified: `/clients/:clientId/trainings/:trainingId`, practitioners)
 - `packages/shared/src/translations/nl.json`, `en.json` (modified)
 
