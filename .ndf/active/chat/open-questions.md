@@ -17,3 +17,6 @@
 - [2026-12-18] LOW — Whether the team sees which past messages were reminders is not said (spec.md, Requirement 18)
 - [2026-12-18] MEDIUM — Requirement 5's "looked up before any other check" reads as ahead of the access check; say "after the access check of requirement 17, before the checks of requirements 2, 4 and 12" (spec.md, Requirements 5, 17, Success criteria)
 - [2026-12-18] MEDIUM — The scope of a send's id is unsaid: an id already used by a message of another client or organisation should be `conflict` with nothing stored and without revealing the other message (spec.md, Requirements 5, 19, Success criteria)
+- [2026-12-18] MEDIUM — "Characters" is not pinned: the shared schema counts UTF-16 units and the database code points, so 2000 characters with emoji are refused; define the unit in requirement 2 and test the boundary with plain and astral characters (spec.md, Requirement 2, Success criteria, Research findings)
+- [2026-12-18] LOW — "Any module may import `access`" is too broad: `cli`, `mail` and `db` do not list it (spec.md, Research findings)
+- [2026-12-18] LOW — The heading `## Research findings (when Research ran)` keeps the template's parenthetical (spec.md)
