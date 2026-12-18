@@ -5,6 +5,13 @@ the owner's standing instruction to make plan and execution decisions and write
 them down, chose itself. Each names the choice, why, and what changing it later
 takes. Newest first.
 
+## 4. A no-change edit after the trajectory ended is refused, not answered as stored (2026-12-18, Task 7)
+
+**Where it would have stopped:** the plan does not say what an edit that changes nothing answers while no trajectory runs; plan-guardian found the reading unrecorded and named the alternative below.
+**Chosen:** refused with `conflict`, like any change (`decisions.md` [2026-12-18][h] (1)).
+**Why:** requirement 14 has the change route answer `conflict` outside a running trajectory and exempts only a resent "done"; one rule for every change is the plainer reading. The cost: a client retrying an edit whose answer was lost, after the trajectory ended, sees "Your trajectory is not running" although the edit was stored; the training page keeps what was entered (Task 21), and the client's list of trainings shows the stored one.
+**To change it later:** in `editTraining` (`apps/api/src/training/me.service.ts`), take the hold only when `applyEdit` answers a change; the test "with no trajectory, refuses an edit that changes nothing with conflict, and answers not_found, before the trajectory, …" in `trajectory-gate.int.test.ts` pins the current reading.
+
 ## 3. A locked trajectory row is proven by a private registry, not by matching its dates (2026-12-18, Task 5)
 
 **Where it would have stopped:** a TENSION in Task 5's review: simplicity-challenger found the module-private registry of rows read with `lock` more machinery than needed and proposed matching the held dates in `updateDates`' update condition instead; plan-guardian accepted the registry as the literal form of the design's "a row `openTrajectories` returned with `lock`".

@@ -204,7 +204,8 @@ Built on `main` once `schema-and-training` has shipped and been merged into it, 
 
 ## Task 7: Logging only while the trajectory runs, and the trajectory on the today view
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
+**Cost:** class=C3+security · reviewers=tqg,pg,sc,sr · promotions=0 · waivers=0 · dispatches=5 · runtime=n/a
 **Class:** C3 +security
 **Reviewers (declared):** tqg, pg, sc, sr
 **Files affected:**
@@ -215,6 +216,7 @@ Built on `main` once `schema-and-training` has shipped and been merged into it, 
 - `packages/shared/src/training.ts` (*planned*; modified: `TodayView` gains `trajectory: ClientTrajectory`) and its test
 - `apps/web/test-support/fake-api.ts` and the *planned* web tests that build a `TodayView` (modified: a running trajectory in each)
 - `e2e/schema-and-training.spec.ts` and `e2e/client-home.spec.ts` (*planned* and existing; modified: the client gets a running trajectory before logging)
+- `apps/api/test-support/databases.ts` (`heldDatabase`) and `route-tests.ts` (`oneThenTheOther`), moved there from `trajectories.race.int.test.ts` for a second user; `apps/web/src/layouts/signed-in-layout.test.tsx` (a `TodayView` mock)
 
 **Acceptance criteria:**
 - `logTraining` looks up the stored request id right before the insert, through `storedOfRequest` (the built `logTraining` finds it only inside `insertTraining`), and answers a stored one — the stored training when it is of the same workout and version, `ConflictError` otherwise — whatever the trajectory; only then does it call `runningTrajectoryHeld` and throw `ConflictError` on `null`, in the same transaction as the insert. `editTraining` calls `runningTrajectoryHeld` before it writes, in the same transaction.

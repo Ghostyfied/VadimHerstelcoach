@@ -1,5 +1,14 @@
 <!-- Append new entries at top. Newest first. -->
 
+## [2026-12-18][h] — A change that changes nothing is refused too while no trajectory runs; the gate's day is the organisation's
+
+**Author:** task-implementer (ghosty session)
+**Decision.** As built in `[client-overview][task-7]` (`apps/api/src/training/me.service.ts`): (1) `editTraining` reads the stored training first (`not_found` for another client's, another organisation's or none), then holds the running current trajectory, then applies the edit — so an edit that changes nothing, sent while no trajectory runs, answers `conflict` like any other change. (2) Both the log and the edit take the trajectory's day from the organisation's time zone (`localDay`), as `today` does. (3) "No running trajectory" is `ConflictError('The trajectory is not running.')`; no new error code. (4) The test helpers that hold one request's transaction open while another is sent moved into `apps/api/test-support/` (`databases.ts#heldDatabase`, `route-tests.ts#oneThenTheOther`), shared by the trajectory race tests and the gate's tests.
+**Rationale.** (1) Requirement 14 says the change route answers `conflict` and stores nothing without a running trajectory, and #fm-replay exempts a resent "done" only; the literal reading keeps one rule for every change. (2) A trajectory that starts today runs from the organisation's midnight, not UTC's.
+**Alternatives considered.** (1) Holding the trajectory only when the edit changes something, so a no-change edit — such as a retry of an edit whose answer was lost — is answered as stored after the end (plan-guardian); kept as the literal reading (`decided-without-owner.md`, entry 4).
+**Impact.** tasks.md, Task 7 (Files affected); Task 21's training page shows "Your trajectory is not running" on such a `conflict`.
+**Open questions created.** none
+
 ## [2026-12-18][g] — The trajectory routes take no client row lock; only a change reads today; the start's answer has a shared schema
 
 **Author:** task-implementer (ghosty session)
