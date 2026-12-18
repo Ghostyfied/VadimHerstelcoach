@@ -565,15 +565,17 @@ Built on `main` as it stands with `foundation` and `exercise-library` shipped (r
 
 ## Task 16: The schema editor's draft
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
+**Cost:** class=C3 · reviewers=tqg,pg,sc · promotions=0 · waivers=0 · dispatches=10 · runtime=n/a
 **Class:** C3
 **Reviewers (declared):** tqg, pg, sc
 **Files affected:**
 - `apps/web/src/screens/schema-editor/schema-draft.ts` (new)
 - `apps/web/src/screens/schema-editor/schema-draft.test.ts` (new)
+- `apps/web/src/prescription/prescription-fields.ts` (new: the fields' parsing and weight text, moved from `apps/web/src/screens/training/training-draft.ts`, which with its test and the training screens imports them from there), `packages/shared/src/client-schema.ts` and `index.ts` (modified: `setsSchema` and the count limits `MAX_WORKOUTS`, `MAX_BLOCKS_IN_WORKOUT`, `MAX_LINES_IN_BLOCK`, `MAX_LINES_IN_WORKOUT`, `MAX_LINES_IN_SCHEMA` exported), and the training screens' imports of the moved helpers (`training-form.tsx`, `stored-training-page.tsx`) (`decisions.md` [2026-12-18][x])
 
 **Acceptance criteria:**
-- The draft is a pure reducer over a `SchemaView`. It adds, renames, moves and removes workouts, blocks and lines, sets a workout's weekdays, and sets a line's sets, amount and weight.
+- The draft is a pure reducer over a draft opened from a `SchemaView` (`draftOf`), which holds the fields as typed text. It adds, renames, moves and removes workouts, blocks and lines, sets a workout's weekdays, and sets a line's sets, amount and weight.
 - Every new workout, block and line gets a new key. A kept line keeps its key.
 - `toInput(draft, basedOn)` gives a `SchemaInput` that the shared schema accepts.
 
@@ -591,15 +593,15 @@ Built on `main` as it stands with `foundation` and `exercise-library` shipped (r
 **Files affected:**
 - `apps/web/src/screens/schema-editor/` (new: the screen, the exercise picker, the conflict notice)
 - `apps/web/src/screens/clients/client-summary-page.tsx` (modified: "Schema")
-- `apps/web/src/router.tsx`, `apps/web/src/router.test.tsx` and `e2e/protected-addresses.json` (modified: `/clients/:clientId/schema`)
+- `apps/web/src/router.tsx` and `e2e/protected-addresses.json` (modified: `/clients/:clientId/schema`, under the practitioners' `RequireRole`; `router.test.tsx` and `guards.test.tsx` read the route table and the JSON)
 - `packages/shared/src/translations/nl.json`, `en.json` (modified)
 
 **Acceptance criteria:**
-- "Schema" on the client's summary opens the editor.
+- "Schema" on the client's summary opens the editor, built on Task 16's draft (`schema-draft.ts`).
 - The editor shows the workouts as sections, with weekday toggles, blocks and lines. Each line shows its sets, its amount with its unit, kg when the line's measure is `weighted_repetitions`, an archived mark, and a "measure changed" mark (`schemaEditor.measureChanged`) on a line whose `measure` differs from its exercise's current one, telling the practitioner to replace the line to use the new measure. The editor also shows "saved by <name>, <time>" for the version it opened.
 - "Add exercise" opens a picker over the library's unarchived exercises, with search, from `GET /api/exercises?filter=all&search=…`; a picked exercise's line takes the item's `measure`.
-- "Save" sends the whole schema once. Nothing reaches the client before the save.
-- When a save answers `conflict`, the draft is always kept, and the editor reads the schema again (the save runs through `useChange`, whose reload is that read):
+- "Save" sends the whole schema once. Nothing reaches the client before the save. A draft that cannot be saved is not sent: the editor says why and marks the place — each reason of `saveProblems`, with the workout, block or line it concerns (`decisions.md` [2026-12-18][x] (7)).
+- When a save answers `conflict`, the draft is always kept, and the editor reads the schema again (the save runs through `useChange`, whose reload is that read); the draft's lines then take the reloaded view's exercise facts through `refreshExercises`, so the archived and "measure changed" marks are those of the newest copy ([x] (6)):
   - With a newer version, it names who saved it and when. It offers "Save mine over it", which resends the draft based on the newer number, and "Discard mine and open the newest".
   - Without a newer version, it reads the library's unarchived exercises again and marks each added line whose exercise is no longer among them.
 - The editor is designed for a PC and usable on a phone.
@@ -611,7 +613,9 @@ Built on `main` as it stands with `foundation` and `exercise-library` shipped (r
   - adding, renaming, reordering and removing, then one save;
   - both conflict causes and both choices on a newer version;
   - the archived mark;
-  - the "measure changed" mark, shown for a line whose measure differs from its exercise's and not for one whose measure matches.
+  - the "measure changed" mark, shown for a line whose measure differs from its exercise's and not for one whose measure matches;
+  - a draft that cannot be saved showing its reasons at their places and sending nothing;
+  - the archived and "measure changed" marks brought up to the reloaded copy after a conflict.
 - `pnpm e2e` run once.
 
 ---

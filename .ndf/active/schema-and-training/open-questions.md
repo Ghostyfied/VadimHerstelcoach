@@ -9,6 +9,8 @@
 
 ## Parked findings (planning-quality)
 
+- [2026-12-18] LOW — Task 16's criteria name only `draftOf`, the actions and `toInput`; `open`, `refreshExercises`, `checkPrescription` and `saveProblems` are traceable through Task 17's criteria and [x]; [x]'s known limit (a line added with an exercise whose measure the library changes before the save) is not carried into Task 17's criteria; design.md Screens "Schema editor" says "a line shows 'saved by…'" where requirement 10 and Task 17 say the editor shows it for the version it opened (.ndf/active/schema-and-training/tasks.md, Tasks 16, 17; decisions.md [2026-12-18][x]; design.md, Screens "Schema editor")
+
 - [2026-12-18] LOW — spec requirement 19, design.md Screens "Training" and Task 18 call the training's button "Done"; as built it reads `training.save` ("Training opslaan" / "Save training"), as the concept's does; Task 18's browser test must use the built label, and the texts can follow at the close (spec.md, Requirement 19; design.md, Screens "Training"; .ndf/active/schema-and-training/tasks.md, Task 18)
 - [2026-12-18] LOW — Task 14's test plan lists only the first round's component tests, not the checks added with [v] (the `invalid_input` hint without retry, the pasted tab, the note's refusal, the limit and half-kilo outlines), which exist (.ndf/active/schema-and-training/tasks.md, Task 14)
 
