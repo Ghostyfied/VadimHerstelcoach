@@ -475,10 +475,13 @@ describe('a row of the client list', () => {
     },
   );
 
-  it.each(['nl', 'en'] as const)(
+  it.each([
+    ['nl', '1 dag niets gelogd', '2 dagen niets gelogd'],
+    ['en', 'Nothing logged for 1 day', 'Nothing logged for 2 days'],
+  ] as const)(
     'says "nothing logged" for one day in the singular and for more in the plural, in %s',
-    async (language) => {
-      const { main, t } = await clientList(
+    async (language, one, two) => {
+      const { main } = await clientList(
         language,
         clientListAnswer({
           clients: [
@@ -489,11 +492,59 @@ describe('a row of the client list', () => {
       );
       await within(main).findAllByRole('listitem');
 
-      const one = t('clients.signal.nothingLogged', { count: 1 });
-      const two = t('clients.signal.nothingLogged', { count: 2 });
-      expect(one).not.toEqual(two.replace('2', '1'));
       expect(within(rowOf(main, 'Anna Een')).getByText(one)).toBeVisible();
       expect(within(rowOf(main, 'Bram Twee')).getByText(two)).toBeVisible();
+    },
+  );
+
+  it('words a row in English as written here, its dates as the day, the date and the month', async () => {
+    const { main } = await clientList('en', clientListAnswer(practiceList));
+    await within(main).findAllByRole('listitem');
+
+    expect(rowOf(main, 'Anna Actief').textContent).toBe(
+      'Anna ActiefActiveWeek 3 of 13Next from Monday 8 MarchMore pain reported22 open items',
+    );
+    expect(rowOf(main, 'Bram Begint').textContent).toBe('Bram BegintActiveStarts Monday 4 January');
+    expect(rowOf(main, 'Chris Stil').textContent).toBe(
+      'Chris StilActiveWeek 6 of 6Nothing logged for 9 daysEnd date passed11 open item',
+    );
+    expect(rowOf(main, 'Eef Klaar').textContent).toBe(
+      'Eef KlaarActiveTrajectory ended11 open item',
+    );
+  });
+
+  it('shows no trajectory text, and no empty place for one, for a running trajectory without its week', async () => {
+    const { main, t } = await clientList(
+      'en',
+      clientListAnswer({
+        clients: [
+          entry(1, 'Anna Actief', {
+            trajectory: { state: 'running', startDate: '2026-12-07', week: null },
+          }),
+        ],
+      }),
+    );
+    await within(main).findAllByRole('listitem');
+
+    const row = rowOf(main, 'Anna Actief');
+    expect(row.textContent).toBe(`Anna Actief${t('accountStates.active')}`);
+    expect(row.querySelectorAll(':empty')).toHaveLength(0);
+  });
+
+  it.each(['nl', 'en'] as const)(
+    'shows, in %s, a next trajectory’s start day for a client with no current trajectory',
+    async (language) => {
+      const { main, t } = await clientList(
+        language,
+        clientListAnswer({
+          clients: [entry(1, 'Anna Actief', { next: { startDate: '2027-03-08' } })],
+        }),
+      );
+      await within(main).findAllByRole('listitem');
+
+      expect(rowOf(main, 'Anna Actief').textContent).toBe(
+        `Anna Actief${t('accountStates.active')}${t('clients.trajectory.next', { date: dayOf('2027-03-08', language) })}`,
+      );
     },
   );
 

@@ -232,16 +232,6 @@
   display: none;
 }
 
-/* Text only a screen reader reads. */
-.hidden {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-
 /* Move up, move down and remove: quiet until pointed at, as the concept's remove. */
 .tools {
   display: flex;

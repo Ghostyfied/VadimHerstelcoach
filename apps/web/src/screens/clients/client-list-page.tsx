@@ -15,6 +15,7 @@ import { Button } from '../../ui/button.tsx';
 import { LoadFailed } from '../../ui/load-failed.tsx';
 import { PageHeading } from '../../ui/page-heading.tsx';
 import { Panel } from '../../ui/panel.tsx';
+import screenReader from '../../ui/screen-reader.module.css';
 import listStyles from '../../ui/separated-list.module.css';
 import { dayOf } from '../client-home/when.ts';
 import styles from './client-list-page.module.css';
@@ -32,6 +33,13 @@ const isUnder: Record<ClientFilter, (overview: ClientRowOverview) => boolean> = 
   open: (overview) => overview.openItems > 0,
   attention: (overview) => overview.signals.length > 0,
 };
+
+/** What the list says when no client is under a filter; under All that is a practitioner on no team. */
+const noneUnder = {
+  all: 'clients.empty',
+  open: 'clients.noneOpen',
+  attention: 'clients.noneAttention',
+} as const satisfies Record<ClientFilter, string>;
 
 /** The filter the page's address holds: a missing or unknown one is All. */
 function filterOf(params: URLSearchParams): ClientFilter {
@@ -101,11 +109,7 @@ export function ClientListPage() {
                 </button>
               ))}
             </fieldset>
-            {shown.length === 0 && (
-              <p className={styles.text}>
-                {t(filter === 'open' ? 'clients.noneOpen' : 'clients.noneAttention')}
-              </p>
-            )}
+            {shown.length === 0 && <p className={styles.text}>{t(noneUnder[filter])}</p>}
             {shown.length > 0 && (
               <ul className={listStyles.list}>
                 {shown.map((client) => (
@@ -128,6 +132,7 @@ function ClientRow({ client }: { client: ClientEntry }) {
   const { t } = useTranslation();
   const { language } = useLanguage();
   const { openItems, signals, trajectory, next } = client.overview;
+  const trajectoryShown = trajectory === null ? null : trajectoryText(trajectory, t, language);
 
   return (
     <li className={`${listStyles.item} ${styles.row}`}>
@@ -137,7 +142,7 @@ function ClientRow({ client }: { client: ClientEntry }) {
         </Link>
         <span className={styles.details}>
           <span>{t(`accountStates.${client.state}`)}</span>
-          {trajectory !== null && <span>{trajectoryText(trajectory, t, language)}</span>}
+          {trajectoryShown !== null && <span>{trajectoryShown}</span>}
           {next !== null && (
             <span>{t('clients.trajectory.next', { date: dayOf(next.startDate, language) })}</span>
           )}
@@ -167,7 +172,7 @@ function ClientRow({ client }: { client: ClientEntry }) {
       {openItems > 0 && (
         <span className={styles.badge}>
           <span aria-hidden="true">{openItems}</span>
-          <span className={styles.hidden}>{t('clients.openItems', { count: openItems })}</span>
+          <span className={screenReader.only}>{t('clients.openItems', { count: openItems })}</span>
         </span>
       )}
     </li>
@@ -178,12 +183,12 @@ function trajectoryText(
   trajectory: NonNullable<ClientRowOverview['trajectory']>,
   t: Translate,
   language: Language,
-): string {
+): string | null {
   switch (trajectory.state) {
     case 'planned':
       return t('clients.trajectory.planned', { date: dayOf(trajectory.startDate, language) });
     case 'running':
-      return trajectory.week === null ? '' : t('clients.trajectory.running', trajectory.week);
+      return trajectory.week === null ? null : t('clients.trajectory.running', trajectory.week);
     case 'ended':
       return t('clients.trajectory.ended');
   }

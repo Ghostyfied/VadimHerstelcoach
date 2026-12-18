@@ -181,6 +181,7 @@ const invitationOf = (id: string): string => `/api/clients/${id}/invitation`;
 const nothingOn = { openItems: 0, signals: [], trajectory: null, next: null };
 const entrySchema = clientListResponseSchema.shape.clients.element;
 const keysOf = (shape: object): string[] => Object.keys(shape).sort();
+const rowTrajectorySchema = clientRowOverviewSchema.shape.trajectory.unwrap();
 const robinsNote = 'Mijn knie zeurt sinds gisteren';
 
 /** The response's clients, parsed with the shared schema; the status must be 200. */
@@ -383,8 +384,19 @@ describe("GET /api/clients, each client's row", () => {
     const routes = await setUp(clock);
     const before = await bothOf(w.first, w.second);
 
-    const listed = await listIn(await routes.call('GET', '/api/clients', w.member.cookie));
+    const response = await routes.call('GET', '/api/clients', w.member.cookie);
 
+    expect(response.status).toBe(200);
+    const body = JSON.parse(await response.text());
+    // Each trajectory's keys as sent, before the schema's parse could refuse one more.
+    const trajectoryKeys = body.clients.flatMap(
+      ({ overview }: { overview: { trajectory: object | null } }) =>
+        overview.trajectory === null ? [] : [Object.keys(overview.trajectory).sort()],
+    );
+    expect(trajectoryKeys).toEqual(
+      Array.from({ length: 4 }, () => keysOf(rowTrajectorySchema.shape)),
+    );
+    const listed = clientListResponseSchema.parse(body).clients;
     expect(listed.map(({ name, overview }) => [name, overview])).toEqual([
       ['Ina Uitgenodigd', nothingOn],
       [

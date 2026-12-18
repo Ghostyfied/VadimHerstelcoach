@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 import styles from './button.module.css';
+import screenReader from './screen-reader.module.css';
 
 /** A button's size: the default, or the large one of a card's one action, across its width. */
 type Size = 'default' | 'large';
@@ -92,7 +93,7 @@ export function FileButton({
     <label className={`${classOf(variant, 'default')} ${styles.file}`}>
       <input
         type="file"
-        className={styles.fileInput}
+        className={screenReader.only}
         accept={accept}
         capture={capture}
         onChange={(event) => {

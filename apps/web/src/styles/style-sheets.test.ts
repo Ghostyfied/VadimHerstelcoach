@@ -325,6 +325,16 @@ describe('the style sheets under apps/web/src', () => {
     );
   });
 
+  it('hide text from the eye, for a screen reader alone, in one shared rule', () => {
+    const hiding = styleSheetsUnderSource().filter((path) =>
+      /clip-path\s*:\s*inset\(\s*50%\s*\)/.test(withoutComments(readFileSync(path, 'utf8'))),
+    );
+
+    expect(hiding.map((path) => relative(sourceRoot, path))).toEqual([
+      'ui/screen-reader.module.css',
+    ]);
+  });
+
   it('state no colour, font size or radius of their own outside tokens.css', () => {
     const sheets = styleSheetsUnderSource().filter((path) => path !== tokensPath);
 

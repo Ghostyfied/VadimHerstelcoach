@@ -3,6 +3,7 @@ import { type Dispatch, useId } from 'react';
 import { useTranslation } from 'react-i18next';
 import { isWeighed } from '../../prescription/prescription-fields.ts';
 import { Panel } from '../../ui/panel.tsx';
+import screenReader from '../../ui/screen-reader.module.css';
 import {
   checkPrescription,
   type Direction,
@@ -325,7 +326,7 @@ function BlockPart({
                   {t('schemaEditor.columns.kg')}
                 </th>
                 <th className={`${styles.th} ${styles.narrow}`}>
-                  <span className={styles.hidden}>{t('schemaEditor.columns.tools')}</span>
+                  <span className={screenReader.only}>{t('schemaEditor.columns.tools')}</span>
                 </th>
               </tr>
             </thead>
@@ -459,7 +460,7 @@ function LineRow({
             <span className={styles.dash} aria-hidden="true">
               {t('schemaEditor.noWeightMark')}
             </span>
-            <span className={styles.hidden}>{t('schemaEditor.noWeight')}</span>
+            <span className={screenReader.only}>{t('schemaEditor.noWeight')}</span>
           </>
         )}
       </td>
