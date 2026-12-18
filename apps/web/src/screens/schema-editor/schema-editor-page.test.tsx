@@ -9,7 +9,7 @@ import {
   type SchemaView,
   schemaInputSchema,
 } from '@herstelcoach/shared';
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -687,6 +687,18 @@ describe('an edit of the schema', () => {
     ]);
   });
 
+  it('removes a workout, and sends the schema without it', async () => {
+    const { main, fake, t, user } = await editorOf('nl', version4, savedAnswer(5, mineAt));
+
+    await press(user, main, t('schemaEditor.remove', { name: 'Mobiliteit' }));
+    expect(within(main).queryByRole('region', { name: 'Mobiliteit' })).toBeNull();
+    await press(user, main, t('schemaEditor.save'));
+
+    await within(main).findByText(t('schemaEditor.savedByYou', { when: momentOf(mineAt, 'nl') }));
+    const [training] = version4.workouts;
+    expect(savesIn(fake)).toEqual([inputOf({ version: null, workouts: [training] }, 4)]);
+  });
+
   it('sends one save when "save" is pressed twice', async () => {
     const { main, fake, t, user } = await editorOf('nl', version4, pendingAnswer);
     const sets = within(main).getByRole('textbox', {
@@ -914,6 +926,12 @@ describe('the exercise picker', () => {
     await within(picker).findByRole('button', {
       name: t('schemaEditor.picker.add', { name: 'Glute bridge' }),
     });
+    expect(within(picker).getByRole('searchbox', { name: t('library.search') })).toHaveFocus();
+    // Sam made none of them and marked none a favourite: the organisation's alone.
+    expect(within(picker).queryByRole('list', { name: t('schemaEditor.picker.mine') })).toBeNull();
+    expect(
+      within(picker).getByRole('list', { name: t('schemaEditor.picker.organisation') }),
+    ).toBeVisible();
 
     await user.click(within(picker).getByRole('searchbox', { name: t('library.search') }));
     await user.paste('a b');
@@ -1055,6 +1073,7 @@ describe('a save that meets a newer version', () => {
 
     const retry = await within(main).findByRole('button', { name: t('schemaEditor.retry') });
     expect(within(main).getByText(t('errors.unexpected'))).toBeVisible();
+    expect(within(main).getByText(t('schemaEditor.conflictUnread'))).toBeVisible();
     expect(kg).toBeVisible();
     expect(kg).toHaveValue('15');
 
@@ -1067,6 +1086,7 @@ describe('a save that meets a newer version', () => {
     ).toBeVisible();
     expect(kg).toHaveValue('15');
     expect(within(main).queryByText(t('errors.unexpected'))).toBeNull();
+    expect(within(main).queryByText(t('schemaEditor.conflictUnread'))).toBeNull();
   });
 
   it('brings the archived and "measure changed" marks up to the copy read again', async () => {
@@ -1137,7 +1157,7 @@ describe('a save that meets a newer version', () => {
 
 describe('a save that meets an exercise archived after it was picked', () => {
   /** Version 4 with a dead bug added to the warm-up, saved, meeting `conflict` and version 4 again. */
-  async function savedWithDeadBug(library: Answer) {
+  async function savedWithDeadBug(library: Answer, ...more: Answer[]) {
     const opened = await editorOf(
       'nl',
       version4,
@@ -1145,6 +1165,7 @@ describe('a save that meets an exercise archived after it was picked', () => {
       errorOf('conflict'),
       schemaViewAnswer(version4),
       library,
+      ...more,
     );
     const { main, t, user } = opened;
     const warmUp = within(main).getByRole('region', { name: 'Warming-up' });
@@ -1182,6 +1203,26 @@ describe('a save that meets an exercise archived after it was picked', () => {
       ['GET', schemaPath],
       ['GET', '/api/exercises?filter=all'],
     ]);
+  });
+
+  it('takes no notice of the library’s answer once a later save was made', async () => {
+    let answerLibrary: (response: Response) => void = () => {};
+    const held: Answer = () =>
+      new Promise<Response>((resolve) => {
+        answerLibrary = resolve;
+      });
+    const { main, t, user } = await savedWithDeadBug(held, savedAnswer(5, mineAt));
+    await within(main).findByText(t('schemaEditor.conflictArchived'));
+
+    await press(user, main, t('schemaEditor.save'));
+    await within(main).findByText(t('schemaEditor.savedByYou', { when: momentOf(mineAt, 'nl') }));
+    const late = await exerciseListAnswer(listOf(bridge, squat, sidePlank, catCow))();
+    await act(async () => {
+      answerLibrary(late);
+    });
+
+    expect(within(main).queryByText(t('schemaEditor.conflictArchived'))).toBeNull();
+    expect(within(rowOf(main, 'Dead bug', t)).queryByText(t('schemaEditor.archived'))).toBeNull();
   });
 
   it('says so when the library cannot be read again, and marks nothing it cannot know', async () => {

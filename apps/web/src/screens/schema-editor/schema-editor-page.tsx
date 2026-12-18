@@ -83,6 +83,14 @@ function Opened({ clientId }: { clientId: string }) {
   const [unarchived, setUnarchived] = useState<Loaded<ReadonlySet<string>> | null>(null);
   // The reading of the schema the draft was last brought up to.
   const seen = useRef<SchemaView | null>(null);
+  // Counts the readings of the library and what ends their use, a save or an opening: only the
+  // latest reading's answer is shown, and none after it was ended.
+  const libraryAsk = useRef(0);
+
+  const forgetLibrary = useCallback(() => {
+    libraryAsk.current += 1;
+    setUnarchived(null);
+  }, []);
 
   const open = useCallback(
     (view: SchemaView) => {
@@ -90,24 +98,28 @@ function Opened({ clientId }: { clientId: string }) {
       setOpened(view);
       setBasedOn(view.version?.number ?? null);
       setTried(false);
-      setUnarchived(null);
+      forgetLibrary();
     },
-    [language],
+    [language, forgetLibrary],
   );
 
   const readLibrary = useCallback(async () => {
+    libraryAsk.current += 1;
+    const ask = libraryAsk.current;
     setUnarchived({ status: 'loading' });
     try {
       const { exercises } = await apiRequest(
         exerciseListResponseSchema,
         listPath({ filter: 'all', search: '' }),
       );
-      setUnarchived({ status: 'loaded', value: new Set(exercises.map(({ id }) => id)) });
+      if (ask === libraryAsk.current) {
+        setUnarchived({ status: 'loaded', value: new Set(exercises.map(({ id }) => id)) });
+      }
     } catch (error) {
       const code = apiErrorCodeOf(error);
       if (code === 'not_signed_in') {
         await refresh();
-      } else {
+      } else if (ask === libraryAsk.current) {
         setUnarchived({ status: 'failed', code });
       }
     }
@@ -136,7 +148,7 @@ function Opened({ clientId }: { clientId: string }) {
       return;
     }
     setTried(false);
-    setUnarchived(null);
+    forgetLibrary();
     setSaving(true);
     void run('save', async () => {
       open(await apiRequest(schemaViewSchema, path, { method: 'PUT', body: input }));
@@ -185,6 +197,9 @@ function Opened({ clientId }: { clientId: string }) {
       )}
       {newest.status === 'failed' && newest.code === 'not_found' && (
         <ErrorNotice code="not_found" />
+      )}
+      {newest.status === 'failed' && conflict === 'save' && opened !== null && (
+        <Notice>{t('schemaEditor.conflictUnread')}</Notice>
       )}
       {newest.status === 'failed' && newest.code !== 'not_found' && (
         <LoadFailed

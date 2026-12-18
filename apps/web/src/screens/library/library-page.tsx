@@ -18,8 +18,7 @@ import { ExerciseCard, type ExerciseListEntry, type OpenedFromLibrary } from './
 import { sendStar } from './favourite-star.tsx';
 import styles from './library-page.module.css';
 
-/** A list of the library: its filter and its search. */
-export interface Query {
+interface Query {
   filter: ExerciseFilter;
   search: string;
 }
