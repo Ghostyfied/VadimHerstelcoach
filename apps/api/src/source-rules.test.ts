@@ -3613,7 +3613,7 @@ describe('findSourceViolations, on updating the tables of a training (rule 33)',
 });
 
 describe('findSourceViolations, on writing a table that one file alone writes (rule 34)', () => {
-  it("names the trajectories and their changes, the organisations, and the clients' inactivity days, and lets each one writer, the schema, the migrations and the expected grants write them, and no other file", () => {
+  it("names the trajectories and their changes, the organisations, the clients' inactivity days, and the handled marks, and lets each one writer, the schema, the migrations and the expected grants write them, and no other file", () => {
     expect(onlyWriters).toEqual([
       {
         tables: [
@@ -3640,6 +3640,15 @@ describe('findSourceViolations, on writing a table that one file alone writes (r
         tables: [{ identifier: 'clientInactivityDays', sqlName: 'client_inactivity_days' }],
         mayWrite: [
           'overview/inactivity-days.data.ts',
+          'db/schema.ts',
+          'db/migrations/',
+          'db/schema-checks.expected.ts',
+        ],
+      },
+      {
+        tables: [{ identifier: 'handledMarks', sqlName: 'handled_marks' }],
+        mayWrite: [
+          'overview/handled-marks.data.ts',
           'db/schema.ts',
           'db/migrations/',
           'db/schema-checks.expected.ts',
@@ -3969,6 +3978,102 @@ describe('findSourceViolations, on writing a table that one file alone writes (r
         "await pool.query('update client_inactivity_days_archive set days = $1');",
         "await pool.query('select days from client_inactivity_days');",
         "// Only the overview's data file of inactivity days sets a client's days.",
+      ].join('\n');
+
+      expect(rulesBroken(file('overview/overview.service.ts', text))).toEqual([]);
+    });
+  });
+
+  describe('on the handled marks', () => {
+    const markWrites: readonly (readonly [string, (path: string) => string])[] = [
+      [
+        'an insert through the query builder',
+        () => 'await ctx.tx.insert(handledMarks).values(row);',
+      ],
+      [
+        'an update through the query builder',
+        () => 'await ctx.tx.update(handledMarks).set({ undoneAt: now, undoneBy: id });',
+      ],
+      [
+        'an update of the table reached through a namespace',
+        () => 'await tx.update(schema.handledMarks).set(values);',
+      ],
+      [
+        'an insert of the table imported under another name',
+        (path) =>
+          `import { handledMarks as marks } from '${schemaFrom(path)}';\nawait tx.insert(marks).values(row);`,
+      ],
+      [
+        'an insert in SQL',
+        () => "await pool.query('insert into handled_marks (up_to) values ($1)');",
+      ],
+      [
+        'an update in SQL, in capitals',
+        () => "await pool.query('UPDATE HANDLED_MARKS SET undone_at = $1, undone_by = $2');",
+      ],
+      [
+        'an update in SQL, with the table placed in the text',
+        () => `await tx.execute(sql\`update \${handledMarks} set undone_at = \${now}\`);`,
+      ],
+    ];
+
+    /** The rules `text` breaks: an import that renames the table, of the record, also breaks rule 30. */
+    const markExpectedAt = (text: string): number[] =>
+      /\bas\s+marks\b/.test(text) ? [30, 34] : [34];
+
+    it.each(markWrites)('reports %s in any other file but a test', (_how, text) => {
+      for (const path of [
+        'overview/overview.service.ts',
+        'overview/overview.routes.ts',
+        'overview/inactivity-days.data.ts',
+        'overview/a/handled-marks.data.ts',
+        'people/clients.service.ts',
+        'training/trajectories.data.ts',
+      ]) {
+        expect(rulesBroken(file(path, text(path))), path).toEqual(markExpectedAt(text(path)));
+      }
+    });
+
+    it.each(markWrites)('reports no write in those files or a test file: %s', (_how, text) => {
+      for (const path of [
+        'overview/handled-marks.data.ts',
+        'db/schema.ts',
+        'db/migrations/0014_more.sql',
+        'db/schema-checks.expected.ts',
+        'overview/handled-marks.data.int.test.ts',
+        'overview/overview.routes.int.test.ts',
+      ]) {
+        expect(
+          rulesBroken(file(path, text(path))).filter((rule) => rule === 34),
+          path,
+        ).toEqual([]);
+      }
+    });
+
+    it('names the file, the rule, the line and the write', () => {
+      const text = [
+        '// first line',
+        'await tx.update(handledMarks).set({ undoneAt: now, undoneBy: id });',
+      ].join('\n');
+
+      expect(findSourceViolations([file('overview/overview.service.ts', text)])).toEqual([
+        {
+          rule: 34,
+          path: 'apps/api/src/overview/overview.service.ts',
+          detail:
+            'line 2: writes a table that only overview/handled-marks.data.ts writes: ".update(handledMarks"',
+        },
+      ]);
+    });
+
+    it('reports nothing for a read, a write of another table or a longer name', () => {
+      const text = [
+        'await tx.select({ upTo: handledMarks.upTo }).from(handledMarks);',
+        "const later = alias(handledMarks, 'later');",
+        'await tx.update(handledMarksArchive).set(values);',
+        "await pool.query('update handled_marks_archive set undone_at = $1');",
+        "await pool.query('select up_to from handled_marks');",
+        "// Only the overview's data file of marks marks a client handled or undoes it.",
       ].join('\n');
 
       expect(rulesBroken(file('overview/overview.service.ts', text))).toEqual([]);
