@@ -1,6 +1,6 @@
 # Feature client-overview: The practitioners' client list, signals, activity feed and trajectories
 
-**Status:** NOT STARTED
+**Status:** SHIPPED (2026-12-18)
 **Slug:** client-overview
 **Owner:** ghosty
 **Depends on:** foundation, exercise-library (both shipped and on `main`); schema-and-training (planned, not built — this feature reads its trainings and changes its training routes, so it is built only once `schema-and-training` has shipped and is merged into `main`)

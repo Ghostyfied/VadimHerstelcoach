@@ -69,6 +69,12 @@ The framework's write gate only covers the directories named in
 - `Herstelcoach-concept-v0.2.html` is the reference for look and feel. It is not a specification of behaviour: where it differs from section 4 of `docs/01-product-definition.md`, section 4 governs. Brand colours in it are placeholders.
 - A colour, a font size or a radius is a token in `apps/web/src/styles/tokens.css`, the one file that declares custom properties; every other style sheet reads tokens it declares and states no such value of its own (`apps/web/src/styles/style-sheets.test.ts` holds this).
   Decided: feature-foundation [2026-12-10][d] K1 correction: phase-skeleton design.md and tasks.md — the look as Task 14 built it
+- Text for screen readers alone is hidden by the one shared rule, `apps/web/src/ui/screen-reader.module.css#only`; no other style sheet hides text that way (`style-sheets.test.ts` holds this).
+  Decided: feature-client-overview [2026-12-18][u] The client list's filters and rows: the words, the address, the empty texts, one screen-reader style
+- A labelled number or date field that marks a wrong value takes its look from the one shared sheet, `apps/web/src/ui/marked-field.module.css` (`WholeNumberField`, `DateField`); a field marks a wrong value and refuses no keystroke.
+  Decided: feature-client-overview [2026-12-18][y] A trajectory's dates carry their year; the trajectory and days panels, and the fields they share
+- A trajectory's date is written with its year (`apps/web/src/screens/client-home/when.ts#dayWithYearOf`); the date of a training keeps `dayOf`.
+  Decided: feature-client-overview [2026-12-18][y] A trajectory's dates carry their year; the trajectory and days panels, and the fields they share
 
 ### Documentation and comments
 - Comments explain non-obvious local behaviour. Design rationale and decisions live in the `.ndf/` records, not in comments, and code does not cite record ids or document line numbers.

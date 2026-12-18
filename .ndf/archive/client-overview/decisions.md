@@ -1,5 +1,14 @@
 <!-- Append new entries at top. Newest first. -->
 
+## [2026-12-18][aa] — The feature's close: the whole-feature check, the scope-close review and the system description
+
+**Author:** /implement (ghosty session)
+**Decision.** At the close: (1) The full test suite was not run again — its last pass (`[client-overview][task-22]`, `0a75936`: 239 files, 11720 tests passed, 6 skipped, with lint and type check) covers the code, as only planning documents changed after it. (2) The whole-feature acceptance check (`spec.md`, Success criteria, its `**Verification:**` line) ran once on HEAD `9b0b18d` through `acceptance-verifier`, in Dutch and English: the client list with its filters and a client's page with the open bar, its done state and the signal cards at 1280 pixels, and the today screen with "Week x of y" and without a running trajectory at 390 pixels, against the re-opened concept — PASS, every binding element equal or a divergence recorded in design.md's Verification ground truth (evidence in the orchestrator's `verify-client-overview-feature` folder). The practice setting's control was checked at Task 16, not again here. (3) plan-guardian's scope-close review of the accumulated diff found no code defect and no drift from the Module contracts; its LOW points were answered in the records or are in `open-questions.md`'s `[OPEN]` entry. (4) The system description was brought to the shipped state: the map's Web app entry moved to its own page (`architecture/web-app.md`), the map went from 198 to 158 lines, a page for the new `overview` part (`architecture/overview.md`) was written, and `training.md`, `people.md`, `accounts.md`, `data-isolation.md`, `access.md` and `library.md` were updated; `acceptance-verifier` checked every changed page and the map's changed entries against the code in two rounds (one statement on `training.md` corrected, then PASS), and `sh .claude/ndf/architecture-check.sh --base 56d601c` reported `0 FAIL, 0 noted`. (5) The parked review notes were swept: eighteen fixed in the plan or removed as no longer true, three written on the overview and training pages, and the rest — with one from the scope-close review — left as the `[OPEN]` entry. (6) Three conventions this feature fixed are stated in `.ndf/project/conventions.md` (Interface) with their `Decided:` lines ([u] (6), [y] (1), (2)).
+**Rationale.** `/implement` Step 12.
+**Alternatives considered.** none
+**Impact.** current-state.md; open-questions.md; `.ndf/project/architecture.md` and its pages; `.ndf/project/conventions.md`.
+**Open questions created.** none
+
 ## [2026-12-18][z] — The today screen's trajectory card, and how a refused save finds out why
 
 **Author:** /implement (ghosty session)
