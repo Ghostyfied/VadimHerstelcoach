@@ -454,6 +454,20 @@ describe('the components under apps/web/src', () => {
     expect(layout).toEqual(rail);
   });
 
+  it('give the headings of the client’s workout card and training blocks the concept’s heading rule', () => {
+    const sheetOf = (...path: string[]) =>
+      readFileSync(join(sourceRoot, 'screens', ...path), 'utf8');
+    const headings = {
+      'today card': ruleOf(sheetOf('client-home', 'today-section.module.css'), 'title'),
+      'training block': ruleOf(sheetOf('training', 'training-page.module.css'), 'blockHeading'),
+    };
+
+    for (const [heading, declarations] of Object.entries(headings)) {
+      expect(lastValueOf(declarations, ['letter-spacing']), heading).toBe('-0.01em');
+      expect(lastValueOf(declarations, ['text-wrap', 'text-wrap-style']), heading).toBe('balance');
+    }
+  });
+
   it('give the navigation rail its width from the token, on a white surface', () => {
     const rail = readFileSync(join(sourceRoot, 'ui', 'navigation-rail.module.css'), 'utf8');
     const declarations = ruleOf(rail, 'rail');

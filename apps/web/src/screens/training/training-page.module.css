@@ -21,6 +21,8 @@
   font-size: var(--font-size-button);
   font-weight: var(--font-weight-strong);
   line-height: var(--line-height-heading);
+  letter-spacing: -0.01em;
+  text-wrap: balance;
   color: var(--colour-ink-3);
 }
 
