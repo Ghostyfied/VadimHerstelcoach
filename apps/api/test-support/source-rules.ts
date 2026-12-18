@@ -340,6 +340,15 @@ export const onlyWriters: readonly {
       'db/schema-checks.expected.ts',
     ],
   },
+  {
+    tables: [{ identifier: 'clientInactivityDays', sqlName: 'client_inactivity_days' }],
+    mayWrite: [
+      'overview/inactivity-days.data.ts',
+      'db/schema.ts',
+      'db/migrations/',
+      'db/schema-checks.expected.ts',
+    ],
+  },
 ];
 
 // An import by this name, followed by a path, names a file under apps/api.

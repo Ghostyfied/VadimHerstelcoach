@@ -6,6 +6,7 @@ import { healthRoutes } from './http/health.routes.ts';
 import type { RouteDependencies, RouteSet } from './http/routes.ts';
 import { exercisesRoutes, type VideoParts } from './library/exercises.routes.ts';
 import { videoFileRoutes } from './library/video-file.routes.ts';
+import { overviewRoutes } from './overview/overview.routes.ts';
 import { practiceSettingsRoutes } from './overview/practice-settings.routes.ts';
 import { clientsRoutes } from './people/clients.routes.ts';
 import { practitionersRoutes } from './people/practitioners.routes.ts';
@@ -38,6 +39,7 @@ export function appRouteSets(videoParts: VideoParts): readonly RouteSet[] {
     trajectoriesRoutes,
     teamTrainingsRoutes,
     practiceSettingsRoutes,
+    overviewRoutes,
   ];
 }
 

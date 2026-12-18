@@ -3613,7 +3613,7 @@ describe('findSourceViolations, on updating the tables of a training (rule 33)',
 });
 
 describe('findSourceViolations, on writing a table that one file alone writes (rule 34)', () => {
-  it('names the trajectories and their changes, and the organisations, and lets each one writer, the schema, the migrations and the expected grants write them, and no other file', () => {
+  it("names the trajectories and their changes, the organisations, and the clients' inactivity days, and lets each one writer, the schema, the migrations and the expected grants write them, and no other file", () => {
     expect(onlyWriters).toEqual([
       {
         tables: [
@@ -3631,6 +3631,15 @@ describe('findSourceViolations, on writing a table that one file alone writes (r
         tables: [{ identifier: 'organisations', sqlName: 'organisations' }],
         mayWrite: [
           'accounts/organisations.data.ts',
+          'db/schema.ts',
+          'db/migrations/',
+          'db/schema-checks.expected.ts',
+        ],
+      },
+      {
+        tables: [{ identifier: 'clientInactivityDays', sqlName: 'client_inactivity_days' }],
+        mayWrite: [
+          'overview/inactivity-days.data.ts',
           'db/schema.ts',
           'db/migrations/',
           'db/schema-checks.expected.ts',
@@ -3873,6 +3882,99 @@ describe('findSourceViolations, on writing a table that one file alone writes (r
     });
   });
 
+  describe("on the clients' inactivity days", () => {
+    const daysWrites: readonly (readonly [string, (path: string) => string])[] = [
+      [
+        'an insert through the query builder that updates on a conflict',
+        () =>
+          'await ctx.tx\n  .insert(clientInactivityDays)\n  .values(row)\n  .onConflictDoUpdate({ target, set });',
+      ],
+      [
+        'an update through the query builder',
+        () => 'await ctx.tx.update(clientInactivityDays).set({ days: null });',
+      ],
+      [
+        'an update of the table reached through a namespace',
+        () => 'await tx.update(schema.clientInactivityDays).set(values);',
+      ],
+      [
+        'an insert of the table imported under another name',
+        (path) =>
+          `import { clientInactivityDays as ownDays } from '${schemaFrom(path)}';\nawait tx.insert(ownDays).values(row);`,
+      ],
+      [
+        'an insert in SQL that updates on a conflict',
+        () =>
+          "await pool.query('insert into client_inactivity_days (days) values ($1) on conflict (organisation_id, client_account_id) do update set days = excluded.days');",
+      ],
+      [
+        'an update in SQL, in capitals',
+        () => "await pool.query('UPDATE CLIENT_INACTIVITY_DAYS SET days = $1');",
+      ],
+      [
+        'an update in SQL, with the table placed in the text',
+        () => `await tx.execute(sql\`update \${clientInactivityDays} set days = 14\`);`,
+      ],
+    ];
+
+    it.each(daysWrites)('reports %s in any other file but a test', (_how, text) => {
+      for (const path of [
+        'overview/overview.service.ts',
+        'overview/overview.routes.ts',
+        'overview/handled-marks.data.ts',
+        'overview/a/inactivity-days.data.ts',
+        'people/clients.service.ts',
+        'accounts/organisations.data.ts',
+        'training/trajectories.data.ts',
+      ]) {
+        expect(rulesBroken(file(path, text(path))), path).toEqual([34]);
+      }
+    });
+
+    it.each(daysWrites)('reports no write in those files or a test file: %s', (_how, text) => {
+      for (const path of [
+        'overview/inactivity-days.data.ts',
+        'db/schema.ts',
+        'db/migrations/0014_more.sql',
+        'db/schema-checks.expected.ts',
+        'overview/inactivity-days.data.int.test.ts',
+        'overview/overview.routes.int.test.ts',
+      ]) {
+        expect(
+          rulesBroken(file(path, text(path))).filter((rule) => rule === 34),
+          path,
+        ).toEqual([]);
+      }
+    });
+
+    it('names the file, the rule, the line and the write', () => {
+      const text = ['// first line', 'await tx.insert(clientInactivityDays).values(row);'].join(
+        '\n',
+      );
+
+      expect(findSourceViolations([file('overview/overview.service.ts', text)])).toEqual([
+        {
+          rule: 34,
+          path: 'apps/api/src/overview/overview.service.ts',
+          detail:
+            'line 2: writes a table that only overview/inactivity-days.data.ts writes: ".insert(clientInactivityDays"',
+        },
+      ]);
+    });
+
+    it('reports nothing for a read, a write of another table or a longer name', () => {
+      const text = [
+        'await tx.select({ days: clientInactivityDays.days }).from(clientInactivityDays);',
+        'await tx.update(clientInactivityDaysArchive).set(values);',
+        "await pool.query('update client_inactivity_days_archive set days = $1');",
+        "await pool.query('select days from client_inactivity_days');",
+        "// Only the overview's data file of inactivity days sets a client's days.",
+      ].join('\n');
+
+      expect(rulesBroken(file('overview/overview.service.ts', text))).toEqual([]);
+    });
+  });
+
   // Known limits of a scan of the text, which follows the schema's names and not values made of
   // them; the grants and the trigger hold what the database enforces. Each case here fails on
   // purpose if the rule starts catching it.
@@ -3961,6 +4063,10 @@ describe('findSourceViolations, on test files', () => {
     ],
     ['a write of a trajectory (rule 34)', 'await tx.insert(trajectories).values(row);'],
     ['a write of an organisation (rule 34)', 'await tx.update(organisations).set(values);'],
+    [
+      "a write of a client's inactivity days (rule 34)",
+      'await tx.insert(clientInactivityDays).values(row);',
+    ],
     [
       'a write of a trajectory in SQL (rule 34)',
       "await pool.query('update trajectories set slot = $1');",
