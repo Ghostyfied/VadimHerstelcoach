@@ -39,8 +39,11 @@ import {
   makeMembership,
   makePasswordReset,
   makeRecoveryCode,
+  makeSchemaVersion,
   makeSecondStepLink,
   makeSession,
+  makeTraining,
+  makeUpdatesSeen,
   twoOrganisations,
 } from '@herstelcoach/api/test-support/factories.ts';
 import {
@@ -357,6 +360,8 @@ async function fillSource(): Promise<FilledSource> {
     await makeAuditEntry(practitioner, { clientAccountId: client.id, createdAt: at });
     await makeRecoveryCode(practitioner);
     await makeFavourite(await makeExercise(practitioner), practitioner);
+    await makeTraining(await makeSchemaVersion(client, practitioner), { note: 'Ging goed.' });
+    await makeUpdatesSeen(client);
     for (const account of [practitioner, client]) {
       filled.openTokens.push((await makeSession(account, { expiresAt: later })).token);
     }

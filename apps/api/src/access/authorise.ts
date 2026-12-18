@@ -29,6 +29,8 @@ let makeExerciseChangeScope: (
   asOwner: boolean,
 ) => ExerciseChangeScope;
 let hasExerciseChangeMark: (value: unknown) => boolean;
+let makeClientSelfScope: (actor: Actor) => ClientSelfScope;
+let hasClientSelfMark: (value: unknown) => boolean;
 
 /**
  * One client whose data the actor may reach, given only by `authorise.client`: as a member of the
@@ -177,6 +179,30 @@ export class ExerciseChangeScope {
   }
 }
 
+/**
+ * A client acting on their own record, and their organisation; given only by `authorise.clientSelf`.
+ * No practitioner, the owner included, holds one.
+ */
+export class ClientSelfScope {
+  readonly #mark = true;
+  readonly organisation: OrganisationRef;
+  readonly clientId: string;
+
+  private constructor(key: symbol, actor: Actor) {
+    if (key !== scopeKey) {
+      throw new Error('Only authorise makes a client self scope.');
+    }
+    this.organisation = actor.organisation;
+    this.clientId = actor.account.id;
+    Object.freeze(this);
+  }
+
+  static {
+    makeClientSelfScope = (actor) => new ClientSelfScope(scopeKey, actor);
+    hasClientSelfMark = (value) => typeof value === 'object' && value !== null && #mark in value;
+  }
+}
+
 /** Whether `value` is a `ClientScope` that `authorise.client` gave; false for a copy or a cast. */
 export function isClientScope(value: unknown): value is ClientScope {
   return hasClientMark(value);
@@ -205,6 +231,11 @@ export function isOwnerChangeScope(value: unknown): value is OwnerChangeScope {
 /** Whether `value` is an `ExerciseChangeScope` that `authorise` gave; false for a copy or a cast. */
 export function isExerciseChangeScope(value: unknown): value is ExerciseChangeScope {
   return hasExerciseChangeMark(value);
+}
+
+/** Whether `value` is a `ClientSelfScope` that `authorise.clientSelf` gave; false for a copy or a cast. */
+export function isClientSelfScope(value: unknown): value is ClientSelfScope {
+  return hasClientSelfMark(value);
 }
 
 /**
@@ -315,6 +346,14 @@ export const authorise = {
       throw new NotAllowedError('Only a practitioner may do this.');
     }
     return makePractitionerScope(actor);
+  },
+
+  /** The client's own record, for the client themself; a practitioner, the owner included, may not. */
+  clientSelf(actor: Actor): ClientSelfScope {
+    if (trusted(actor).account.role !== 'client') {
+      throw new NotAllowedError('Only the client may do this.');
+    }
+    return makeClientSelfScope(actor);
   },
 
   /** The owner's scope, for reading; any other signed-in person is not allowed. */

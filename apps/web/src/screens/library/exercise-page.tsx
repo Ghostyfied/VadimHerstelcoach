@@ -242,7 +242,9 @@ function UploadedVideo({
   const { t } = useTranslation();
 
   if (state === 'ready') {
-    return <UploadedVideoPlayer exerciseId={exercise.id} />;
+    return (
+      <UploadedVideoPlayer src={`/api/exercises/${encodeURIComponent(exercise.id)}/video-file`} />
+    );
   }
   if (state === 'being_prepared') {
     return <p className={styles.text}>{t('exercise.video.preparing')}</p>;

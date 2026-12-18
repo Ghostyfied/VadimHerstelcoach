@@ -8,6 +8,7 @@ import {
   makeAccount,
   makeMembership,
   makeOrganisation,
+  type Organisation,
 } from '@herstelcoach/api/test-support/factories.ts';
 import { E2E_OUTBOX } from '@herstelcoach/api/test-support/local-settings.ts';
 import { readOutbox } from '@herstelcoach/api/test-support/outbox.ts';
@@ -135,8 +136,9 @@ export async function makePerson(person: Person, language: Language): Promise<Ac
   });
 }
 
-/** People of one organisation: a practitioner, their colleagues, and a client on their team. */
+/** One organisation and its people: a practitioner, their colleagues, and a client on their team. */
 export type Practice = {
+  organisation: Organisation;
   practitioner: Account;
   colleagues: Account[];
   client: Account | undefined;
@@ -173,7 +175,7 @@ export async function makePractice(
     others.push(await aPractitioner(name, false));
   }
   if (client === undefined) {
-    return { practitioner: signingIn, colleagues: others, client: undefined };
+    return { organisation, practitioner: signingIn, colleagues: others, client: undefined };
   }
   const theClient = await makeAccount(organisation, {
     role: 'client',
@@ -182,7 +184,7 @@ export async function makePractice(
     password: PASSWORD,
   });
   await makeMembership(theClient, signingIn);
-  return { practitioner: signingIn, colleagues: others, client: theClient };
+  return { organisation, practitioner: signingIn, colleagues: others, client: theClient };
 }
 
 /** Fills in the sign-in screen, which the page shows in `language`, and presses "sign in". */

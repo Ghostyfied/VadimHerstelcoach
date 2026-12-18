@@ -258,6 +258,7 @@ export async function whileAChangeIsUncommitted(
 // The order of a table's rows by its key: `id`, but for a table that has none.
 const keyOrder: Readonly<Record<string, string>> = {
   exercise_favourites: 'exercise_id, practitioner_account_id',
+  client_updates_seen: 'client_account_id',
 };
 
 /**
@@ -276,7 +277,12 @@ export async function ownerRows(
     | 'team_memberships'
     | 'audit_log'
     | 'exercises'
-    | 'exercise_favourites',
+    | 'exercise_favourites'
+    | 'schema_versions'
+    | 'trainings'
+    | 'training_lines'
+    | 'training_sets'
+    | 'client_updates_seen',
   organisation: { readonly id: string },
 ): Promise<Record<string, unknown>[]> {
   const { rows } = await workerOwnerPool().query(

@@ -4,6 +4,7 @@
   "type": "module",
   "exports": {
     "./src/cli/migrate.ts": "./src/cli/migrate.ts",
+    "./src/training/today.rules.ts": "./src/training/today.rules.ts",
     "./test-support/*": "./test-support/*"
   },
   "scripts": {

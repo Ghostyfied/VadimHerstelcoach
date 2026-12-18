@@ -21,6 +21,7 @@ import { actorOf, signInAs } from '../../test-support/sign-in.ts';
 import type { Actor } from '../access/actor.ts';
 import {
   authorise,
+  type ClientSelfScope,
   type ExerciseChangeScope,
   type PractitionerScope,
 } from '../access/authorise.ts';
@@ -29,6 +30,7 @@ import {
   archiveExercise,
   changeExercise,
   exerciseById,
+  exerciseVideoForClient,
   insertExercise,
   listExercises,
   storeUpload,
@@ -477,6 +479,17 @@ describe('listExercises', () => {
   });
 });
 
+// Texts that are not an id in the database's form.
+const notIds = [
+  ['a word', 'oefening'],
+  ['an empty text', ''],
+  ['an id with a character too many', `${randomUUID()}0`],
+  ['an id in capitals', 'C4A7E2D1-8B3F-4E5A-9C6D-2F1E0B9A8C7D'],
+  ['an id without its hyphens', 'c4a7e2d18b3f4e5a9c6d2f1e0b9a8c7d'],
+  ['an id with a line after it', 'c4a7e2d1-8b3f-4e5a-9c6d-2f1e0b9a8c7d\n'],
+  ['SQL', "' or 1 = 1 --"],
+] as const;
+
 describe('exerciseById', () => {
   it('reads one exercise of the organisation, every column, with its creator', async () => {
     const s = await libraryScene();
@@ -562,21 +575,97 @@ describe('exerciseById', () => {
     expect(refusals).toEqual(Array(3).fill(new Error('Not a practitioner scope.')));
   });
 
-  it.each([
-    ['a word', 'oefening'],
-    ['an empty text', ''],
-    ['an id with a character too many', `${randomUUID()}0`],
-    ['an id in capitals', 'C4A7E2D1-8B3F-4E5A-9C6D-2F1E0B9A8C7D'],
-    ['an id without its hyphens', 'c4a7e2d18b3f4e5a9c6d2f1e0b9a8c7d'],
-    ['an id with a line after it', 'c4a7e2d1-8b3f-4e5a-9c6d-2f1e0b9a8c7d\n'],
-    ['SQL', "' or 1 = 1 --"],
-  ])('answers none for %s, before any query', async (_what, text) => {
+  it.each(notIds)('answers none for %s, before any query', async (_what, text) => {
     const s = await libraryScene();
     let found: unknown = 'not read';
 
     const scope = authorise.practitioner(s.bo);
     const refused = await refusedInAFailedTransaction(s.first, async (ctx) => {
       found = await exerciseById(ctx, scope, text);
+    });
+
+    expect(refused).toBeUndefined();
+    expect(found).toBeNull();
+  });
+});
+
+describe('exerciseVideoForClient', () => {
+  /** The scope `authorise.clientSelf` gives a new client of `organisation`. */
+  async function clientScopeIn(organisation: Organisation): Promise<ClientSelfScope> {
+    return authorise.clientSelf(actorOf(await signInAs(organisation, 'client', { clock })));
+  }
+
+  it('reads only the three upload columns of any exercise of the organisation, an archived one and one whose creator is deactivated included', async () => {
+    const s = await libraryScene();
+    const archivedUpload = await makeExercise(creatorOf(s.bo, s.first), {
+      name: 'Zijplank',
+      videoId: randomUUID(),
+      videoState: 'failed',
+      videoUploadedAt: moment,
+      archivedAt,
+    });
+    const scope = await clientScopeIn(s.first);
+
+    const found = await inOrganisation(s.first, async (ctx) => [
+      await exerciseVideoForClient(ctx, scope, s.uploaded.id),
+      await exerciseVideoForClient(ctx, scope, archivedUpload.id),
+      await exerciseVideoForClient(ctx, scope, s.linked.id),
+    ]);
+
+    expect(found).toEqual([
+      { videoId: s.uploaded.videoId, videoState: 'ready', videoUploadedAt: archivedAt },
+      { videoId: archivedUpload.videoId, videoState: 'failed', videoUploadedAt: moment },
+      { videoId: null, videoState: null, videoUploadedAt: null },
+    ]);
+  });
+
+  it("never reads the second organisation's exercise, its uploaded video included, and answers none for it and for an unknown id", async () => {
+    const s = await libraryScene();
+    const elsewhereUpload = await makeExercise(creatorOf(s.elsewhereActor, s.second), {
+      videoId: randomUUID(),
+      videoState: 'ready',
+      videoUploadedAt: moment,
+    });
+    const scope = await clientScopeIn(s.first);
+
+    const found = await inOrganisation(s.first, async (ctx) => [
+      await exerciseVideoForClient(ctx, scope, elsewhereUpload.id),
+      await exerciseVideoForClient(ctx, scope, s.elsewhere.id),
+      await exerciseVideoForClient(ctx, scope, randomUUID()),
+    ]);
+
+    expect(found).toEqual([null, null, null]);
+  });
+
+  it('refuses, before any query, a value that is not the real ClientSelfScope', async () => {
+    const s = await libraryScene();
+    const scope = await clientScopeIn(s.first);
+    const forged: unknown[] = [
+      { ...scope },
+      Object.create(Object.getPrototypeOf(scope), Object.getOwnPropertyDescriptors(scope)),
+      { organisation: scope.organisation, clientId: scope.clientId },
+      authorise.practitioner(s.bo),
+    ];
+
+    const refusals = [];
+    for (const wrong of forged) {
+      refusals.push(
+        await refusedInAFailedTransaction(s.first, (ctx) =>
+          exerciseVideoForClient(ctx, wrong as ClientSelfScope, s.uploaded.id),
+        ),
+      );
+    }
+
+    expect(refusals).toEqual(Array(4).fill(new Error('Not a client self scope.')));
+  });
+
+  it.each(notIds)('answers none for %s, before any query', async (_what, text) => {
+    const s = await libraryScene();
+    const scope = await clientScopeIn(s.first);
+    let found: unknown = 'not read';
+
+    const refused = await refusedInAFailedTransaction(s.first, async (ctx) => {
+      found = await exerciseVideoForClient(ctx, scope, text);
     });
 
     expect(refused).toBeUndefined();

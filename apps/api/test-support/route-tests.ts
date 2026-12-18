@@ -13,7 +13,7 @@ import { type EmailRequest, fileMailer, type Mailer } from '../src/mail/mailer.t
 import type { TestClock } from './clock.ts';
 import { ownerRows, workerAppPool, workerDatabase, workerOwnerPool } from './databases.ts';
 import { fromOwnApp, testDependencies, testSettings } from './dependencies.ts';
-import type { Organisation } from './factories.ts';
+import type { Account, Organisation } from './factories.ts';
 import { captureLog, type LogCapture } from './log-capture.ts';
 import { errorCodeOf } from './responses.ts';
 import { signInAs } from './sign-in.ts';
@@ -115,8 +115,8 @@ export async function appWithRecordingMailer(
 }
 
 /**
- * Every row of an organisation that a route about accounts, teams or the exercise library could
- * change, as the owner role sees them.
+ * Every row of an organisation that a route about accounts, teams, the exercise library, schemas
+ * or trainings could change, as the owner role sees them.
  */
 export async function stateOf(organisation: { readonly id: string }) {
   return {
@@ -130,6 +130,11 @@ export async function stateOf(organisation: { readonly id: string }) {
     audit_log: await ownerRows('audit_log', organisation),
     exercises: await ownerRows('exercises', organisation),
     exercise_favourites: await ownerRows('exercise_favourites', organisation),
+    schema_versions: await ownerRows('schema_versions', organisation),
+    trainings: await ownerRows('trainings', organisation),
+    training_lines: await ownerRows('training_lines', organisation),
+    training_sets: await ownerRows('training_sets', organisation),
+    client_updates_seen: await ownerRows('client_updates_seen', organisation),
   };
 }
 
@@ -169,6 +174,42 @@ export const notPractitioners = [
   ['a practitioner with a second-step session', 401, 'not_signed_in'],
   ['a practitioner with a setup session', 401, 'not_signed_in'],
 ] as const;
+
+/**
+ * Each caller a route of the client's own action (kind E) refuses, about a client, with the
+ * refusal they are answered: every practitioner of the organisation — on the client's team or not,
+ * the owner included — and nobody signed in.
+ */
+export const notClients = [
+  ["a practitioner on the client's team", 403, 'not_allowed'],
+  ["a practitioner not on the client's team", 403, 'not_allowed'],
+  ["the owner, on the client's team, their last code fresh", 403, 'not_allowed'],
+  ['nobody signed in', 401, 'not_signed_in'],
+] as const;
+
+/**
+ * The cookie of a caller of `notClients` about `client`: someone new, signed in to the client's
+ * organisation with a full session, their last code entered at the clock's time; none for nobody.
+ */
+export async function cookieOfNotClient(
+  who: (typeof notClients)[number][0],
+  client: Pick<Account, 'id' | 'organisationId'>,
+  clock: TestClock,
+): Promise<string | undefined> {
+  const organisation = { id: client.organisationId };
+  const options = { clock, secondStepAt: clock.now() };
+  switch (who) {
+    case 'nobody signed in':
+      return undefined;
+    case "a practitioner on the client's team":
+      return (await signInAs(organisation, 'practitioner', { ...options, memberOf: client }))
+        .cookie;
+    case "a practitioner not on the client's team":
+      return (await signInAs(organisation, 'practitioner', options)).cookie;
+    case "the owner, on the client's team, their last code fresh":
+      return (await signInAs(organisation, 'owner', { ...options, memberOf: client })).cookie;
+  }
+}
 
 /** A new account of `organisation` signed in with a session of `kind`, pending its second step or its setup. */
 export async function pendingCookie(

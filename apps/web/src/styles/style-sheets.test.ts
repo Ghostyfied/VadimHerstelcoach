@@ -454,6 +454,20 @@ describe('the components under apps/web/src', () => {
     expect(layout).toEqual(rail);
   });
 
+  it('give the headings of the client’s workout card and training blocks the concept’s heading rule', () => {
+    const sheetOf = (...path: string[]) =>
+      readFileSync(join(sourceRoot, 'screens', ...path), 'utf8');
+    const headings = {
+      'today card': ruleOf(sheetOf('client-home', 'today-section.module.css'), 'title'),
+      'training block': ruleOf(sheetOf('training', 'training-page.module.css'), 'blockHeading'),
+    };
+
+    for (const [heading, declarations] of Object.entries(headings)) {
+      expect(lastValueOf(declarations, ['letter-spacing']), heading).toBe('-0.01em');
+      expect(lastValueOf(declarations, ['text-wrap', 'text-wrap-style']), heading).toBe('balance');
+    }
+  });
+
   it('give the navigation rail its width from the token, on a white surface', () => {
     const rail = readFileSync(join(sourceRoot, 'ui', 'navigation-rail.module.css'), 'utf8');
     const declarations = ruleOf(rail, 'rail');
@@ -473,15 +487,45 @@ describe('tokens.css', () => {
       '--colour-ink': 'rgb(28, 33, 38)',
       '--colour-surface': 'rgb(255, 255, 255)',
       '--colour-line': 'rgb(231, 233, 236)',
+      '--colour-brand-tint': 'rgb(221, 233, 234)',
+      '--colour-brand-ink': 'rgb(12, 76, 82)',
+      '--colour-ink-2': 'rgb(74, 83, 92)',
+      '--colour-ink-3': 'rgb(100, 108, 117)',
+      '--colour-surface-2': 'rgb(245, 246, 247)',
+      '--colour-good': 'rgb(6, 118, 71)',
+      '--colour-good-soft': 'rgb(236, 253, 243)',
+      '--colour-crit': 'rgb(180, 35, 24)',
+      '--colour-crit-soft': 'rgb(254, 243, 242)',
+      '--colour-brand-soft': 'rgb(238, 244, 244)',
+      '--colour-warn': 'rgb(181, 71, 8)',
+      '--colour-overlay': 'rgba(16, 24, 40, 0.32)',
+      '--shadow-dialog': '0 12px 32px rgba(16, 24, 40, 0.1)',
       '--font-family': '"Figtree", system-ui, sans-serif',
       '--font-size-body': '15px',
       '--line-height-body': '1.5',
       '--font-size-app-name': '18px',
       '--font-size-button': '13px',
+      '--font-size-button-large': '15px',
+      '--font-size-small': '14px',
       '--font-size-heading': '22px',
+      '--font-size-panel-title': '16px',
+      '--font-size-table-head': '12.5px',
+      '--font-size-unit': '12px',
+      '--font-size-entry': '16px',
+      '--font-size-reading': '24px',
+      '--line-height-heading': '1.25',
+      '--font-weight-medium': '500',
       '--font-weight-strong': '600',
+      '--font-weight-bold': '700',
       '--border-width': '1px',
       '--radius-button': '9px',
+      '--radius-tool': '6px',
+      '--radius-cell-field': '8px',
+      '--radius-pill': '999px',
+      '--radius-button-large': '12px',
+      '--radius-field': '10px',
+      '--radius-icon': '7px',
+      '--radius-media': '12px',
       '--radius-panel': '16px',
       '--panel-padding-block': '18px',
       '--panel-padding-inline': '20px',

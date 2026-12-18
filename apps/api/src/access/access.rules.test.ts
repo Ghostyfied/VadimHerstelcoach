@@ -1,3 +1,4 @@
+import { idSchema } from '@herstelcoach/shared';
 import { describe, expect, it } from 'vitest';
 import { isAccountId, isFresh } from './access.rules.ts';
 
@@ -61,5 +62,28 @@ describe('isAccountId', () => {
     ['an object whose text is an id', { toString: () => id }],
   ])('is false for %s, which is no text', (_what, value) => {
     expect(isAccountId(value)).toBe(false);
+  });
+});
+
+describe('the shared idSchema and isAccountId', () => {
+  const v4 = '7c9e6679-7425-40de-944b-e07fc1f90ae7';
+
+  it.each<[string, unknown, boolean]>([
+    ['a lower-case id of version 1', 'c232ab00-9414-11ec-b3c8-9f6bdeced846', true],
+    ['a lower-case id of version 4', v4, true],
+    ['a lower-case id of version 7', '01976a1f-3c2e-7b4d-9a8f-2e6c5d4b3a21', true],
+    ['a lower-case id of no version', '7c9e6679-7425-00de-044b-e07fc1f90ae7', true],
+    ['the nil id', '00000000-0000-0000-0000-000000000000', true],
+    ['an id in upper case', v4.toUpperCase(), false],
+    ['an id in mixed case', v4.replace('c', 'C'), false],
+    ['an id without hyphens', v4.replaceAll('-', ''), false],
+    ['an id in braces', `{${v4}}`, false],
+    ['an id with a line break after it', `${v4}\n`, false],
+    ['an id one digit short', v4.slice(0, -1), false],
+    ['an empty text', '', false],
+    ['a number', 7, false],
+  ])('agree on %s', (_what, value, accepted) => {
+    expect(idSchema.safeParse(value).success).toBe(accepted);
+    expect(isAccountId(value)).toBe(accepted);
   });
 });

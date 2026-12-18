@@ -25,11 +25,13 @@ The framework's write gate only covers the directories named in
 - React components and types: PascalCase. Functions and variables: camelCase. Constants: UPPER_SNAKE_CASE only for true constants.
 - Database tables and columns: snake_case, tables plural (`session_reports`). JSON in the API: camelCase.
 - API paths: kebab-case plural nouns (`/clients/:clientId/session-reports`).
-- Domain words follow the product definition's English terms: organisation, practitioner, owner, client, treatment team, trajectory, schema, workout, block, exercise, training, set, effort, pain, goal, phase, sub-goal, session report, internal note, video feedback, chat message, signal, intake submission, appointment, availability, payment, account, invitation, session, second step, recovery code, password reset, sign-in attempt, identity lookup, team membership, team overview, audit log, exercise library, measure, favourite, instruction video, video link, unarchive. "Audit log" is the code name for what the product documents call the app's log; it is a database table and has nothing to do with the application's own log output. One word per concept, in code, tests and documents; the list grows as features add concepts, and a new concept is added here with its one word. The translation files carry the Dutch and English interface terms. An instruction video is a video of the exercise library, uploaded or linked; a client's own video is an execution video, and the two are never called by one word. An archived exercise is unarchived; "restore" is the backup's word.
+- Domain words follow the product definition's English terms: organisation, practitioner, owner, client, treatment team, trajectory, schema, workout, block, exercise, training, set, effort, pain, goal, phase, sub-goal, session report, internal note, video feedback, chat message, signal, intake submission, appointment, availability, payment, account, invitation, session, second step, recovery code, password reset, sign-in attempt, identity lookup, team membership, team overview, audit log, exercise library, measure, favourite, instruction video, video link, unarchive, schema version, exercise line. A schema version is one saved state of a client's schema, numbered from 1 and never changed; an exercise line is one exercise of a block with its prescription (sets, amount, weight); a logged training's own copy of one, with what was done, is a training line. "Audit log" is the code name for what the product documents call the app's log; it is a database table and has nothing to do with the application's own log output. One word per concept, in code, tests and documents; the list grows as features add concepts, and a new concept is added here with its one word. The translation files carry the Dutch and English interface terms. An instruction video is a video of the exercise library, uploaded or linked; a client's own video is an execution video, and the two are never called by one word. An archived exercise is unarchived; "restore" is the backup's word.
   Decided: feature-exercise-library [2026-12-11][e] — Research and Design: the planner's choices
 
 ### TypeScript
 - Strict mode. No `any`; data from outside (HTTP bodies, query strings, environment, database JSON) is `unknown` until parsed with a Zod schema.
+- A limit on the length of a text is counted in UTF-16 units (`String.length`) by an explicit check in the shared schema, never by Zod's `.max`, which counts code points.
+  Decided: feature-schema-and-training [2026-12-17][d] K2 correction: design.md, tasks.md, spec.md — names and notes counted in UTF-16 units, more refused in names, the version number's cap, one line key per training
 - Named exports; a default export only where a tool requires one.
 - No non-null assertions on values that come from outside the function.
 
@@ -38,6 +40,8 @@ The framework's write gate only covers the directories named in
 - Three layers in `apps/api/`, called downwards only: routes (HTTP, validation, calling the shared authorisation function) → services (business rules) → data access (the only layer that touches Drizzle).
 - Every data-access function takes the organisation-bound database context as its first argument. The only exceptions are the two that Key rule 1 names, the identity lookups and the store of failed sign-in attempts, and the host commands' context, which only `apps/api/src/cli` opens on the owner role (Key rule 1).
 - A route handler opens the organisation's transaction itself, once, through the one helper for it, and sends email only after that helper has returned. No middleware wraps a request in a transaction.
+- A route with a body reads it with `apps/api/src/http/request-body.ts#bodyOf` before the access check and the transaction, and takes the parsed value only after the access check, so a refused caller is answered "not allowed" or "not signed in" whatever the body holds.
+  Decided: feature-schema-and-training [2026-12-17][q] Task 10: the schema routes, as built
 - A rule about time takes the current time from an injected clock; no SQL calls `now()` to decide a rule.
 - A scheduled job calls services, as a route does, after setting the organisation it runs for.
 - Migrations are generated with drizzle-kit, forward-only, and never edited after they have been merged.
@@ -47,12 +51,16 @@ The framework's write gate only covers the directories named in
 - The web app shows a translated text chosen by `code`. `message` is for logs and developers and is never shown to a user. It travels in the answer all the same, so it is a fixed text, never built from a value of a request or a record.
 - A request for another organisation's or another client's data is answered as "not found", so the API does not reveal that something exists. "Not allowed" is used only inside the user's own reach, such as a practitioner calling an owner-only route.
 - No error is swallowed, with one exception: the owner pool's `error` listener (`apps/api/src/db/owner-pool.ts`) ignores an idle connection's error, which shows again as the next statement's failure (`decisions.md` of `foundation`, entry [2026-12-07][m], item (5)). An unexpected error is logged without sensitive content (Key rule 5) and returned as a generic error. A request is logged as method, route pattern, status, duration and request id; a database error's message is never logged, because it carries the statement's values.
-- The web app shows errors through one shared mechanism; a failed save keeps what the user entered on the screen and offers a retry.
+- The web app shows errors through one shared mechanism; a failed save keeps what the user entered on the screen and offers a retry — except an `invalid_input` answer, which says to check the values and offers no retry, since a retry would send what was refused.
+  Decided: feature-schema-and-training [2026-12-18][v] K2 correction: tasks.md, design.md — Tasks 14 and 15: the training screen as built, an `invalid_input` answer without a retry, and what Task 15 reuses from it
+- A form field holds the text typed and marks a value outside its rule; it refuses no keystroke, apart from a text field's length cap (`maxLength`). The form checks what the shared schema checks before sending.
+  Decided: feature-schema-and-training [2026-12-18][v] K2 correction: tasks.md, design.md — Tasks 14 and 15: the training screen as built, an `invalid_input` answer without a retry, and what Task 15 reuses from it
 
 ### Data conventions
 - Times are stored as `timestamptz` in UTC. A training day and an appointment date are shown in the organisation's time zone. It is Europe/Amsterdam in version one, held as a setting on the organisation so a later organisation can differ.
 - Money is stored as an integer number of cents with the currency code EUR.
-- "Not reported" is `null`, never a sentinel value (Key rule 4).
+- "Not reported" is `null`, never a sentinel value (Key rule 4). An optional text sent empty is stored as `null`.
+  Decided: feature-schema-and-training [2026-12-17][l] K2 correction: tasks.md — a training's weight range after the shared parse, an empty note as no note, and an edit that changes nothing
 - Identifiers exposed in URLs are random (UUID), never sequential numbers.
 
 ### Interface

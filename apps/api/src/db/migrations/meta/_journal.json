@@ -71,6 +71,20 @@
       "when": 1797443473910,
       "tag": "0009_library_grants",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797533245309,
+      "tag": "0010_training_tables",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797533248203,
+      "tag": "0011_training_grants",
+      "breakpoints": true
     }
   ]
 }

@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import { type SchemaDocument, schemaDocumentSchema } from '@herstelcoach/shared';
+import { inArray } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import type { Pool } from 'pg';
 import { newToken, tokenHash } from '../src/access/tokens.ts';
@@ -8,15 +10,20 @@ import { encryptSecret } from '../src/accounts/second-step-secret.ts';
 import {
   accounts,
   auditLog,
+  clientUpdatesSeen,
   exerciseFavourites,
   exercises,
   invitations,
   organisations,
   passwordResets,
   recoveryCodes,
+  schemaVersions,
   secondStepLinks,
   sessions,
   teamMemberships,
+  trainingLines,
+  trainingSets,
+  trainings,
 } from '../src/db/schema.ts';
 import { workerOwnerPool } from './databases.ts';
 import { LOCAL_SECOND_STEP_KEY, LOCAL_SECOND_STEP_KEY_ID } from './local-settings.ts';
@@ -32,6 +39,11 @@ export type TeamMembership = typeof teamMemberships.$inferSelect;
 export type AuditEntry = typeof auditLog.$inferSelect;
 export type Exercise = typeof exercises.$inferSelect;
 export type Favourite = typeof exerciseFavourites.$inferSelect;
+export type SchemaVersion = typeof schemaVersions.$inferSelect;
+export type Training = typeof trainings.$inferSelect;
+export type TrainingLine = typeof trainingLines.$inferSelect;
+export type TrainingSet = typeof trainingSets.$inferSelect;
+export type UpdatesSeen = typeof clientUpdatesSeen.$inferSelect;
 
 /** The owner pool every factory inserts through. */
 function factoryPool(): Pool {
@@ -313,4 +325,187 @@ export async function makeFavourite(
     })
     .returning();
   return inserted(rows, 'favourite');
+}
+
+/**
+ * A schema document of one workout, on Monday, Wednesday and Friday, with one block holding one
+ * line of `exercise`: 3 × 10, with 20 kg when the exercise is weighed. Every key is new.
+ */
+export function schemaDocumentWith(exercise: Pick<Exercise, 'id' | 'measure'>): SchemaDocument {
+  return {
+    workouts: [
+      {
+        key: randomUUID(),
+        name: 'Training A',
+        weekdays: [1, 3, 5],
+        blocks: [
+          {
+            key: randomUUID(),
+            name: 'Kracht',
+            lines: [
+              {
+                key: randomUUID(),
+                exerciseId: exercise.id,
+                measure: exercise.measure,
+                sets: 3,
+                amount: 10,
+                weightKg: exercise.measure === 'weighted_repetitions' ? 20 : null,
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  };
+}
+
+type SchemaVersionOptions = {
+  number?: number;
+  /** One line of a new exercise of the practitioner's, by `schemaDocumentWith`, unless given. */
+  document?: SchemaDocument;
+  savedAt?: Date;
+};
+
+const versionSaved = new Date('2026-01-01T09:00:00.000Z');
+
+/**
+ * Inserts version `number` — 1 unless given — of `client`'s schema, saved by `practitioner` at a
+ * fixed time early in 2026.
+ */
+export async function makeSchemaVersion(
+  client: Owner,
+  practitioner: Owner,
+  { number = 1, document, savedAt = versionSaved }: SchemaVersionOptions = {},
+): Promise<SchemaVersion> {
+  const rows = await factoryDb()
+    .insert(schemaVersions)
+    .values({
+      organisationId: client.organisationId,
+      clientAccountId: client.id,
+      number,
+      document: document ?? schemaDocumentWith(await makeExercise(practitioner)),
+      savedBy: practitioner.id,
+      savedAt,
+    })
+    .returning();
+  return inserted(rows, 'schema version');
+}
+
+export type TrainingWithLines = Training & {
+  lines: (TrainingLine & { sets: TrainingSet[] })[];
+};
+
+type TrainingOptions = Partial<
+  Pick<
+    typeof trainings.$inferInsert,
+    'workoutKey' | 'requestId' | 'loggedAt' | 'loggedOn' | 'note' | 'editedAt'
+  >
+>;
+
+const trainingLogged = new Date('2026-01-05T08:00:00.000Z');
+
+/**
+ * Inserts a training of `version`'s client on a workout of `version` — its first unless given —
+ * logged at a fixed time early in 2026 with a new request id: every line of the workout in order,
+ * each with the exercise's name as it is now and every set done as prescribed.
+ */
+export async function makeTraining(
+  version: SchemaVersion,
+  fields: TrainingOptions = {},
+): Promise<TrainingWithLines> {
+  const { workouts } = schemaDocumentSchema.parse(version.document);
+  const workout =
+    fields.workoutKey === undefined
+      ? workouts[0]
+      : workouts.find((each) => each.key === fields.workoutKey);
+  if (workout === undefined) {
+    throw new Error(`The version has no workout ${fields.workoutKey}.`);
+  }
+  const lines = workout.blocks.flatMap((block) => block.lines);
+  const names = new Map<string, string>(
+    (
+      await factoryDb()
+        .select({ id: exercises.id, name: exercises.name })
+        .from(exercises)
+        .where(
+          inArray(
+            exercises.id,
+            lines.map((line) => line.exerciseId),
+          ),
+        )
+    ).map((exercise) => [exercise.id, exercise.name]),
+  );
+  const client = {
+    organisationId: version.organisationId,
+    clientAccountId: version.clientAccountId,
+  };
+  const training = inserted(
+    await factoryDb()
+      .insert(trainings)
+      .values({
+        ...client,
+        requestId: randomUUID(),
+        schemaVersionId: version.id,
+        workoutKey: workout.key,
+        workoutName: workout.name,
+        loggedAt: trainingLogged,
+        loggedOn: '2026-01-05',
+        ...fields,
+      })
+      .returning(),
+    'training',
+  );
+  const stored: TrainingWithLines['lines'] = [];
+  for (const [index, line] of lines.entries()) {
+    const exerciseName = names.get(line.exerciseId);
+    if (exerciseName === undefined) {
+      throw new Error(`The version names exercise ${line.exerciseId}, which is not stored.`);
+    }
+    const row = inserted(
+      await factoryDb()
+        .insert(trainingLines)
+        .values({
+          ...client,
+          trainingId: training.id,
+          position: index + 1,
+          lineKey: line.key,
+          exerciseId: line.exerciseId,
+          exerciseName,
+          measure: line.measure,
+          prescribedSets: line.sets,
+          prescribedAmount: line.amount,
+          prescribedWeightKg: line.weightKg,
+        })
+        .returning(),
+      'training line',
+    );
+    const sets = await factoryDb()
+      .insert(trainingSets)
+      .values(
+        Array.from({ length: line.sets }, (_, set) => ({
+          ...client,
+          trainingLineId: row.id,
+          position: set + 1,
+          amount: line.amount,
+          weightKg: line.weightKg,
+          done: true,
+          asPrescribed: true,
+        })),
+      )
+      .returning();
+    stored.push({ ...row, sets });
+  }
+  return { ...training, lines: stored };
+}
+
+/** Inserts `client`'s mark of updates seen, at a fixed time early in 2026 unless given. */
+export async function makeUpdatesSeen(
+  client: Owner,
+  { seenAt = versionSaved }: { seenAt?: Date } = {},
+): Promise<UpdatesSeen> {
+  const rows = await factoryDb()
+    .insert(clientUpdatesSeen)
+    .values({ organisationId: client.organisationId, clientAccountId: client.id, seenAt })
+    .returning();
+  return inserted(rows, 'mark of updates seen');
 }
