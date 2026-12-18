@@ -613,7 +613,6 @@ describe('schemaDraftReducer', () => {
     ['addLine', { type: 'addLine', blockKey: key(12), key: key(123), exercise: bridgeExercise }],
     ['moveLine', { type: 'moveLine', key: key(122), direction: 'up' }],
     ['setPrescription', { type: 'setPrescription', key: key(121), field: 'sets', text: '5' }],
-    ['refreshExercises', { type: 'refreshExercises', view }],
   ])('leaves the draft it is given as it was on %s', (_, action) => {
     const before = structuredClone(opened);
 
@@ -655,9 +654,10 @@ describe('refreshExercises', () => {
    */
   const reloaded = structuredClone(view);
   const [firstWorkout] = reloaded.workouts;
-  if (firstWorkout !== undefined) {
-    firstWorkout.name = 'Upper body, by a colleague';
+  if (firstWorkout === undefined) {
+    throw new Error('The view has no workout.');
   }
+  firstWorkout.name = 'Upper body, by a colleague';
   Object.assign(viewLineOf(reloaded, key(121)).exercise, {
     name: 'Goblet squat, heels raised',
     archived: true,
@@ -670,7 +670,12 @@ describe('refreshExercises', () => {
     exercise: bridgeExercise,
   });
 
+  const editedBefore = structuredClone(edited);
   const refreshed = apply(edited, { type: 'refreshExercises', view: reloaded });
+
+  it('leaves the draft it is given as it was', () => {
+    expect(edited).toEqual(editedBefore);
+  });
 
   it('gives a kept line its exercise as the library has it now and its measure as the view holds it, and keeps what was typed', () => {
     expect(lineOf(refreshed, key(121))).toEqual({
@@ -767,7 +772,9 @@ describe('saveProblems', () => {
       opened,
       { type: 'renameWorkout', key: key(1), name: '   ' },
       { type: 'renameBlock', key: key(12), name: 'Strength\u202E' },
+      { type: 'setPrescription', key: key(121), field: 'weightKg', text: '' },
       { type: 'setPrescription', key: key(122), field: 'sets', text: '0' },
+      { type: 'renameBlock', key: key(11), name: '' },
       { type: 'removeLine', key: key(111) },
       { type: 'addWorkout', key: key(3) },
       { type: 'renameWorkout', key: key(3), name: 'Core' },
@@ -775,12 +782,64 @@ describe('saveProblems', () => {
 
     expect(saveProblems(draft)).toEqual<SaveProblem[]>([
       { kind: 'nameMissing', key: key(1) },
+      { kind: 'nameMissing', key: key(11) },
       { kind: 'noLines', key: key(11) },
       { kind: 'nameRefused', key: key(12) },
+      { kind: 'prescription', key: key(121) },
       { kind: 'prescription', key: key(122) },
       { kind: 'noBlocks', key: key(3) },
     ]);
     expect(toInput(draft, 4)).toBeNull();
+  });
+
+  it('names a workout’s own problems before those of its blocks, and before those of the next workout', () => {
+    const [crowded] = sized(1, 11, 1).workouts;
+    if (crowded === undefined) {
+      throw new Error('No workout was made.');
+    }
+    const [firstBlock] = crowded.blocks;
+    if (firstBlock === undefined) {
+      throw new Error('No block was made.');
+    }
+    const draft = apply(
+      { workouts: [crowded] },
+      { type: 'renameWorkout', key: crowded.key, name: '' },
+      { type: 'renameBlock', key: firstBlock.key, name: ' ' },
+      { type: 'addWorkout', key: key(4) },
+    );
+
+    expect(saveProblems(draft)).toEqual<SaveProblem[]>([
+      { kind: 'nameMissing', key: crowded.key },
+      { kind: 'tooMany', limit: 'blocksInWorkout', max: 10, key: crowded.key },
+      { kind: 'nameMissing', key: firstBlock.key },
+      { kind: 'nameMissing', key: key(4) },
+      { kind: 'noBlocks', key: key(4) },
+    ]);
+  });
+
+  it('names too many lines in the schema before the problems of its workouts', () => {
+    const draft = sized(3, 4, 25);
+    const second = draft.workouts[1];
+    if (second === undefined) {
+      throw new Error('No second workout was made.');
+    }
+
+    expect(
+      saveProblems(apply(draft, { type: 'renameWorkout', key: second.key, name: '' })),
+    ).toEqual<SaveProblem[]>([
+      { kind: 'tooMany', limit: 'linesInSchema', max: 200, key: null },
+      { kind: 'nameMissing', key: second.key },
+    ]);
+  });
+
+  it.each([
+    ['80 letters', 'x'.repeat(80)],
+    ['40 characters of two UTF-16 units each', '\u{1F600}'.repeat(40)],
+  ])('accepts a name of exactly 80 units: %s', (_, name) => {
+    const draft = apply(small, { type: 'renameBlock', key: key(51), name });
+
+    expect(saveProblems(draft)).toEqual([]);
+    expect(toInput(draft, null)).not.toBeNull();
   });
 
   it('names a name over 80 units as refused', () => {
@@ -796,8 +855,9 @@ describe('saveProblems', () => {
     ['lines in a workout', () => sized(1, 4, 26), 'linesInWorkout', 100, 'workout'],
     ['lines in the schema', () => sized(3, 4, 25), 'linesInSchema', 200, 'none'],
   ] as const)('names too many %s, as the shared schema refuses them', (_, make, limit, max, of) => {
-    const draft = make();
-    const workout = draft.workouts[0];
+    // The workout over its limit comes second, after one that fits, so its key is the one named.
+    const draft = { workouts: [...small.workouts, ...make().workouts] };
+    const workout = draft.workouts[1];
     const about = { none: null, workout: workout?.key, block: workout?.blocks[0]?.key }[of];
 
     expect(saveProblems(draft)).toEqual([{ kind: 'tooMany', limit, max, key: about }]);

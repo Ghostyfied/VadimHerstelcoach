@@ -188,10 +188,13 @@ function refreshedLine(
   return exercise === undefined ? line : { ...line, exercise, measure: exercise.measure };
 }
 
+/** `draft` with each line brought up to `view` by `refreshedLine`. */
 function refreshed(draft: SchemaDraft, view: SchemaView): SchemaDraft {
   const viewLines = new Map<string, ViewLine>();
   const exercises = new Map<string, LineExercise>();
-  for (const line of view.workouts.flatMap((w) => w.blocks.flatMap((block) => block.lines))) {
+  for (const line of view.workouts.flatMap((workout) =>
+    workout.blocks.flatMap((block) => block.lines),
+  )) {
     viewLines.set(line.key, line);
     exercises.set(line.exercise.id, line.exercise);
   }
@@ -350,7 +353,7 @@ function blockProblems(block: DraftBlock): SaveProblem[] {
 }
 
 function workoutProblems(workout: DraftWorkout): SaveProblem[] {
-  const lines = workout.blocks.reduce((count, block) => count + block.lines.length, 0);
+  const lines = workout.blocks.flatMap((block) => block.lines).length;
   return [
     ...nameProblem(workout),
     ...(workout.blocks.length === 0 ? [{ kind: 'noBlocks', key: workout.key } as const] : []),
@@ -365,10 +368,9 @@ function workoutProblems(workout: DraftWorkout): SaveProblem[] {
  * used twice, which keys made with `crypto.randomUUID()` never are.
  */
 export function saveProblems(draft: SchemaDraft): SaveProblem[] {
-  const lines = draft.workouts.reduce(
-    (count, workout) => count + workout.blocks.reduce((sum, block) => sum + block.lines.length, 0),
-    0,
-  );
+  const lines = draft.workouts.flatMap((workout) =>
+    workout.blocks.flatMap((block) => block.lines),
+  ).length;
   return [
     ...(draft.workouts.length === 0 ? [{ kind: 'noWorkouts' } as const] : []),
     ...tooMany(draft.workouts.length, MAX_WORKOUTS, 'workouts', null),
