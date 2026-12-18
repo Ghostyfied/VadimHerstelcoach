@@ -10,7 +10,7 @@ import {
 } from '@herstelcoach/shared';
 import { describe, expect, it } from 'vitest';
 import { testClock } from '../../test-support/clock.ts';
-import { inOrganisation } from '../../test-support/databases.ts';
+import { inOrganisation, refusedInAFailedTransaction } from '../../test-support/databases.ts';
 import {
   type Account,
   makeAccount,
@@ -439,6 +439,16 @@ describe('"nothing logged" with a mark in force later than the last training', (
       expect.objectContaining({ openItems: 0, signals: [] }),
     );
   });
+
+  it("counts to today in the practice's time zone: at 00:30 on 18 December in Amsterdam, still the 17th in UTC, it is on", async () => {
+    const clock = testClock(at('2026-12-17T23:30:00.000Z'));
+    const w = await practice(clock);
+    await markedAfterTheLastTraining(w);
+
+    const overview = await overviewOf(w, clock);
+
+    expect(overview.signals).toEqual([{ kind: 'nothingLogged', days: 7 }]);
+  });
 });
 
 describe('rowOf', () => {
@@ -664,6 +674,46 @@ describe('feed', () => {
 
     expect(await feedOf(w, 30)).toEqual({ items: [], hasMore: false });
   });
+});
+
+describe('rowOf, clientOverview and feed, on the scope they are handed', () => {
+  const services: readonly (readonly [
+    string,
+    (ctx: OrganisationContext, scope: ClientTeamScope, clock: Clock) => Promise<unknown>,
+  ])[] = [
+    ['rowOf', (ctx, scope) => rowOf(ctx, scope, 'active', 7, today)],
+    ['clientOverview', (ctx, scope, clock) => clientOverview(ctx, scope, clock)],
+    ['feed', (ctx, scope) => feed(ctx, scope, 30)],
+  ];
+
+  it.each(services)(
+    '%s refuses, before any query, a copy of a ClientTeamScope, an object with its fields, a ClientScope and a scope of another class',
+    async (_name, call) => {
+      const clock = testClock(moment);
+      const w = await practice(clock);
+      const teamScope = await scopeOf(w.bo, w.robin);
+      const clientScope = await inOrganisation(w.first, (ctx) =>
+        authorise.client(ctx, actorOf(w.bo), w.robin.id),
+      );
+      const scopes: unknown[] = [
+        { ...teamScope },
+        { clientId: w.robin.id, practitionerId: w.bo.account.id },
+        clientScope,
+        authorise.practitioner(actorOf(w.bo)),
+        authorise.owner(actorOf(w.owner)),
+      ];
+
+      const refusals = [];
+      for (const scope of scopes) {
+        const refused = await refusedInAFailedTransaction(w.first, (ctx) =>
+          call(ctx, scope as ClientTeamScope, clock),
+        );
+        refusals.push(refused instanceof Error ? refused.message : 'answered');
+      }
+
+      expect(refusals).toEqual(Array(5).fill('Not a client team scope.'));
+    },
+  );
 });
 
 describe('authorNamed', () => {

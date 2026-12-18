@@ -9,6 +9,7 @@ import type {
 } from '@herstelcoach/shared';
 import {
   type ClientTeamScope,
+  isClientTeamScope,
   isOwnerScope,
   type OwnerChangeScope,
   type OwnerScope,
@@ -30,6 +31,7 @@ import {
   trainingTallyOf,
 } from '../training/trainings.data.ts';
 import {
+  type TrajectoryChangeRow,
   type TrajectoryPair,
   type TrajectoryRow,
   trajectoriesOf,
@@ -48,6 +50,13 @@ import {
 } from './overview.rules.ts';
 
 type Person = { readonly id: string; readonly name: string };
+
+function teamScopeChecked(scope: ClientTeamScope): ClientTeamScope {
+  if (!isClientTeamScope(scope)) {
+    throw new Error('Not a client team scope.');
+  }
+  return scope;
+}
 
 /**
  * The practice's settings, for the owner. A value that is not a real `OwnerScope` is refused with
@@ -159,6 +168,7 @@ export async function rowOf(
   practiceDays: number,
   today: string,
 ): Promise<ClientRowOverview> {
+  teamScopeChecked(scope);
   const facts = await factsOf(ctx, scope);
   const { current, next } = facts.trajectories;
   return {
@@ -220,9 +230,28 @@ function handledOf(
   };
 }
 
-/** The ids of every author among `ids`, the absent ones left out. */
-function authorIds(ids: readonly (string | null)[]): string[] {
-  return ids.filter((id): id is string => id !== null);
+/** What the overview and the feed show with their authors: marks, trajectories and changes. */
+type Authored = {
+  readonly marks: readonly MarkFacts[];
+  readonly trajectories: readonly TrajectoryRow[];
+  readonly changes: readonly TrajectoryChangeRow[];
+};
+
+/**
+ * Names every author of `authored` — who made and undid each mark, who started and ended each
+ * trajectory, who made each change — with one read, and answers the naming function.
+ */
+async function personOfAuthors(
+  ctx: OrganisationContext,
+  scope: ClientTeamScope,
+  { marks, trajectories, changes }: Authored,
+): Promise<(id: string) => Person> {
+  const ids = [
+    ...marks.flatMap((mark) => [mark.markedBy, mark.undoneBy]),
+    ...trajectories.flatMap((row) => [row.startedBy, row.endedBy]),
+    ...changes.map((change) => change.changedBy),
+  ].filter((id): id is string => id !== null);
+  return authorNamed(await practitionerNames(ctx, scope, ids));
 }
 
 /**
@@ -237,6 +266,7 @@ export async function clientOverview(
   scope: ClientTeamScope,
   clock: Clock,
 ): Promise<ClientOverview> {
+  teamScopeChecked(scope);
   const client = await clientSummaryFields(ctx, scope);
   if (client === null) {
     throw new NotFoundError('No such client.');
@@ -247,16 +277,11 @@ export async function clientOverview(
   const active = client.state === 'active';
   const open = active ? await openTrainingsOf(ctx, scope, facts.since) : [];
   const { current, next } = facts.trajectories;
-  const personOf = authorNamed(
-    await practitionerNames(
-      ctx,
-      scope,
-      authorIds([
-        ...facts.marks.flatMap((mark) => [mark.markedBy, mark.undoneBy]),
-        ...[current, next].flatMap((row) => (row === null ? [] : [row.startedBy, row.endedBy])),
-      ]),
-    ),
-  );
+  const personOf = await personOfAuthors(ctx, scope, {
+    marks: facts.marks,
+    trajectories: [current, next].filter((row): row is TrajectoryRow => row !== null),
+    changes: [],
+  });
   return {
     signals: signalsOf(facts, client.state, practiceDays, today),
     openItems: open.map(
@@ -288,19 +313,10 @@ export async function feed(
   scope: ClientTeamScope,
   limit: number,
 ): Promise<FeedPage> {
+  teamScopeChecked(scope);
   const trainings = await trainingEventsOf(ctx, scope);
   const marks = await marksOf(ctx, scope);
   const history = await trajectoryHistory(ctx, scope);
-  const personOf = authorNamed(
-    await practitionerNames(
-      ctx,
-      scope,
-      authorIds([
-        ...marks.flatMap((mark) => [mark.markedBy, mark.undoneBy]),
-        ...history.trajectories.flatMap((row) => [row.startedBy, row.endedBy]),
-        ...history.changes.map((change) => change.changedBy),
-      ]),
-    ),
-  );
+  const personOf = await personOfAuthors(ctx, scope, { marks, ...history });
   return feedSlice(feedItems(trainings, marks, history, personOf), limit);
 }
