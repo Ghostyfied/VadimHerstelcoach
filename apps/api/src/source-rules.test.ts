@@ -44,6 +44,7 @@ import {
   mayReadTheOwnerMark,
   mayUpdateTheTrainingTables,
   mayUseTheExercisesTable,
+  onlyWriters,
   organisationRefFile,
   ownerPool,
   ownerRouteFiles,
@@ -227,6 +228,7 @@ describe('the source rules, on the files under apps/api/src', () => {
     schemaFile,
     ...mayUseTheExercisesTable,
     ...mayUpdateTheTrainingTables,
+    ...onlyWriters.flatMap(({ mayWrite }) => mayWrite),
   ];
 
   it.each(pathsNamed)('reads %s, which a rule names', (path) => {
@@ -281,6 +283,17 @@ describe('the source rules, on the files under apps/api/src', () => {
     'finds db/schema.ts declaring $identifier as the table $sqlName, which the honest-record scan names',
     ({ identifier, sqlName }) => {
       const text = files.find((source) => source.path === 'apps/api/src/db/schema.ts')?.text ?? '';
+
+      expect(text).toMatch(
+        new RegExp(`\\bexport const ${identifier} = pgTable\\(\\s*'${sqlName}'`),
+      );
+    },
+  );
+
+  it.each(onlyWriters.flatMap(({ tables }) => tables))(
+    'finds db/schema.ts declaring $identifier as the table $sqlName, which the rule on its one writer names',
+    ({ identifier, sqlName }) => {
+      const text = files.find((source) => source.path === `apps/api/src/${schemaFile}`)?.text ?? '';
 
       expect(text).toMatch(
         new RegExp(`\\bexport const ${identifier} = pgTable\\(\\s*'${sqlName}'`),
@@ -3530,6 +3543,181 @@ describe('findSourceViolations, on updating the tables of a training (rule 33)',
   });
 });
 
+describe('findSourceViolations, on writing a table that one file alone writes (rule 34)', () => {
+  it('names the trajectories and their changes, and lets their one writer, the schema, the migrations and the expected grants write them, and no other file', () => {
+    expect(onlyWriters).toEqual([
+      {
+        tables: [
+          { identifier: 'trajectories', sqlName: 'trajectories' },
+          { identifier: 'trajectoryChanges', sqlName: 'trajectory_changes' },
+        ],
+        mayWrite: [
+          'training/trajectories.data.ts',
+          'db/schema.ts',
+          'db/migrations/',
+          'db/schema-checks.expected.ts',
+        ],
+      },
+    ]);
+  });
+
+  /** The path from the file at `path` under apps/api/src to the schema. */
+  const schemaFrom = (path: string): string =>
+    path.includes('/')
+      ? `${'../'.repeat(path.split('/').length - 1)}db/schema.ts`
+      : './db/schema.ts';
+
+  const writes: readonly (readonly [string, (path: string) => string])[] = [
+    ['an insert through the query builder', () => 'await ctx.tx.insert(trajectories).values(row);'],
+    [
+      'an update through the query builder',
+      () => "await ctx.tx.update(trajectoryChanges).set({ toEndDate: '2026-05-01' });",
+    ],
+    [
+      'an insert over several lines',
+      () => 'await ctx.tx\n  .insert(\n    trajectoryChanges,\n  )\n  .values(change);',
+    ],
+    [
+      'an update with a comment before the table',
+      () => 'await tx.update(/* open */ trajectories);',
+    ],
+    ['an insert on an optional chain', () => 'await tx?.insert(trajectories).values(row);'],
+    ['an update by a quoted method name', () => "await tx['update'](trajectories).set(values);"],
+    [
+      'an insert of a table reached through a namespace',
+      () => 'await tx.insert(schema.trajectoryChanges).values(change);',
+    ],
+    [
+      'an update of a table reached by a quoted key',
+      () => "await tx.update(schema['trajectories']).set(values);",
+    ],
+    [
+      'an insert of a table imported under another name',
+      (path) =>
+        `import { trajectories as stored } from '${schemaFrom(path)}';\nawait tx.insert(stored).values(row);`,
+    ],
+    [
+      'an update of a table imported under another name, over several lines',
+      (path) =>
+        `import {\n  accounts,\n  trajectoryChanges as changes,\n} from '${schemaFrom(path)}';\nawait tx.update(changes).set(values);`,
+    ],
+    ['an insert in SQL', () => "await pool.query('insert into trajectories (id) values ($1)');"],
+    [
+      'an update in SQL, in capitals',
+      () => "await pool.query('UPDATE TRAJECTORIES SET ended_at = $1');",
+    ],
+    [
+      'an insert in SQL, with its schema and quoted',
+      () => 'const statement = \'insert into "public"."trajectory_changes" (id) values ($1)\';',
+    ],
+    [
+      'an update in SQL, with a comment between the words',
+      () => "const statement = 'update /* all */ trajectories set slot = $1';",
+    ],
+    [
+      'an insert in SQL, with the table placed in the text',
+      () => `await tx.execute(sql\`insert into \${schema.trajectoryChanges} (id) values (1)\`);`,
+    ],
+    [
+      'an update in SQL, with a table imported under another name placed in the text',
+      (path) =>
+        `import { trajectories as stored } from '${schemaFrom(path)}';\nawait tx.execute(sql\`update \${stored} set slot = 'current'\`);`,
+    ],
+  ];
+
+  /** The rules `text` breaks at `path`: an import that renames a table also breaks rule 30. */
+  const expectedAt = (text: string): number[] =>
+    /\bas\s+(?:stored|changes)\b/.test(text) ? [30, 34] : [34];
+
+  it.each(writes)('reports %s in any other file but a test', (_how, text) => {
+    for (const path of [
+      'training/trajectories.service.ts',
+      'training/trajectories.rules.ts',
+      'training/trainings.data.ts',
+      'training/a/trajectories.data.ts',
+      'library/exercises.data.ts',
+      'people/clients.service.ts',
+      'db/database.ts',
+      'app.ts',
+    ]) {
+      expect(rulesBroken(file(path, text(path))), path).toEqual(expectedAt(text(path)));
+    }
+  });
+
+  it.each(writes)('reports no write in those files or a test file: %s', (_how, text) => {
+    for (const path of [
+      'training/trajectories.data.ts',
+      'db/schema.ts',
+      'db/migrations/0014_more.sql',
+      'db/schema-checks.expected.ts',
+      'training/trajectories.data.int.test.ts',
+      'library/exercises.data.int.test.ts',
+    ]) {
+      expect(
+        rulesBroken(file(path, text(path))).filter((rule) => rule === 34),
+        path,
+      ).toEqual([]);
+    }
+  });
+
+  it('names the file, the rule, the line and the write', () => {
+    const text = [
+      '// first line',
+      'await tx.insert(trajectoryChanges).values(change);',
+      "await pool.query('update trajectories set slot = $1');",
+    ].join('\n');
+
+    expect(findSourceViolations([file('training/trajectories.service.ts', text)])).toEqual([
+      {
+        rule: 34,
+        path: 'apps/api/src/training/trajectories.service.ts',
+        detail:
+          'line 2: writes a table that only training/trajectories.data.ts writes: ".insert(trajectoryChanges"',
+      },
+      {
+        rule: 34,
+        path: 'apps/api/src/training/trajectories.service.ts',
+        detail:
+          'line 3: writes a table that only training/trajectories.data.ts writes: "update trajectories"',
+      },
+    ]);
+  });
+
+  it('reports nothing for a read, a lock, a write of another table or a longer name, or an update of a hash', () => {
+    const text = [
+      'await tx.select().from(trajectories).where(eq(trajectoryChanges.trajectoryId, id));',
+      "await tx.select({ id: trajectories.id }).from(trajectories).for('update');",
+      'await tx.insert(trajectoriesArchive).values(row);',
+      'await tx.update(schema.trajectoryChangesOld).set(values);',
+      "await tx.insert(schema['trajectoriesOld']).values(row);",
+      "await pool.query('update trajectories_archive set slot = $1');",
+      "await pool.query('insert into old_trajectory_changes (id) values ($1)');",
+      "await pool.query('select * from trajectories for update');",
+      'hash.update(trajectoryId);',
+      '// Only the one writer starts, changes or ends a trajectory.',
+    ].join('\n');
+
+    expect(rulesBroken(file('training/trajectories.service.ts', text))).toEqual([]);
+  });
+
+  // Known limits of a scan of the text, which follows the schema's names and not values made of
+  // them; the grants and the trigger hold what the database enforces. Each case here fails on
+  // purpose if the rule starts catching it.
+  it.each([
+    ['a copy of the table', 'const t = trajectories;\nawait tx.insert(t).values(row);'],
+    [
+      'a rename by destructuring',
+      'const { trajectoryChanges: c } = schema;\nawait tx.update(c).set(values);',
+    ],
+    [
+      'a table named by sql.identifier',
+      `await tx.execute(sql\`update \${sql.identifier('trajectories')} set slot = 'next'\`);`,
+    ],
+  ])('does not catch a write through %s', (_how, text) => {
+    expect(rulesBroken(file('training/trajectories.service.ts', text))).toEqual([]);
+  });
+});
+
 describe('findSourceViolations, on test files', () => {
   const errors = file('errors.ts', 'export class NotFoundError extends Error {}');
 
@@ -3597,6 +3785,11 @@ describe('findSourceViolations, on test files', () => {
     [
       'an update of a training in SQL (rule 33)',
       "await pool.query('update training_sets set done = true');",
+    ],
+    ['a write of a trajectory (rule 34)', 'await tx.insert(trajectories).values(row);'],
+    [
+      'a write of a trajectory in SQL (rule 34)',
+      "await pool.query('update trajectories set slot = $1');",
     ],
   ])('reports nothing for %s', (_what, text) => {
     expect(rulesBroken(file('http/routes.test.ts', text))).toEqual([]);

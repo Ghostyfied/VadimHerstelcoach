@@ -293,6 +293,24 @@ export const mayUpdateTheTrainingTables = [
   'db/schema-checks.expected.ts',
 ];
 
+// Tables, by the schema's identifier and the SQL name, which one file alone inserts into and
+// updates, so that every write of them passes that file's checks — beside where the tables and
+// their grants are made, as for the tables of a training.
+export const onlyWriters = [
+  {
+    tables: [
+      { identifier: 'trajectories', sqlName: 'trajectories' },
+      { identifier: 'trajectoryChanges', sqlName: 'trajectory_changes' },
+    ],
+    mayWrite: [
+      'training/trajectories.data.ts',
+      'db/schema.ts',
+      'db/migrations/',
+      'db/schema-checks.expected.ts',
+    ],
+  },
+] as const;
+
 // An import by this name, followed by a path, names a file under apps/api.
 export const apiPackageName = '@herstelcoach/api';
 
@@ -519,6 +537,7 @@ function violationsIn(file: SourceFile, errorClasses: readonly string[]): Source
     checkClientRecordRemovals(file, report);
     checkTableTaken(file.text, path, imports, exercisesTable, mayUseTheExercisesTable, 32, report);
     checkTrainingTableUpdates(file.text, path, imports, report);
+    checkOnlyWriters(file.text, path, imports, report);
     if (isUnder(path, ownerRouteFiles)) {
       checkWords(file.text, otherRegistrationPattern, path, [], 23, report);
     }
@@ -891,6 +910,61 @@ export function clientRecordRemovalsIn(
  * comments allowed between the words. Comments and strings are read like code, as rule 30 reads
  * them.
  */
+type Table = { readonly identifier: string; readonly sqlName: string };
+
+/**
+ * The ways a file names one of `tables` when it writes it: `call(method)`, the query builder's
+ * `.method(` or `['method'](` with the table by a name the file gives it — its identifier, or the
+ * name an import of the schema renames it to — after a dot, or by a quoted key; and
+ * `statement(words)`, SQL text of `words` naming the table, with its schema or quoted, or placing
+ * it in a template, with comments allowed between the words.
+ */
+function tableWritePatterns(
+  text: string,
+  imports: readonly Import[],
+  tables: readonly Table[],
+): { call: (method: string) => string; statement: (words: string) => string } {
+  const identifiers = tables.map(({ identifier }) => identifier).join('|');
+  const aliases = imports
+    .filter(({ resolved }) => landsOn(resolved, schemaFile))
+    .flatMap(({ index }) => aliasesIn(text.slice(statementStart(text, index), index), tables))
+    .map((alias) => alias.replaceAll('$', '\\$'));
+  const names = [identifiers, ...aliases].join('|');
+  const sqlNames = tables.map(({ sqlName }) => sqlName).join('|');
+  return {
+    call: (method) =>
+      [
+        String.raw`(?:\.${gap}${method}|\[\s*(['"\`])${method}\1\s*\])${gap}\(${gap}`,
+        String.raw`(?:(?:[\w$]+\s*\.\s*)*(?:${names})`,
+        String.raw`|[\w$]+\s*(?:\.\s*)?\[\s*(['"\`])(?:${identifiers})\2\s*\])(?![\w$])`,
+      ].join(''),
+    statement: (words) =>
+      [
+        String.raw`\b${words}${sqlGap}(?:only${sqlGap})?`,
+        String.raw`(?:(?:"?[\w$]+"?\s*\.\s*)?"?(?:${sqlNames})"?`,
+        String.raw`|\$\{\s*(?:[\w$]+\s*\.\s*)*(?:${names})\s*\})(?![\w$])`,
+      ].join(''),
+  };
+}
+
+/** Reports, under `rule`, each match of `patterns` in `text`, in the order they stand. */
+function reportMatches(
+  text: string,
+  patterns: readonly (readonly [RegExp, string])[],
+  rule: number,
+  report: Report,
+): void {
+  const found = patterns.flatMap(([pattern, what]) =>
+    [...text.matchAll(pattern)].map((match) => ({
+      index: match.index,
+      detail: `${what}: "${match[0]}"`,
+    })),
+  );
+  for (const { index, detail } of found.sort((a, b) => a.index - b.index)) {
+    report(rule, index, detail);
+  }
+}
+
 function checkTrainingTableUpdates(
   text: string,
   path: string,
@@ -900,29 +974,11 @@ function checkTrainingTableUpdates(
   if (isUnder(path, mayUpdateTheTrainingTables)) {
     return;
   }
-  const identifiers = trainingTables.map(({ identifier }) => identifier).join('|');
-  const aliases = imports
-    .filter(({ resolved }) => landsOn(resolved, schemaFile))
-    .flatMap(({ index }) => aliasesIn(text.slice(statementStart(text, index), index)))
-    .map((alias) => alias.replaceAll('$', '\\$'));
-  const names = [identifiers, ...aliases].join('|');
-  const sqlNames = trainingTables.map(({ sqlName }) => sqlName).join('|');
-
-  // `.update(` or `['update'](`, then the table by a name the file gives it, after a dot, or by a
-  // quoted key.
-  const builderCall = (method: string): string =>
-    [
-      String.raw`(?:\.${gap}${method}|\[\s*(['"\`])${method}\1\s*\])${gap}\(${gap}`,
-      String.raw`(?:(?:[\w$]+\s*\.\s*)*(?:${names})`,
-      String.raw`|[\w$]+\s*(?:\.\s*)?\[\s*(['"\`])(?:${identifiers})\2\s*\])(?![\w$])`,
-    ].join('');
-  // The table in SQL text: by its name, with its schema or quoted, or placed in a template.
-  const sqlStatement = (words: string): string =>
-    [
-      String.raw`\b${words}${sqlGap}(?:only${sqlGap})?`,
-      String.raw`(?:(?:"?[\w$]+"?\s*\.\s*)?"?(?:${sqlNames})"?`,
-      String.raw`|\$\{\s*(?:[\w$]+\s*\.\s*)*(?:${names})\s*\})(?![\w$])`,
-    ].join('');
+  const { call: builderCall, statement: sqlStatement } = tableWritePatterns(
+    text,
+    imports,
+    trainingTables,
+  );
   const patterns: readonly (readonly [RegExp, string])[] = [
     [new RegExp(builderCall('update'), 'g'), 'updates a table of a training'],
     [
@@ -941,20 +997,45 @@ function checkTrainingTableUpdates(
       'updates a table of a training on a conflict',
     ],
   ];
-  const found = patterns.flatMap(([pattern, what]) =>
-    [...text.matchAll(pattern)].map((match) => ({
-      index: match.index,
-      detail: `${what}: "${match[0]}"`,
-    })),
-  );
-  for (const { index, detail } of found.sort((a, b) => a.index - b.index)) {
-    report(33, index, detail);
+  reportMatches(text, patterns, 33, report);
+}
+
+/**
+ * Rule 34: what writes a table of `onlyWriters` in a file not on that entry's `mayWrite` — the
+ * query builder's `.insert(` or `.update(` of the table, by its identifier, under the name an
+ * import of the schema gives it, reached through a namespace or by a quoted key; in SQL text,
+ * `insert into` or `update` naming the table or placing it in a template, with comments allowed
+ * between the words. Comments and strings are read like code, as rules 30 and 33 read them.
+ */
+function checkOnlyWriters(
+  text: string,
+  path: string,
+  imports: readonly Import[],
+  report: Report,
+): void {
+  for (const { tables, mayWrite } of onlyWriters) {
+    if (isUnder(path, mayWrite)) {
+      continue;
+    }
+    const { call, statement } = tableWritePatterns(text, imports, tables);
+    const what = `writes a table that only ${mayWrite[0]} writes`;
+    reportMatches(
+      text,
+      [
+        [new RegExp(call('insert'), 'g'), what],
+        [new RegExp(call('update'), 'g'), what],
+        [new RegExp(statement(`insert${sqlGap}into`), 'gi'), what],
+        [new RegExp(statement('update'), 'gi'), what],
+      ],
+      34,
+      report,
+    );
   }
 }
 
-/** The names `statement`, an import or re-export of the schema, gives the tables of a training. */
-function aliasesIn(statement: string): string[] {
-  const renamed: readonly string[] = trainingTables.map(({ identifier }) => identifier);
+/** The names `statement`, an import or re-export of the schema, gives the tables `tables`. */
+function aliasesIn(statement: string, tables: readonly Table[]): string[] {
+  const renamed: readonly string[] = tables.map(({ identifier }) => identifier);
   const list = /\{([^{}]*)\}/.exec(statement)?.[1] ?? '';
   return list.split(',').flatMap((taken) => {
     const [, name = '', alias] = /^\s*(?:type\s+)?([\w$]+)\s+as\s+([\w$]+)\s*$/.exec(taken) ?? [];
