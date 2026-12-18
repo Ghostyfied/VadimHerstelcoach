@@ -24,13 +24,26 @@ const directions: Readonly<Record<string, readonly string[]>> = {
   library: ['db', 'access', 'http', 'accounts'],
   // Rule 31 narrows what training takes of library to two names of one file.
   training: ['db', 'access', 'http', 'accounts', 'library'],
+  // A provider of open items, training among them, never imports overview, which reads them.
+  overview: ['db', 'access', 'http', 'accounts', 'training'],
   cli: ['db', 'accounts', 'mail'],
   'errors.ts': [],
   'config.ts': [],
   'log.ts': [],
   'clock.ts': [],
   'background.ts': ['log.ts'],
-  'app.ts': ['db', 'access', 'http', 'audit', 'mail', 'accounts', 'people', 'library', 'training'],
+  'app.ts': [
+    'db',
+    'access',
+    'http',
+    'audit',
+    'mail',
+    'accounts',
+    'people',
+    'library',
+    'training',
+    'overview',
+  ],
   'server.ts': [
     'db',
     'access',
@@ -41,6 +54,7 @@ const directions: Readonly<Record<string, readonly string[]>> = {
     'people',
     'library',
     'training',
+    'overview',
     'app.ts',
   ],
 };
@@ -60,7 +74,7 @@ export const mayNameMintOrganisationRef = [
 ];
 export const mayHoldOrganisationSetting = ['db/schema.ts', 'db/database.ts', 'db/migrations/'];
 export const mayCastToAppPool = ['db/pool.ts'];
-export const mayNotReadTheDatabaseClock = ['db/', 'accounts/', 'training/'];
+export const mayNotReadTheDatabaseClock = ['db/', 'accounts/', 'training/', 'overview/'];
 export const actorFile = 'access/actor.ts';
 export const mayNameMakeActor = ['access/actor.ts', 'http/session.ts'];
 export const hostContextFile = 'db/host-context.ts';
@@ -188,7 +202,11 @@ export const mayReadTheOwnerMark = ['access/'];
 // none of their routes runs without the owner check, a change without its fresh code, or any of
 // them without its owner mark in the registry. The methods a route set registers a route with are
 // listed beside them.
-export const ownerRouteFiles = ['people/practitioners.routes.ts', 'people/team-overview.routes.ts'];
+export const ownerRouteFiles = [
+  'people/practitioners.routes.ts',
+  'people/team-overview.routes.ts',
+  'overview/practice-settings.routes.ts',
+];
 export const ownerRouteMethods = ['ownerRead', 'ownerChange'];
 export const routeSetMethods = [
   'public',
@@ -296,7 +314,10 @@ export const mayUpdateTheTrainingTables = [
 // Tables, by the schema's identifier and the SQL name, which one file alone inserts into and
 // updates, so that every write of them passes that file's checks — beside where the tables and
 // their grants are made, as for the tables of a training.
-export const onlyWriters = [
+export const onlyWriters: readonly {
+  readonly tables: readonly Table[];
+  readonly mayWrite: readonly string[];
+}[] = [
   {
     tables: [
       { identifier: 'trajectories', sqlName: 'trajectories' },
@@ -309,7 +330,17 @@ export const onlyWriters = [
       'db/schema-checks.expected.ts',
     ],
   },
-] as const;
+  {
+    // The organisations hold the practice's settings, the inactivity days among them.
+    tables: [{ identifier: 'organisations', sqlName: 'organisations' }],
+    mayWrite: [
+      'accounts/organisations.data.ts',
+      'db/schema.ts',
+      'db/migrations/',
+      'db/schema-checks.expected.ts',
+    ],
+  },
+];
 
 // An import by this name, followed by a path, names a file under apps/api.
 export const apiPackageName = '@herstelcoach/api';

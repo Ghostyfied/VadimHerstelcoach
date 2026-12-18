@@ -65,7 +65,7 @@ describe('GET /api/health', () => {
 });
 
 describe('buildApp — registered routes', () => {
-  it("registers the health check, sign-in, the two invitation routes, the opening of a setup link and the request and completion of a password reset as public routes, the second step for a second-step session, the two setup routes for a setup session, the session and sign-out routes for any session, the four account routes for a full session, the owner's practitioners routes, the list as an owner read and the six actions as owner changes, the seven clients routes for a full session, and the owner's team-overview routes, the overview as an owner read and its two team changes as owner changes, and the thirteen exercise routes for a full session, the upload among them a stream route and the video file last of them, the client's video file for a full session, the two schema routes for a full session, the client's today, updates-seen and workout routes for a full session, the three trajectory routes for a full session, and the team's training route for a full session", () => {
+  it("registers the health check, sign-in, the two invitation routes, the opening of a setup link and the request and completion of a password reset as public routes, the second step for a second-step session, the two setup routes for a setup session, the session and sign-out routes for any session, the four account routes for a full session, the owner's practitioners routes, the list as an owner read and the six actions as owner changes, the seven clients routes for a full session, and the owner's team-overview routes, the overview as an owner read and its two team changes as owner changes, and the thirteen exercise routes for a full session, the upload among them a stream route and the video file last of them, the client's video file for a full session, the two schema routes for a full session, the client's today, updates-seen and workout routes for a full session, the three trajectory routes for a full session, the team's training route for a full session, and the owner's practice settings, the read as an owner read and the change as an owner change", () => {
     const { routes } = buildApp(
       testDependencies({ config: testSettings, db: workerDatabase(), log: captureLog().log }),
     );
@@ -167,6 +167,8 @@ describe('buildApp — registered routes', () => {
         kind: 'full',
       },
       { method: 'GET', path: '/api/clients/:clientId/trainings/:trainingId', kind: 'full' },
+      { method: 'GET', path: '/api/practice-settings', kind: 'full', owner: 'read' },
+      { method: 'PUT', path: '/api/practice-settings', kind: 'full', owner: 'change' },
     ]);
   });
 

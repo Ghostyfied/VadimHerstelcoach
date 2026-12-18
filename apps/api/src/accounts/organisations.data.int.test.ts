@@ -1,13 +1,28 @@
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { inHostContext, inOrganisation, workerOwnerPool } from '../../test-support/databases.ts';
-import { makeOrganisation, twoOrganisations } from '../../test-support/factories.ts';
+import { testClock } from '../../test-support/clock.ts';
+import {
+  inHostContext,
+  inOrganisation,
+  refusal,
+  refusedInAFailedTransaction,
+  workerOwnerPool,
+} from '../../test-support/databases.ts';
+import {
+  makeOrganisation,
+  type Organisation,
+  twoOrganisations,
+} from '../../test-support/factories.ts';
+import { actorOf, signInAs } from '../../test-support/sign-in.ts';
+import { authorise, type OwnerChangeScope } from '../access/authorise.ts';
 import type { OrganisationContext } from '../db/database.ts';
 import type { HostContext } from '../db/host-context.ts';
 import {
   insertOrganisation,
   organisationIdsAtMostTwo,
   organisationTimeZone,
+  practiceInactivityDays,
+  setPracticeInactivityDays,
 } from './organisations.data.ts';
 
 /** Every organisation, every column, through the owner role, by name. */
@@ -145,5 +160,140 @@ describe('insertOrganisation', () => {
       const misuse = () => insertOrganisation(ctx, 'Praktijk Nieuw');
       expect(misuse).toBeTypeOf('function');
     });
+  });
+});
+
+const moment = new Date('2026-12-18T09:00:00.000Z');
+const clock = testClock(moment);
+
+/** The owner of `organisation`, their last code fresh, and the scope of a change they are given. */
+async function ownerOf(organisation: Organisation) {
+  const owner = actorOf(await signInAs(organisation, 'owner', { clock, secondStepAt: moment }));
+  return { owner, scope: authorise.ownerChange(owner, clock) };
+}
+
+describe('practiceInactivityDays', () => {
+  it('reads 7 for a new organisation', async () => {
+    const organisation = await makeOrganisation();
+
+    expect(await inOrganisation(organisation, (ctx) => practiceInactivityDays(ctx))).toBe(7);
+  });
+
+  it("reads only its own organisation's days, of two, and changes neither", async () => {
+    const first = await makeOrganisation({ name: 'Praktijk Een', inactivityDays: 1 });
+    const second = await makeOrganisation({ name: 'Praktijk Twee', inactivityDays: 90 });
+    const before = await allOrganisations();
+
+    const read = await Promise.all([
+      inOrganisation(first, (ctx) => practiceInactivityDays(ctx)),
+      inOrganisation(second, (ctx) => practiceInactivityDays(ctx)),
+    ]);
+
+    expect(read).toEqual([1, 90]);
+    expect(await allOrganisations()).toEqual(before);
+  });
+
+  it('throws, rather than answer any number, for a context that reads no organisation', async () => {
+    await makeOrganisation({ inactivityDays: 12 });
+
+    const outcome = inOrganisation({ id: randomUUID() }, (ctx) => practiceInactivityDays(ctx));
+
+    await expect(outcome).rejects.toThrow(
+      new Error('The context does not read its one organisation.'),
+    );
+  });
+
+  it('is refused by the compiler for a host context', async () => {
+    await makeOrganisation();
+
+    await inHostContext(async (ctx: HostContext) => {
+      // @ts-expect-error -- it takes an organisation context alone
+      const misuse = () => practiceInactivityDays(ctx);
+      expect(misuse).toBeTypeOf('function');
+    });
+  });
+});
+
+describe('setPracticeInactivityDays', () => {
+  it("sets the inactivity days of the scope's organisation, changes no other column, leaves the second organisation as it was, and the change is read back", async () => {
+    const [first, second] = await twoOrganisations();
+    const { scope } = await ownerOf(first);
+    await ownerOf(second);
+    const before = await allOrganisations();
+
+    await inOrganisation(first, (ctx) => setPracticeInactivityDays(ctx, scope, 14));
+
+    expect(await allOrganisations()).toEqual(
+      before.map((row) => (row.id === first.id ? { ...row, inactivity_days: 14 } : row)),
+    );
+    expect(await inOrganisation(first, (ctx) => practiceInactivityDays(ctx))).toBe(14);
+    expect(await inOrganisation(second, (ctx) => practiceInactivityDays(ctx))).toBe(7);
+  });
+
+  it.each([1, 90])('sets %i, a bound of the range', async (days) => {
+    const organisation = await makeOrganisation();
+    const { scope } = await ownerOf(organisation);
+
+    await inOrganisation(organisation, (ctx) => setPracticeInactivityDays(ctx, scope, days));
+
+    expect(await inOrganisation(organisation, (ctx) => practiceInactivityDays(ctx))).toBe(days);
+  });
+
+  it.each([0, 91])(
+    'is refused by the database for %i, outside 1 to 90, changing nothing',
+    async (days) => {
+      const organisation = await makeOrganisation();
+      const { scope } = await ownerOf(organisation);
+      const before = await allOrganisations();
+
+      const refused = await refusal(
+        inOrganisation(organisation, (ctx) => setPracticeInactivityDays(ctx, scope, days)),
+      );
+
+      // The table's check on the range.
+      expect(refused.code).toBe('23514');
+      expect(await allOrganisations()).toEqual(before);
+    },
+  );
+
+  it('refuses, before any query, a value that is not a real OwnerChangeScope: a copy, an object with its fields, a cast object, the owner scope for reading, a practitioner scope', async () => {
+    const [first] = await twoOrganisations();
+    const { owner, scope } = await ownerOf(first);
+    const scopes: unknown[] = [
+      { ...scope },
+      { organisation: scope.organisation, account: { id: scope.account.id } },
+      Object.assign(Object.create(Object.getPrototypeOf(scope)), { ...scope }),
+      authorise.owner(owner),
+      authorise.practitioner(owner),
+    ];
+    const before = await allOrganisations();
+
+    const refusals = [];
+    for (const forged of scopes) {
+      refusals.push(
+        await refusedInAFailedTransaction(first, (ctx) =>
+          setPracticeInactivityDays(ctx, forged as OwnerChangeScope, 30),
+        ),
+      );
+    }
+
+    expect(refusals).toEqual(Array(scopes.length).fill(new Error('Not an owner change scope.')));
+    expect(await allOrganisations()).toEqual(before);
+  });
+
+  it("changes neither organisation, and throws, for the second organisation's owner change scope in the first organisation's context", async () => {
+    const [first, second] = await twoOrganisations();
+    await ownerOf(first);
+    const elsewhere = await ownerOf(second);
+    const before = await allOrganisations();
+
+    const outcome = inOrganisation(first, (ctx) =>
+      setPracticeInactivityDays(ctx, elsewhere.scope, 30),
+    );
+
+    await expect(outcome).rejects.toThrow(
+      new Error("The context does not read the scope's organisation."),
+    );
+    expect(await allOrganisations()).toEqual(before);
   });
 });
