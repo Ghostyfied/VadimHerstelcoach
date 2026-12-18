@@ -2,7 +2,6 @@
 
 ## Parked findings (planning-quality)
 
-- [2026-12-17] MEDIUM — Premises from the `schema-and-training` plan (kind E, its requirement 25's kind A training route, `edited_at`, pain per line) are unbuilt; re-check at the pre-Tasks checkpoint (spec.md, Requirements 1, 5, 16, 19, 20, Assumptions, Brownfield notes; .ndf/project/testing.md, Access matrix; .ndf/active/client-overview/tasks.md, Task 1)
 - [2026-12-17] LOW — Requirement 6 cites Key rule 2 for the injected clock; that convention is testing.md's Test data conventions (spec.md, Requirement 6)
 - [2026-12-17] LOW — Research findings cite the schema-and-training plan as "its design"/"its requirement 25" without the file paths; name `.ndf/active/schema-and-training/spec.md` and `design.md` once (spec.md, Research findings)
 - [2026-12-17] LOW — Three Research findings end in a design conclusion (no SQL clock, the practice setting's own address, the feed's paging would be the first) (spec.md, Research findings)
@@ -24,7 +23,6 @@
 - [2026-12-17] LOW — "An end is a plain conditional update which waits behind the share lock": it is now the end's `for update` read of the open rows that waits (design.md, #fm-end-during-save, trajectories.data.ts endTrajectory; decisions.md [2026-12-17][b] (6); .ndf/active/client-overview/tasks.md, Task 5, Task 7)
 - [2026-12-17] LOW — `openTrajectories` reads like a row list while `checkStart` takes `{ current, next }`; say it answers `{ current, next }`, each a row or null (design.md, Module contracts, trajectories.data.ts, trajectories.rules.ts, trajectories.service.ts; .ndf/active/client-overview/tasks.md, Task 4, Task 5)
 - [2026-12-18] MEDIUM — `people/clients.service.ts#list` changes signature; `apps/api/src/people/clients.service.int.test.ts` calls it and is not in Files affected; grep for other callers (design.md, Module contracts; .ndf/active/client-overview/tasks.md, Task 15)
-- [2026-12-18] MEDIUM — Task 1's premise re-check misses: migrations 0010/0011, a training factory (none on main; say whether tests use a planned factory or logTraining/editTraining), and the planned tests Task 7 modifies (`me.trainings.routes.int.test.ts`, `me.today.routes.int.test.ts`) (.ndf/active/client-overview/tasks.md, Task 1, Task 3, Task 7, Task 8, Task 13, Task 14, Task 22)
 - [2026-12-18] MEDIUM — No task names how author names reach `by`/`startedBy`/`ended.by`/`handled.by`; a new accounts reader needs rule 22's `mayImportOfAccountsData` list changed (design.md, Shared contracts, overview.service.ts; .ndf/active/client-overview/tasks.md, Task 5, Task 13, Task 14)
 - [2026-12-18] MEDIUM — #fm-backdated has no acceptance criterion: a past start date accepted and running at once; `today == startDate` is running (design.md, #fm-backdated; .ndf/active/client-overview/tasks.md, Task 4, Task 6, Task 11)
 - [2026-12-18] MEDIUM — Task 13 (rowOf, clientOverview, feed, two routes) is too large for one cycle; split the feed out (Tasks 3 and 7 large but cohesive) (.ndf/active/client-overview/tasks.md, Task 3, Task 7, Task 13)
