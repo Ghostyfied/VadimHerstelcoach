@@ -1,5 +1,14 @@
 <!-- Append new entries at top. Newest first. -->
 
+## [2026-12-18][q] — K1 correction: tasks.md — Task 15 names the service test that calls `list`, and a log-capture test of the list
+
+**Author:** /implement (ghosty session)
+**Decision.** Task 15 changes `people/clients.service.ts#list(ctx, scope)` to `list(ctx, actor, clock)`; besides `clients.routes.ts`, its one other caller is `apps/api/src/people/clients.service.int.test.ts` (a grep of `apps/` for the import of `list` from `clients.service.ts`), which Task 15's Files affected now names: its row for `list` in the table of copied and other-class scopes cannot stay, since `list` takes an actor, not a scope, and is replaced by a client's actor refused by `authorise.practitioner` and a copied actor refused as `Not an Actor.`. Task 15 gains the criterion Task 13 has for its routes: a route test capturing the log of `GET /clients` finds no pain value and no note text in it — the list now reads each client's training tally. The parked MEDIUM finding on `list`'s callers and the parked LOW on log-capture tests of the list and mark routes are removed: the list's half is this criterion, and the mark and undo routes read only marks (`upTo` and who made and undid them), no pain-bearing data.
+**Rationale.** The parked findings, read before Task 15's dispatch; nobody would have decided otherwise had the entry said it.
+**Alternatives considered.** none
+**Impact.** tasks.md, Task 15 and the coverage row of requirement 23; design.md, #fm-logs (the routes whose tests capture the log); open-questions.md, Parked findings.
+**Open questions created.** none
+
 ## [2026-12-18][p] — Marks of one client are made one after the other, under a lock of their own; an undo takes none
 
 **Author:** /implement (ghosty session)

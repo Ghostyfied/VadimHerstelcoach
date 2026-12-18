@@ -28,7 +28,7 @@ Built on `main` once `schema-and-training` has shipped and been merged into it, 
 | 20 — each route's callers by kind; a refused call changes nothing | 6, 7, 8, 9, 10, 13, 14, 15 |
 | 21 — translations; PC and phone | 16, 17, 18, 19, 20, 21 |
 | 22 — organisation isolation; the honest-record list | 3, 5, 7, 8, 9, 10, 12 |
-| 23 — no pain value or note text in logs | 8, 13 |
+| 23 — no pain value or note text in logs | 8, 13, 15 |
 
 **Design-stage verification map: V-fixtures → tasks**
 | V-fixture | Task |
@@ -432,6 +432,7 @@ Built on `main` once `schema-and-training` has shipped and been merged into it, 
 - `apps/api/src/people/clients.service.ts` (modified: `list(ctx, scope: PractitionerScope)` becomes `list(ctx, actor, clock)`, as design.md's module contract has it)
 - `apps/api/src/people/clients.routes.ts` (modified)
 - `apps/api/src/people/clients.routes.int.test.ts` (modified)
+- `apps/api/src/people/clients.service.int.test.ts` (modified: `list` called with the actor and a clock; its row in the table of copied and other-class scopes leaves that table, since `list` takes no scope, and in its place `list` with a client's actor is refused as `authorise.practitioner` refuses it, and a copy of an actor as `Not an Actor.`, before any query; `decisions.md` [2026-12-18][q])
 - `apps/api/test-support/source-rules.ts` and `apps/api/src/source-rules.test.ts` (modified: `people` may import `overview`)
 - `apps/web/test-support/fake-api.ts`, `apps/web/src/screens/clients/client-list-page.test.tsx`, `apps/web/src/session/use-loaded.test.tsx` and any other web test that builds a client list entry (modified: each entry gains `overview`)
 
@@ -440,6 +441,7 @@ Built on `main` once `schema-and-training` has shipped and been merged into it, 
 - Each entry carries `overview`: the open-item count, the signals and the trajectory as `ClientRowOverview`; a client who is not active has no open item and no signal.
 - After a mark by one team member, a second member's list shows no open item for the client (the client-list half of Task 14's criterion, critical path 4's "handled" part).
 - A practitioner on no client's team gets an empty list, as today.
+- A route test capturing the log of `GET /clients`, for a client with an open training that has a note and a "more pain" line, finds no pain value and no note text in it (`decisions.md` [2026-12-18][q]).
 - Every web test that mocks a client list parses its mock with the shared schema.
 
 **Test plan:**
