@@ -4,6 +4,8 @@
   "/setup",
   "/sign-in/code",
   "/training/:workoutKey",
+  "/trainings",
+  "/trainings/:id",
   "/clients",
   "/clients/:clientId",
   "/library",

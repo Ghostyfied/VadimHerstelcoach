@@ -308,7 +308,9 @@ describe('the guards by role', () => {
         .filter((address) => !forEveryRole.includes(address) && !clientAddresses.includes(address))
         .sort(),
     );
-    expect(clientAddresses).toContain('/training/:workoutKey');
+    expect([...clientAddresses].sort()).toEqual(
+      ['/training/:workoutKey', '/trainings', '/trainings/:id'].sort(),
+    );
     expect(protectedAddresses).toEqual(expect.arrayContaining(clientAddresses));
     expect(ownerAddresses.length).toBeGreaterThan(0);
     expect(practitionerAddresses).toEqual(expect.arrayContaining(ownerAddresses));

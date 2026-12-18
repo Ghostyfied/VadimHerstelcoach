@@ -117,6 +117,32 @@
     "notAccepted": "Not saved: a value does not fit an exercise. Check your sets and your note, then save again.",
     "noteRefused": "Your note holds a character that cannot be saved, such as a pasted control character. Remove it and save again."
   },
+  "trainings": {
+    "heading": "My trainings",
+    "loading": "Loading your trainings…",
+    "retry": "Try again",
+    "none": "You have not logged a training yet.",
+    "when": "{{day}}, {{time}}",
+    "edited": "Edited",
+    "toList": "Back to my trainings",
+    "trainingHeading": "Training",
+    "trainingLoading": "Your training is loading…",
+    "loggedAt": "Logged on {{day}} at {{time}}",
+    "editedAt": "Edited on {{when}}",
+    "weight": "{{weight}} kg",
+    "amount": {
+      "repetitions": "{{amount}} reps",
+      "seconds": "{{amount}} sec"
+    },
+    "effortValue": "{{effort}}/10 · {{label}}",
+    "notGiven": "Not filled in",
+    "change": "Change",
+    "saveChanges": "Save changes",
+    "cancel": "Cancel",
+    "editConflict": "This training was changed elsewhere in the meantime. Your own changes are still below.",
+    "saveMineOver": "Save mine over it",
+    "discardMine": "Discard mine"
+  },
   "rail": {
     "label": "Main menu",
     "clients": "Clients",

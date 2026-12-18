@@ -18,6 +18,8 @@ import { SetupLinkPage } from './screens/setup-link/setup-link-page.tsx';
 import { SignInPage } from './screens/sign-in/sign-in-page.tsx';
 import { TeamOverviewPage } from './screens/team-overview/team-overview-page.tsx';
 import { TrainingPage } from './screens/training/training-page.tsx';
+import { StoredTrainingPage } from './screens/trainings/stored-training-page.tsx';
+import { TrainingsPage } from './screens/trainings/trainings-page.tsx';
 import { RequireRole, RequireSession, StartPage } from './session/guards.tsx';
 import { ErrorNotice } from './ui/error-notice.tsx';
 
@@ -66,7 +68,11 @@ export const routes: RouteObject[] = [
               { path: 'settings', element: <SettingsPage /> },
               {
                 element: <RequireRole audience="client" />,
-                children: [{ path: 'training/:workoutKey', element: <TrainingPage /> }],
+                children: [
+                  { path: 'training/:workoutKey', element: <TrainingPage /> },
+                  { path: 'trainings', element: <TrainingsPage /> },
+                  { path: 'trainings/:id', element: <StoredTrainingPage /> },
+                ],
               },
               {
                 element: <RequireRole audience="practitioner" />,

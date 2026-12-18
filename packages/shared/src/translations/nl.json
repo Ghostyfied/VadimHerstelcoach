@@ -117,6 +117,32 @@
     "notAccepted": "Niet opgeslagen: een waarde past niet bij een oefening. Controleer je sets en je notitie, en sla dan opnieuw op.",
     "noteRefused": "Je notitie bevat een teken dat niet kan worden opgeslagen, zoals een geplakt stuurteken. Haal het weg en sla opnieuw op."
   },
+  "trainings": {
+    "heading": "Mijn trainingen",
+    "loading": "Je trainingen worden geladen…",
+    "retry": "Opnieuw proberen",
+    "none": "Je hebt nog geen training gelogd.",
+    "when": "{{day}}, {{time}}",
+    "edited": "Aangepast",
+    "toList": "Terug naar mijn trainingen",
+    "trainingHeading": "Training",
+    "trainingLoading": "Je training wordt geladen…",
+    "loggedAt": "Gelogd op {{day}} om {{time}}",
+    "editedAt": "Aangepast op {{when}}",
+    "weight": "{{weight}} kg",
+    "amount": {
+      "repetitions": "{{amount}} herh.",
+      "seconds": "{{amount}} sec"
+    },
+    "effortValue": "{{effort}}/10 · {{label}}",
+    "notGiven": "Niet ingevuld",
+    "change": "Wijzigen",
+    "saveChanges": "Wijzigingen opslaan",
+    "cancel": "Annuleren",
+    "editConflict": "Deze training is intussen ergens anders aangepast. Je eigen wijzigingen staan hieronder nog.",
+    "saveMineOver": "Mijn versie toch opslaan",
+    "discardMine": "Mijn versie weggooien"
+  },
   "rail": {
     "label": "Hoofdmenu",
     "clients": "Cliënten",

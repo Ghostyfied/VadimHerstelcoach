@@ -1,15 +1,21 @@
+import type { TrainingView } from '@herstelcoach/shared';
 import { describe, expect, it } from 'vitest';
 import {
+  checkLines,
   checkSet,
   type DraftSet,
   draftLineOf,
+  draftLineOfStored,
   fieldText,
   type Prescription,
   performedLine,
   prescribedTexts,
+  prescriptionOfStored,
   weightText,
   withLineNotDone,
 } from './training-draft.ts';
+
+type StoredLine = TrainingView['lines'][number];
 
 const squat: Prescription = {
   measure: 'weighted_repetitions',
@@ -197,4 +203,116 @@ describe('withLineNotDone', () => {
       true,
     ]);
   });
+});
+
+describe('checkLines', () => {
+  const lines = [
+    { key: 'squat', ...squat },
+    { key: 'plank', ...plank },
+  ];
+
+  it('sends every line, in the form’s order, once each holds what it may send', () => {
+    const draft = { plank: draftLineOf(plank), squat: { ...draftLineOf(squat), effort: 4 } };
+
+    expect(checkLines(lines, draft, 'nl')).toEqual({
+      sent: [
+        {
+          lineKey: 'squat',
+          effort: 4,
+          pain: null,
+          sets: Array.from({ length: 3 }, () => ({ amount: 10, weightKg: 12.5, done: true })),
+        },
+        {
+          lineKey: 'plank',
+          effort: null,
+          pain: null,
+          sets: Array.from({ length: 2 }, () => ({ amount: 30, weightKg: null, done: true })),
+        },
+      ],
+      wrongKey: null,
+    });
+  });
+
+  it('sends nothing and names the first line with a wrong value', () => {
+    const wrongPlank = { ...draftLineOf(plank), sets: [untouched, { ...untouched, amount: 'x' }] };
+    const draft = { squat: draftLineOf(squat), plank: wrongPlank };
+
+    expect(checkLines(lines, draft, 'nl')).toEqual({ sent: null, wrongKey: 'plank' });
+  });
+});
+
+describe('draftLineOfStored', () => {
+  /** A stored squat line: three sets of 10 at 12.5 kg prescribed. */
+  function storedSquat(sets: StoredLine['sets']): StoredLine {
+    return {
+      lineKey: '8b3f4e5d-6c7b-4a1f-9e2d-3c4d5e6f7a80',
+      exerciseName: 'Squat',
+      measure: 'weighted_repetitions',
+      prescribed: { sets: 3, amount: 10, weightKg: 12.5 },
+      effort: 7,
+      pain: 'same',
+      sets,
+    };
+  }
+
+  const asPrescribed = { amount: 10, weightKg: 12.5, done: true, asPrescribed: true };
+
+  it('opens a set that differs from the prescription with its own values, and a set not done as not done', () => {
+    const stored = storedSquat([
+      asPrescribed,
+      { amount: 8, weightKg: 15, done: true, asPrescribed: false },
+      { amount: null, weightKg: null, done: false, asPrescribed: false },
+    ]);
+
+    expect(draftLineOfStored(stored, 'nl')).toEqual({
+      sets: [
+        { amount: null, weightKg: null, done: true },
+        { amount: '8', weightKg: '15', done: true },
+        { amount: null, weightKg: null, done: false },
+      ],
+      effort: 7,
+      pain: 'same',
+    });
+  });
+
+  it('keeps a value typed on a set not done, also the prescribed one, and one of the two fields changed on its own', () => {
+    const stored = storedSquat([
+      { amount: 10, weightKg: 12.5, done: false, asPrescribed: false },
+      { amount: 10, weightKg: 17.5, done: true, asPrescribed: false },
+      { amount: 6, weightKg: null, done: false, asPrescribed: false },
+    ]);
+
+    expect(draftLineOfStored(stored, 'en').sets).toEqual([
+      { amount: '10', weightKg: '12.5', done: false },
+      { amount: null, weightKg: '17.5', done: true },
+      { amount: '6', weightKg: null, done: false },
+    ]);
+  });
+
+  it.each(['nl', 'en'] as const)(
+    'sends a stored line opened in %s back with exactly the stored values',
+    (language) => {
+      const stored = storedSquat([
+        asPrescribed,
+        { amount: 9, weightKg: 12.5, done: true, asPrescribed: false },
+        { amount: 4, weightKg: 7.5, done: false, asPrescribed: false },
+      ]);
+      const prescription = prescriptionOfStored(stored);
+
+      expect(prescription).toEqual(squat);
+      expect(
+        performedLine(
+          stored.lineKey,
+          draftLineOfStored(stored, language),
+          prescription,
+          prescribedTexts(prescription, language),
+        ),
+      ).toEqual({
+        lineKey: stored.lineKey,
+        effort: 7,
+        pain: 'same',
+        sets: stored.sets.map(({ amount, weightKg, done }) => ({ amount, weightKg, done })),
+      });
+    },
+  );
 });

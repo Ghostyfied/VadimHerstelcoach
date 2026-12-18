@@ -4,6 +4,7 @@ import {
   type Measure,
   type Pain,
   type TrainingInput,
+  type TrainingView,
   type WorkoutForTraining,
   weightKgSchema,
 } from '@herstelcoach/shared';
@@ -12,6 +13,7 @@ import { locales } from '../../language/locales.ts';
 type Line = WorkoutForTraining['workout']['blocks'][number]['lines'][number];
 type PerformedLine = TrainingInput['lines'][number];
 type PerformedSet = PerformedLine['sets'][number];
+type StoredLine = TrainingView['lines'][number];
 
 /** What a line asks for: how it is measured, how many sets, and the amount and weight of each. */
 export type Prescription = Pick<Line, 'measure' | 'sets' | 'amount' | 'weightKg'>;
@@ -59,6 +61,41 @@ export function prescribedTexts(prescription: Prescription, language: Language):
   return {
     amount: String(prescription.amount),
     weightKg: prescription.weightKg === null ? '' : weightText(prescription.weightKg, language),
+  };
+}
+
+/** What a stored line prescribed. */
+export function prescriptionOfStored(line: StoredLine): Prescription {
+  return { measure: line.measure, ...line.prescribed };
+}
+
+/**
+ * A field of a stored set as the form opens it: left to follow the prescription on a done set that
+ * holds it, as on a new line; else the stored value's text, also on a set not done.
+ */
+function storedField(
+  value: number | null,
+  prescribed: number | null,
+  done: boolean,
+  text: (value: number) => string,
+): string | null {
+  return value === null || (done && value === prescribed) ? null : text(value);
+}
+
+/**
+ * A stored line as the form opens it to edit: each set done or not as stored and holding its stored
+ * values, and effort and pain as stored. Sent unchanged, it sends what is stored.
+ */
+export function draftLineOfStored(line: StoredLine, language: Language): DraftLine {
+  const { amount, weightKg } = line.prescribed;
+  return {
+    sets: line.sets.map((set) => ({
+      amount: storedField(set.amount, amount, set.done, String),
+      weightKg: storedField(set.weightKg, weightKg, set.done, (kg) => weightText(kg, language)),
+      done: set.done,
+    })),
+    effort: line.effort,
+    pain: line.pain,
   };
 }
 
@@ -168,4 +205,34 @@ export function performedLine(
     sets.push(performed);
   }
   return { lineKey, effort: line.effort, pain: line.pain, sets };
+}
+
+/** A line of a form: its key and what it prescribes. */
+export type KeyedPrescription = Prescription & { key: string };
+
+/** What a form's lines send, or the key of the first line holding a value that keeps it from being sent. */
+export type CheckedLines =
+  | { sent: PerformedLine[]; wrongKey: null }
+  | { sent: null; wrongKey: string };
+
+/** The lines of a form as they are sent, in the form's order, each filled in as `draft` holds it. */
+export function checkLines(
+  lines: readonly KeyedPrescription[],
+  draft: Readonly<Record<string, DraftLine>>,
+  language: Language,
+): CheckedLines {
+  const sent: PerformedLine[] = [];
+  for (const line of lines) {
+    const performed = performedLine(
+      line.key,
+      draft[line.key],
+      line,
+      prescribedTexts(line, language),
+    );
+    if (performed === null) {
+      return { sent: null, wrongKey: line.key };
+    }
+    sent.push(performed);
+  }
+  return { sent, wrongKey: null };
 }

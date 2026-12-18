@@ -1,0 +1,159 @@
+/* The client's trainings: their parts one below the other, as on the training screen. */
+.page {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.text {
+  margin: 0;
+}
+
+/* A training in the list: its workout and when, with "edited" at the right. */
+.item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.grow {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+
+.name {
+  font-weight: var(--font-weight-strong);
+}
+
+.sub {
+  font-size: var(--font-size-small);
+  color: var(--colour-ink-2);
+}
+
+.mark {
+  flex: none;
+  font-size: var(--font-size-button);
+  color: var(--colour-ink-3);
+  white-space: nowrap;
+}
+
+/* When the training was logged and edited, below its heading. */
+.when {
+  display: grid;
+  gap: 2px;
+}
+
+/* A training's exercises and its note, in one card; a line between each two. */
+.card {
+  display: grid;
+  padding: 4px 16px;
+  border: var(--border-width) solid var(--colour-line);
+  border-radius: var(--radius-panel);
+  background: var(--colour-surface);
+}
+
+.part {
+  display: grid;
+  gap: 10px;
+  padding-block: 14px;
+}
+
+.part + .part {
+  border-top: var(--border-width) solid var(--colour-line);
+}
+
+/* An exercise's heading: its name, and what was prescribed at the right. */
+.heading {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  margin: 0;
+  font-size: var(--font-size-body);
+}
+
+.headingName {
+  flex: 1;
+  min-width: 0;
+  font-weight: var(--font-weight-strong);
+}
+
+.prescription {
+  font-size: var(--font-size-button);
+  font-weight: var(--font-weight-medium);
+  color: var(--colour-ink-3);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* What was done in each set, in the columns of the training screen's sets. */
+.sets {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.set {
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr) minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.single {
+  grid-template-columns: 52px minmax(0, 1fr) auto;
+}
+
+.setLabel {
+  font-size: var(--font-size-button);
+  font-weight: var(--font-weight-medium);
+  color: var(--colour-ink-3);
+}
+
+.notDone {
+  font-size: var(--font-size-button);
+  color: var(--colour-ink-3);
+}
+
+/* Effort and pain, each its question with the answer below it. */
+.answers {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  font-size: var(--font-size-small);
+}
+
+.answer dt {
+  color: var(--colour-ink-3);
+}
+
+.answer dd {
+  margin: 0;
+  font-weight: var(--font-weight-medium);
+}
+
+.noteHeading {
+  margin: 0;
+  font-size: var(--font-size-body);
+  font-weight: var(--font-weight-bold);
+}
+
+.note {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+/* The page's one action, or the edit's choices, across its width. */
+.actions {
+  display: grid;
+  gap: 8px;
+}
+
+/* The exercises of the edit, as the training screen's rows. */
+.rows {
+  display: grid;
+}

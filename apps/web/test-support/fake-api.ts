@@ -52,9 +52,11 @@ import {
   signInResponseSchema,
   type TeamOverviewResponse,
   type TodayView,
+  type TrainingList,
   type TrainingView,
   teamOverviewResponseSchema,
   todayViewSchema,
+  trainingListSchema,
   trainingViewSchema,
   type WorkoutForTraining,
   workoutForTrainingSchema,
@@ -201,11 +203,17 @@ export function workoutAnswer(body: WorkoutForTraining): Answer {
 }
 
 /**
- * `POST /api/me/trainings`, parsed with `trainingViewSchema`: 201 for a training stored now, 200
- * for one already stored with the request's id.
+ * A training as stored, parsed with `trainingViewSchema`: `POST /api/me/trainings` answers 201 for
+ * a training stored now, 200 for one already stored with the request's id; `GET` and `PUT
+ * /api/me/trainings/:id` answer 200.
  */
 export function trainingAnswer(status: 200 | 201, body: TrainingView): Answer {
   return jsonAnswer(status, trainingViewSchema.parse(body));
+}
+
+/** `GET /api/me/trainings`, parsed with `trainingListSchema`. */
+export function trainingListAnswer(body: TrainingList): Answer {
+  return jsonAnswer(200, trainingListSchema.parse(body));
 }
 
 /** `GET /api/exercises`, parsed with `exerciseListResponseSchema`. */
