@@ -250,6 +250,7 @@ describe('a stored training', () => {
       );
 
       expect(within(main).getByText('Knie voelde stijf')).toBeVisible();
+      expect(within(main).getByRole('button', { name: t('trainings.change') })).toBeVisible();
       const editedPrefix = t('trainings.editedAt', { when: '' }).trim();
       expect(within(main).queryByText((text) => text.startsWith(editedPrefix))).toBeNull();
       expect(within(main).getByRole('link', { name: t('trainings.toList') })).toHaveAttribute(

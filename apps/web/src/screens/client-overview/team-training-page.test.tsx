@@ -3,6 +3,7 @@ import { screen, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  type Answer,
   errorOf,
   fakeApi,
   meAnswer,
@@ -68,17 +69,21 @@ const stored: TrainingView = {
   ],
 };
 
-/** The page of `training`, opened by a practitioner of the client's team whose account is in `language`. */
-async function openedTraining(language: Language, training: TrainingView) {
+/**
+ * The page of `training`, opened by a practitioner of the client's team whose account is in
+ * `language`, with `more` answering what is asked after the training.
+ */
+async function openedTraining(language: Language, training: TrainingView, ...more: Answer[]) {
   const fake = fakeApi(
     sessionAnswer({ kind: 'full' }),
     meAnswer({ ...practitioner, language }),
     trainingAnswer(200, training),
+    ...more,
   );
-  const { t } = renderApp(address, { preferred: language });
+  const { router, t } = renderApp(address, { preferred: language });
   const main = await screen.findByRole('main');
   await within(main).findByRole('heading', { level: 1, name: training.workoutName });
-  return { fake, main, t };
+  return { fake, router, main, t };
 }
 
 /** The text of each set of an exercise as the training shows it, its white space made single. */
@@ -168,6 +173,50 @@ describe('the team’s training page', () => {
     expect(
       within(main).getByText(t('trainings.editedAt', { when: momentOf(editedAt, language) })),
     ).toBeVisible();
+  });
+
+  it('shows a training with no note without the note’s heading or an empty text', async () => {
+    const { main, t } = await openedTraining('nl', { ...stored, note: null });
+
+    expect(within(main).queryByRole('heading', { name: t('training.note') })).toBeNull();
+    expect(within(main).getAllByRole('region')).toEqual([
+      within(main).getByRole('region', { name: /^Squat\b/ }),
+      within(main).getByRole('region', { name: /^Plank\b/ }),
+    ]);
+    for (const paragraph of main.querySelectorAll('p')) {
+      expect(paragraph.textContent?.trim()).not.toBe('');
+    }
+  });
+
+  it('opens another training of the client as another page, with nothing held from the one before', async () => {
+    const otherId = '1b2c3d4e-5f6a-4b7c-9d8e-0f1a2b3c4d5e';
+    const other: TrainingView = { ...stored, id: otherId, workoutName: 'Training B' };
+    const { fake, router, main } = await openedTraining('nl', stored, trainingAnswer(200, other));
+
+    await router.navigate(`/clients/${clientId}/trainings/${otherId}`);
+
+    expect(
+      await within(main).findByRole('heading', { level: 1, name: 'Training B' }),
+    ).toBeVisible();
+    expect(within(main).queryByText('Training A')).toBeNull();
+    expect(requestsTo(fake).at(-1)).toMatchObject({
+      method: 'GET',
+      path: `/api/clients/${clientId}/trainings/${otherId}`,
+    });
+  });
+
+  it('opens the same training id under another client as another page, which the server answers not_found', async () => {
+    const otherClientId = '5e7a9c1b-3d5f-4a7b-9c1d-2e3f4a5b6c7d';
+    const { fake, router, main, t } = await openedTraining('nl', stored, errorOf('not_found'));
+
+    await router.navigate(`/clients/${otherClientId}/trainings/${trainingId}`);
+
+    expect(await within(main).findByRole('alert')).toHaveTextContent(t('errors.not_found'));
+    expect(within(main).queryByText('Training A')).toBeNull();
+    expect(requestsTo(fake).at(-1)).toMatchObject({
+      method: 'GET',
+      path: `/api/clients/${otherClientId}/trainings/${trainingId}`,
+    });
   });
 
   it('says it is loading the training while the answer is awaited', async () => {
