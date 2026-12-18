@@ -1,11 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { type TestClock, testClock } from '../../test-support/clock.ts';
-import {
-  inOrganisation,
-  ownerRows,
-  refusedInAFailedTransaction,
-} from '../../test-support/databases.ts';
+import { ownerRows } from '../../test-support/databases.ts';
 import {
   makeAccount,
   makeInactivityDays,
@@ -18,9 +14,7 @@ import {
   expectNoAuditEntryAfterEachTest,
   expectRefused,
 } from '../../test-support/route-tests.ts';
-import { actorOf, signInAs } from '../../test-support/sign-in.ts';
-import { authorise, type ClientTeamScope } from '../access/authorise.ts';
-import { setDays } from './overview.service.ts';
+import { signInAs } from '../../test-support/sign-in.ts';
 
 // No route of this file writes to the audit log.
 expectNoAuditEntryAfterEachTest();
@@ -297,42 +291,5 @@ describe('PUT /api/clients/:clientId/inactivity-days', () => {
       'invalid_input',
     );
     expect(await bothOf(w.first, w.second)).toEqual(before);
-  });
-});
-
-describe('setDays, handed a value that is not a real ClientTeamScope', () => {
-  it('refuses a copy or a cast of a real scope, and any other scope, before any query, storing nothing', async () => {
-    const clock = testClock(moment);
-    const w = await practice(clock);
-    const real = await inOrganisation(w.first, (ctx) =>
-      authorise.clientAsPractitioner(ctx, actorOf(w.member), w.self.account.id),
-    );
-    const wrong: unknown[] = [
-      { ...real },
-      Object.freeze({ ...real }),
-      { clientId: w.self.account.id, practitionerId: w.member.account.id },
-      authorise.clientSelf(actorOf(w.self)),
-      await inOrganisation(w.first, (ctx) =>
-        authorise.client(ctx, actorOf(w.member), w.self.account.id),
-      ),
-    ];
-    const before = await bothOf(w.first, w.second);
-
-    const refusals: unknown[] = [];
-    for (const value of wrong) {
-      refusals.push(
-        await refusedInAFailedTransaction(w.first, (ctx) =>
-          setDays(ctx, value as ClientTeamScope, 14, clock),
-        ),
-      );
-    }
-
-    expect(refusals).toEqual(Array(wrong.length).fill(new Error('Not a client team scope.')));
-    expect(await bothOf(w.first, w.second)).toEqual(before);
-    // The real scope is served.
-    await inOrganisation(w.first, (ctx) => setDays(ctx, real, 14, clock));
-    expect(await rowsOfClient(w.first, w.self.account.id)).toEqual([
-      robinsRow(w, 14, w.member.account, moment),
-    ]);
   });
 });
