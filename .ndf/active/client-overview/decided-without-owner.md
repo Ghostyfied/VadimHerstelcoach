@@ -5,6 +5,13 @@ the owner's standing instruction to make plan and execution decisions and write
 them down, chose itself. Each names the choice, why, and what changing it later
 takes. Newest first.
 
+## 10. The client list's row carries the trajectory's start date (2026-12-18, before Task 17)
+
+**Where it would have stopped:** Task 17's implementer halted `plan-suspect`: the row is to show "Starts <date>" for a planned trajectory, but the shared contract built in Tasks 2, 13 and 15 carries no start date; adding a field to a shared contract is a design change the owner would otherwise make.
+**Chosen:** the row's trajectory gains `startDate`, built in Task 17 (`decisions.md` [2026-12-18][t]).
+**Why:** "Starts 4 January" tells the team more than "Planned"; the design's screen shows it; the same team already reads the date on the client's page, so nothing new is exposed.
+**To change it later:** drop `startDate` from `clientRowOverviewSchema` (`packages/shared/src/overview.ts`) and `rowTrajectory` (`apps/api/src/overview/overview.service.ts`), and show "Planned" in the row.
+
 ## 9. On a phone the owner's navigation bar scrolls sideways (2026-12-18, Task 16)
 
 **Where it would have stopped:** with "Practice settings" the owner has five entries in the navigation bar, and at phone width they no longer fit one row; `exercise-library` had decided to keep the row fitting (with four entries), and plan-guardian found the change reversed that.

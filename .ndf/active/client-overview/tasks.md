@@ -482,20 +482,22 @@ Built on `main` once `schema-and-training` has shipped and been merged into it, 
 
 **Status:** NOT STARTED
 **Class:** C3
-**Reviewers (declared):** tqg, pg, sc
+**Reviewers (declared):** tqg, pg, sc, sr
 **Files affected:**
 - `apps/web/src/screens/clients/client-list-page.tsx`, its module CSS and test (modified)
 - `packages/shared/src/translations/nl.json`, `en.json` (modified)
+- `packages/shared/src/overview.ts` and its test (modified: the row's trajectory gains `startDate`), `packages/shared/src/people.test.ts` (modified: its list entry's trajectory), `apps/api/src/overview/overview.service.ts` (modified: `rowTrajectory` answers it; `rowOf`'s doc comment) and `overview.service.int.test.ts`, `apps/api/src/people/clients.routes.int.test.ts` (modified: the row's shape), `apps/api/src/people/clients.routes.ts` (modified: its doc comment only), and every other test that builds a client list row with a trajectory (`decisions.md` [2026-12-18][t])
 
 **Acceptance criteria:**
 - Three filter buttons, "All", "Open items" and "Needs attention", each with its count and `aria-pressed`; the chosen one is kept in the address as `?filter=open|attention` with `useSearchParams` and `replace`, and none or an unknown value shows all. The list filters the answer it loaded and stays ordered by name.
+- The row's trajectory in `ClientRowOverview` carries the current trajectory's `startDate` in every state; `rowOf` answers it, against PostgreSQL, for a planned, a running and an ended trajectory; `GET /clients` answers it for a running trajectory; and the shared schema refuses a row trajectory without it (`decisions.md` [2026-12-18][t]).
 - A row shows the open-item badge, each signal on as a flag ("Nothing logged for 9 days", "More pain reported", "End date passed"), and the trajectory's "Week x of y", "Starts <date>" or "Ended", with "Next from <date>" when a next waits.
 - Every text comes from both translation files; the page is designed for a PC and usable on a phone.
 - The look matches the concept.
   - Verification: rendered-output check — `Herstelcoach-concept-v0.2.html`, the practitioner's client list (the filter group with counts, the badge at the right, the flag under the name); binding and incidental parts as listed in design.md (Verification ground truth)
 
 **Test plan:**
-- Component tests with mocked lists built through the shared schema's `parse`: the three filters and their counts, the address kept, the badge, the flags and each trajectory state; `pnpm e2e` once.
+- First, red: the shared schema's test (`startDate` required on the row's trajectory) and `rowOf`'s and the route's integration tests (`startDate` for planned, running and ended); then component tests with mocked lists built through the shared schema's `parse`: the three filters and their counts, the address kept, the badge, the flags and each trajectory state; `pnpm e2e` once.
 
 ---
 
