@@ -192,11 +192,23 @@ describe('the open items on the client’s page', () => {
   it('words the open bar in Dutch as the concept does, more items in the plural', async () => {
     const { main } = await pageOf('nl', clientOverviewAnswer(twoOpen));
 
-    const count = await within(main).findByText('2 items staan open:');
+    const count = await within(main).findByText('2 meldingen staan open:');
     expect(count.closest('div')).toHaveTextContent(
-      '2 items staan open: 2 trainingen. Bekeken en zo nodig beantwoord? Klik dan op Afgehandeld.',
+      '2 meldingen staan open: 2 trainingen. Bekeken en zo nodig beantwoord? Klik dan op Afgehandeld.',
     );
     expect(within(main).getByRole('button', { name: 'Afgehandeld' })).toBeVisible();
+  });
+
+  it('words the open bar in Dutch as the concept does, one item in the singular', async () => {
+    const { main } = await pageOf(
+      'nl',
+      clientOverviewAnswer({ ...nothing, openItems: [loggedPlain] }),
+    );
+
+    const count = await within(main).findByText('1 melding staat open:');
+    expect(count.closest('div')).toHaveTextContent(
+      '1 melding staat open: 1 training. Bekeken en zo nodig beantwoord? Klik dan op Afgehandeld.',
+    );
   });
 
   it('offers no "Handled", and shows no open items, while nothing is open and nothing was marked', async () => {

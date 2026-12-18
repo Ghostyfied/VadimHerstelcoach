@@ -317,8 +317,8 @@
   "overview": {
     "loading": "De openstaande items worden geladen…",
     "retry": "Opnieuw proberen",
-    "open_one": "{{count}} item staat open:",
-    "open_other": "{{count}} items staan open:",
+    "open_one": "{{count}} melding staat open:",
+    "open_other": "{{count}} meldingen staan open:",
     "openWhat": "{{what}}. Bekeken en zo nodig beantwoord? Klik dan op Afgehandeld.",
     "kinds": {
       "training_one": "{{count}} training",
