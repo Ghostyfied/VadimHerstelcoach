@@ -52,8 +52,12 @@ export const organisations = pgTable(
     id: uuid('id').primaryKey().defaultRandom(),
     name: text('name').notNull(),
     timeZone: text('time_zone').notNull().default('Europe/Amsterdam'),
+    inactivityDays: smallint('inactivity_days').notNull().default(7),
   },
-  (table) => [isolationPolicy('organisations_isolation', table.id)],
+  (table) => [
+    check('organisations_inactivity_days_range', sql`${table.inactivityDays} between 1 and 90`),
+    isolationPolicy('organisations_isolation', table.id),
+  ],
 ).enableRLS();
 
 export const accounts = pgTable(
@@ -626,6 +630,179 @@ export const clientUpdatesSeen = pgTable(
     }),
     check('client_updates_seen_client_role_value', sql`${table.clientRole} = 'client'`),
     isolationPolicy('client_updates_seen_isolation', table.organisationId),
+  ],
+).enableRLS();
+
+// An author of a row of the overview tables: a practitioner's account of the row's organisation,
+// held by a column that is always `practitioner`.
+const authorRole = (name: string) =>
+  text(name).$type<'practitioner'>().notNull().default('practitioner');
+
+const dateOnly = (name: string) => date(name, { mode: 'string' });
+
+// A client's trajectory: the current one or the next, its dates, and once a team member ends it,
+// who ended it and when. An end is written once: a trigger refuses every update of an ended one.
+export const trajectories = pgTable(
+  'trajectories',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    ...clientColumns(),
+    slot: text('slot').$type<'current' | 'next'>().notNull(),
+    startDate: dateOnly('start_date').notNull(),
+    endDate: dateOnly('end_date').notNull(),
+    startedBy: uuid('started_by').notNull(),
+    startedByRole: authorRole('started_by_role'),
+    startedAt: time('started_at').notNull(),
+    endedBy: uuid('ended_by'),
+    endedByRole: authorRole('ended_by_role'),
+    endedAt: time('ended_at'),
+  },
+  (table) => [
+    unique('trajectories_client_id_unique').on(
+      table.organisationId,
+      table.clientAccountId,
+      table.id,
+    ),
+    uniqueIndex('trajectories_one_open_per_slot')
+      .on(table.organisationId, table.clientAccountId, table.slot)
+      .where(sql`${table.endedAt} is null`),
+    foreignKey({
+      name: 'trajectories_client_fk',
+      columns: [table.organisationId, table.clientAccountId, table.clientRole],
+      foreignColumns: [accounts.organisationId, accounts.id, accounts.role],
+    }),
+    foreignKey({
+      name: 'trajectories_started_by_fk',
+      columns: [table.organisationId, table.startedBy, table.startedByRole],
+      foreignColumns: [accounts.organisationId, accounts.id, accounts.role],
+    }),
+    foreignKey({
+      name: 'trajectories_ended_by_fk',
+      columns: [table.organisationId, table.endedBy, table.endedByRole],
+      foreignColumns: [accounts.organisationId, accounts.id, accounts.role],
+    }),
+    check('trajectories_client_role_value', sql`${table.clientRole} = 'client'`),
+    check('trajectories_started_by_role_value', sql`${table.startedByRole} = 'practitioner'`),
+    check('trajectories_ended_by_role_value', sql`${table.endedByRole} = 'practitioner'`),
+    check('trajectories_slot_values', sql`${table.slot} in ('current', 'next')`),
+    check('trajectories_end_date_not_before_start', sql`${table.endDate} >= ${table.startDate}`),
+    check(
+      'trajectories_end_complete',
+      sql`(${table.endedAt} is null) = (${table.endedBy} is null)`,
+    ),
+    isolationPolicy('trajectories_isolation', table.organisationId),
+  ],
+).enableRLS();
+
+// A change of a trajectory's dates: the dates before and after, who changed them and when.
+export const trajectoryChanges = pgTable(
+  'trajectory_changes',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    ...clientColumns(),
+    trajectoryId: uuid('trajectory_id').notNull(),
+    fromStartDate: dateOnly('from_start_date').notNull(),
+    fromEndDate: dateOnly('from_end_date').notNull(),
+    toStartDate: dateOnly('to_start_date').notNull(),
+    toEndDate: dateOnly('to_end_date').notNull(),
+    changedBy: uuid('changed_by').notNull(),
+    changedByRole: authorRole('changed_by_role'),
+    changedAt: time('changed_at').notNull(),
+  },
+  (table) => [
+    foreignKey({
+      name: 'trajectory_changes_client_fk',
+      columns: [table.organisationId, table.clientAccountId, table.clientRole],
+      foreignColumns: [accounts.organisationId, accounts.id, accounts.role],
+    }),
+    foreignKey({
+      name: 'trajectory_changes_trajectory_fk',
+      columns: [table.organisationId, table.clientAccountId, table.trajectoryId],
+      foreignColumns: [trajectories.organisationId, trajectories.clientAccountId, trajectories.id],
+    }),
+    foreignKey({
+      name: 'trajectory_changes_changed_by_fk',
+      columns: [table.organisationId, table.changedBy, table.changedByRole],
+      foreignColumns: [accounts.organisationId, accounts.id, accounts.role],
+    }),
+    check('trajectory_changes_client_role_value', sql`${table.clientRole} = 'client'`),
+    check('trajectory_changes_changed_by_role_value', sql`${table.changedByRole} = 'practitioner'`),
+    isolationPolicy('trajectory_changes_isolation', table.organisationId),
+  ],
+).enableRLS();
+
+// A team member's "handled" mark on a client, up to the newest item time their screen showed. An
+// undo is written once: a trigger refuses every update of an undone mark.
+export const handledMarks = pgTable(
+  'handled_marks',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    ...clientColumns(),
+    upTo: time('up_to').notNull(),
+    markedBy: uuid('marked_by').notNull(),
+    markedByRole: authorRole('marked_by_role'),
+    markedAt: time('marked_at').notNull(),
+    undoneBy: uuid('undone_by'),
+    undoneByRole: authorRole('undone_by_role'),
+    undoneAt: time('undone_at'),
+  },
+  (table) => [
+    foreignKey({
+      name: 'handled_marks_client_fk',
+      columns: [table.organisationId, table.clientAccountId, table.clientRole],
+      foreignColumns: [accounts.organisationId, accounts.id, accounts.role],
+    }),
+    foreignKey({
+      name: 'handled_marks_marked_by_fk',
+      columns: [table.organisationId, table.markedBy, table.markedByRole],
+      foreignColumns: [accounts.organisationId, accounts.id, accounts.role],
+    }),
+    foreignKey({
+      name: 'handled_marks_undone_by_fk',
+      columns: [table.organisationId, table.undoneBy, table.undoneByRole],
+      foreignColumns: [accounts.organisationId, accounts.id, accounts.role],
+    }),
+    check('handled_marks_client_role_value', sql`${table.clientRole} = 'client'`),
+    check('handled_marks_marked_by_role_value', sql`${table.markedByRole} = 'practitioner'`),
+    check('handled_marks_undone_by_role_value', sql`${table.undoneByRole} = 'practitioner'`),
+    check(
+      'handled_marks_undo_complete',
+      sql`(${table.undoneAt} is null) = (${table.undoneBy} is null)`,
+    ),
+    isolationPolicy('handled_marks_isolation', table.organisationId),
+  ],
+).enableRLS();
+
+// A client's own inactivity days, in place of the practice's: one row per client, no days when
+// cleared.
+export const clientInactivityDays = pgTable(
+  'client_inactivity_days',
+  {
+    ...clientColumns(),
+    days: smallint('days'),
+    setBy: uuid('set_by').notNull(),
+    setByRole: authorRole('set_by_role'),
+    setAt: time('set_at').notNull(),
+  },
+  (table) => [
+    primaryKey({
+      name: 'client_inactivity_days_pk',
+      columns: [table.organisationId, table.clientAccountId],
+    }),
+    foreignKey({
+      name: 'client_inactivity_days_client_fk',
+      columns: [table.organisationId, table.clientAccountId, table.clientRole],
+      foreignColumns: [accounts.organisationId, accounts.id, accounts.role],
+    }),
+    foreignKey({
+      name: 'client_inactivity_days_set_by_fk',
+      columns: [table.organisationId, table.setBy, table.setByRole],
+      foreignColumns: [accounts.organisationId, accounts.id, accounts.role],
+    }),
+    check('client_inactivity_days_client_role_value', sql`${table.clientRole} = 'client'`),
+    check('client_inactivity_days_set_by_role_value', sql`${table.setByRole} = 'practitioner'`),
+    check('client_inactivity_days_days_range', sql`${table.days} between 1 and 90`),
+    isolationPolicy('client_inactivity_days_isolation', table.organisationId),
   ],
 ).enableRLS();
 

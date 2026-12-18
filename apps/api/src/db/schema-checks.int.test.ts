@@ -328,7 +328,10 @@ describe('the schema checks', () => {
       (client) => run(client, `grant update (name) on organisations to ${app}`),
       {
         ...expectedSchema,
-        columnGrants: { ...expectedSchema.columnGrants, organisations: { name: ['UPDATE'] } },
+        columnGrants: {
+          ...expectedSchema.columnGrants,
+          organisations: { ...expectedSchema.columnGrants.organisations, name: ['UPDATE'] },
+        },
       },
     );
 

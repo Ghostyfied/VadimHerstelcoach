@@ -11,7 +11,13 @@ import type { HandlerSettings } from '../src/http/routes.ts';
 import type { VideoParts } from '../src/library/exercises.routes.ts';
 import { type EmailRequest, fileMailer, type Mailer } from '../src/mail/mailer.ts';
 import type { TestClock } from './clock.ts';
-import { ownerRows, workerAppPool, workerDatabase, workerOwnerPool } from './databases.ts';
+import {
+  ownerRow,
+  ownerRows,
+  workerAppPool,
+  workerDatabase,
+  workerOwnerPool,
+} from './databases.ts';
 import { fromOwnApp, testDependencies, testSettings } from './dependencies.ts';
 import type { Account, Organisation } from './factories.ts';
 import { captureLog, type LogCapture } from './log-capture.ts';
@@ -115,11 +121,13 @@ export async function appWithRecordingMailer(
 }
 
 /**
- * Every row of an organisation that a route about accounts, teams, the exercise library, schemas
- * or trainings could change, as the owner role sees them.
+ * Every row of an organisation that a route about accounts, teams, the exercise library, schemas,
+ * trainings, trajectories, "handled" marks or inactivity days could change, and the organisation's
+ * own row, which holds the practice's inactivity days, as the owner role sees them.
  */
 export async function stateOf(organisation: { readonly id: string }) {
   return {
+    organisation: await ownerRow('organisations', organisation.id),
     accounts: await ownerRows('accounts', organisation),
     invitations: await ownerRows('invitations', organisation),
     password_resets: await ownerRows('password_resets', organisation),
@@ -135,6 +143,10 @@ export async function stateOf(organisation: { readonly id: string }) {
     training_lines: await ownerRows('training_lines', organisation),
     training_sets: await ownerRows('training_sets', organisation),
     client_updates_seen: await ownerRows('client_updates_seen', organisation),
+    trajectories: await ownerRows('trajectories', organisation),
+    trajectory_changes: await ownerRows('trajectory_changes', organisation),
+    handled_marks: await ownerRows('handled_marks', organisation),
+    client_inactivity_days: await ownerRows('client_inactivity_days', organisation),
   };
 }
 

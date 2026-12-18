@@ -122,6 +122,7 @@ describe('insertOrganisation', () => {
       id: inserted.id,
       name: 'Praktijk Nieuw',
       time_zone: 'Europe/Amsterdam',
+      inactivity_days: 7,
     });
     expect([first.id, second.id]).not.toContain(inserted.id);
   });

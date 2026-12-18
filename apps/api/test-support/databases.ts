@@ -259,6 +259,7 @@ export async function whileAChangeIsUncommitted(
 const keyOrder: Readonly<Record<string, string>> = {
   exercise_favourites: 'exercise_id, practitioner_account_id',
   client_updates_seen: 'client_account_id',
+  client_inactivity_days: 'client_account_id',
 };
 
 /**
@@ -282,7 +283,11 @@ export async function ownerRows(
     | 'trainings'
     | 'training_lines'
     | 'training_sets'
-    | 'client_updates_seen',
+    | 'client_updates_seen'
+    | 'trajectories'
+    | 'trajectory_changes'
+    | 'handled_marks'
+    | 'client_inactivity_days',
   organisation: { readonly id: string },
 ): Promise<Record<string, unknown>[]> {
   const { rows } = await workerOwnerPool().query(

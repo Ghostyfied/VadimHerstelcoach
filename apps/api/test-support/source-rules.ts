@@ -267,6 +267,9 @@ export const clientRecordTables = [
   { identifier: 'trainings', sqlName: 'trainings' },
   { identifier: 'trainingLines', sqlName: 'training_lines' },
   { identifier: 'trainingSets', sqlName: 'training_sets' },
+  { identifier: 'trajectories', sqlName: 'trajectories' },
+  { identifier: 'trajectoryChanges', sqlName: 'trajectory_changes' },
+  { identifier: 'handledMarks', sqlName: 'handled_marks' },
 ] as const;
 // The removals of a client's record a feature has built: the file that deletes, and the table, by
 // its identifier, it may delete from. Each is the only exception to the rule above.

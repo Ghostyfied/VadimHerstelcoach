@@ -2948,14 +2948,33 @@ describe('findSourceViolations, on what training takes of library (rule 31)', ()
 });
 
 describe('findSourceViolations, on deleting from a client record (rule 30)', () => {
-  it("names the four tables of a client's training record, by the schema's identifier and the SQL name", () => {
+  it("names the four tables of a client's training record and the three of their trajectories and handled marks, by the schema's identifier and the SQL name", () => {
     expect(clientRecordTables).toEqual([
       { identifier: 'schemaVersions', sqlName: 'schema_versions' },
       { identifier: 'trainings', sqlName: 'trainings' },
       { identifier: 'trainingLines', sqlName: 'training_lines' },
       { identifier: 'trainingSets', sqlName: 'training_sets' },
+      { identifier: 'trajectories', sqlName: 'trajectories' },
+      { identifier: 'trajectoryChanges', sqlName: 'trajectory_changes' },
+      { identifier: 'handledMarks', sqlName: 'handled_marks' },
     ]);
   });
+
+  it.each([
+    ['trajectories', 'trajectories'],
+    ['trajectoryChanges', 'trajectory_changes'],
+    ['handledMarks', 'handled_marks'],
+  ])(
+    'reports a deletion from %s through the query builder and from %s in SQL, in a file that is not a test',
+    (identifier, sqlName) => {
+      for (const text of [
+        `await ctx.tx.delete(${identifier}).where(eq(${identifier}.id, id));`,
+        `await ctx.tx.execute(sql\`delete from ${sqlName} where id = \${id}\`);`,
+      ]) {
+        expect(rulesBroken(file('library/exercises.data.ts', text)), text).toEqual([30]);
+      }
+    },
+  );
 
   it('lists no allowed removal yet', () => {
     expect(allowedClientRecordRemovals).toEqual([]);
