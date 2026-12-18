@@ -41,6 +41,108 @@
     "inactive": "Currently unavailable",
     "retry": "Try again"
   },
+  "today": {
+    "loading": "Loading today's training…",
+    "noSchema": "Your team has not set your schema yet.",
+    "todaysWorkout": "Today's training",
+    "exercises_one": "{{count}} exercise",
+    "exercises_other": "{{count}} exercises",
+    "start": "Start training",
+    "doneAt": "Done at {{time}}",
+    "logAgain": "Log again",
+    "restDay": "Rest day",
+    "nextTraining": "Next training: {{day}}",
+    "noTrainingDays": "Your schema has no set training days.",
+    "logTraining": "Log a training",
+    "restDayHint": "Trained anyway? You can always log it.",
+    "logAnother": "Log another workout",
+    "myTrainings": "My trainings",
+    "updates": "Your schema was changed",
+    "updateBy": "By {{name}}, {{when}}",
+    "gotIt": "Got it"
+  },
+  "training": {
+    "heading": "Training",
+    "loading": "Your training is loading…",
+    "retry": "Try again",
+    "toToday": "Back to today",
+    "prescription": {
+      "repetitions": "{{sets}} × {{amount}}",
+      "weighted_repetitions": "{{sets}} × {{amount}} @ {{weight}} kg",
+      "seconds": "{{sets}} × {{amount}} sec"
+    },
+    "set": "Set {{number}}",
+    "units": {
+      "repetitions": "reps",
+      "seconds": "sec",
+      "kg": "kg"
+    },
+    "fields": {
+      "repetitions": "Set {{number}}, repetitions",
+      "seconds": "Set {{number}}, seconds",
+      "kg": "Set {{number}}, kilograms"
+    },
+    "setNotDone": "Not done",
+    "setNotDoneLabel": "Set {{number}} not done",
+    "lineNotDone": "Exercise not done",
+    "effort": "How hard did it feel?",
+    "effortReading": "/10 · {{label}}",
+    "effortNotSet": "not filled in yet",
+    "noValue": "–",
+    "effortScale": {
+      "0": "rest",
+      "1": "very light",
+      "2": "very light",
+      "3": "light",
+      "4": "light",
+      "5": "moderate",
+      "6": "fairly hard",
+      "7": "hard",
+      "8": "very hard",
+      "9": "nearly maximal",
+      "10": "maximal"
+    },
+    "pain": "Pain compared with last time",
+    "pains": {
+      "less": "Less",
+      "same": "Same",
+      "more": "More"
+    },
+    "note": "Note for your team",
+    "optional": "(optional)",
+    "notePlaceholder": "What did you notice?",
+    "save": "Save training",
+    "tryAgain": "Try again",
+    "checkValues": "Not saved: a set holds a value that is not right. It is outlined in red.",
+    "notAccepted": "Not saved: a value does not fit an exercise. Check your sets and your note, then save again.",
+    "noteRefused": "Your note holds a character that cannot be saved, such as a pasted control character. Remove it and save again."
+  },
+  "trainings": {
+    "heading": "My trainings",
+    "loading": "Loading your trainings…",
+    "retry": "Try again",
+    "none": "You have not logged a training yet.",
+    "when": "{{day}}, {{time}}",
+    "edited": "Edited",
+    "toList": "Back to my trainings",
+    "trainingHeading": "Training",
+    "trainingLoading": "Your training is loading…",
+    "loggedAt": "Logged on {{day}} at {{time}}",
+    "editedAt": "Edited on {{when}}",
+    "weight": "{{weight}} kg",
+    "amount": {
+      "repetitions": "{{amount}} reps",
+      "seconds": "{{amount}} sec"
+    },
+    "effortValue": "{{effort}}/10 · {{label}}",
+    "notGiven": "Not filled in",
+    "change": "Change",
+    "saveChanges": "Save changes",
+    "cancel": "Cancel",
+    "editConflict": "This training was changed elsewhere in the meantime. Your own changes are still below.",
+    "saveMineOver": "Save mine over it",
+    "discardMine": "Discard mine"
+  },
   "rail": {
     "label": "Main menu",
     "clients": "Clients",
@@ -77,9 +179,110 @@
     "correctedEmail": "Correct email address",
     "correct": "Correct the address and send",
     "invitationSent": "The invitation has been sent.",
+    "schema": "Schema",
     "conflict": {
       "resend": "The invitation was not sent: the client is no longer invited. The page now shows the client as they are.",
       "correct": "The address was not corrected: the client is no longer invited. The page now shows the client as they are."
+    }
+  },
+  "schemaEditor": {
+    "heading": "Schema",
+    "headingOf": "Schema — {{name}}",
+    "loading": "Loading the schema…",
+    "retry": "Try again",
+    "toClient": "Back to the client",
+    "savedBy": "Saved by {{name}}, {{when}}",
+    "savedByYou": "Saved by you, {{when}}",
+    "noSchema": "This client has no schema yet.",
+    "clientSeesOnSave": "Your client sees your changes once you save them.",
+    "workout": "Workout {{number}}",
+    "workoutName": "Name of the workout",
+    "workoutNamePlaceholder": "For example: Training A",
+    "trainingDays": "Training days",
+    "weekdays": {
+      "1": "Mon",
+      "2": "Tue",
+      "3": "Wed",
+      "4": "Thu",
+      "5": "Fri",
+      "6": "Sat",
+      "7": "Sun"
+    },
+    "weekdayNames": {
+      "1": "Monday",
+      "2": "Tuesday",
+      "3": "Wednesday",
+      "4": "Thursday",
+      "5": "Friday",
+      "6": "Saturday",
+      "7": "Sunday"
+    },
+    "block": "Block {{number}}",
+    "blockName": "Name of the block",
+    "blockNamePlaceholder": "For example: Warm-up",
+    "exercises_one": "{{count}} exercise",
+    "exercises_other": "{{count}} exercises",
+    "columns": {
+      "exercise": "Exercise",
+      "sets": "Sets",
+      "amount": "Reps / sec",
+      "kg": "Kg",
+      "tools": "Move or remove"
+    },
+    "fields": {
+      "sets": "{{name}}: sets",
+      "repetitions": "{{name}}: repetitions",
+      "seconds": "{{name}}: seconds",
+      "kg": "{{name}}: kilograms"
+    },
+    "units": {
+      "repetitions": "reps",
+      "seconds": "sec"
+    },
+    "noWeightMark": "–",
+    "noWeight": "No weight",
+    "archived": "Archived",
+    "measureChanged": "The library has changed how this exercise is measured. This line keeps its old measure: replace the line to use the new one.",
+    "moveUp": "Move {{name}} up",
+    "moveDown": "Move {{name}} down",
+    "remove": "Remove {{name}}",
+    "addExercise": "Add exercise",
+    "addBlock": "Add block",
+    "addWorkout": "Add workout",
+    "save": "Save",
+    "saving": "Saving…",
+    "unchanged": "No changes to save.",
+    "tryAgain": "Try again",
+    "notAccepted": "Not saved: a value was not accepted. Check the schema and save again.",
+    "notSaved": "Not saved: first fix what is marked in red.",
+    "problems": {
+      "noWorkouts": "Add a workout: a schema needs at least one.",
+      "nameMissing": "Give it a name.",
+      "nameRefused": "This name is longer than 80 characters or holds a character that cannot be saved.",
+      "noBlocks": "Add a block: a workout needs at least one.",
+      "noLines": "Add an exercise: a block needs at least one.",
+      "prescription": "Check the values outlined in red.",
+      "tooMany": {
+        "workouts": "A schema holds at most {{max}} workouts.",
+        "blocksInWorkout": "A workout holds at most {{max}} blocks.",
+        "linesInWorkout": "A workout holds at most {{max}} exercises.",
+        "linesInBlock": "A block holds at most {{max}} exercises.",
+        "linesInSchema": "A schema holds at most {{max}} exercises in all."
+      }
+    },
+    "conflictNewer": "{{name}} saved a newer version, {{when}}, while you were editing. Your changes are still below.",
+    "saveMineOver": "Save mine over it",
+    "discardMine": "Discard mine and open the newest",
+    "conflictUnread": "Not saved: the schema was changed elsewhere meanwhile, and it could not be read again. Your changes are kept below; \"Try again\" reads the schema again.",
+    "conflictArchived": "Not saved: an exercise you added has been archived in the library meanwhile. Remove the lines you added that are now marked archived, and save again. Lines that were already in the schema may stay.",
+    "picker": {
+      "heading": "Add an exercise to {{block}}",
+      "add": "Add {{name}}",
+      "addMark": "Add",
+      "mine": "My exercises",
+      "organisation": "Organisation",
+      "detail": "{{measure}} · by {{creator}}",
+      "close": "Close"
     }
   },
   "teamPanel": {

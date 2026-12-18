@@ -8,32 +8,12 @@ import {
   invitationResendRequestSchema,
   teamMemberAddRequestSchema,
 } from '@herstelcoach/shared';
-import type { Context } from 'hono';
-import type { z } from 'zod';
 import { authorise } from '../access/authorise.ts';
 import { sendInvitationEmail } from '../accounts/invitation-email.ts';
-import { requestBody } from '../http/request-body.ts';
+import { bodyOf } from '../http/request-body.ts';
 import { defineRoutes } from '../http/routes.ts';
 import { activePractitioners, create, list, resendInvitation, summary } from './clients.service.ts';
 import { addMember, removeMember } from './teams.service.ts';
-
-/**
- * The request's body parsed with `schema`, read before the transaction opens and handed over once
- * the access check has answered: a caller the route refuses is answered so whatever they sent, and
- * a refused body is `invalid_input` only for a caller the route allows. Reading it first also means
- * that a body which arrives slowly holds no database connection.
- */
-async function bodyOf<Schema extends z.ZodType>(
-  c: Context,
-  schema: Schema,
-): Promise<() => z.infer<Schema>> {
-  return requestBody(c, schema).then(
-    (input) => () => input,
-    (refusal: unknown) => () => {
-      throw refusal;
-    },
-  );
-}
 
 /**
  * The clients routes, for a full session; each opens the organisation's transaction and asks the

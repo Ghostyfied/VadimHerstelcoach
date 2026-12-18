@@ -4,19 +4,19 @@ import { Button } from './button.tsx';
 import styles from './uploaded-video-player.module.css';
 
 interface UploadedVideoPlayerProps {
-  /** The exercise whose ready uploaded video is played. */
-  exerciseId: string;
+  /** The address of the file of the exercise's ready uploaded video, on one of the app's routes. */
+  src: string;
 }
 
 /**
- * An exercise's ready uploaded video, from the app's own file route, in the browser's own player:
- * with its controls, played inside the page on a phone, and loading only what it needs to show
- * itself until it is played. A file that cannot be loaded — the route answers `not_found` for a
+ * An exercise's ready uploaded video, from the app's own file route at `src`, in the browser's own
+ * player: with its controls, played inside the page on a phone, and loading only what it needs to
+ * show itself until it is played. A file that cannot be loaded — the route answers `not_found` for a
  * ready video whose file was lost, or a phone that lost its signal while playing — is said to be
  * unplayable in place of a broken player, with a way to try again: a new player that loads the
  * file anew.
  */
-export function UploadedVideoPlayer({ exerciseId }: UploadedVideoPlayerProps) {
+export function UploadedVideoPlayer({ src }: UploadedVideoPlayerProps) {
   const { t } = useTranslation();
   const [unplayable, setUnplayable] = useState(false);
 
@@ -36,7 +36,7 @@ export function UploadedVideoPlayer({ exerciseId }: UploadedVideoPlayerProps) {
     // biome-ignore lint/a11y/useMediaCaption: an uploaded instruction video has no captions to give.
     <video
       className={styles.video}
-      src={`/api/exercises/${encodeURIComponent(exerciseId)}/video-file`}
+      src={src}
       aria-label={t('videoPlayer.title')}
       controls
       playsInline

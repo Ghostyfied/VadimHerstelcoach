@@ -37,6 +37,25 @@ export {
   tokenPasswordRequestSchema,
   tokenRequestSchema,
 } from './auth.ts';
+export {
+  amountFits,
+  idSchema,
+  MAX_BLOCKS_IN_WORKOUT,
+  MAX_LINES_IN_BLOCK,
+  MAX_LINES_IN_SCHEMA,
+  MAX_LINES_IN_WORKOUT,
+  MAX_WORKOUTS,
+  PLAIN_NAME_MAX_LENGTH,
+  plainName,
+  type SchemaDocument,
+  type SchemaInput,
+  type SchemaView,
+  schemaDocumentSchema,
+  schemaInputSchema,
+  schemaViewSchema,
+  setsSchema,
+  weightKgSchema,
+} from './client-schema.ts';
 export { type ErrorCode, type ErrorEnvelope, errorCodes, errorEnvelopeSchema } from './errors.ts';
 export { type HealthResponse, healthResponseSchema } from './health.ts';
 export { type Language, languages } from './languages.ts';
@@ -115,4 +134,28 @@ export {
   teamMemberAddRequestSchema,
   teamOverviewResponseSchema,
 } from './people.ts';
+export {
+  type ClientVideo,
+  clientVideoSchema,
+  NOTE_MAX_LENGTH,
+  type Pain,
+  pains,
+  plainNote,
+  type TodayView,
+  type TrainingEdit,
+  type TrainingInput,
+  type TrainingList,
+  type TrainingSummary,
+  type TrainingView,
+  todayViewSchema,
+  trainingEditSchema,
+  trainingInputSchema,
+  trainingListSchema,
+  trainingSummarySchema,
+  trainingViewSchema,
+  type UpdatesSeenInput,
+  updatesSeenInputSchema,
+  type WorkoutForTraining,
+  workoutForTrainingSchema,
+} from './training.ts';
 export { createTranslator } from './translator.ts';

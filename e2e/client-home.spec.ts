@@ -1,10 +1,17 @@
 import { randomUUID } from 'node:crypto';
 import {
+  makeExercise,
+  makeSchemaVersion,
+  schemaDocumentWith,
+} from '@herstelcoach/api/test-support/factories.ts';
+import type { SchemaDocument } from '@herstelcoach/shared';
+import {
   createClient,
   expect,
   expectNoTranslationKey,
   giveCode,
   makePerson,
+  makePractice,
   newestEmailTo,
   PASSWORD,
   signIn,
@@ -54,6 +61,8 @@ for (const language of ['nl', 'en'] as const) {
         textIn(language, 'home.greeting', { name: client.name }),
       );
       const main = page.getByRole('main');
+      // A new client has no schema yet: the today screen says so, above the team.
+      await expect(main.getByText(textIn(language, 'today.noSchema'))).toBeVisible();
       await expect(main.getByRole('heading', { level: 2 })).toHaveText(
         textIn(language, 'home.team'),
       );
@@ -80,6 +89,62 @@ for (const language of ['nl', 'en'] as const) {
       );
       await page.goto('/');
       await expect(page).toHaveURL('/sign-in');
+    });
+
+    test('a client with a schema sees today’s workout to start, what changed with "got it", every workout to log, and their trainings', async ({
+      page,
+    }) => {
+      const { practitioner, client } = await makePractice(language, {
+        practitioner: 'Pim Fysio',
+        client: 'Chris Cliënt',
+      });
+      if (client === undefined) {
+        throw new Error('The practice has no client.');
+      }
+      const [workout] = schemaDocumentWith(await makeExercise(practitioner)).workouts;
+      if (workout === undefined) {
+        throw new Error('The schema document has no workout.');
+      }
+      // Every day of the week, so the workout is today's whatever day the test runs on.
+      const document: SchemaDocument = {
+        workouts: [{ ...workout, name: 'Training A', weekdays: [1, 2, 3, 4, 5, 6, 7] }],
+      };
+      await makeSchemaVersion(client, practitioner, { document });
+
+      await page.goto('/sign-in');
+      await signIn(page, client, language);
+      await expect(page).toHaveURL('/');
+
+      const main = page.getByRole('main');
+      const card = main.getByRole('region', { name: 'Training A' });
+      await expect(card.getByText(textIn(language, 'today.todaysWorkout'))).toBeVisible();
+      await expect(
+        card.getByRole('link', { name: textIn(language, 'today.start') }),
+      ).toHaveAttribute('href', `/training/${workout.key}`);
+      const updates = main.getByRole('list', { name: textIn(language, 'today.updates') });
+      await expect(updates.getByRole('listitem')).toHaveCount(1);
+      await expect(updates.getByRole('listitem')).toContainText(practitioner.name);
+      await expect(main.getByRole('heading', { level: 2 }).last()).toHaveText(
+        textIn(language, 'home.team'),
+      );
+      await expectNoTranslationKey(page);
+
+      await main.getByRole('button', { name: textIn(language, 'today.gotIt') }).click();
+
+      await expect(updates).toHaveCount(0);
+      await page.reload();
+      await expect(main.getByRole('region', { name: 'Training A' })).toBeVisible();
+      await expect(updates).toHaveCount(0);
+
+      const logAnother = textIn(language, 'today.logAnother');
+      await main.getByRole('button', { name: logAnother }).click();
+      await expect(main.getByRole('list', { name: logAnother }).getByRole('link')).toHaveAttribute(
+        'href',
+        `/training/${workout.key}`,
+      );
+      await expect(
+        main.getByRole('link', { name: textIn(language, 'today.myTrainings') }),
+      ).toHaveAttribute('href', '/trainings');
     });
   });
 }

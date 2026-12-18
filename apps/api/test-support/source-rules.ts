@@ -22,14 +22,27 @@ const directions: Readonly<Record<string, readonly string[]>> = {
   accounts: ['db', 'access', 'mail', 'http'],
   people: ['db', 'access', 'audit', 'http', 'accounts'],
   library: ['db', 'access', 'http', 'accounts'],
+  // Rule 31 narrows what training takes of library to two names of one file.
+  training: ['db', 'access', 'http', 'accounts', 'library'],
   cli: ['db', 'accounts', 'mail'],
   'errors.ts': [],
   'config.ts': [],
   'log.ts': [],
   'clock.ts': [],
   'background.ts': ['log.ts'],
-  'app.ts': ['db', 'access', 'http', 'audit', 'mail', 'accounts', 'people', 'library'],
-  'server.ts': ['db', 'access', 'http', 'audit', 'mail', 'accounts', 'people', 'library', 'app.ts'],
+  'app.ts': ['db', 'access', 'http', 'audit', 'mail', 'accounts', 'people', 'library', 'training'],
+  'server.ts': [
+    'db',
+    'access',
+    'http',
+    'audit',
+    'mail',
+    'accounts',
+    'people',
+    'library',
+    'training',
+    'app.ts',
+  ],
 };
 
 // Files that belong to no module: they import no part but what their own line names, and every
@@ -47,7 +60,7 @@ export const mayNameMintOrganisationRef = [
 ];
 export const mayHoldOrganisationSetting = ['db/schema.ts', 'db/database.ts', 'db/migrations/'];
 export const mayCastToAppPool = ['db/pool.ts'];
-export const mayNotReadTheDatabaseClock = ['db/', 'accounts/'];
+export const mayNotReadTheDatabaseClock = ['db/', 'accounts/', 'training/'];
 export const actorFile = 'access/actor.ts';
 export const mayNameMakeActor = ['access/actor.ts', 'http/session.ts'];
 export const hostContextFile = 'db/host-context.ts';
@@ -80,6 +93,7 @@ export const scopeClasses = [
   'OwnerScope',
   'OwnerChangeScope',
   'ExerciseChangeScope',
+  'ClientSelfScope',
 ];
 export const mayMakeAScope = ['access/'];
 // The values beside the scopes that carry a client's id into a data function, each a class that
@@ -224,6 +238,58 @@ export const libraryMayTakeOfAccounts = {
   names: ['sessionStillUsable'],
 } as const;
 
+// All that training takes of library: a video link and an upload's state, for the exercises a
+// client trains. The library's data files, its routes and its video files stay out of its reach.
+export const trainingMayTakeOfLibrary = {
+  file: 'library/videos.rules.ts',
+  names: ['linkOf', 'stateOf'],
+} as const;
+
+// The schema's file, whose tables a file takes by their identifiers.
+export const schemaFile = 'db/schema.ts';
+// The library's table of exercises is used by the library and by the one reader of it in training,
+// beside where the table and its grants are made: the schema, the migrations, and the schema
+// checks' expected description of the grants. A file that names the word for another reason, such
+// as a parameter, uses no table.
+export const exercisesTable = 'exercises';
+export const mayUseTheExercisesTable = [
+  'library/',
+  'training/exercise-reads.data.ts',
+  'db/schema.ts',
+  'db/migrations/',
+  'db/schema-checks.expected.ts',
+];
+
+// The tables of a client's record, by the schema's identifier and the SQL name, which no file but a
+// test deletes from; the grants give no DELETE on them either.
+export const clientRecordTables = [
+  { identifier: 'schemaVersions', sqlName: 'schema_versions' },
+  { identifier: 'trainings', sqlName: 'trainings' },
+  { identifier: 'trainingLines', sqlName: 'training_lines' },
+  { identifier: 'trainingSets', sqlName: 'training_sets' },
+] as const;
+// The removals of a client's record a feature has built: the file that deletes, and the table, by
+// its identifier, it may delete from. Each is the only exception to the rule above.
+export const allowedClientRecordRemovals: readonly {
+  readonly file: string;
+  readonly table: (typeof clientRecordTables)[number]['identifier'];
+}[] = [];
+
+// The tables of a logged training, by the schema's identifier and the SQL name, which one file
+// alone updates, so that every edit marks the training edited in the statement that checks it —
+// beside where the tables and their grants are made, as for the table of exercises.
+export const trainingTables = [
+  { identifier: 'trainings', sqlName: 'trainings' },
+  { identifier: 'trainingLines', sqlName: 'training_lines' },
+  { identifier: 'trainingSets', sqlName: 'training_sets' },
+] as const;
+export const mayUpdateTheTrainingTables = [
+  'training/trainings.data.ts',
+  'db/schema.ts',
+  'db/migrations/',
+  'db/schema-checks.expected.ts',
+];
+
 // An import by this name, followed by a path, names a file under apps/api.
 export const apiPackageName = '@herstelcoach/api';
 
@@ -316,8 +382,8 @@ const authoriseBeyond = (checks: readonly string[]): RegExp =>
     ].join(''),
     'g',
   );
-// The three checks any module may call.
-const openChecks = ['client', 'clientAsPractitioner', 'practitioner'];
+// The four checks any module may call.
+const openChecks = ['client', 'clientAsPractitioner', 'practitioner', 'clientSelf'];
 const ownerCheckPattern = authoriseBeyond(openChecks);
 const ownerCheckBesideExerciseChangePattern = authoriseBeyond([...openChecks, 'exerciseChange']);
 // The exercise check by its name, in any form: the files that may name every other owner check
@@ -439,13 +505,17 @@ function violationsIn(file: SourceFile, errorClasses: readonly string[]): Source
     checkWords(file.text, ownerMarkPattern, path, mayReadTheOwnerMark, 20, report);
     checkWords(file.text, lockClientPattern, path, mayNameLockClient, 21, report);
     checkBareIdAccountFunctions(file.text, path, imports, report);
-    checkLibraryTakesOfAccounts(file.text, path, imports, report);
+    checkWhatIsTaken(file.text, path, imports, 'library', libraryMayTakeOfAccounts, 29, report);
+    checkWhatIsTaken(file.text, path, imports, 'training', trainingMayTakeOfLibrary, 31, report);
     checkImportedOnlyBy(path, imports, teamMembersDataFile, mayImportTeamMembersData, 24, report);
     checkImportedOnlyBy(path, imports, auditDataFile, mayImportAuditData, 25, report);
     checkWords(file.text, auditLogPattern, path, mayNameTheAuditLog, 26, report);
     checkDatabaseLibraries(file.text, path, imports, report);
     checkVideoFiles(file.text, path, imports, report);
     checkProgramLibraries(path, imports, report);
+    checkClientRecordRemovals(file, report);
+    checkTableTaken(file.text, path, imports, exercisesTable, mayUseTheExercisesTable, 32, report);
+    checkTrainingTableUpdates(file.text, path, imports, report);
     if (isUnder(path, ownerRouteFiles)) {
       checkWords(file.text, otherRegistrationPattern, path, [], 23, report);
     }
@@ -654,23 +724,28 @@ function checkBareIdAccountFunctions(
 }
 
 /**
- * Rule 29: what a file of library takes of accounts — the names on `libraryMayTakeOfAccounts`, of
- * its file, by an import that lists them in braces and nothing beside them. A whole file, a default
- * or bare import, another name or another file of accounts is reported, and so is passing any of it
- * on, which would hand it to every file that may import library.
+ * Rules 29 and 31: what a file of the module `taker` takes of the module that holds
+ * `allowance.file` — the names on `allowance`, of that file, by an import that lists them in braces
+ * and nothing beside them. A whole file, a default or bare import, another name or another file of
+ * that module is reported, and so is passing any of it on, which would hand it to every file that
+ * may import `taker`. Rule 29 is library taking of accounts, rule 31 training taking of library.
  */
-function checkLibraryTakesOfAccounts(
+function checkWhatIsTaken(
   text: string,
   path: string,
   imports: readonly Import[],
+  taker: string,
+  allowance: { readonly file: string; readonly names: readonly string[] },
+  rule: number,
   report: Report,
 ): void {
-  if (!path.startsWith('library/')) {
+  if (!path.startsWith(`${taker}/`)) {
     return;
   }
-  const { file, names: allowed } = libraryMayTakeOfAccounts;
+  const { file, names: allowed } = allowance;
+  const takenOf = `${sourceRoot}${partOf(file)}/`;
   for (const { index, specifier, resolved } of imports) {
-    if (resolved === undefined || !resolved.startsWith(`${sourceRoot}accounts/`)) {
+    if (resolved === undefined || !resolved.startsWith(takenOf)) {
       continue;
     }
     const statement = text.slice(statementStart(text, index), index);
@@ -679,11 +754,209 @@ function checkLibraryTakesOfAccounts(
       landsOn(resolved, file) &&
       namedImportOnlyPattern.test(statement) &&
       names.length > 0 &&
-      names.every((name) => (allowed as readonly string[]).includes(name));
+      names.every((name) => allowed.includes(name));
     if (!takesListedNames) {
-      report(29, index, `takes of ${specifier} more than ${allowed.join(', ')} of ${file}`);
+      report(rule, index, `takes of ${specifier} more than ${allowed.join(', ')} of ${file}`);
     }
   }
+}
+
+/**
+ * Rule 32: the schema's table `table`, used by a file not on `mayUse` — named in the list of an
+ * import or a re-export of the schema, under another name or as a type included, or reached through
+ * the schema taken whole (`import * as schema`), after a dot or by a quoted key. The word alone, such
+ * as a parameter of that name, is no use of the table.
+ */
+function checkTableTaken(
+  text: string,
+  path: string,
+  imports: readonly Import[],
+  table: string,
+  mayUse: readonly string[],
+  rule: number,
+  report: Report,
+): void {
+  if (isUnder(path, mayUse)) {
+    return;
+  }
+  for (const { index, specifier, resolved } of imports) {
+    if (!landsOn(resolved, schemaFile)) {
+      continue;
+    }
+    const statement = text.slice(statementStart(text, index), index);
+    if (namesTakenIn(statement).includes(table)) {
+      report(rule, index, `takes ${table} of ${specifier}, a table this file may not use`);
+    }
+    const namespace = /\*\s*as\s+([\w$]+)/.exec(statement)?.[1]?.replaceAll('$', '\\$');
+    if (namespace === undefined) {
+      continue;
+    }
+    const reached = new RegExp(
+      [
+        String.raw`(?<![\w$.])${namespace}\s*\??\.\s*${table}(?![\w$])`,
+        String.raw`(?<![\w$.])${namespace}\s*(?:\?\.)?\[\s*(['"\`])${table}\1\s*\]`,
+      ].join('|'),
+      'g',
+    );
+    for (const match of text.matchAll(reached)) {
+      report(rule, match.index, `reaches ${table} of ${specifier}, a table this file may not use`);
+    }
+  }
+}
+
+function checkClientRecordRemovals(file: SourceFile, report: Report): void {
+  for (const { index, detail } of clientRecordRemovalsIn(file)) {
+    report(30, index, detail);
+  }
+}
+
+// What may stand between the words that rules 30 and 33 look for. A block comment stops at its
+// first `*/`, so a run of comments is read one way only.
+const blockComment = String.raw`/\*(?:(?!\*/)[^])*\*/`;
+const gap = String.raw`(?:\s|${blockComment}|//[^\n]*\n)*`;
+const sqlGap = String.raw`(?:\s|${blockComment}|--[^\n]*\n)+`;
+
+/**
+ * Rule 30: what removes rows of a client's record in a file that is not a test, unless `allowed`
+ * lists that very file (never a folder) for that table — the query builder's `.delete(` of the
+ * table, by its identifier, reached through a namespace or a quoted key; in SQL text, `delete from`,
+ * `truncate`, `drop table` or `merge into` naming the table or placing its identifier in a template,
+ * with comments allowed between the words; and an import or re-export that renames the table, which
+ * would hide it from the rest of this rule. Comments and strings are read like code, so a comment
+ * quoting such a statement is reported too.
+ */
+export function clientRecordRemovalsIn(
+  file: SourceFile,
+  allowed: typeof allowedClientRecordRemovals = allowedClientRecordRemovals,
+): { index: number; detail: string }[] {
+  const { text } = file;
+  const path = file.path.slice(sourceRoot.length);
+  const guarded = clientRecordTables.filter(
+    ({ identifier }) => !allowed.some((entry) => entry.file === path && entry.table === identifier),
+  );
+  if (guarded.length === 0) {
+    return [];
+  }
+  const identifiers = guarded.map(({ identifier }) => identifier).join('|');
+  const sqlNames = guarded.map(({ sqlName }) => sqlName).join('|');
+  const found: { index: number; detail: string }[] = [];
+
+  const renamePattern = new RegExp(String.raw`(?<![\w$])(?:${identifiers})\s+as\s+[\w$]+`, 'g');
+  for (const { index } of importsIn(file, false)) {
+    const start = statementStart(text, index);
+    const list = /\{([^{}]*)\}/.exec(text.slice(start, index));
+    for (const match of list?.[1]?.matchAll(renamePattern) ?? []) {
+      found.push({
+        index: start + (list?.index ?? 0) + 1 + match.index,
+        detail: `renames a table of a client's record: "${match[0]}"`,
+      });
+    }
+  }
+
+  const builderPattern = new RegExp(
+    [
+      String.raw`(?:\.${gap}delete|\[\s*(['"\`])delete\1\s*\])${gap}\(${gap}`,
+      String.raw`(?:(?:[\w$]+\s*\.\s*)*(?:${identifiers})`,
+      String.raw`|[\w$]+\s*(?:\.\s*)?\[\s*(['"\`])(?:${identifiers})\2\s*\])(?![\w$])`,
+    ].join(''),
+    'g',
+  );
+  const sqlPattern = new RegExp(
+    [
+      String.raw`\b(?:delete${sqlGap}from|truncate(?:${sqlGap}table)?`,
+      `|drop${sqlGap}table(?:${sqlGap}if${sqlGap}exists)?|merge${sqlGap}into)`,
+      String.raw`${sqlGap}(?:only${sqlGap})?(?:[\w$."]+\s*,\s*)*`,
+      String.raw`(?:(?:"?[\w$]+"?\s*\.\s*)?"?(?:${sqlNames})"?`,
+      String.raw`|\$\{\s*(?:[\w$]+\s*\.\s*)*(?:${identifiers})\s*\})(?![\w$])`,
+    ].join(''),
+    'gi',
+  );
+  for (const pattern of [builderPattern, sqlPattern]) {
+    for (const match of text.matchAll(pattern)) {
+      found.push({ index: match.index, detail: `deletes from a client record: "${match[0]}"` });
+    }
+  }
+  return found.sort((a, b) => a.index - b.index);
+}
+
+/**
+ * Rule 33: what updates a table of a logged training in a file not on `mayUpdateTheTrainingTables`
+ * — the query builder's `.update(` of the table, by its identifier, under the name an import of the
+ * schema gives it, reached through a namespace or by a quoted key, or its `.insert(` with
+ * `.onConflictDoUpdate` later in the same statement; in SQL text, `update` naming the table or
+ * placing it in a template, or `insert into` it with `do update` later in the same statement, with
+ * comments allowed between the words. Comments and strings are read like code, as rule 30 reads
+ * them.
+ */
+function checkTrainingTableUpdates(
+  text: string,
+  path: string,
+  imports: readonly Import[],
+  report: Report,
+): void {
+  if (isUnder(path, mayUpdateTheTrainingTables)) {
+    return;
+  }
+  const identifiers = trainingTables.map(({ identifier }) => identifier).join('|');
+  const aliases = imports
+    .filter(({ resolved }) => landsOn(resolved, schemaFile))
+    .flatMap(({ index }) => aliasesIn(text.slice(statementStart(text, index), index)))
+    .map((alias) => alias.replaceAll('$', '\\$'));
+  const names = [identifiers, ...aliases].join('|');
+  const sqlNames = trainingTables.map(({ sqlName }) => sqlName).join('|');
+
+  // `.update(` or `['update'](`, then the table by a name the file gives it, after a dot, or by a
+  // quoted key.
+  const builderCall = (method: string): string =>
+    [
+      String.raw`(?:\.${gap}${method}|\[\s*(['"\`])${method}\1\s*\])${gap}\(${gap}`,
+      String.raw`(?:(?:[\w$]+\s*\.\s*)*(?:${names})`,
+      String.raw`|[\w$]+\s*(?:\.\s*)?\[\s*(['"\`])(?:${identifiers})\2\s*\])(?![\w$])`,
+    ].join('');
+  // The table in SQL text: by its name, with its schema or quoted, or placed in a template.
+  const sqlStatement = (words: string): string =>
+    [
+      String.raw`\b${words}${sqlGap}(?:only${sqlGap})?`,
+      String.raw`(?:(?:"?[\w$]+"?\s*\.\s*)?"?(?:${sqlNames})"?`,
+      String.raw`|\$\{\s*(?:[\w$]+\s*\.\s*)*(?:${names})\s*\})(?![\w$])`,
+    ].join('');
+  const patterns: readonly (readonly [RegExp, string])[] = [
+    [new RegExp(builderCall('update'), 'g'), 'updates a table of a training'],
+    [
+      new RegExp(
+        String.raw`${builderCall('insert')}(?=[^;]*?\.${gap}onConflictDoUpdate(?![\w$]))`,
+        'g',
+      ),
+      'updates a table of a training on a conflict',
+    ],
+    [new RegExp(sqlStatement('update'), 'gi'), 'updates a table of a training'],
+    [
+      new RegExp(
+        String.raw`${sqlStatement(`insert${sqlGap}into`)}(?=[^;]*?\bdo${sqlGap}update\b)`,
+        'gi',
+      ),
+      'updates a table of a training on a conflict',
+    ],
+  ];
+  const found = patterns.flatMap(([pattern, what]) =>
+    [...text.matchAll(pattern)].map((match) => ({
+      index: match.index,
+      detail: `${what}: "${match[0]}"`,
+    })),
+  );
+  for (const { index, detail } of found.sort((a, b) => a.index - b.index)) {
+    report(33, index, detail);
+  }
+}
+
+/** The names `statement`, an import or re-export of the schema, gives the tables of a training. */
+function aliasesIn(statement: string): string[] {
+  const renamed: readonly string[] = trainingTables.map(({ identifier }) => identifier);
+  const list = /\{([^{}]*)\}/.exec(statement)?.[1] ?? '';
+  return list.split(',').flatMap((taken) => {
+    const [, name = '', alias] = /^\s*(?:type\s+)?([\w$]+)\s+as\s+([\w$]+)\s*$/.exec(taken) ?? [];
+    return alias !== undefined && renamed.includes(name) ? [alias] : [];
+  });
 }
 
 /**

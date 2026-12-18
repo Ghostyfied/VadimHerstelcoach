@@ -1,0 +1,75 @@
+.text {
+  margin: 0;
+}
+
+.section {
+  display: grid;
+  gap: 12px;
+}
+
+/* A card of today: a small line above the heading, the heading, the lines below it, then its action. */
+.hero {
+  display: grid;
+  gap: 6px;
+  padding: 18px;
+  border-radius: var(--radius-panel);
+  background: var(--colour-brand-tint);
+}
+
+.eyebrow {
+  font-size: var(--font-size-button);
+  font-weight: var(--font-weight-strong);
+  color: var(--colour-brand-ink);
+}
+
+/* The heading, with the check of a workout done today beside it. */
+.title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-size: var(--font-size-heading);
+  font-weight: var(--font-weight-strong);
+  line-height: var(--line-height-heading);
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+
+.sub {
+  font-size: var(--font-size-small);
+  line-height: var(--line-height-body);
+  color: var(--colour-ink-2);
+}
+
+.icon {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+
+/* The card's one action, across the card's width. */
+.action {
+  display: grid;
+  margin-top: 8px;
+}
+
+.more {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* A workout to log: its name, and its number of exercises below it. */
+.workout {
+  display: grid;
+}
+
+.name {
+  overflow-wrap: anywhere;
+  font-weight: var(--font-weight-strong);
+}
+
+.count {
+  font-size: var(--font-size-button);
+}

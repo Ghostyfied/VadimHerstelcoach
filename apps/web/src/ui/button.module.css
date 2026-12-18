@@ -16,6 +16,15 @@
   opacity: 0.6;
 }
 
+/* A card's one action: larger, its words and icon in the middle when it is stretched across. */
+.large {
+  justify-content: center;
+  gap: 8px;
+  padding: 13px 14px;
+  border-radius: var(--radius-button-large);
+  font-size: var(--font-size-button-large);
+}
+
 .primary {
   border-color: var(--colour-brand);
   background: var(--colour-brand);

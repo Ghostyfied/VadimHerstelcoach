@@ -11,12 +11,16 @@ import { NotFoundPage } from './screens/not-found/not-found-page.tsx';
 import { ForgotPasswordPage } from './screens/password-reset/forgot-password-page.tsx';
 import { ResetPasswordPage } from './screens/password-reset/reset-password-page.tsx';
 import { PractitionersPage } from './screens/practitioners/practitioners-page.tsx';
+import { SchemaEditorPage } from './screens/schema-editor/schema-editor-page.tsx';
 import { SecondStepPage } from './screens/second-step/second-step-page.tsx';
 import { SettingsPage } from './screens/settings/settings-page.tsx';
 import { SetupPage } from './screens/setup/setup-page.tsx';
 import { SetupLinkPage } from './screens/setup-link/setup-link-page.tsx';
 import { SignInPage } from './screens/sign-in/sign-in-page.tsx';
 import { TeamOverviewPage } from './screens/team-overview/team-overview-page.tsx';
+import { TrainingPage } from './screens/training/training-page.tsx';
+import { StoredTrainingPage } from './screens/trainings/stored-training-page.tsx';
+import { TrainingsPage } from './screens/trainings/trainings-page.tsx';
 import { RequireRole, RequireSession, StartPage } from './session/guards.tsx';
 import { ErrorNotice } from './ui/error-notice.tsx';
 
@@ -64,10 +68,19 @@ export const routes: RouteObject[] = [
               { index: true, element: <StartPage /> },
               { path: 'settings', element: <SettingsPage /> },
               {
+                element: <RequireRole audience="client" />,
+                children: [
+                  { path: 'training/:workoutKey', element: <TrainingPage /> },
+                  { path: 'trainings', element: <TrainingsPage /> },
+                  { path: 'trainings/:id', element: <StoredTrainingPage /> },
+                ],
+              },
+              {
                 element: <RequireRole audience="practitioner" />,
                 children: [
                   { path: 'clients', element: <ClientListPage /> },
                   { path: 'clients/:clientId', element: <ClientSummaryPage /> },
+                  { path: 'clients/:clientId/schema', element: <SchemaEditorPage /> },
                   { path: 'library', element: <LibraryPage /> },
                   // The router ranks the fixed `new` above an exercise's id, in any order.
                   { path: 'library/new', element: <NewExercisePage /> },

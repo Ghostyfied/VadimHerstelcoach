@@ -50,11 +50,14 @@ export function RequireSession({ status }: { status: SettledStatus }) {
   return <Outlet />;
 }
 
-/** Whom a page under a full session is for: every practitioner, or the owner alone. */
-export type Audience = 'practitioner' | 'owner';
+/** Whom a page under a full session is for: a client, every practitioner, or the owner alone. */
+export type Audience = 'client' | 'practitioner' | 'owner';
 
 /** Whether a page for `audience` is shown to `me`. */
 export function isFor(audience: Audience, me: MeResponse): boolean {
+  if (audience === 'client') {
+    return me.role === 'client';
+  }
   return me.role === 'practitioner' && (audience === 'practitioner' || me.isOwner);
 }
 
@@ -67,8 +70,8 @@ export function RequireRole({ audience }: { audience: Audience }) {
   return isFor(audience, me) ? <Outlet /> : <Navigate to={addressFor('full')} replace />;
 }
 
-/** The start page of a full session: a practitioner is sent on to the client list, a client sees their home screen. */
+/** The start page of a full session: a client sees their home screen, a practitioner is sent on to the client list. */
 export function StartPage() {
   const me = useMe();
-  return isFor('practitioner', me) ? <Navigate to="/clients" replace /> : <ClientHomePage />;
+  return isFor('client', me) ? <ClientHomePage /> : <Navigate to="/clients" replace />;
 }

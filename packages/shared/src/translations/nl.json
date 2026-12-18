@@ -41,6 +41,108 @@
     "inactive": "Op dit moment niet beschikbaar",
     "retry": "Opnieuw proberen"
   },
+  "today": {
+    "loading": "Je training van vandaag wordt geladen…",
+    "noSchema": "Je team heeft je schema nog niet klaargezet.",
+    "todaysWorkout": "Training van vandaag",
+    "exercises_one": "{{count}} oefening",
+    "exercises_other": "{{count}} oefeningen",
+    "start": "Start training",
+    "doneAt": "Gedaan om {{time}}",
+    "logAgain": "Nog een keer loggen",
+    "restDay": "Rustdag",
+    "nextTraining": "Volgende training: {{day}}",
+    "noTrainingDays": "Je schema heeft geen vaste trainingsdagen.",
+    "logTraining": "Training loggen",
+    "restDayHint": "Toch getraind? Je kunt het altijd loggen.",
+    "logAnother": "Andere training loggen",
+    "myTrainings": "Mijn trainingen",
+    "updates": "Je schema is aangepast",
+    "updateBy": "Door {{name}}, {{when}}",
+    "gotIt": "Begrepen"
+  },
+  "training": {
+    "heading": "Training",
+    "loading": "Je training wordt geladen…",
+    "retry": "Opnieuw proberen",
+    "toToday": "Terug naar vandaag",
+    "prescription": {
+      "repetitions": "{{sets}} × {{amount}}",
+      "weighted_repetitions": "{{sets}} × {{amount}} @ {{weight}} kg",
+      "seconds": "{{sets}} × {{amount}} sec"
+    },
+    "set": "Set {{number}}",
+    "units": {
+      "repetitions": "herh.",
+      "seconds": "sec",
+      "kg": "kg"
+    },
+    "fields": {
+      "repetitions": "Set {{number}}, herhalingen",
+      "seconds": "Set {{number}}, seconden",
+      "kg": "Set {{number}}, kilo"
+    },
+    "setNotDone": "Niet gedaan",
+    "setNotDoneLabel": "Set {{number}} niet gedaan",
+    "lineNotDone": "Oefening niet gedaan",
+    "effort": "Hoe zwaar voelde het?",
+    "effortReading": "/10 · {{label}}",
+    "effortNotSet": "nog niet ingevuld",
+    "noValue": "–",
+    "effortScale": {
+      "0": "rust",
+      "1": "heel licht",
+      "2": "heel licht",
+      "3": "licht",
+      "4": "licht",
+      "5": "gemiddeld",
+      "6": "best zwaar",
+      "7": "zwaar",
+      "8": "heel zwaar",
+      "9": "bijna maximaal",
+      "10": "maximaal"
+    },
+    "pain": "Pijn vergeleken met vorige keer",
+    "pains": {
+      "less": "Minder",
+      "same": "Gelijk",
+      "more": "Meer"
+    },
+    "note": "Notitie voor je team",
+    "optional": "(mag leeg)",
+    "notePlaceholder": "Wat viel je op?",
+    "save": "Training opslaan",
+    "tryAgain": "Opnieuw proberen",
+    "checkValues": "Niet opgeslagen: een set heeft een waarde die niet klopt. Die staat rood omrand.",
+    "notAccepted": "Niet opgeslagen: een waarde past niet bij een oefening. Controleer je sets en je notitie, en sla dan opnieuw op.",
+    "noteRefused": "Je notitie bevat een teken dat niet kan worden opgeslagen, zoals een geplakt stuurteken. Haal het weg en sla opnieuw op."
+  },
+  "trainings": {
+    "heading": "Mijn trainingen",
+    "loading": "Je trainingen worden geladen…",
+    "retry": "Opnieuw proberen",
+    "none": "Je hebt nog geen training gelogd.",
+    "when": "{{day}}, {{time}}",
+    "edited": "Aangepast",
+    "toList": "Terug naar mijn trainingen",
+    "trainingHeading": "Training",
+    "trainingLoading": "Je training wordt geladen…",
+    "loggedAt": "Gelogd op {{day}} om {{time}}",
+    "editedAt": "Aangepast op {{when}}",
+    "weight": "{{weight}} kg",
+    "amount": {
+      "repetitions": "{{amount}} herh.",
+      "seconds": "{{amount}} sec"
+    },
+    "effortValue": "{{effort}}/10 · {{label}}",
+    "notGiven": "Niet ingevuld",
+    "change": "Wijzigen",
+    "saveChanges": "Wijzigingen opslaan",
+    "cancel": "Annuleren",
+    "editConflict": "Deze training is intussen ergens anders aangepast. Je eigen wijzigingen staan hieronder nog.",
+    "saveMineOver": "Mijn versie toch opslaan",
+    "discardMine": "Mijn versie weggooien"
+  },
   "rail": {
     "label": "Hoofdmenu",
     "clients": "Cliënten",
@@ -77,9 +179,110 @@
     "correctedEmail": "Juiste e-mailadres",
     "correct": "Adres verbeteren en versturen",
     "invitationSent": "De uitnodiging is verstuurd.",
+    "schema": "Schema",
     "conflict": {
       "resend": "De uitnodiging is niet verstuurd: de cliënt is niet meer uitgenodigd. De pagina toont de cliënt nu zoals die is.",
       "correct": "Het adres is niet verbeterd: de cliënt is niet meer uitgenodigd. De pagina toont de cliënt nu zoals die is."
+    }
+  },
+  "schemaEditor": {
+    "heading": "Schema",
+    "headingOf": "Schema — {{name}}",
+    "loading": "Het schema wordt geladen…",
+    "retry": "Opnieuw proberen",
+    "toClient": "Terug naar de cliënt",
+    "savedBy": "Opgeslagen door {{name}}, {{when}}",
+    "savedByYou": "Opgeslagen door jou, {{when}}",
+    "noSchema": "Deze cliënt heeft nog geen schema.",
+    "clientSeesOnSave": "Je cliënt ziet je wijzigingen pas als je ze opslaat.",
+    "workout": "Training {{number}}",
+    "workoutName": "Naam van de training",
+    "workoutNamePlaceholder": "Bijv. Training A",
+    "trainingDays": "Trainingsdagen",
+    "weekdays": {
+      "1": "ma",
+      "2": "di",
+      "3": "wo",
+      "4": "do",
+      "5": "vr",
+      "6": "za",
+      "7": "zo"
+    },
+    "weekdayNames": {
+      "1": "maandag",
+      "2": "dinsdag",
+      "3": "woensdag",
+      "4": "donderdag",
+      "5": "vrijdag",
+      "6": "zaterdag",
+      "7": "zondag"
+    },
+    "block": "Blok {{number}}",
+    "blockName": "Naam van het blok",
+    "blockNamePlaceholder": "Bijv. Warming-up",
+    "exercises_one": "{{count}} oefening",
+    "exercises_other": "{{count}} oefeningen",
+    "columns": {
+      "exercise": "Oefening",
+      "sets": "Sets",
+      "amount": "Herh. / sec",
+      "kg": "Kg",
+      "tools": "Verplaatsen of verwijderen"
+    },
+    "fields": {
+      "sets": "{{name}}: sets",
+      "repetitions": "{{name}}: herhalingen",
+      "seconds": "{{name}}: seconden",
+      "kg": "{{name}}: kilo"
+    },
+    "units": {
+      "repetitions": "x",
+      "seconds": "sec"
+    },
+    "noWeightMark": "–",
+    "noWeight": "Geen gewicht",
+    "archived": "Gearchiveerd",
+    "measureChanged": "In de bibliotheek wordt deze oefening nu anders gemeten. Deze regel houdt de oude meting: vervang de regel om de nieuwe te gebruiken.",
+    "moveUp": "{{name}} omhoog",
+    "moveDown": "{{name}} omlaag",
+    "remove": "{{name}} verwijderen",
+    "addExercise": "Oefening toevoegen",
+    "addBlock": "Blok toevoegen",
+    "addWorkout": "Training toevoegen",
+    "save": "Opslaan",
+    "saving": "Bezig met opslaan…",
+    "unchanged": "Er is niets veranderd om op te slaan.",
+    "tryAgain": "Opnieuw proberen",
+    "notAccepted": "Niet opgeslagen: een waarde werd niet aangenomen. Controleer het schema en sla opnieuw op.",
+    "notSaved": "Niet opgeslagen: pas eerst aan wat rood is gemarkeerd.",
+    "problems": {
+      "noWorkouts": "Voeg een training toe: een schema heeft er minstens één nodig.",
+      "nameMissing": "Geef een naam.",
+      "nameRefused": "Deze naam is langer dan 80 tekens of bevat een teken dat niet kan worden opgeslagen.",
+      "noBlocks": "Voeg een blok toe: een training heeft er minstens één nodig.",
+      "noLines": "Voeg een oefening toe: een blok heeft er minstens één nodig.",
+      "prescription": "Controleer de rood omlijnde waarden.",
+      "tooMany": {
+        "workouts": "Een schema heeft hoogstens {{max}} trainingen.",
+        "blocksInWorkout": "Een training heeft hoogstens {{max}} blokken.",
+        "linesInWorkout": "Een training heeft hoogstens {{max}} oefeningen.",
+        "linesInBlock": "Een blok heeft hoogstens {{max}} oefeningen.",
+        "linesInSchema": "Een schema heeft in totaal hoogstens {{max}} oefeningen."
+      }
+    },
+    "conflictNewer": "{{name}} heeft een nieuwere versie opgeslagen, {{when}}, terwijl jij aan het aanpassen was. Je eigen wijzigingen staan hieronder nog.",
+    "saveMineOver": "Mijn versie toch opslaan",
+    "discardMine": "Mijn versie weggooien en de nieuwste openen",
+    "conflictUnread": "Niet opgeslagen: het schema is intussen ergens anders aangepast en kon niet opnieuw worden gelezen. Je wijzigingen staan hieronder nog; met \"Opnieuw proberen\" lees je het schema opnieuw.",
+    "conflictArchived": "Niet opgeslagen: een oefening die je hebt toegevoegd, is intussen in de bibliotheek gearchiveerd. Verwijder de regels die je hebt toegevoegd en die nu als gearchiveerd zijn gemarkeerd, en sla opnieuw op. Regels die al in het schema stonden, mogen blijven.",
+    "picker": {
+      "heading": "Oefening toevoegen aan {{block}}",
+      "add": "{{name}} toevoegen",
+      "addMark": "Toevoegen",
+      "mine": "Mijn oefeningen",
+      "organisation": "Organisatie",
+      "detail": "{{measure}} · van {{creator}}",
+      "close": "Sluiten"
     }
   },
   "teamPanel": {

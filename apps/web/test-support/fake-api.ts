@@ -38,12 +38,14 @@ import {
   practitionerInvitationResendResponseSchema,
   practitionerInviteResponseSchema,
   practitionerListResponseSchema,
+  type SchemaView,
   type SecondStepResponse,
   type SessionResponse,
   type SetupConfirmResponse,
   type SetupLinkOpenResponse,
   type SetupStartResponse,
   type SignInResponse,
+  schemaViewSchema,
   secondStepResponseSchema,
   sessionResponseSchema,
   setupConfirmResponseSchema,
@@ -51,7 +53,15 @@ import {
   setupStartResponseSchema,
   signInResponseSchema,
   type TeamOverviewResponse,
+  type TodayView,
+  type TrainingList,
+  type TrainingView,
   teamOverviewResponseSchema,
+  todayViewSchema,
+  trainingListSchema,
+  trainingViewSchema,
+  type WorkoutForTraining,
+  workoutForTrainingSchema,
 } from '@herstelcoach/shared';
 import { type Mock, vi } from 'vitest';
 
@@ -184,6 +194,35 @@ export function teamOverviewAnswer(body: TeamOverviewResponse): Answer {
   return jsonAnswer(200, teamOverviewResponseSchema.parse(body));
 }
 
+/** `GET /api/me/today`, parsed with `todayViewSchema`. */
+export function todayAnswer(body: TodayView): Answer {
+  return jsonAnswer(200, todayViewSchema.parse(body));
+}
+
+/** `GET /api/me/workouts/:workoutKey`, parsed with `workoutForTrainingSchema`. */
+export function workoutAnswer(body: WorkoutForTraining): Answer {
+  return jsonAnswer(200, workoutForTrainingSchema.parse(body));
+}
+
+/**
+ * A training as stored, parsed with `trainingViewSchema`: `POST /api/me/trainings` answers 201 for
+ * a training stored now, 200 for one already stored with the request's id; `GET` and `PUT
+ * /api/me/trainings/:id` answer 200.
+ */
+export function trainingAnswer(status: 200 | 201, body: TrainingView): Answer {
+  return jsonAnswer(status, trainingViewSchema.parse(body));
+}
+
+/** `GET /api/me/trainings`, parsed with `trainingListSchema`. */
+export function trainingListAnswer(body: TrainingList): Answer {
+  return jsonAnswer(200, trainingListSchema.parse(body));
+}
+
+/** `GET` and `PUT /api/clients/:clientId/schema`, parsed with `schemaViewSchema`. */
+export function schemaViewAnswer(body: SchemaView): Answer {
+  return jsonAnswer(200, schemaViewSchema.parse(body));
+}
+
 /** `GET /api/exercises`, parsed with `exerciseListResponseSchema`. */
 export function exerciseListAnswer(body: ExerciseListResponse): Answer {
   return jsonAnswer(200, exerciseListResponseSchema.parse(body));
@@ -202,8 +241,9 @@ export function exerciseCreateAnswer(body: ExerciseCreateResponse): Answer {
 /**
  * A success without a body — `POST /api/auth/sign-out`, a team change, the owner's included, an
  * owner's change of a practitioner's state, `POST /api/me/reconfirm`, the marking and unmarking
- * of a favourite exercise, the change, archiving and unarchiving of one answer 204; a reset request
- * and `PUT /api/exercises/:exerciseId/video-upload` 202.
+ * of a favourite exercise, the change, archiving and unarchiving of one, and
+ * `POST /api/me/updates/seen` answer 204; a reset request and
+ * `PUT /api/exercises/:exerciseId/video-upload` 202.
  */
 export function noContentAnswer(status: 202 | 204): Answer {
   return async () => new Response(null, { status });

@@ -681,6 +681,21 @@ describe('an uploaded video on the exercise page', () => {
     },
   );
 
+  it('puts the exercise’s id in the player’s address on the practitioner’s route as one part of the path, whatever it holds', async () => {
+    fakeApi(
+      sessionAnswer({ kind: 'full' }),
+      meAnswer(practitionerIn('en')),
+      exerciseAnswer({ ...ready, id: 'a/b?c#d' }),
+    );
+    renderApp(`/library/${encodeURIComponent('a/b?c#d')}`);
+    const main = await screen.findByRole('main');
+
+    await within(main).findByRole('heading', { level: 1, name: 'Kniebuiging' });
+    expect(main.querySelector('video')?.getAttribute('src')).toBe(
+      '/api/exercises/a%2Fb%3Fc%23d/video-file',
+    );
+  });
+
   it('says the video cannot be played, in place of the player, when its file cannot be loaded, and keeps the rest of the exercise', async () => {
     const { main, t } = await opened('en', exerciseAnswer(ready));
     await within(main).findByRole('heading', { level: 1, name: 'Kniebuiging' });

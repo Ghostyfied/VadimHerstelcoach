@@ -244,6 +244,57 @@ describe('the library migrations', () => {
   });
 });
 
+const trainingTables = [
+  'schema_versions',
+  'trainings',
+  'training_lines',
+  'training_sets',
+  'client_updates_seen',
+];
+
+describe('the training migrations', () => {
+  it('create the five training tables, each with row-level security and one policy, for the application role, with the same reading and writing condition on organisation_id', () => {
+    const { generated } = pairAt(10);
+    const statements = statementsOf(generated);
+    const created = statements
+      .map((statement) => statement.match(/^CREATE TABLE "([a-z_]+)" \(/)?.[1])
+      .filter((table) => table !== undefined);
+    const policies = statements.filter((statement) => statement.startsWith('CREATE POLICY'));
+
+    expect(created.sort()).toEqual([...trainingTables].sort());
+    expect(policies).toHaveLength(trainingTables.length);
+    for (const table of trainingTables) {
+      expect(statements).toContain(`ALTER TABLE "${table}" ENABLE ROW LEVEL SECURITY;`);
+      const policy = policies.find((statement) => statement.includes(` ON "${table}" `));
+      const match = policy?.match(
+        /^CREATE POLICY "[a-z_]+" ON "[a-z_]+" AS PERMISSIVE FOR ALL TO "herstelcoach_app" USING \((.+)\) WITH CHECK \((.+)\);$/,
+      );
+      expect(match, `${table}: ${policy}`).not.toBeNull();
+      const [, using, withCheck] = match ?? [];
+      expect(using).toBe(`"${table}"."organisation_id" = ${isolationCondition}`);
+      expect(withCheck).toBe(using);
+    }
+    expect(generated).not.toMatch(/\bGRANT\b|\bCREATE ROLE\b/i);
+  });
+
+  it('grant the application role exactly its rights on the training tables, no DELETE on any and every UPDATE per column', () => {
+    const grants = statementsOf(pairAt(10).grants);
+
+    expect(grants).toEqual([
+      'GRANT SELECT, INSERT ON "schema_versions" TO "herstelcoach_app";',
+      'GRANT SELECT, INSERT ON "trainings" TO "herstelcoach_app";',
+      'GRANT UPDATE ("note", "edited_at") ON "trainings" TO "herstelcoach_app";',
+      'GRANT SELECT, INSERT ON "training_lines" TO "herstelcoach_app";',
+      'GRANT UPDATE ("effort", "pain") ON "training_lines" TO "herstelcoach_app";',
+      'GRANT SELECT, INSERT ON "training_sets" TO "herstelcoach_app";',
+      'GRANT UPDATE ("amount", "weight_kg", "done", "as_prescribed") ON "training_sets" TO "herstelcoach_app";',
+      'GRANT SELECT, INSERT ON "client_updates_seen" TO "herstelcoach_app";',
+      'GRANT UPDATE ("seen_at") ON "client_updates_seen" TO "herstelcoach_app";',
+    ]);
+    expect(grants.join('\n')).not.toMatch(/\bDELETE\b/);
+  });
+});
+
 describe('drizzle-kit generate, run after the last migration', () => {
   function snapshotOf(tag: string): DrizzleSnapshotJSON {
     const number = tag.split('_')[0] ?? '';

@@ -40,7 +40,7 @@ function sameQuery(one: Query, other: Query): boolean {
 }
 
 /** The list's request; a search of spaces alone narrows nothing, so it is not sent. */
-function listPath({ filter, search }: Query): string {
+export function listPath({ filter, search }: Query): string {
   const searched = search.trim() === '' ? '' : `&search=${encodeURIComponent(search)}`;
   return `/exercises?filter=${filter}${searched}`;
 }

@@ -9,7 +9,7 @@ import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { apiRequest } from '../../api/api-client.ts';
 import { useChange } from '../../session/use-change.ts';
 import { useLoaded } from '../../session/use-loaded.ts';
-import { Button } from '../../ui/button.tsx';
+import { Button, LinkButton } from '../../ui/button.tsx';
 import { EmailNotSent } from '../../ui/email-not-sent.tsx';
 import { ErrorNotice, Notice } from '../../ui/error-notice.tsx';
 import formStyles from '../../ui/form.module.css';
@@ -18,6 +18,7 @@ import { PageHeading } from '../../ui/page-heading.tsx';
 import { Panel } from '../../ui/panel.tsx';
 import headingStyles from '../../ui/section-heading.module.css';
 import { TextField } from '../../ui/text-field.tsx';
+import { schemaAddress } from '../schema-editor/schema-editor-page.tsx';
 import styles from './client-summary-page.module.css';
 import { TeamPanel } from './team-panel.tsx';
 
@@ -37,8 +38,8 @@ export function summaryAddress(clientId: string): string {
 }
 
 /**
- * A client's summary, for a practitioner on the client's team: the client's name and state, an
- * open invitation to send again or to a corrected address, and the treatment team with its
+ * A client's summary, for a practitioner on the client's team: the client's name and state, the
+ * way to the client's schema, an open invitation to send again or to a corrected address, and the treatment team with its
  * changes. A practitioner who does not reach the client is shown the not-found text and nothing of
  * the client.
  */
@@ -88,9 +89,16 @@ function Summary({ clientId }: { clientId: string }) {
       {summary.status === 'loaded' && (
         <>
           <Panel>
-            <p className={styles.text}>
-              {t('clientSummary.state', { state: t(`accountStates.${summary.value.state}`) })}
-            </p>
+            <div className={styles.section}>
+              <p className={styles.text}>
+                {t('clientSummary.state', { state: t(`accountStates.${summary.value.state}`) })}
+              </p>
+              <div>
+                <LinkButton variant="secondary" to={schemaAddress(clientId)}>
+                  {t('clientSummary.schema')}
+                </LinkButton>
+              </div>
+            </div>
           </Panel>
           <InvitationPanel
             clientId={clientId}

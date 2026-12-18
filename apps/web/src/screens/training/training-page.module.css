@@ -1,0 +1,65 @@
+/* The client's training: its parts one below the other, as the concept's phone shows them. */
+.page {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.text {
+  margin: 0;
+}
+
+/* A block: its heading, then its exercises one against the other. */
+.block {
+  display: grid;
+  gap: 4px;
+}
+
+.blockHeading {
+  margin: 6px 2px 0;
+  font-size: var(--font-size-button);
+  font-weight: var(--font-weight-strong);
+  line-height: var(--line-height-heading);
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+  color: var(--colour-ink-3);
+}
+
+.instructions {
+  margin: 0;
+  padding-left: 18px;
+  font-size: var(--font-size-small);
+  color: var(--colour-ink-2);
+}
+
+/* "Save", across the card. */
+.save {
+  display: grid;
+}
+
+.icon {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+
+/* An uploaded video in the concept's frame, 16 by 10 with rounded corners, the whole picture inside it. */
+.media {
+  position: relative;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 16 / 10;
+  overflow: hidden;
+  border-radius: var(--radius-media);
+  background: var(--colour-surface-2);
+}
+
+.media video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  object-fit: contain;
+}

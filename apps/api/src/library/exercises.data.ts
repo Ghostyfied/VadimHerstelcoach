@@ -15,7 +15,9 @@ import {
 // The one form the database gives an id, an account's or an exercise's alike.
 import { isAccountId as isIdInTheDatabasesForm } from '../access/access.rules.ts';
 import {
+  type ClientSelfScope,
   type ExerciseChangeScope,
+  isClientSelfScope,
   isExerciseChangeScope,
   isPractitionerScope,
   type PractitionerScope,
@@ -175,6 +177,38 @@ export async function exerciseById(
     .from(exercises)
     .innerJoin(accounts, creatorJoin)
     .leftJoin(exerciseFavourites, favouriteJoin(scope.practitionerId))
+    .where(eq(exercises.id, id));
+  return row ?? null;
+}
+
+/** An exercise's uploaded video: its id, its state and when it was uploaded, each null for none. */
+export type ExerciseUpload = Pick<ExerciseRow, 'videoId' | 'videoState' | 'videoUploadedAt'>;
+
+/**
+ * The uploaded video of the organisation's exercise `id`, archived or not; null for an id the
+ * context cannot read, and, before any query, for a text that is not an id in the database's form.
+ * The scope proves only that the caller is a signed-in client of this organisation: its `clientId`
+ * filters nothing, as the video is the practice's material, not the client's record. A value that
+ * is not a real `ClientSelfScope` is refused before any query.
+ */
+export async function exerciseVideoForClient(
+  ctx: OrganisationContext,
+  scope: ClientSelfScope,
+  id: string,
+): Promise<ExerciseUpload | null> {
+  if (!isClientSelfScope(scope)) {
+    throw new Error('Not a client self scope.');
+  }
+  if (!isIdInTheDatabasesForm(id)) {
+    return null;
+  }
+  const [row] = await ctx.tx
+    .select({
+      videoId: exercises.videoId,
+      videoState: exercises.videoState,
+      videoUploadedAt: exercises.videoUploadedAt,
+    })
+    .from(exercises)
     .where(eq(exercises.id, id));
   return row ?? null;
 }

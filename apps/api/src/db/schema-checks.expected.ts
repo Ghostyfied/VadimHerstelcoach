@@ -46,6 +46,11 @@ export const expectedSchema: ExpectedSchema = {
     audit_log: ['SELECT', 'INSERT'],
     exercises: ['SELECT', 'INSERT'],
     exercise_favourites: ['SELECT', 'INSERT', 'DELETE'],
+    schema_versions: ['SELECT', 'INSERT'],
+    trainings: ['SELECT', 'INSERT'],
+    training_lines: ['SELECT', 'INSERT'],
+    training_sets: ['SELECT', 'INSERT'],
+    client_updates_seen: ['SELECT', 'INSERT'],
   },
   columnGrants: {
     accounts: updatable(
@@ -78,6 +83,10 @@ export const expectedSchema: ExpectedSchema = {
       'video_state',
       'video_uploaded_at',
     ),
+    trainings: updatable('note', 'edited_at'),
+    training_lines: updatable('effort', 'pain'),
+    training_sets: updatable('amount', 'weight_kg', 'done', 'as_prescribed'),
+    client_updates_seen: updatable('seen_at'),
   },
   functions: [
     // The function of the trigger that refuses any update of an ended membership. A trigger runs
