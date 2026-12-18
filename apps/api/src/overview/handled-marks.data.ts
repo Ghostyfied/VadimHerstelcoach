@@ -9,6 +9,10 @@ import type { MarkFacts } from './overview.rules.ts';
 
 const laterMarks = alias(handledMarks, 'later_marks');
 
+// The first key of a client's marking lock, an advisory lock whose second key is the client id's
+// hash; "mark" in ASCII, apart from the host lock's first key.
+const MARKING_LOCK_CLASS = 0x6d61726b;
+
 const notTheNewest = "The mark is not the client's newest, or is undone.";
 
 function teamScopeChecked(scope: ClientTeamScope): ClientTeamScope {
@@ -49,14 +53,23 @@ export async function insertMark(
 }
 
 /**
- * Every mark of the scope's client, undone ones among them, in the order they were made. A value
- * that is not a real `ClientTeamScope` is refused before any query.
+ * Every mark of the scope's client, undone ones among them, in the order they were made. With
+ * `lock`, first waits for and holds until the transaction ends the client's marking lock, so that
+ * of two transactions that read with it, the second reads the marks the first stored. A value that
+ * is not a real `ClientTeamScope` is refused before any query.
  */
 export async function marksOf(
   ctx: OrganisationContext,
   scope: ClientTeamScope,
+  { lock = false }: { readonly lock?: boolean } = {},
 ): Promise<MarkFacts[]> {
   const { clientId } = teamScopeChecked(scope);
+  if (lock) {
+    // A statement of its own, so the read below sees what was committed while it waited.
+    await ctx.tx.execute(
+      sql`select pg_advisory_xact_lock(${MARKING_LOCK_CLASS}::int, hashtext(${clientId}::text))`,
+    );
+  }
   return ctx.tx
     .select({
       id: handledMarks.id,

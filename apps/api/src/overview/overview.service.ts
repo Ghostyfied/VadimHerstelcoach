@@ -22,7 +22,7 @@ import {
 } from '../accounts/organisations.data.ts';
 import type { Clock } from '../clock.ts';
 import type { OrganisationContext } from '../db/database.ts';
-import { NotFoundError } from '../errors.ts';
+import { ConflictError, InvalidInputError, NotFoundError } from '../errors.ts';
 import { localDay } from '../training/today.rules.ts';
 import {
   openTrainingsOf,
@@ -38,7 +38,7 @@ import {
   trajectoryHistory,
 } from '../training/trajectories.data.ts';
 import { trajectoryState, weekOf } from '../training/trajectories.rules.ts';
-import { marksOf } from './handled-marks.data.ts';
+import { insertMark, marksOf, undoMark } from './handled-marks.data.ts';
 import { inactivityDaysOf, setInactivityDays } from './inactivity-days.data.ts';
 import {
   feedItems,
@@ -93,6 +93,55 @@ export function setDays(
   clock: Clock,
 ): Promise<void> {
   return setInactivityDays(ctx, scope, days, clock.now());
+}
+
+/**
+ * Marks the scope's client handled by the scope's practitioner at the clock's time, up to `upTo`,
+ * the newest item time their screen showed. `InvalidInputError` for a time after now;
+ * `ConflictError` for one not later than the client's handled time. Marks of one client are made
+ * one after the other, so of two with the same time the second is the conflict. A value that is
+ * not a real `ClientTeamScope` is refused before any query.
+ */
+export async function markHandled(
+  ctx: OrganisationContext,
+  scope: ClientTeamScope,
+  upTo: Date,
+  clock: Clock,
+): Promise<void> {
+  teamScopeChecked(scope);
+  const now = clock.now();
+  if (upTo.getTime() > now.getTime()) {
+    throw new InvalidInputError('A client cannot be marked handled up to a time after now.');
+  }
+  const since = handledTime(await marksOf(ctx, scope, { lock: true }));
+  if (since !== null && upTo.getTime() <= since.getTime()) {
+    throw new ConflictError("The time is not later than the client's handled time.");
+  }
+  await insertMark(ctx, scope, upTo, now);
+}
+
+/**
+ * Undoes the scope's client's mark `markId` by the scope's practitioner at the clock's time.
+ * `NotFoundError` for a text that is not the id of one of the client's marks; `ConflictError` for
+ * a mark that is not the client's newest, or is undone, also when a mark was made after the marks
+ * were read. A value that is not a real `ClientTeamScope` is refused before any query.
+ */
+export async function undo(
+  ctx: OrganisationContext,
+  scope: ClientTeamScope,
+  markId: string,
+  clock: Clock,
+): Promise<void> {
+  teamScopeChecked(scope);
+  const marks = await marksOf(ctx, scope);
+  if (!marks.some((mark) => mark.id === markId)) {
+    throw new NotFoundError('No such mark of the client.');
+  }
+  const newest = newestMark(marks);
+  if (newest?.mark.id !== markId || !newest.canUndo) {
+    throw new ConflictError("The mark is not the client's newest, or is undone.");
+  }
+  await undoMark(ctx, scope, markId, clock.now());
 }
 
 /**
