@@ -60,7 +60,7 @@ reached through `authorise.clientSelf`):
 
 16. the client themself — allowed, on their own record only;
 17. another client of the same organisation, or a client of another organisation — never served the first client's rows: an identifier of another client's or another organisation's training is answered "not found";
-18. a practitioner on the client's team, a practitioner not on it, and the owner — "not allowed"; nobody signed in — "not signed in".
+18. any practitioner — on the client's team, not on it, the owner, or of another organisation — "not allowed"; nobody signed in — "not signed in".
 
 The client's video route (`/me/exercises/:exerciseId/video-file`) is kind E
 with one difference: it admits any client of the organisation, as an uploaded
@@ -74,7 +74,8 @@ changing language or password): allowed for every caller with a full session;
 nobody signed in — "not signed in". Signing out is accepted from a session of
 any kind. Some account routes also live under `/me`; they stay account routes,
 which every caller with a full session may call, where the kind E routes there
-admit a client only.
+admit a client only, and the owner's re-confirmation, `/me/reconfirm`, is
+kind D.
 
 *Session kinds.* A practitioner who has entered only a password holds a
 second-step session, not a full one; a setup session comes only from an

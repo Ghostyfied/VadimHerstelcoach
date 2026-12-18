@@ -646,7 +646,8 @@ Built on `main` as it stands with `foundation` and `exercise-library` shipped (r
 
 ## Task 19: The testing guide and the domain words
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
+**Cost:** class=C1 · reviewers=pq · promotions=0 · waivers=0 · dispatches=1 · runtime=n/a
 **Class:** C1
 **Reviewers (declared):** none
 **Files affected:**
