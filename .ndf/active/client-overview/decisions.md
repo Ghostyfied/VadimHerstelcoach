@@ -1,5 +1,14 @@
 <!-- Append new entries at top. Newest first. -->
 
+## [2026-12-18][d] — K1 correction: design.md, tasks.md — the trajectory rules take resolved dates
+
+**Author:** task-implementer (ghosty session)
+**Decision.** As built in `[client-overview][task-4]`, `checkStart(dates, open: { current, next })` and `checkChange(stored, others: { current, next }, dates, today)` take the resolved `{ startDate, endDate }`, not a `TrajectoryInput` that may hold `weeks`: the service of Task 6 turns a `weeks` input into its end date with `endDateForWeeks`, re-checks it against `dateSchema`, and hands the rules the dates. `others` is the client's open rows as `openTrajectories` answers them; the rule reads only the other slot's row. design.md (Module contracts, `training/trajectories.rules.ts`) and Tasks 4 and 6 now say so. Also as built: `checkStart` with only a next open answers `current` — a state no write leaves, since ending the current promotes the next in the same transaction; and `weekOf`, called only for a running trajectory, sets no floor of 1.
+**Rationale.** Plan-guardian's review of Task 4 found the signature unrecorded. The service already resolves and re-checks the weeks (design.md, `training/trajectories.service.ts`), so passing the dates keeps one place that turns weeks into a date.
+**Alternatives considered.** The rules taking `TrajectoryInput` and calling `endDateForWeeks` themselves — the service would still have to do it for the `dateSchema` re-check.
+**Impact.** design.md, Module contracts; tasks.md, Tasks 4 and 6.
+**Open questions created.** none
+
 ## [2026-12-18][c] — K1 correction: tasks.md — Task 4 states the backdated start
 
 **Author:** /implement (ghosty session)
