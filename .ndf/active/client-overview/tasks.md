@@ -558,13 +558,15 @@ Built on `main` once `schema-and-training` has shipped and been merged into it, 
 
 ## Task 20: The client's page: trajectory and inactivity days
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
+**Cost:** class=C3 · reviewers=tqg,pg,sc · promotions=0 · waivers=0 · dispatches=8 · runtime=n/a
 **Class:** C3
 **Reviewers (declared):** tqg, pg, sc
 **Files affected:**
 - `apps/web/src/screens/client-overview/trajectory-panel.tsx`, `trajectory-form.tsx`, `inactivity-days-panel.tsx` (new), their module CSS and tests (new)
 - `apps/web/src/screens/clients/client-summary-page.tsx` and its test (modified)
-- one shared file under `apps/web/src/ui/` (new), with its own test (new): the whole-number parse with the 1–90 range, and the days field with its unit and wrong-value mark, its texts passed in or under neutral keys; each page still builds its own body (`{ inactivityDays }` for the practice, `{ days }` for the client); moved from `apps/web/src/screens/practice-settings/practice-settings-page.tsx` and its module CSS (modified), and used by both pages (`decisions.md` [2026-12-18][s] (5))
+- one shared file under `apps/web/src/ui/` (new), with its own test (new): the whole-number parse with the 1–90 range, and the days field with its unit and wrong-value mark, its texts passed in or under neutral keys; each page still builds its own body (`{ inactivityDays }` for the practice, `{ days }` for the client); moved from `apps/web/src/screens/practice-settings/practice-settings-page.tsx` and its module CSS (modified), and used by both pages (`decisions.md` [2026-12-18][s] (5)); as built, `apps/web/src/ui/whole-number-field.tsx`, `date-field.tsx`, `marked-field.module.css` and their tests (`decisions.md` [2026-12-18][y] (2))
+- `apps/web/src/screens/client-home/when.ts` and its test, `apps/web/src/screens/clients/client-list-page.tsx`, `apps/web/src/screens/client-overview/feed-panel.tsx`, `overview-panel.tsx` and their tests (modified: a trajectory's dates with their year), `packages/shared/src/trajectory.ts`, its test and `index.ts` (modified: `FIRST_DATE`, `LAST_DATE`, `trajectoryWeeksSchema`), `apps/web/test-support/fake-api.ts` (modified: `trajectoryStartAnswer`) (`decisions.md` [2026-12-18][y] (1), (3), (9))
 - `packages/shared/src/translations/nl.json`, `en.json` (modified)
 
 **Acceptance criteria:**
@@ -590,7 +592,7 @@ Built on `main` once `schema-and-training` has shipped and been merged into it, 
 - `packages/shared/src/translations/nl.json`, `en.json` (modified)
 
 **Acceptance criteria:**
-- With a running trajectory the today screen shows a card with "Week x of y" and a progress bar. Without one it shows no "Start training" and no "Log another workout", and one line: "Your trajectory starts on <date>", "Your trajectory ended on <date>", or "Your team has not started your trajectory yet". "My trainings" stays.
+- With a running trajectory the today screen shows a card with "Week x of y" and a progress bar. Without one it shows no "Start training" and no "Log another workout", and one line: "Your trajectory starts on <date>", "Your trajectory ended on <date>", or "Your team has not started your trajectory yet". "My trainings" stays. A trajectory's date is written with its year, through the same helper of `apps/web/src/screens/client-home/when.ts` the client's page and the client list use (`decisions.md` [2026-12-18][y] (1)).
 - On the training page, a `conflict` on "done" or on saving an edit reloads `GET /me/today`; when the trajectory is not running the page keeps everything entered and says "Your trajectory is not running, so this training cannot be saved"; otherwise the *planned* handling of an edit conflict applies.
 - Every text comes from both translation files; the today screen keeps its phone-first layout.
 - The look matches the concept.

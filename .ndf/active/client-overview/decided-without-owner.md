@@ -5,6 +5,13 @@ the owner's standing instruction to make plan and execution decisions and write
 them down, chose itself. Each names the choice, why, and what changing it later
 takes. Newest first.
 
+## 13. A trajectory's dates are written with their year, also in the client list (2026-12-18, Task 20)
+
+**Where it would have stopped:** Task 20 first wrote a trajectory's dates without a year, as the client list (Task 17) did; plan-guardian found that a trajectory of up to 104 weeks, often crossing a new year and possibly backdated, then reads ambiguously ("Monday 5 October to Sunday 3 January"), and a two-year one as ending before it starts. Adding the year also changes the already-built client list.
+**Chosen:** every trajectory date — on the client's page, in its form, in the feed, in the "end date passed" signal, in the client list's "Starts …" and "Next from …", and on the client's today screen (Task 21) — carries its year (`decisions.md` [2026-12-18][y] (1)).
+**Why:** these dates are the record of when coaching runs; a wrong year read off the screen is a real error, and you rank usability high. The dates of trainings and marks keep the shorter form.
+**To change it later:** the year helper in `apps/web/src/screens/client-home/when.ts` and its callers in `client-overview/trajectory-panel.tsx`, `trajectory-form.tsx`, `feed-panel.tsx`, `overview-panel.tsx` and `clients/client-list-page.tsx`.
+
 ## 12. The client's page words "more pain" for any open training, and shows the mark's date (2026-12-18, Task 19)
 
 **Where it would have stopped:** the rendered-output check of Task 19 found the page departing from the concept where you see it: the "more pain" card reads "Meer pijn gemeld. Bekijk de openstaande trainingen …" where the concept says "… bij de laatste training. Bekijk de notitie …"; the mark's line reads "Afgehandeld door <name>, <day, month and time>" where the concept shows a time alone; the card's text is 14 pixels against 14.5; the feed has no per-kind dots.
