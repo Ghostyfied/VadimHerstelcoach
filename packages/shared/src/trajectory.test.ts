@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   changedAt,
   describeStrictShapes,
@@ -43,25 +43,46 @@ describe('dateSchema', () => {
   });
 });
 
-describe('endDateForWeeks', () => {
-  it.each([
-    ['4 weeks from 1 March', '2027-03-01', 4, '2027-03-28'],
-    ['1 week, the start day and six more', '2027-03-01', 1, '2027-03-07'],
-    ['1 week across the spring clock change', '2027-03-25', 1, '2027-03-31'],
-    ['1 week across the autumn clock change', '2027-10-28', 1, '2027-11-03'],
-    ['1 week across a leap day', '2028-02-26', 1, '2028-03-03'],
-    [
-      '1 week across the end of February in a year without a leap day',
-      '2027-02-26',
-      1,
-      '2027-03-04',
-    ],
-    ['104 weeks, across a leap year', '2027-01-01', 104, '2028-12-28'],
-    ['1 week to the end of 2099', '2099-12-25', 1, '2099-12-31'],
-  ])('%s', (_case, startDate, weeks, endDate) => {
-    expect(endDateForWeeks(startDate, weeks)).toBe(endDate);
-  });
+// Run in zones whose clocks change, since in UTC a count in local time would give the same days.
+describe.each(['UTC', 'Europe/Amsterdam', 'America/New_York', 'Pacific/Auckland'])(
+  'endDateForWeeks, with the process in %s',
+  (zone) => {
+    beforeEach(() => {
+      vi.stubEnv('TZ', zone);
+    });
 
+    afterEach(() => {
+      vi.unstubAllEnvs();
+    });
+
+    it('runs in that zone', () => {
+      expect(Intl.DateTimeFormat().resolvedOptions().timeZone).toBe(zone);
+    });
+
+    it.each([
+      ['4 weeks from 1 March', '2027-03-01', 4, '2027-03-28'],
+      ['1 week across the European spring clock change', '2027-03-25', 1, '2027-03-31'],
+      ['1 week across the European autumn clock change', '2027-10-28', 1, '2027-11-03'],
+      ['1 week across the American spring clock change', '2027-03-12', 1, '2027-03-18'],
+      ['1 week across the American autumn clock change', '2027-11-05', 1, '2027-11-11'],
+      ['1 week across the New Zealand autumn clock change', '2027-04-02', 1, '2027-04-08'],
+      ['1 week, the start day and six more', '2027-03-01', 1, '2027-03-07'],
+      ['1 week across a leap day', '2028-02-26', 1, '2028-03-03'],
+      [
+        '1 week across the end of February in a year without a leap day',
+        '2027-02-26',
+        1,
+        '2027-03-04',
+      ],
+      ['104 weeks, across a leap year', '2027-01-01', 104, '2028-12-28'],
+      ['1 week to the end of 2099', '2099-12-25', 1, '2099-12-31'],
+    ])('%s', (_case, startDate, weeks, endDate) => {
+      expect(endDateForWeeks(startDate, weeks)).toBe(endDate);
+    });
+  },
+);
+
+describe('endDateForWeeks', () => {
   it('counts past 2099, which the date schema then refuses', () => {
     const endDate = endDateForWeeks('2099-12-26', 1);
 
