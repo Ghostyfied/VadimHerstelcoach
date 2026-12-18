@@ -24,7 +24,7 @@ export type Week = { readonly number: number; readonly of: number };
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** The whole days from `from` to `to`, counted in UTC on the dates' parts. */
-function daysBetween(from: string, to: string): number {
+export function daysBetween(from: string, to: string): number {
   return (dayValue(to) - dayValue(from)) / DAY_MS;
 }
 
