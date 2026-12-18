@@ -40,6 +40,7 @@ export {
 export {
   amountFits,
   idSchema,
+  MAX_SETS,
   PLAIN_NAME_MAX_LENGTH,
   plainName,
   type SchemaDocument,

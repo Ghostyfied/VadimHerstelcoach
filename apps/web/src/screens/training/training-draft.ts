@@ -141,10 +141,10 @@ export function fieldText(set: DraftSet, field: SetField, prescribedText: string
 }
 
 /** What a field's text sends: nothing for an empty field, its number, or `wrong` for no value it takes. */
-type FieldValue = number | null | 'wrong';
+export type FieldValue = number | null | 'wrong';
 
 /** An amount: a whole number within the limit of the line's measure. */
-function amountIn(text: string, measure: Measure): FieldValue {
+export function amountIn(text: string, measure: Measure): FieldValue {
   const trimmed = text.trim();
   if (trimmed === '') {
     return null;
@@ -154,7 +154,7 @@ function amountIn(text: string, measure: Measure): FieldValue {
 }
 
 /** A weight, written with a decimal comma or a decimal point. */
-function weightIn(text: string): FieldValue {
+export function weightIn(text: string): FieldValue {
   const trimmed = text.trim();
   if (trimmed === '') {
     return null;
