@@ -40,7 +40,11 @@ export {
 export {
   amountFits,
   idSchema,
-  MAX_SETS,
+  MAX_BLOCKS_IN_WORKOUT,
+  MAX_LINES_IN_BLOCK,
+  MAX_LINES_IN_SCHEMA,
+  MAX_LINES_IN_WORKOUT,
+  MAX_WORKOUTS,
   PLAIN_NAME_MAX_LENGTH,
   plainName,
   type SchemaDocument,
@@ -49,6 +53,7 @@ export {
   schemaDocumentSchema,
   schemaInputSchema,
   schemaViewSchema,
+  setsSchema,
   weightKgSchema,
 } from './client-schema.ts';
 export { type ErrorCode, type ErrorEnvelope, errorCodes, errorEnvelopeSchema } from './errors.ts';

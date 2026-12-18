@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { Link, useParams } from 'react-router';
 import { apiRequest } from '../../api/api-client.ts';
 import { useLanguage } from '../../language/language-provider.tsx';
+import { isWeighed, weightText } from '../../prescription/prescription-fields.ts';
 import { useLoaded } from '../../session/use-loaded.ts';
 import { Button } from '../../ui/button.tsx';
 import { ErrorNotice } from '../../ui/error-notice.tsx';
@@ -11,12 +12,7 @@ import { LoadFailed } from '../../ui/load-failed.tsx';
 import { PageHeading } from '../../ui/page-heading.tsx';
 import { trainingsAddress } from '../client-home/today-section.tsx';
 import { dayOf, momentOf, timeOf } from '../client-home/when.ts';
-import {
-  isWeighed,
-  prescriptionOfStored,
-  type StoredLine,
-  weightText,
-} from '../training/training-draft.ts';
+import { prescriptionOfStored, type StoredLine } from '../training/training-draft.ts';
 import formStyles from '../training/training-form.module.css';
 import { PrescriptionText } from '../training/training-form.tsx';
 import { type EditDraft, editDraftOf, TrainingEditForm } from './training-edit.tsx';

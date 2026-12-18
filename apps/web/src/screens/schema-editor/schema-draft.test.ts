@@ -2,11 +2,13 @@ import { type SchemaView, schemaInputSchema, schemaViewSchema } from '@herstelco
 import { describe, expect, it } from 'vitest';
 import {
   checkPrescription,
-  type DraftLine,
   draftOf,
   type LineExercise,
+  type SaveProblem,
   type SchemaDraft,
   type SchemaDraftAction,
+  type SchemaDraftLine,
+  saveProblems,
   schemaDraftReducer,
   toInput,
 } from './schema-draft.ts';
@@ -142,7 +144,7 @@ function blocksOf(draft: SchemaDraft, workoutKey: string) {
   return workout.blocks;
 }
 
-function linesOf(draft: SchemaDraft, blockKey: string): DraftLine[] {
+function linesOf(draft: SchemaDraft, blockKey: string): SchemaDraftLine[] {
   const block = draft.workouts
     .flatMap((workout) => workout.blocks)
     .find((item) => item.key === blockKey);
@@ -152,7 +154,7 @@ function linesOf(draft: SchemaDraft, blockKey: string): DraftLine[] {
   return block.lines;
 }
 
-function lineOf(draft: SchemaDraft, lineKey: string): DraftLine {
+function lineOf(draft: SchemaDraft, lineKey: string): SchemaDraftLine {
   const line = draft.workouts
     .flatMap((workout) => workout.blocks.flatMap((block) => block.lines))
     .find((item) => item.key === lineKey);
@@ -381,6 +383,7 @@ describe('lines', () => {
         lineOf(opened, key(211)),
         { key: key(212), exercise, sets: '3', ...expected },
       ]);
+      expect(draft.workouts[0]).toEqual(opened.workouts[0]);
     },
   );
 
@@ -440,6 +443,9 @@ describe('lines', () => {
     );
 
     expect(lineOf(draft, key(121))).toMatchObject({ sets: '4', amount: '8', weightKg: '15,5' });
+    expect(lineOf(draft, key(122))).toEqual(lineOf(opened, key(122)));
+    expect(blocksOf(draft, key(1))[0]).toEqual(blocksOf(opened, key(1))[0]);
+    expect(draft.workouts[1]).toEqual(opened.workouts[1]);
     expect(toInput(draft, 4)?.workouts[0]?.blocks[1]?.lines[0]).toEqual({
       key: key(121),
       exerciseId: squatExercise.id,
@@ -507,11 +513,18 @@ describe('keys', () => {
         opened,
         { type: 'renameWorkout', key: unknown, name: 'Gone' },
         { type: 'toggleWeekday', key: unknown, weekday: 3 },
+        { type: 'moveWorkout', key: unknown, direction: 'up' },
+        { type: 'moveWorkout', key: unknown, direction: 'down' },
         { type: 'removeWorkout', key: unknown },
         { type: 'addBlock', workoutKey: unknown, key: key(998) },
+        { type: 'renameBlock', key: unknown, name: 'Gone' },
+        { type: 'moveBlock', key: unknown, direction: 'up' },
+        { type: 'moveBlock', key: unknown, direction: 'down' },
         { type: 'removeBlock', key: unknown },
         { type: 'addLine', blockKey: unknown, key: key(997), exercise: bridgeExercise },
         { type: 'moveLine', key: unknown, direction: 'up' },
+        { type: 'moveLine', key: unknown, direction: 'down' },
+        { type: 'removeLine', key: unknown },
         { type: 'setPrescription', key: unknown, field: 'sets', text: '5' },
       ),
     ).toEqual(opened);
@@ -546,6 +559,23 @@ describe('checkPrescription', () => {
   });
 
   it.each([
+    ['the most sets a line holds', '10', 10],
+    ['sets typed with spaces around', ' 4 ', 4],
+    ['one set', '1', 1],
+  ] as const)('accepts %s', (_, text, sets) => {
+    expect(checkPrescription({ ...squatLine, sets: text }).prescription?.sets).toBe(sets);
+  });
+
+  it('marks every field of a line whose three fields are wrong', () => {
+    expect(checkPrescription({ ...squatLine, sets: '0', amount: '', weightKg: '0,3' })).toEqual({
+      prescription: null,
+      setsWrong: true,
+      amountWrong: true,
+      weightWrong: true,
+    });
+  });
+
+  it.each([
     ['no sets', { sets: '' }, 'setsWrong'],
     ['no set at all', { sets: '0' }, 'setsWrong'],
     ['more sets than a line holds', { sets: '11' }, 'setsWrong'],
@@ -571,5 +601,218 @@ describe('checkPrescription', () => {
   it('measures a line by its own measure, not by its exercise’s current one', () => {
     expect(checkPrescription({ ...plankLine, amount: '3600' }).amountWrong).toBe(false);
     expect(checkPrescription({ ...plankLine, amount: '3601' }).amountWrong).toBe(true);
+  });
+});
+
+describe('schemaDraftReducer', () => {
+  it.each<[string, SchemaDraftAction]>([
+    ['renameWorkout', { type: 'renameWorkout', key: key(1), name: 'Upper' }],
+    ['toggleWeekday', { type: 'toggleWeekday', key: key(1), weekday: 2 }],
+    ['moveBlock', { type: 'moveBlock', key: key(12), direction: 'up' }],
+    ['removeBlock', { type: 'removeBlock', key: key(11) }],
+    ['addLine', { type: 'addLine', blockKey: key(12), key: key(123), exercise: bridgeExercise }],
+    ['moveLine', { type: 'moveLine', key: key(122), direction: 'up' }],
+    ['setPrescription', { type: 'setPrescription', key: key(121), field: 'sets', text: '5' }],
+    ['refreshExercises', { type: 'refreshExercises', view }],
+  ])('leaves the draft it is given as it was on %s', (_, action) => {
+    const before = structuredClone(opened);
+
+    schemaDraftReducer(opened, action);
+
+    expect(opened).toEqual(before);
+  });
+});
+
+/** The line of `schema` under `lineKey`, to change in a copy of a view. */
+function viewLineOf(schema: SchemaView, lineKey: string) {
+  const line = schema.workouts
+    .flatMap((workout) => workout.blocks.flatMap((block) => block.lines))
+    .find((item) => item.key === lineKey);
+  if (line === undefined) {
+    throw new Error(`No line ${lineKey} in the view.`);
+  }
+  return line;
+}
+
+describe('refreshExercises', () => {
+  const birdDogExercise: LineExercise = {
+    id: key(106),
+    name: 'Bird dog',
+    archived: false,
+    measure: 'repetitions',
+  };
+  const edited = apply(
+    opened,
+    { type: 'setPrescription', key: key(121), field: 'amount', text: '12' },
+    { type: 'addLine', blockKey: key(21), key: key(212), exercise: catCowExercise },
+    { type: 'addLine', blockKey: key(21), key: key(213), exercise: birdDogExercise },
+  );
+
+  /**
+   * The schema read again after a `conflict`: a colleague renamed the first workout; the squat was
+   * since renamed, archived and measured in repetitions; cat-cow is measured in seconds; line 111
+   * holds another measure; and key 122 holds another exercise, the plank no longer in the schema.
+   */
+  const reloaded = structuredClone(view);
+  const [firstWorkout] = reloaded.workouts;
+  if (firstWorkout !== undefined) {
+    firstWorkout.name = 'Upper body, by a colleague';
+  }
+  Object.assign(viewLineOf(reloaded, key(121)).exercise, {
+    name: 'Goblet squat, heels raised',
+    archived: true,
+    measure: 'repetitions',
+  });
+  viewLineOf(reloaded, key(111)).measure = 'seconds';
+  Object.assign(viewLineOf(reloaded, key(211)).exercise, { measure: 'seconds' });
+  Object.assign(viewLineOf(reloaded, key(122)), {
+    exerciseId: bridgeExercise.id,
+    exercise: bridgeExercise,
+  });
+
+  const refreshed = apply(edited, { type: 'refreshExercises', view: reloaded });
+
+  it('gives a kept line its exercise as the library has it now and its measure as the view holds it, and keeps what was typed', () => {
+    expect(lineOf(refreshed, key(121))).toEqual({
+      ...lineOf(edited, key(121)),
+      exercise: {
+        id: squatExercise.id,
+        name: 'Goblet squat, heels raised',
+        archived: true,
+        measure: 'repetitions',
+      },
+      measure: 'weighted_repetitions',
+      amount: '12',
+    });
+    expect(lineOf(refreshed, key(111))).toEqual({
+      ...lineOf(edited, key(111)),
+      measure: 'seconds',
+    });
+    expect(lineOf(refreshed, key(211))).toEqual({
+      ...lineOf(edited, key(211)),
+      exercise: { ...catCowExercise, measure: 'seconds' },
+      measure: 'repetitions',
+    });
+  });
+
+  it('gives an added line whose exercise the view shows that exercise’s current measure, as the save will', () => {
+    expect(lineOf(refreshed, key(212))).toEqual({
+      ...lineOf(edited, key(212)),
+      exercise: { ...catCowExercise, measure: 'seconds' },
+      measure: 'seconds',
+    });
+    expect(toInput(refreshed, 5)?.workouts[1]?.blocks[0]?.lines[1]).toEqual({
+      key: key(212),
+      exerciseId: catCowExercise.id,
+      sets: 3,
+      amount: 10,
+      weightKg: null,
+    });
+  });
+
+  it('leaves a line as it is when the view shows nothing of its exercise, also under a key the view gives another exercise', () => {
+    expect(lineOf(refreshed, key(213))).toEqual(lineOf(edited, key(213)));
+    expect(lineOf(refreshed, key(122))).toEqual(lineOf(edited, key(122)));
+  });
+
+  it('leaves the names, weekdays and order of the draft as they are', () => {
+    expect(refreshed.workouts.map((workout) => workout.name)).toEqual(['Upper body', 'Mobility']);
+    expect(
+      refreshed.workouts.map((workout) => [
+        workout.key,
+        workout.weekdays,
+        workout.blocks.map((block) => [block.key, block.name, keysOf(block.lines)]),
+      ]),
+    ).toEqual(
+      edited.workouts.map((workout) => [
+        workout.key,
+        workout.weekdays,
+        workout.blocks.map((block) => [block.key, block.name, keysOf(block.lines)]),
+      ]),
+    );
+  });
+});
+
+describe('saveProblems', () => {
+  let nextKey = 1000;
+
+  /** A draft of named workouts, blocks and lines that fit, in the numbers given. */
+  function sized(workouts: number, blocks: number, lines: number): SchemaDraft {
+    const line = (): SchemaDraftLine => ({ ...lineOf(opened, key(111)), key: key(nextKey++) });
+    return {
+      workouts: Array.from({ length: workouts }, () => ({
+        key: key(nextKey++),
+        name: 'Workout',
+        weekdays: [],
+        blocks: Array.from({ length: blocks }, () => ({
+          key: key(nextKey++),
+          name: 'Block',
+          lines: Array.from({ length: lines }, line),
+        })),
+      })),
+    };
+  }
+
+  it('finds nothing in a draft that saves', () => {
+    expect(saveProblems(opened)).toEqual([]);
+    expect(saveProblems(small)).toEqual([]);
+  });
+
+  it('names a draft with no workouts', () => {
+    expect(saveProblems(empty)).toEqual([{ kind: 'noWorkouts' }]);
+  });
+
+  it('names each workout, block and line that keeps the draft from being saved, by its key, in the order of the draft', () => {
+    const draft = apply(
+      opened,
+      { type: 'renameWorkout', key: key(1), name: '   ' },
+      { type: 'renameBlock', key: key(12), name: 'Strength\u202E' },
+      { type: 'setPrescription', key: key(122), field: 'sets', text: '0' },
+      { type: 'removeLine', key: key(111) },
+      { type: 'addWorkout', key: key(3) },
+      { type: 'renameWorkout', key: key(3), name: 'Core' },
+    );
+
+    expect(saveProblems(draft)).toEqual<SaveProblem[]>([
+      { kind: 'nameMissing', key: key(1) },
+      { kind: 'noLines', key: key(11) },
+      { kind: 'nameRefused', key: key(12) },
+      { kind: 'prescription', key: key(122) },
+      { kind: 'noBlocks', key: key(3) },
+    ]);
+    expect(toInput(draft, 4)).toBeNull();
+  });
+
+  it('names a name over 80 units as refused', () => {
+    const draft = apply(small, { type: 'renameBlock', key: key(51), name: 'x'.repeat(81) });
+
+    expect(saveProblems(draft)).toEqual([{ kind: 'nameRefused', key: key(51) }]);
+  });
+
+  it.each([
+    ['workouts', () => sized(15, 1, 1), 'workouts', 14, 'none'],
+    ['blocks in a workout', () => sized(1, 11, 1), 'blocksInWorkout', 10, 'workout'],
+    ['lines in a block', () => sized(1, 1, 31), 'linesInBlock', 30, 'block'],
+    ['lines in a workout', () => sized(1, 4, 26), 'linesInWorkout', 100, 'workout'],
+    ['lines in the schema', () => sized(3, 4, 25), 'linesInSchema', 200, 'none'],
+  ] as const)('names too many %s, as the shared schema refuses them', (_, make, limit, max, of) => {
+    const draft = make();
+    const workout = draft.workouts[0];
+    const about = { none: null, workout: workout?.key, block: workout?.blocks[0]?.key }[of];
+
+    expect(saveProblems(draft)).toEqual([{ kind: 'tooMany', limit, max, key: about }]);
+    expect(toInput(draft, null)).toBeNull();
+  });
+
+  it.each([
+    ['workouts', () => sized(14, 1, 1)],
+    ['blocks in a workout', () => sized(1, 10, 1)],
+    ['lines in a block', () => sized(1, 1, 30)],
+    ['lines in a workout and in the schema', () => sized(2, 4, 25)],
+  ])('finds nothing at the most %s the shared schema takes', (_, make) => {
+    const draft = make();
+
+    expect(saveProblems(draft)).toEqual([]);
+    expect(toInput(draft, null)).not.toBeNull();
   });
 });

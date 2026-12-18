@@ -3,6 +3,7 @@ import { type ReactNode, useId } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { ApiErrorCode } from '../../api/api-client.ts';
 import { useLanguage } from '../../language/language-provider.tsx';
+import { isWeighed, weightText } from '../../prescription/prescription-fields.ts';
 import { Button } from '../../ui/button.tsx';
 import { ErrorNotice, Notice } from '../../ui/error-notice.tsx';
 import {
@@ -11,10 +12,8 @@ import {
   type DraftSet,
   fieldText,
   isLineNotDone,
-  isWeighed,
   type PrescribedTexts,
   type Prescription,
-  weightText,
   withLineNotDone,
   withSet,
 } from './training-draft.ts';

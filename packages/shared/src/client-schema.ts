@@ -2,11 +2,11 @@ import { z } from 'zod';
 import { type Measure, measures } from './library.ts';
 
 export const PLAIN_NAME_MAX_LENGTH = 80;
-const MAX_WORKOUTS = 14;
-const MAX_BLOCKS_IN_WORKOUT = 10;
-const MAX_LINES_IN_BLOCK = 30;
+export const MAX_WORKOUTS = 14;
+export const MAX_BLOCKS_IN_WORKOUT = 10;
+export const MAX_LINES_IN_BLOCK = 30;
 export const MAX_LINES_IN_WORKOUT = 100;
-const MAX_LINES_IN_SCHEMA = 200;
+export const MAX_LINES_IN_SCHEMA = 200;
 export const MAX_SETS = 10;
 /** The largest number the database's `integer` column holds. */
 export const MAX_VERSION_NUMBER = 2_147_483_647;

@@ -1,5 +1,6 @@
 import type { TrainingView } from '@herstelcoach/shared';
 import { describe, expect, it } from 'vitest';
+import { weightText } from '../../prescription/prescription-fields.ts';
 import {
   checkLines,
   checkSet,
@@ -11,7 +12,6 @@ import {
   performedLine,
   prescribedTexts,
   prescriptionOfStored,
-  weightText,
   withLineNotDone,
 } from './training-draft.ts';
 
