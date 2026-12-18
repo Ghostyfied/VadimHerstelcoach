@@ -515,6 +515,23 @@ for (const screen of signedInScreens) {
   });
 }
 
+test.describe('the practice settings, at both widths', () => {
+  test('the panel title: 16px, weight 600, on a 20px line, as the concept’s', async ({
+    page,
+    language,
+    text,
+  }) => {
+    await openPracticeSettings(page, language);
+
+    await expectStyle(
+      page
+        .getByRole('main')
+        .getByRole('heading', { level: 2, name: text('practiceSettings.inactivity') }),
+      { 'font-size': '16px', 'font-weight': '600', 'line-height': '20px' },
+    );
+  });
+});
+
 test.describe('the client list, at both widths', () => {
   test.beforeEach(async ({ page, language }) => {
     await openClientList(page, language);
