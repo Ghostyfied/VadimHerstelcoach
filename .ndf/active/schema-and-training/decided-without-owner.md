@@ -5,6 +5,13 @@ the owner's standing instruction to make plan and execution decisions and write
 them down, chose itself. Each names the choice, why, and what changing it later
 takes. Newest first.
 
+## 14. The schema editor departs from the concept on a phone, and refuses a save that changes nothing (2026-12-18, Task 17)
+
+**Where it would have stopped:** the rendered-output check failed the editor on two unrecorded departures from `fSchema` — at phone width each line becomes stacked rows instead of the concept's table scrolling sideways, and fields are 16 px instead of 15 — and the plan review found the editor's disabled "Save" for an unchanged draft answers the parked question of empty versions without a record.
+**Chosen:** keep both departures and the disabled "Save" (`decisions.md` [2026-12-18][y] (3), (7)); match the concept everywhere else.
+**Why:** the owner ranks usability high: a sideways-scrolling table hides the field being typed in, a 15 px field makes iOS zoom the page, and an empty version shows the client a change that is not one.
+**To change it later:** the `@media (max-width: 640px)` block in `schema-editor.module.css`; the `unchanged` check in `schema-editor-page.tsx`.
+
 ## 13. The training form checks what the server would refuse, and effort is buttons, not a slider (2026-12-18, Task 14)
 
 **Where it would have stopped:** the concept's effort control is a slider, which design.md lists as binding; a slider cannot start empty (Key rule 4). And the reviews found that a value over a measure's limit, or a pasted tab in the note, was refused by the server with a "Try again" that could never succeed.

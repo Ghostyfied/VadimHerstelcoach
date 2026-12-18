@@ -587,13 +587,15 @@ Built on `main` as it stands with `foundation` and `exercise-library` shipped (r
 
 ## Task 17: The schema editor screen and its "Schema" entry
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
+**Cost:** class=C3 · reviewers=tqg,pg,sc · promotions=0 · waivers=0 · dispatches=12 · runtime=n/a
 **Class:** C3
 **Reviewers (declared):** tqg, pg, sc
 **Files affected:**
 - `apps/web/src/screens/schema-editor/` (new: the screen, the exercise picker, the conflict notice)
 - `apps/web/src/screens/clients/client-summary-page.tsx` (modified: "Schema")
 - `apps/web/src/router.tsx` and `e2e/protected-addresses.json` (modified: `/clients/:clientId/schema`, under the practitioners' `RequireRole`; `router.test.tsx` and `guards.test.tsx` read the route table and the JSON)
+- `apps/web/src/styles/tokens.css` and `style-sheets.test.ts` (modified: the editor's tokens, each a value of the concept), `apps/web/test-support/fake-api.ts` (modified: `schemaViewAnswer`); `apps/web/src/ui/use-modal-dialog.ts` (new: the modal dialog's open, focus, close and Escape handling) and `apps/web/src/owner/reconfirm-dialog.tsx` (modified: uses it, its behaviour and tests unchanged); `apps/web/src/screens/library/library-page.tsx` (modified: `listPath` exported for the picker); `apps/web/src/screens/schema-editor/schema-draft.ts` and its test (modified: every `SaveProblem` carries `key`, `null` for the whole schema) (`decisions.md` [2026-12-18][y])
 - `packages/shared/src/translations/nl.json`, `en.json` (modified)
 
 **Acceptance criteria:**
