@@ -927,6 +927,25 @@ describe('trajectoriesOf', () => {
     ]);
   });
 
+  it('answers the newest ended current beside an open next', async () => {
+    const s = await trajectoriesScene();
+    const ended = await makeTrajectory(s.ana.account, s.bo.account, {
+      startDate: '2025-09-01',
+      endDate: '2025-11-30',
+      endedAt: new Date('2025-12-01T09:00:00.000Z'),
+    });
+    const next = await makeTrajectory(s.ana.account, s.bo.account, {
+      slot: 'next',
+      startDate: '2026-03-30',
+      endDate: '2026-05-24',
+    });
+    const { ana } = await scopesOf(s);
+
+    const read = await inOrganisation(s.first, (ctx) => trajectoriesOf(ctx, ana));
+
+    expect(read).toEqual({ current: asRow(ended), next: asRow(next) });
+  });
+
   it("reads none of a second client's of the organisation, nor of the second organisation's, even with a scope of their client", async () => {
     const s = await trajectoriesScene();
     await makeTrajectory(s.ben.account, s.bo.account);
@@ -983,6 +1002,40 @@ describe('trajectoryForClient', () => {
       startDate: '2025-09-01',
       endDate: '2025-11-30',
       endedAt: new Date('2025-12-01T09:00:00.000Z'),
+    });
+
+    const read = await inOrganisation(s.first, async (ctx) => [
+      await trajectoryForClient(ctx, selfScopeOf(s.ana)),
+      await trajectoryForClient(ctx, selfScopeOf(s.ben)),
+    ]);
+
+    expect(read).toEqual([
+      {
+        slot: 'current',
+        startDate: '2025-09-01',
+        endDate: '2025-11-30',
+        endedAt: new Date('2025-12-01T09:00:00.000Z'),
+      },
+      null,
+    ]);
+  });
+
+  it('never reads an open next as the current: null beside a next alone, the ended current beside an open next', async () => {
+    const s = await trajectoriesScene();
+    await makeTrajectory(s.ana.account, s.bo.account, {
+      startDate: '2025-09-01',
+      endDate: '2025-11-30',
+      endedAt: new Date('2025-12-01T09:00:00.000Z'),
+    });
+    await makeTrajectory(s.ana.account, s.bo.account, {
+      slot: 'next',
+      startDate: '2026-03-30',
+      endDate: '2026-05-24',
+    });
+    await makeTrajectory(s.ben.account, s.bo.account, {
+      slot: 'next',
+      startDate: '2026-03-30',
+      endDate: '2026-05-24',
     });
 
     const read = await inOrganisation(s.first, async (ctx) => [
@@ -1129,6 +1182,41 @@ describe('trajectoryHistory', () => {
         },
       ],
     });
+  });
+
+  it('puts the trajectories in the order they were started and the changes in the order they were made, whatever order they were stored in', async () => {
+    const s = await trajectoriesScene();
+    const current = await makeTrajectory(s.ana.account, s.bo.account);
+    const first = await makeTrajectory(s.ana.account, s.bo.account, {
+      startDate: '2025-09-01',
+      endDate: '2025-11-30',
+      startedAt: new Date('2025-08-20T09:00:00.000Z'),
+      endedAt: new Date('2025-12-01T09:00:00.000Z'),
+    });
+    const { ana } = await scopesOf(s);
+    for (const [endDate, at] of [
+      ['2026-04-26', later],
+      ['2026-05-03', now],
+    ] as const) {
+      await inOrganisation(s.first, async (ctx) => {
+        const { current: held } = await openTrajectories(ctx, ana, { lock: true });
+        await updateDates(
+          ctx,
+          ana,
+          held as TrajectoryRow,
+          { startDate: '2026-01-05', endDate },
+          at,
+        );
+      });
+    }
+
+    const history = await inOrganisation(s.first, (ctx) => trajectoryHistory(ctx, ana));
+
+    expect(history.trajectories.map((row) => row.id)).toEqual([first.id, current.id]);
+    expect(history.changes.map((change) => [change.to.endDate, change.changedAt])).toEqual([
+      ['2026-05-03', now],
+      ['2026-04-26', later],
+    ]);
   });
 
   it("reads none of a second client's of the organisation, nor of the second organisation's, even with a scope of their client", async () => {
