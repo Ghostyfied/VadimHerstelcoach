@@ -1,4 +1,5 @@
 import type {
+  ClientTrajectory,
   TodayView,
   TrainingEdit,
   TrainingInput,
@@ -12,7 +13,7 @@ import { type ClientSelfScope, isClientSelfScope } from '../access/authorise.ts'
 import { organisationTimeZone } from '../accounts/organisations.data.ts';
 import type { Clock } from '../clock.ts';
 import type { OrganisationContext } from '../db/database.ts';
-import { InvalidInputError, NotFoundError } from '../errors.ts';
+import { ConflictError, InvalidInputError, NotFoundError } from '../errors.ts';
 import { exerciseCount } from './client-schema.rules.ts';
 import { exerciseFacts } from './exercise-facts.rules.ts';
 import { exercisesByIds } from './exercise-reads.data.ts';
@@ -21,12 +22,19 @@ import { localDay, nextTrainingDay, workoutsOn } from './today.rules.ts';
 import {
   insertTraining,
   type LoggedTraining,
+  storedOfRequest,
   trainingById,
   trainingsLoggedOn,
   trainingsOf,
   updateTraining,
 } from './trainings.data.ts';
 import { applyEdit, buildTraining } from './trainings.rules.ts';
+import {
+  type ClientTrajectoryRow,
+  runningTrajectoryHeld,
+  trajectoryForClient,
+} from './trajectories.data.ts';
+import { trajectoryState, weekOf } from './trajectories.rules.ts';
 import { markUpdatesSeen, updatesSeenAt } from './updates.data.ts';
 
 function selfScopeChecked(scope: ClientSelfScope): ClientSelfScope {
@@ -37,12 +45,53 @@ function selfScopeChecked(scope: ClientSelfScope): ClientSelfScope {
 }
 
 /**
+ * Holds the scope's client's current trajectory, running on `today`, until this transaction ends;
+ * `ConflictError` when none runs.
+ */
+async function holdRunningTrajectory(
+  ctx: OrganisationContext,
+  scope: ClientSelfScope,
+  today: string,
+): Promise<void> {
+  if ((await runningTrajectoryHeld(ctx, scope, today)) === null) {
+    throw new ConflictError('The trajectory is not running.');
+  }
+}
+
+/**
+ * The client's own trajectory as their today view shows it, field by field: its state on `today`,
+ * its dates, and the week when it runs or the day it ended in `timeZone` when it has ended.
+ */
+function clientTrajectoryOf(
+  row: ClientTrajectoryRow | null,
+  today: string,
+  timeZone: string,
+): ClientTrajectory {
+  if (row === null) {
+    return { state: 'none' };
+  }
+  const { startDate, endDate } = row;
+  const state = trajectoryState(row, today);
+  if (state === 'planned') {
+    return { state, startDate, endDate };
+  }
+  if (state === 'running') {
+    const week = weekOf(startDate, endDate, today);
+    return { state, startDate, endDate, week: { number: week.number, of: week.of } };
+  }
+  if (state === 'ended' && row.endedAt !== null) {
+    return { state, startDate, endDate, endedOn: localDay(row.endedAt, timeZone).date };
+  }
+  throw new Error("A next trajectory was read as the client's own.");
+}
+
+/**
  * The scope's client's today at the clock's time, in the organisation's time zone: the newest
  * schema's workouts, each marked when it falls today and with the latest time it was logged today,
- * the next training day after today, and the versions saved since the client marked the updates
- * seen, each with its saver's name alone. A stored time zone `Intl` does not know, or an empty one,
- * is a fault, never answered with another zone. A value that is not a real `ClientSelfScope` is
- * refused before any query.
+ * the next training day after today, the versions saved since the client marked the updates seen,
+ * each with its saver's name alone, and the client's current trajectory — never a next one. A
+ * stored time zone `Intl` does not know, or an empty one, is a fault, never answered with another
+ * zone. A value that is not a real `ClientSelfScope` is refused before any query.
  */
 export async function today(
   ctx: OrganisationContext,
@@ -50,7 +99,13 @@ export async function today(
   clock: Clock,
 ): Promise<TodayView> {
   const checked = selfScopeChecked(scope);
-  const day = localDay(clock.now(), await organisationTimeZone(ctx));
+  const timeZone = await organisationTimeZone(ctx);
+  const day = localDay(clock.now(), timeZone);
+  const trajectory = clientTrajectoryOf(
+    await trajectoryForClient(ctx, checked),
+    day.date,
+    timeZone,
+  );
   const updates = (await versionsSavedAfter(ctx, checked, await updatesSeenAt(ctx, checked))).map(
     ({ savedAt, savedBy }) => ({
       kind: 'schema' as const,
@@ -60,7 +115,14 @@ export async function today(
   );
   const newest = await newestVersion(ctx, checked);
   if (newest === null) {
-    return { date: day.date, weekday: day.weekday, schema: null, nextTrainingDate: null, updates };
+    return {
+      date: day.date,
+      weekday: day.weekday,
+      schema: null,
+      nextTrainingDate: null,
+      updates,
+      trajectory,
+    };
   }
   // The latest first, so the first of a workout is the latest time it was logged today.
   const loggedToday = await trainingsLoggedOn(ctx, checked, day.date);
@@ -84,6 +146,7 @@ export async function today(
     },
     nextTrainingDate: nextTrainingDay(newest.document, day),
     updates,
+    trajectory,
   };
 }
 
@@ -209,9 +272,11 @@ async function storedView(
  * `input.versionNumber` — the version the page opened, not the newest — logged at the clock's time
  * on the organisation's day, and answers it as stored, `created`. For a request id the client
  * already stored, the stored training is answered, not created, when it is of the same workout and
- * version, and `ConflictError` otherwise. `NotFoundError` for a number of no version of the client
- * and for a workout or line key the version does not have; `InvalidInputError` for any other
- * difference from the workout. `input` has passed `trainingInputSchema`. A value that is not a real
+ * version, and `ConflictError` otherwise, whatever the trajectory. A new training is stored only
+ * while the client's current trajectory runs, which it holds until the training is committed;
+ * `ConflictError` otherwise. `NotFoundError` for a number of no version of the client and for a
+ * workout or line key the version does not have; `InvalidInputError` for any other difference from
+ * the workout. `input` has passed `trainingInputSchema`. A value that is not a real
  * `ClientSelfScope` is refused before any query.
  */
 export async function logTraining(
@@ -236,6 +301,11 @@ export async function logTraining(
     workout.blocks.flatMap((block) => block.lines.map((line) => line.exerciseId)),
   );
   const training = buildTraining(version.document, workout.key, input, exercises, day, now);
+  const stored = await storedOfRequest(ctx, checked, training, version.id);
+  if (stored !== null) {
+    return { training: await storedView(ctx, checked, stored.id), created: false };
+  }
+  await holdRunningTrajectory(ctx, checked, day.date);
   const { id, created } = await insertTraining(ctx, checked, training, version.id);
   return { training: await storedView(ctx, checked, id), created };
 }
@@ -283,9 +353,11 @@ export async function trainingView(
  * Applies `edit` to the scope's client's training `id`, marked edited at the clock's time, and
  * answers it as stored. The stored training is read first: `NotFoundError` for another client's,
  * another organisation's or none, and, before any query, for a text that is not an id in the
- * database's form; an edit that changes nothing answers it and writes nothing, whatever copy it was
- * made on; one that changes something is stored only when the training was last edited at
- * `edit.basedOnEditedAt`, and is `ConflictError` otherwise. `edit` has passed `trainingEditSchema`.
+ * database's form; then the client's current trajectory, which must run on the organisation's
+ * day, and is held until the edit is committed: `ConflictError` otherwise. An edit that changes
+ * nothing answers the training and writes nothing, whatever copy it was made on; one that changes
+ * something is stored only when the training was last edited at `edit.basedOnEditedAt`, and is
+ * `ConflictError` otherwise. `edit` has passed `trainingEditSchema`.
  * A value that is not a real `ClientSelfScope` is refused before any query.
  */
 export async function editTraining(
@@ -301,6 +373,7 @@ export async function editTraining(
     throw new NotFoundError('The training was not found.');
   }
   const now = clock.now();
+  await holdRunningTrajectory(ctx, checked, localDay(now, await organisationTimeZone(ctx)).date);
   const changes = applyEdit(stored, edit, now);
   if (changes === null) {
     return viewOf(stored);

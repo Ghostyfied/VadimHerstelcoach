@@ -16,6 +16,7 @@ import {
   noAnswer,
   pendingAnswer,
   requestsTo,
+  runningTrajectory,
   sessionAnswer,
   signedOutAnswer,
   teamOverviewAnswer,
@@ -74,6 +75,7 @@ const noSchemaToday: TodayView = {
   schema: null,
   nextTrainingDate: null,
   updates: [],
+  trajectory: runningTrajectory,
 };
 
 /**

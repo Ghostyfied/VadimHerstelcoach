@@ -11,6 +11,7 @@ import {
   noAnswer,
   pendingAnswer,
   requestsTo,
+  runningTrajectory,
   sessionAnswer,
   signedOutAnswer,
   signInAnswer,
@@ -101,6 +102,7 @@ describe('the sign-in screen', () => {
         schema: null,
         nextTrainingDate: null,
         updates: [],
+        trajectory: runningTrajectory,
       }),
       clientSummaryAnswer({ name: client.name, state: 'active', team: [] }),
     );

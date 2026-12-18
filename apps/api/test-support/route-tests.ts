@@ -12,8 +12,10 @@ import type { VideoParts } from '../src/library/exercises.routes.ts';
 import { type EmailRequest, fileMailer, type Mailer } from '../src/mail/mailer.ts';
 import type { TestClock } from './clock.ts';
 import {
+  heldDatabase,
   ownerRow,
   ownerRows,
+  untilALockIsAwaited,
   workerAppPool,
   workerDatabase,
   workerOwnerPool,
@@ -118,6 +120,37 @@ export async function appWithRecordingMailer(
           : {}),
       }),
   };
+}
+
+/** A request to an app `appWithRecordingMailer` made. */
+export type Call = Awaited<ReturnType<typeof appWithRecordingMailer>>['call'];
+
+/**
+ * Sends `first` through an app whose transaction is held once its work has run, then `second`
+ * through an app of its own; once `second` waits for a lock — or has settled, which the test's
+ * `waited` then shows — commits `first`, and answers both responses.
+ */
+export async function oneThenTheOther(
+  clock: TestClock,
+  first: (call: Call) => ReturnType<Call>,
+  second: (call: Call) => ReturnType<Call>,
+) {
+  const held = heldDatabase();
+  const holding = await appWithRecordingMailer(clock, { db: held.db });
+  const plain = await appWithRecordingMailer(clock);
+  const firstAnswer = Promise.resolve(first(holding.call));
+  // A send that fails is reported where it is awaited below, not as an unhandled rejection.
+  firstAnswer.catch(() => {});
+  await held.reached;
+  let settled = false;
+  const secondAnswer = Promise.resolve(second(plain.call)).finally(() => {
+    settled = true;
+  });
+  secondAnswer.catch(() => {});
+  await untilALockIsAwaited(() => settled);
+  const waited = !settled;
+  held.release();
+  return { first: await firstAnswer, second: await secondAnswer, waited };
 }
 
 /**

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import {
   makeExercise,
   makeSchemaVersion,
+  makeTrajectory,
   schemaDocumentWith,
 } from '@herstelcoach/api/test-support/factories.ts';
 import type { SchemaDocument } from '@herstelcoach/shared';
@@ -110,6 +111,8 @@ for (const language of ['nl', 'en'] as const) {
         workouts: [{ ...workout, name: 'Training A', weekdays: [1, 2, 3, 4, 5, 6, 7] }],
       };
       await makeSchemaVersion(client, practitioner, { document });
+      // A client logs only while their trajectory runs: this one has run since 5 January 2026.
+      await makeTrajectory(client, practitioner);
 
       await page.goto('/sign-in');
       await signIn(page, client, language);

@@ -26,6 +26,7 @@ import { ConflictError, NotFoundError } from '../errors.ts';
 import {
   insertTraining,
   type LoggedTraining,
+  storedOfRequest,
   type TrainingListItem,
   trainingById,
   trainingsLoggedOn,
@@ -474,6 +475,96 @@ describe('insertTraining', () => {
   });
 });
 
+describe('storedOfRequest', () => {
+  it("answers the client's training of the request id, not created, when it is of the same workout and version, writing nothing", async () => {
+    const s = await trainingsScene();
+    const { id, training } = await anaTrained(s);
+    const before = await rowsOf(s);
+
+    const found = await inOrganisation(s.first, (ctx) =>
+      storedOfRequest(
+        ctx,
+        selfScopeOf(s.ana),
+        { ...training, note: 'Een tweede poging', loggedAt: firstEdit },
+        s.anaFirst.id,
+      ),
+    );
+
+    expect(found).toEqual({ id, created: false });
+    expect(await rowsOf(s)).toEqual(before);
+  });
+
+  it('answers null for a request id the client stored no training of', async () => {
+    const s = await trainingsScene();
+    await anaTrained(s);
+
+    const found = await inOrganisation(s.first, (ctx) =>
+      storedOfRequest(ctx, selfScopeOf(s.ana), newTrainingOf(s.anaFirst), s.anaFirst.id),
+    );
+
+    expect(found).toBeNull();
+  });
+
+  it.each([
+    ['another workout key', (s: Scene) => ({ workoutKey: randomUUID(), version: s.anaFirst })],
+    ['another version', (s: Scene) => ({ workoutKey: undefined, version: s.anaSecond })],
+  ])(
+    'answers conflict for the request id of a training with %s, leaving the transaction working',
+    async (_what, other) => {
+      const s = await trainingsScene();
+      const { training } = await anaTrained(s);
+      const { workoutKey, version } = other(s);
+
+      const refused = await refusedWithoutAStatement(s.first, (ctx) =>
+        storedOfRequest(
+          ctx,
+          selfScopeOf(s.ana),
+          { ...training, workoutKey: workoutKey ?? training.workoutKey },
+          version.id,
+        ),
+      );
+
+      expect(refused).toEqual(new ConflictError('A training of this request is another one.'));
+    },
+  );
+
+  it("answers null for the request id of another client's training of the organisation", async () => {
+    const s = await trainingsScene();
+    const ben = await benTrained(s);
+
+    const found = await inOrganisation(s.first, (ctx) =>
+      storedOfRequest(
+        ctx,
+        selfScopeOf(s.ana),
+        newTrainingOf(s.anaFirst, { requestId: ben.training.requestId }),
+        s.anaFirst.id,
+      ),
+    );
+
+    expect(found).toBeNull();
+  });
+
+  it("answers null for the request id of the second organisation's training, with its client's scope too", async () => {
+    const s = await trainingsScene();
+    const elsewhere = newTrainingOf(s.elsewhereVersion);
+    await inOrganisation(s.second, (ctx) =>
+      insertTraining(ctx, selfScopeOf(s.elsewhereClient), elsewhere, s.elsewhereVersion.id),
+    );
+
+    const found = await inOrganisation(s.first, async (ctx) => [
+      await storedOfRequest(
+        ctx,
+        selfScopeOf(s.ana),
+        newTrainingOf(s.anaFirst, { requestId: elsewhere.requestId }),
+        s.anaFirst.id,
+      ),
+      await storedOfRequest(ctx, selfScopeOf(s.elsewhereClient), elsewhere, s.elsewhereVersion.id),
+    ]);
+
+    expect(found).toEqual([null, null]);
+  });
+});
+
 describe('trainingById', () => {
   it("reads the client's training with its lines in order and each line's sets in order", async () => {
     const s = await trainingsScene();
@@ -917,6 +1008,11 @@ describe('the scope, checked before any query', () => {
       'insertTraining',
       (ctx, value, s) =>
         insertTraining(ctx, value as ClientSelfScope, newTrainingOf(s.anaFirst), s.anaFirst.id),
+    ],
+    [
+      'storedOfRequest',
+      (ctx, value, s, stored) =>
+        storedOfRequest(ctx, value as ClientSelfScope, stored.training, s.anaFirst.id),
     ],
     [
       'trainingById',

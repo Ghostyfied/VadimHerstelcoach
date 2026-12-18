@@ -12,6 +12,7 @@ import {
   noContentAnswer,
   pendingAnswer,
   requestsTo,
+  runningTrajectory,
   sessionAnswer,
   signedOutAnswer,
   todayAnswer,
@@ -118,6 +119,7 @@ describe('SignedInLayout', () => {
         schema: null,
         nextTrainingDate: null,
         updates: [],
+        trajectory: runningTrajectory,
       }),
       clientSummaryAnswer({ name: me.name, state: 'active', team: [] }),
     );

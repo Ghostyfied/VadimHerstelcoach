@@ -1,19 +1,14 @@
 import { trajectoryStartResponseSchema } from '@herstelcoach/shared';
 import { describe, expect, it } from 'vitest';
 import { type TestClock, testClock } from '../../test-support/clock.ts';
-import {
-  untilALockIsAwaited,
-  workerDatabase,
-  workerOwnerPool,
-} from '../../test-support/databases.ts';
+import { workerOwnerPool } from '../../test-support/databases.ts';
 import { makeTrajectory, twoOrganisations } from '../../test-support/factories.ts';
 import {
-  appWithRecordingMailer,
   expectNoAuditEntryAfterEachTest,
   expectRefused,
+  oneThenTheOther,
 } from '../../test-support/route-tests.ts';
 import { signInAs } from '../../test-support/sign-in.ts';
-import type { Database } from '../db/database.ts';
 
 // No route of this file writes to the audit log.
 expectNoAuditEntryAfterEachTest();
@@ -31,65 +26,6 @@ async function team(clock: TestClock) {
 }
 
 type Team = Awaited<ReturnType<typeof team>>;
-
-/**
- * This worker's real database, except that a transaction, once its work has run, waits for
- * `release` before it commits; `reached` resolves once the work has run. For holding one request's
- * writes uncommitted while a second request, on a connection of its own, meets them.
- */
-function heldDatabase() {
-  let reach = (): void => {};
-  let release = (): void => {};
-  const reached = new Promise<void>((resolve) => {
-    reach = resolve;
-  });
-  const released = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  const db: Database = {
-    ...workerDatabase(),
-    inOrganisation: (source, fn) =>
-      workerDatabase().inOrganisation(source, async (ctx) => {
-        try {
-          return await fn(ctx);
-        } finally {
-          reach();
-          await released;
-        }
-      }),
-  };
-  return { db, reached, release };
-}
-
-/**
- * Sends `first` through an app whose transaction is held once its work has run, then `second`
- * through an app of its own; once `second` waits for a lock — or has settled, which the test's
- * `waited` then shows — commits `first`, and answers both responses.
- */
-type Call = Awaited<ReturnType<typeof appWithRecordingMailer>>['call'];
-
-async function oneThenTheOther(
-  clock: TestClock,
-  first: (call: Call) => ReturnType<Call>,
-  second: (call: Call) => ReturnType<Call>,
-) {
-  const held = heldDatabase();
-  const holding = await appWithRecordingMailer(clock, { db: held.db });
-  const plain = await appWithRecordingMailer(clock);
-  const firstAnswer = Promise.resolve(first(holding.call));
-  // A send that fails is reported where it is awaited below, not as an unhandled rejection.
-  firstAnswer.catch(() => {});
-  await held.reached;
-  let settled = false;
-  const secondAnswer = Promise.resolve(second(plain.call)).finally(() => {
-    settled = true;
-  });
-  secondAnswer.catch(() => {});
-  await untilALockIsAwaited(() => settled);
-  const waited = !settled;
-  held.release();
-  return { first: await firstAnswer, second: await secondAnswer, waited };
-}
 
 const startPath = (t: Team) => `/api/clients/${t.self.account.id}/trajectories`;
 const changePath = (t: Team, id: string) => `/api/clients/${t.self.account.id}/trajectories/${id}`;

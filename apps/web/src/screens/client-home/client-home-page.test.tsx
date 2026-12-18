@@ -19,6 +19,7 @@ import {
   noAnswer,
   pendingAnswer,
   requestsTo,
+  runningTrajectory,
   sessionAnswer,
   signedOutAnswer,
   todayAnswer,
@@ -58,6 +59,7 @@ const noSchemaToday: TodayView = {
   schema: null,
   nextTrainingDate: null,
   updates: [],
+  trajectory: runningTrajectory,
 };
 
 const todayPath = '/api/me/today';

@@ -18,6 +18,7 @@ import {
   noContentAnswer,
   pendingAnswer,
   requestsTo,
+  runningTrajectory,
   sessionAnswer,
   todayAnswer,
 } from '../../../test-support/fake-api.ts';
@@ -89,6 +90,7 @@ function todayWith(workouts: Workout[], fields: Partial<TodayView> = {}): TodayV
     schema: { versionNumber: 2, workouts },
     nextTrainingDate: '2026-12-18',
     updates: [],
+    trajectory: runningTrajectory,
     ...fields,
   };
 }

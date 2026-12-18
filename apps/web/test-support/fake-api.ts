@@ -11,6 +11,7 @@ import {
   type ClientInvitationResendResponse,
   type ClientListResponse,
   type ClientSummaryResponse,
+  type ClientTrajectory,
   clientCreateResponseSchema,
   clientInvitationResendResponseSchema,
   clientListResponseSchema,
@@ -193,6 +194,17 @@ export function practitionerInvitationAnswer(body: PractitionerInvitationResendR
 export function teamOverviewAnswer(body: TeamOverviewResponse): Answer {
   return jsonAnswer(200, teamOverviewResponseSchema.parse(body));
 }
+
+/**
+ * A client's trajectory as a `TodayView` holds it: running since Monday 7 December 2026, in its
+ * second week of twelve on Thursday 17 December 2026.
+ */
+export const runningTrajectory: ClientTrajectory = {
+  state: 'running',
+  startDate: '2026-12-07',
+  endDate: '2027-02-28',
+  week: { number: 2, of: 12 },
+};
 
 /** `GET /api/me/today`, parsed with `todayViewSchema`. */
 export function todayAnswer(body: TodayView): Answer {

@@ -21,6 +21,7 @@ import {
   meAnswer,
   noAnswer,
   requestsTo,
+  runningTrajectory,
   sessionAnswer,
   todayAnswer,
   trainingAnswer,
@@ -164,6 +165,7 @@ const noSchemaToday: TodayView = {
   schema: null,
   nextTrainingDate: null,
   updates: [],
+  trajectory: runningTrajectory,
 };
 
 /** The answers of the client's home, where the page goes after a save: today, then the team. */

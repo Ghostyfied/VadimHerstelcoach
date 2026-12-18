@@ -86,7 +86,11 @@ export async function insertTraining(
     })
     .returning({ id: trainings.id, organisationId: trainings.organisationId });
   if (row === undefined) {
-    return storedOfRequest(ctx, clientId, training, schemaVersionId);
+    const stored = await storedOfRequest(ctx, scope, training, schemaVersionId);
+    if (stored === null) {
+      throw new Error('A training of this request was neither stored nor found.');
+    }
+    return stored;
   }
   const client = { organisationId: row.organisationId, clientAccountId: clientId };
   const lines = await ctx.tx
@@ -129,13 +133,19 @@ export async function insertTraining(
   return { id: row.id, created: true };
 }
 
-/** The answer to a request id the client already stored: its training, if it is this one. */
-async function storedOfRequest(
+/**
+ * The scope's client's training of `training.requestId`, the answer to that request id sent again:
+ * its id, not created, when it is of `training`'s workout and the version `schemaVersionId`;
+ * `ConflictError` when it is another; null when the client stored none. A value that is not a real
+ * `ClientSelfScope` is refused before any query.
+ */
+export async function storedOfRequest(
   ctx: OrganisationContext,
-  clientId: string,
+  scope: ClientSelfScope,
   training: NewTraining,
   schemaVersionId: string,
-): Promise<{ id: string; created: boolean }> {
+): Promise<{ id: string; created: false } | null> {
+  const { clientId } = selfScopeChecked(scope);
   const [stored] = await ctx.tx
     .select({
       id: trainings.id,
@@ -147,7 +157,7 @@ async function storedOfRequest(
       and(eq(trainings.clientAccountId, clientId), eq(trainings.requestId, training.requestId)),
     );
   if (stored === undefined) {
-    throw new Error('A training of this request was neither stored nor found.');
+    return null;
   }
   if (stored.workoutKey !== training.workoutKey || stored.schemaVersionId !== schemaVersionId) {
     throw new ConflictError('A training of this request is another one.');

@@ -261,6 +261,7 @@ describe('the client routes, for the callers of kind E', () => {
         schema: null,
         nextTrainingDate: null,
         updates: [],
+        trajectory: { state: 'none' },
       });
       await expectRefused(
         await routes.call('GET', workoutPath(workout.key), other.cookie),
@@ -341,6 +342,7 @@ describe('GET /api/me/today', () => {
       },
       nextTrainingDate: '2026-12-19',
       updates: [{ kind: 'schema', savedAt: ago(day).toISOString(), savedBy: { name: 'Bo Lid' } }],
+      trajectory: { state: 'none' },
     });
     expect(await bothOf(w.first, w.second)).toEqual(before);
   });
@@ -399,6 +401,7 @@ describe('GET /api/me/today', () => {
       schema: null,
       nextTrainingDate: null,
       updates: [],
+      trajectory: { state: 'none' },
     });
   });
 
@@ -510,6 +513,7 @@ describe('GET /api/me/today', () => {
     const [update] = body.updates as object[];
     expect(Object.keys(update ?? {}).sort()).toEqual(['kind', 'savedAt', 'savedBy']);
     expect(Object.keys((update as { savedBy: object }).savedBy)).toEqual(['name']);
+    expect(Object.keys(body.trajectory)).toEqual(['state']);
   });
 });
 
