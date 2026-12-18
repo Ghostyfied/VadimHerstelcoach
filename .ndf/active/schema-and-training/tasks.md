@@ -540,13 +540,14 @@ Built on `main` as it stands with `foundation` and `exercise-library` shipped (r
 ## Task 15: The trainings list and the edit of a training
 
 **Needs:** Task 14 (the router's client group and the training form), built before this task.
-**Status:** NOT STARTED
+**Status:** COMPLETE
+**Cost:** class=C3 · reviewers=tqg,pg,sc · promotions=0 · waivers=0 · dispatches=10 · runtime=n/a
 **Class:** C3
 **Reviewers (declared):** tqg, pg, sc
 **Files affected:**
 - `apps/web/src/screens/trainings/` (new)
 - `apps/web/src/router.tsx`, `apps/web/src/session/guards.test.tsx` and `e2e/protected-addresses.json` (modified: `/trainings`, `/trainings/:id`; `router.test.tsx` reads the JSON and needs no change)
-- `apps/web/src/screens/training/training-page.tsx` and `training-draft.ts` with their tests (modified: the form's parts — the exercise rows, set rows, effort, pain and note — exported or moved for the edit to reuse, and a draft built from a stored training's values, so a stored set that differs from the prescription opens with its own values; `decisions.md` [2026-12-18][v])
+- `apps/web/src/screens/training/training-page.tsx` and `training-draft.ts` with their tests (modified: the form's parts — the exercise rows, set rows, effort, pain and note — moved for the edit to reuse, and a draft built from a stored training's values, so a stored set that differs from the prescription opens with its own values; `decisions.md` [2026-12-18][v]); `apps/web/src/screens/training/training-form.tsx` and `training-form.module.css` (new: the form's shared parts and their classes, moved out of `training-page.tsx` and its sheet), `training-page.module.css` (rewritten: the page's own classes); `apps/web/test-support/fake-api.ts` (modified: `trainingListAnswer`) (`decisions.md` [2026-12-18][w])
 - `packages/shared/src/translations/nl.json`, `en.json` (modified)
 
 **Acceptance criteria:**
