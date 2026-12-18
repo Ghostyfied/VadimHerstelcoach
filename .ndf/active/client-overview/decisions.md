@@ -1,5 +1,14 @@
 <!-- Append new entries at top. Newest first. -->
 
+## [2026-12-18][a] — K2 correction: design.md, tasks.md — a resent "done" is found by the built `storedOfRequest`, exported with a client scope, before the trajectory check
+
+**Author:** /implement (ghosty session)
+**Decision.** Part (1) of the K1 entry below is reclassified as a design-shaped K2 — it chose where the lookup of a stored request id lives and added a client-reachable data function, files and criteria to Task 7 — and its reader is replaced. Instead of a new `trainingOfRequest`, the built private `storedOfRequest` of `training/trainings.data.ts` is exported as `storedOfRequest(ctx, scope: ClientSelfScope, training, schemaVersionId)`: it checks the scope with `isClientSelfScope` first, filters by the scope's client, and answers `{ id, created: false }` for the client's training of that request id when it is of the same workout and version, `ConflictError` when it is of another, and `null` when there is none. `insertTraining`'s `on conflict` path and `logTraining` both call it, so the rule "the same workout and version, or `ConflictError`" is written once. `logTraining` calls it right before the insert, then `runningTrajectoryHeld`, then the insert, in one transaction. The TENSION between simplicity-challenger (insert first, then check the trajectory and roll back when nothing runs: no lookup before the insert at all) and the plan's order is decided for the plan's order (`decided-without-owner.md`, entry 2). Passages: design.md, Module decomposition (Modules; the isolation-test line), Module contracts (`training/trainings.data.ts`, `training/me.service.ts`), Data flows, #fm-replay; tasks.md, Task 7 (Files affected, first two criteria, test plan). Parts (2) and (3) of the K1 entry stay K1. The intent of [2026-12-17][b] (6) and #fm-replay — a stored request id answered first, whatever the trajectory, and the running check before the insert in the same transaction — is unchanged.
+**Rationale.** Plan-guardian's review of Task 2 found part (1) reads like a decision; when two rungs look plausible, the higher one is taken. The fan-out on the delta found the new reader would leave the workout-and-version rule in two places (simplicity-challenger, plan-guardian); exporting the built function with a scope, as every other function of the module takes one, keeps it in one. The order is kept because [2026-12-17][b] (6) has the running check "after the stored request id is looked up", and because the check then gates every write to the client's record rather than leaning on a rollback to undo one.
+**Alternatives considered.** A new reader `trainingOfRequest` answering the stored row's ids, with the comparison in `logTraining` — two copies of one rule; inserting first and checking the trajectory after, relying on the rollback — no lookup before the insert, but the training's rows are written and undone for every refused save, and the check no longer comes before the write; a pure comparison in `trainings.rules.ts` called from both places — one rule, but two readers of the same row.
+**Impact.** design.md; tasks.md, Task 7; reviewed as one fan-out (simplicity-challenger, plan-guardian, planning-quality) on this delta, then re-checked by the two that flagged it, both resolved. LOW, listed: a new "done" costs one query more; the scope is checked twice on the insert's `on conflict` path; telling the lookup's `ConflictError` from the trajectory's by its message ties the test to the built wording (a spy on `runningTrajectoryHeld` is the sturdier proof); and, folded into Task 7's criterion, `insertTraining` still throws when the lookup answers `null` after a conflict.
+**Open questions created.** none
+
 ## [2026-12-18] — K1 correction: design.md, tasks.md — the plan checked against the built `schema-and-training` (Task 1)
 
 **Author:** /implement (ghosty session)
@@ -8,6 +17,7 @@
 **Alternatives considered.** For (1), checking the trajectory after the insert and rolling back — it would leave the design's order (the replay first, the trajectory check before the insert) for no gain.
 **Impact.** `design.md` (Module contracts, Data flows, Components and interfaces); `tasks.md` (Tasks 1, 6, 7, 8, 10); `open-questions.md` (Parked findings).
 **Open questions created.** none
+**Amended by:** [2026-12-18][a] — part (1) reclassified as a K2 correction, and its reader `trainingOfRequest` replaced by the built `storedOfRequest`, exported with a client scope.
 
 ## [2026-12-17][b] — Design: a next trajectory may wait, and the planner's choices
 

@@ -201,7 +201,7 @@ Built on `main` once `schema-and-training` has shipped and been merged into it, 
 **Reviewers (declared):** tqg, pg, sc, sr
 **Files affected:**
 - `apps/api/src/training/me.service.ts` (*planned*; modified: the running-trajectory check in `logTraining` and `editTraining`, and `trajectory` in `today`)
-- `apps/api/src/training/trainings.data.ts` and `trainings.data.int.test.ts` (*planned*; modified: `trainingOfRequest`)
+- `apps/api/src/training/trainings.data.ts` and `trainings.data.int.test.ts` (*planned*; modified: `storedOfRequest` exported with a client scope)
 - `apps/api/src/training/me.trainings.routes.int.test.ts` and `me.today.routes.int.test.ts` (*planned*), and the other *planned* tests that log or edit a training (modified: the client gets a running trajectory with `makeTrajectory` first)
 - `apps/api/src/training/trajectory-gate.int.test.ts` (new)
 - `packages/shared/src/training.ts` (*planned*; modified: `TodayView` gains `trajectory: ClientTrajectory`) and its test
@@ -209,8 +209,8 @@ Built on `main` once `schema-and-training` has shipped and been merged into it, 
 - `e2e/schema-and-training.spec.ts` and `e2e/client-home.spec.ts` (*planned* and existing; modified: the client gets a running trajectory before logging)
 
 **Acceptance criteria:**
-- `logTraining` looks up the stored request id right before the insert, through `trainingOfRequest` (the built `logTraining` finds it only inside `insertTraining`), and answers a stored one as `storedOfRequest` does — the stored training when it is of the same workout and version, `ConflictError` otherwise — whatever the trajectory; only then does it call `runningTrajectoryHeld` and throw `ConflictError` on `null`, in the same transaction as the insert. `editTraining` calls `runningTrajectoryHeld` before it writes, in the same transaction.
-- `trainingOfRequest(ctx, scope: ClientSelfScope, requestId)` checks the scope with `isClientSelfScope` first, filters by the scope's client, and answers the training's `id`, `workoutKey` and `schemaVersionId`, or `null`; against PostgreSQL, a second organisation's and a second client's training of the same request id are not read.
+- `logTraining` looks up the stored request id right before the insert, through `storedOfRequest` (the built `logTraining` finds it only inside `insertTraining`), and answers a stored one — the stored training when it is of the same workout and version, `ConflictError` otherwise — whatever the trajectory; only then does it call `runningTrajectoryHeld` and throw `ConflictError` on `null`, in the same transaction as the insert. `editTraining` calls `runningTrajectoryHeld` before it writes, in the same transaction.
+- `storedOfRequest(ctx, scope: ClientSelfScope, training, schemaVersionId)` is exported, checks the scope with `isClientSelfScope` first, filters by the scope's client, and answers `{ id, created: false }` for the client's training of that request id when it is of the same workout and version, `ConflictError` when it is of another, and `null` when there is none; `insertTraining`'s `on conflict` path calls it, so the rule is written once, and still throws its "neither stored nor found" error when it answers `null` there; against PostgreSQL, a second organisation's and a second client's training of the same request id are not read.
 - `today` adds `trajectory`, built field by field from `trajectoryForClient` into `ClientTrajectory`: `none`, `planned` with its dates, `running` with its dates and `weekOf`, `ended` with its dates and `endedOn`, the day of `ended_at` in the organisation's time zone. A next trajectory is never in it.
 - The spec's client-logging criterion holds: with a planned, a running, an ended and no trajectory, only with a running one is a training stored or changed; the others answer `conflict` with nothing stored; a stored request id sent again after the trajectory ended answers as a stored one does; reading trainings, a training, the workouts and the today view works in every case.
 - On two database connections: an end of the current trajectory waits while a client's save holds it, and the training saved first is kept; a save after a committed end answers `conflict` with nothing stored. The isolation level Task 1 confirmed is the one this relies on.
@@ -219,7 +219,7 @@ Built on `main` once `schema-and-training` has shipped and been merged into it, 
 
 **Test plan:**
 - `trajectory-gate.int.test.ts` for the four states, the replay and the two-connection cases.
-- `trainings.data.int.test.ts` gains `trainingOfRequest`'s cases: found, none, a forged scope, and the two isolation cases.
+- `trainings.data.int.test.ts` gains `storedOfRequest`'s cases: found, none, another workout, another version, a forged scope, and the two isolation cases; in `trajectory-gate.int.test.ts`, `logTraining` with a stored request id of another workout, while no trajectory runs, throws the lookup's `ConflictError` (told apart from the trajectory's by its message), so the lookup comes first.
 - The *planned* tests updated, and `pnpm e2e` run once, since logging is on critical path 2: the browser tests give the client a running trajectory through `apps/api/test-support/factories.ts#makeTrajectory`, as `e2e/library.spec.ts` makes exercises.
 
 ---
