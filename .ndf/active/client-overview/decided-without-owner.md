@@ -5,6 +5,13 @@ the owner's standing instruction to make plan and execution decisions and write
 them down, chose itself. Each names the choice, why, and what changing it later
 takes. Newest first.
 
+## 8. The client list leaves out a client whose team the practitioner left while it loaded (2026-12-18, Task 15)
+
+**Where it would have stopped:** plan-guardian's review of Task 15 (the security reviewer's too, as a LOW) found that a membership ended between the list's read of the clients and its per-client access check made the whole `GET /clients` answer `not_found`, a behaviour the plan never chose.
+**Chosen:** that client is left out and the others are answered (`decisions.md` [2026-12-18][r] (1)); a test ends a membership at exactly that point.
+**Why:** the practitioner is no longer on that client's team, so leaving them out is the true answer; a refused list for one row would be a spurious error on the practitioners' inbox, and you rank usability high.
+**To change it later:** `teamScopeOrNone` and `list` in `apps/api/src/people/clients.service.ts`; the test "leaves out a client whose team the practitioner left after the list's clients were read…" in `clients.service.int.test.ts` then expects `NotFoundError`.
+
 ## 7. A new mark racing an undo is let through, not made to wait (2026-12-18, Task 14)
 
 **Where it would have stopped:** test-quality-gate's review of Task 14 asked for a test that a new mark sent just before an undo of the previous newest makes the undo `conflict`; under the code both are answered. Making it `conflict` means the undo takes the marking lock too — a choice of behaviour, not a test fix.

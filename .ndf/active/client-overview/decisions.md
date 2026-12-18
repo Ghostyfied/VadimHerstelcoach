@@ -1,5 +1,14 @@
 <!-- Append new entries at top. Newest first. -->
 
+## [2026-12-18][r] — The client list leaves out a client whose team the practitioner left mid-request; today comes from `overview.service.ts#todayOf`
+
+**Author:** /implement (ghosty session)
+**Decision.** As built in `[client-overview][task-15]` (`apps/api/src/people/clients.service.ts`, `apps/api/src/overview/overview.service.ts`): (1) When the shared check answers `NotFoundError` for a client `clientsOf` listed earlier in the same request — the practitioner's membership ended in between — `list` leaves that client out and answers the others; every other error from the check is passed on. (2) Today in the organisation's time zone is worked out by a new `overview/overview.service.ts#todayOf(ctx, clock)`, which `list` calls once before its loop and `clientOverview` uses in place of its own copy of the expression. (3) The practice's inactivity days and today are read for every list, an empty one too. (4) Each client's row is read with that client's own scope — one shared check and `rowOf`'s reads per client — which the design requires and nothing should batch: a batched reader would take bare client ids, which no reader may. (5) The route copies each entry and its `overview` field by field, the allow-list Key rule 2 asks of responses.
+**Rationale.** (1) A practitioner who has just left a client's team should not see them, and a whole list refused as `not_found` for one row the check no longer gives would be a spurious error on the practitioners' inbox (plan-guardian's and the security reviewer's reviews of Task 15; the owner ranks usability high). The skip exposes nothing: a client the check refuses gets no scope and no row. (2) `people` may not import `training`, where `localDay` lives, and `rowOf` takes today; `overview` already reads the organisation's time zone, so one function there keeps the rule in one place for both callers. (3) Two small reads keep `list` free of a special case.
+**Alternatives considered.** (1) Answering `not_found` for the whole list — a retry fixes it, but it is wrong for a list; reading the memberships again after the loop — a second pass for the same answer. (2) A copy of the expression in `people` — it forks the local-day rule; a `localToday(ctx, clock)` beside `localDay` that `training`, `overview` and `people` all import — `training/` keeps its own three copies of the expression, which only that larger refactor would fold (simplicity-challenger's review; a follow-up, not this feature's).
+**Impact.** design.md, Module contracts (`overview/overview.service.ts`, `people/clients.service.ts#list`) and Description (`architecture/people.md`); tasks.md, Task 15 (Files affected, the skip's criterion).
+**Open questions created.** none
+
 ## [2026-12-18][q] — K1 correction: tasks.md — Task 15 names the service test that calls `list`, and a log-capture test of the list
 
 **Author:** /implement (ghosty session)

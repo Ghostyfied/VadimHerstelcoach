@@ -398,7 +398,7 @@ Built on `main` once `schema-and-training` has shipped and been merged into it, 
 ## Task 14: Marking a client handled, and undoing it
 
 **Status:** COMPLETE
-**Cost:** class=C3+security · reviewers=tqg,pg,sc,sr · promotions=0 · waivers=0 · dispatches=7 · runtime=n/a
+**Cost:** class=C3+security · reviewers=tqg,pg,sc,sr · promotions=0 · waivers=0 · dispatches=8 · runtime=n/a
 **Class:** C3 +security
 **Reviewers (declared):** tqg, pg, sc, sr
 **Files affected:**
@@ -424,7 +424,8 @@ Built on `main` once `schema-and-training` has shipped and been merged into it, 
 
 ## Task 15: The client list's rows
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
+**Cost:** class=C2+security · reviewers=tqg,pg,sr,sc · promotions=1 · waivers=0 · dispatches=8 · runtime=n/a
 **Class:** C2 +security
 **Reviewers (declared):** tqg, pg, sr
 **Files affected:**
@@ -435,9 +436,11 @@ Built on `main` once `schema-and-training` has shipped and been merged into it, 
 - `apps/api/src/people/clients.service.int.test.ts` (modified: `list` called with the actor and a clock; its row in the table of copied and other-class scopes leaves that table, since `list` takes no scope, and in its place `list` with a client's actor is refused as `authorise.practitioner` refuses it, and a copy of an actor as `Not an Actor.`, before any query; `decisions.md` [2026-12-18][q])
 - `apps/api/test-support/source-rules.ts` and `apps/api/src/source-rules.test.ts` (modified: `people` may import `overview`)
 - `apps/web/test-support/fake-api.ts`, `apps/web/src/screens/clients/client-list-page.test.tsx`, `apps/web/src/session/use-loaded.test.tsx` and any other web test that builds a client list entry (modified: each entry gains `overview`)
+- `apps/api/src/overview/overview.service.ts` (modified: `todayOf`, which `clientOverview` uses too; `decisions.md` [2026-12-18][r])
 
 **Acceptance criteria:**
 - `GET /clients` stays kind C and answers the clients `clientsOf` answers for `authorise.practitioner(actor)`, by name; for each, `authorise.clientAsPractitioner(ctx, actor, client.id)` is asked before `rowOf` reads that client's facts, so no reader takes a bare client id; the practice's inactivity days, the time zone and today are read once for the list.
+- A client whose membership ended after `clientsOf` read it, in the same request, is left out and the others are answered; only the check's `NotFoundError` is taken so (`decisions.md` [2026-12-18][r] (1)).
 - Each entry carries `overview`: the open-item count, the signals and the trajectory as `ClientRowOverview`; a client who is not active has no open item and no signal.
 - After a mark by one team member, a second member's list shows no open item for the client (the client-list half of Task 14's criterion, critical path 4's "handled" part).
 - A practitioner on no client's team gets an empty list, as today.
