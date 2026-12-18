@@ -583,16 +583,18 @@ Built on `main` once `schema-and-training` has shipped and been merged into it, 
 
 ## Task 21: The trajectory on the client's today screen, and a refused save
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
+**Cost:** class=C3 · reviewers=tqg,pg,sc · promotions=0 · waivers=0 · dispatches=8 · runtime=n/a
 **Class:** C3
 **Reviewers (declared):** tqg, pg, sc
 **Files affected:**
 - `apps/web/src/screens/client-home/` (*planned* today screen; modified: a trajectory card) and its tests
 - `apps/web/src/screens/training/` (*planned* training page; modified: a `conflict` on "done" or on saving an edit) and its tests
 - `packages/shared/src/translations/nl.json`, `en.json` (modified)
+- `apps/web/src/screens/training/trajectory-gate.ts` and its test (new), `apps/web/src/screens/trainings/training-edit.tsx` and `stored-training-page.test.tsx` (modified: the edit's `conflict`), `apps/web/src/screens/client-home/today-section.module.css` (modified), `e2e/client-home.spec.ts` and `e2e/look.spec.ts` (modified), `apps/web/src/styles/tokens.css` and `style-sheets.test.ts` (modified: `--colour-surface-3`) (`decisions.md` [2026-12-18][z] (5), (6))
 
 **Acceptance criteria:**
-- With a running trajectory the today screen shows a card with "Week x of y" and a progress bar. Without one it shows no "Start training" and no "Log another workout", and one line: "Your trajectory starts on <date>", "Your trajectory ended on <date>", or "Your team has not started your trajectory yet". "My trainings" stays. A trajectory's date is written with its year, through the same helper of `apps/web/src/screens/client-home/when.ts` the client's page and the client list use (`decisions.md` [2026-12-18][y] (1)).
+- With a running trajectory the today screen shows a card with "Week x of y" and a progress bar. Without one it shows no "Start training" and no "Log another workout", and one line: "Your trajectory starts on <date>", "Your trajectory ended on <date>", or "Your team has not started your trajectory yet". "My trainings" stays whenever the client has a schema (`decisions.md` [2026-12-18][z] (2)). A trajectory's date is written with its year, through the same helper of `apps/web/src/screens/client-home/when.ts` the client's page and the client list use (`decisions.md` [2026-12-18][y] (1)).
 - On the training page, a `conflict` on "done" or on saving an edit reloads `GET /me/today`; when the trajectory is not running the page keeps everything entered and says "Your trajectory is not running, so this training cannot be saved"; otherwise the *planned* handling of an edit conflict applies.
 - Every text comes from both translation files; the today screen keeps its phone-first layout.
 - The look matches the concept.
@@ -614,7 +616,8 @@ Built on `main` once `schema-and-training` has shipped and been merged into it, 
 
 **Acceptance criteria:**
 - In both the phone and the desktop project of `e2e/playwright.config.ts`: a client with a running trajectory logs a training; a practitioner on the team sees it as an open item in the list and on the client's page; a second practitioner on the team marks the client handled, and the first no longer sees it open (critical path 2's last step, and the "handled" part of critical path 4).
-- A client whose trajectory was ended sees why on the today screen and has no workout to start.
+- A client whose trajectory was ended sees why on the today screen and has no workout to start. The "ended on" line carries its date with the year (`decisions.md` [2026-12-18][y] (1)); the spec asserts the line by its translation key's words around the date, or builds the expected date in the browser (`page.evaluate`) with the same `Intl` form `when.ts#dayWithYearOf` writes — not a date hard-coded in one form, nor one Node's ICU writes, which can differ from Chromium's; the fixture ends the trajectory at midday, so its day is the same in the organisation's time zone.
+- Open items are found by what a reader hears: the list's badge is read as "<n> open item(s)" (its digit is hidden from screen readers, `decisions.md` [2026-12-18][u] (4)); the client's page's open bar and "Handled" button by their names.
 
 **Test plan:**
 - `pnpm e2e`. Trajectories and exercises are made with `apps/api/test-support/factories.ts`, as `e2e/library.spec.ts` makes exercises.
