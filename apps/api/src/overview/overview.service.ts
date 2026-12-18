@@ -213,9 +213,9 @@ function stateAndWeek(trajectory: TrajectoryRow, today: string) {
 /**
  * The scope's client's row of the client list on `today`: the number of trainings since the
  * handled time, the signals with the client's own inactivity days or else `practiceDays`, the
- * current trajectory's state and week, and the next's start date; no open item and no signal for
- * a client whose `clientState` is not active. A value that is not a real `ClientTeamScope` is
- * refused before any query.
+ * current trajectory's state, start date and week, and the next's start date; no open item and
+ * no signal for a client whose `clientState` is not active. A value that is not a real
+ * `ClientTeamScope` is refused before any query.
  */
 export async function rowOf(
   ctx: OrganisationContext,
@@ -240,7 +240,7 @@ function rowTrajectory(current: TrajectoryRow, today: string): ClientRowOverview
   if (state === 'next') {
     throw new Error('A current trajectory in the next slot.');
   }
-  return { state, week };
+  return { state, startDate: current.startDate, week };
 }
 
 function viewOf(

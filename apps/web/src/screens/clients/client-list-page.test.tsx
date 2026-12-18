@@ -23,6 +23,7 @@ import {
   signedOutAnswer,
 } from '../../../test-support/fake-api.ts';
 import { renderApp } from '../../../test-support/render-app.tsx';
+import { dayOf } from '../client-home/when.ts';
 
 const leakedMessage = 'A developer message that must never reach the screen';
 
@@ -47,7 +48,7 @@ const twoClients: ClientListResponse = {
       overview: {
         openItems: 2,
         signals: [{ kind: 'morePain' }],
-        trajectory: { state: 'running', week: { number: 3, of: 13 } },
+        trajectory: { state: 'running', startDate: '2026-12-07', week: { number: 3, of: 13 } },
         next: null,
       },
     },
@@ -65,12 +66,17 @@ const twoClients: ClientListResponse = {
  * other language, once the session is known; `t` gives the texts in the account's language.
  */
 async function clientList(language: Language, ...answers: Answer[]) {
+  return clientListAt('/clients', language, ...answers);
+}
+
+/** As `clientList`, opened at `address`. */
+async function clientListAt(address: string, language: Language, ...answers: Answer[]) {
   const fake = fakeApi(
     sessionAnswer({ kind: 'full' }),
     meAnswer(practitionerIn(language)),
     ...answers,
   );
-  const { router } = renderApp('/clients', { preferred: language === 'nl' ? 'en' : 'nl' });
+  const { router } = renderApp(address, { preferred: language === 'nl' ? 'en' : 'nl' });
   const main = await screen.findByRole('main');
   return { router, fake, main, t: createTranslator(language).t };
 }
@@ -160,6 +166,7 @@ describe('the client list', () => {
     expect(await within(main).findByText(t('clients.loading'))).toBeVisible();
     expect(within(main).queryByRole('list')).toBeNull();
     expect(within(main).queryByText(t('clients.empty'))).toBeNull();
+    expect(within(main).queryByRole('group', { name: t('clients.filters') })).toBeNull();
   });
 
   it.each(['unexpected', 'not_allowed'] satisfies ErrorCode[])(
@@ -217,4 +224,310 @@ describe('the client list', () => {
     expect(await within(main).findAllByRole('listitem')).toHaveLength(2);
     expect(requestsTo(fake).filter(({ path }) => path === '/api/clients')).toHaveLength(1);
   });
+});
+
+/** A client list entry; `overview` as the shared schema has it, nothing on unless given. */
+function entry(
+  id: number,
+  name: string,
+  overview: Partial<ClientRowOverview> = {},
+  state: ClientListResponse['clients'][number]['state'] = 'active',
+): ClientListResponse['clients'][number] {
+  return {
+    id: `00000000-0000-4000-8000-${String(id).padStart(12, '0')}`,
+    name,
+    state,
+    overview: { ...nothingOn, ...overview },
+  };
+}
+
+/**
+ * Five clients, by name as the server answers them: three with open items (Anna, Chris, Eef),
+ * two with a signal on (Anna, Chris), one in each state of a trajectory and one without.
+ */
+const practiceList: ClientListResponse = {
+  clients: [
+    entry(1, 'Anna Actief', {
+      openItems: 2,
+      signals: [{ kind: 'morePain' }],
+      trajectory: { state: 'running', startDate: '2026-12-07', week: { number: 3, of: 13 } },
+      next: { startDate: '2027-03-08' },
+    }),
+    entry(2, 'Bram Begint', {
+      trajectory: { state: 'planned', startDate: '2027-01-04', week: null },
+    }),
+    entry(3, 'Chris Stil', {
+      openItems: 1,
+      signals: [
+        { kind: 'nothingLogged', days: 9 },
+        { kind: 'endDatePassed', endDate: '2026-12-10' },
+      ],
+      trajectory: { state: 'running', startDate: '2026-11-01', week: { number: 6, of: 6 } },
+    }),
+    entry(4, 'Dana Nieuw', {}, 'invited'),
+    entry(5, 'Eef Klaar', {
+      openItems: 1,
+      trajectory: { state: 'ended', startDate: '2026-09-01', week: null },
+    }),
+  ],
+};
+
+/** The names of the rows shown, in their order. */
+function namesIn(main: HTMLElement): string[] {
+  return within(main)
+    .getAllByRole('listitem')
+    .map((row) => within(row).getAllByRole('link')[0]?.textContent ?? '');
+}
+
+/** The row of the client called `name`. */
+function rowOf(main: HTMLElement, name: string): HTMLElement {
+  const row = within(main).getByRole('link', { name }).closest('li');
+  if (row === null) {
+    throw new Error(`No row for ${name}`);
+  }
+  return row;
+}
+
+type Translate = ReturnType<typeof createTranslator>['t'];
+
+function filtersIn(main: HTMLElement, t: Translate) {
+  return within(main).getByRole('group', { name: t('clients.filters') });
+}
+
+/** The filter button of `filter`, its name its label and its count. */
+function filterButton(
+  main: HTMLElement,
+  t: Translate,
+  filter: 'all' | 'open' | 'attention',
+  count: number,
+) {
+  return within(filtersIn(main, t)).getByRole('button', {
+    name: `${t(`clients.filter.${filter}`)} ${count}`,
+  });
+}
+
+describe('the client list’s filters', () => {
+  it.each(['nl', 'en'] as const)(
+    'offers All, Open items and Needs attention as one group, in %s, each with its count of the list, All chosen at first',
+    async (language) => {
+      const { main, t } = await clientList(language, clientListAnswer(practiceList));
+      await within(main).findAllByRole('listitem');
+
+      const buttons = within(filtersIn(main, t)).getAllByRole('button');
+      expect(buttons).toEqual([
+        filterButton(main, t, 'all', 5),
+        filterButton(main, t, 'open', 3),
+        filterButton(main, t, 'attention', 2),
+      ]);
+      expect(buttons.map((button) => button.getAttribute('aria-pressed'))).toEqual([
+        'true',
+        'false',
+        'false',
+      ]);
+      expect(namesIn(main)).toEqual([
+        'Anna Actief',
+        'Bram Begint',
+        'Chris Stil',
+        'Dana Nieuw',
+        'Eef Klaar',
+      ]);
+    },
+  );
+
+  it.each([
+    ['open', 3, ['Anna Actief', 'Chris Stil', 'Eef Klaar']],
+    ['attention', 2, ['Anna Actief', 'Chris Stil']],
+  ] as const)(
+    'shows for the filter %s only its clients, by name, from the list it loaded, kept in the address by replacing it',
+    async (filter, count, names) => {
+      const user = userEvent.setup();
+      const { main, fake, router, t } = await clientList('en', clientListAnswer(practiceList));
+      await within(main).findAllByRole('listitem');
+
+      await user.click(filterButton(main, t, filter, count));
+
+      expect(namesIn(main)).toEqual(names);
+      expect(within(filtersIn(main, t)).getAllByRole('button', { pressed: true })).toEqual([
+        filterButton(main, t, filter, count),
+      ]);
+      expect([router.state.location.pathname, router.state.location.search]).toEqual([
+        '/clients',
+        `?filter=${filter}`,
+      ]);
+      expect(router.state.historyAction).toBe('REPLACE');
+      expect(requestsTo(fake).filter(({ path }) => path === '/api/clients')).toHaveLength(1);
+    },
+  );
+
+  it('takes the filter out of the address when All is chosen again', async () => {
+    const user = userEvent.setup();
+    const { main, router, t } = await clientListAt(
+      '/clients?filter=open',
+      'en',
+      clientListAnswer(practiceList),
+    );
+    await within(main).findAllByRole('listitem');
+
+    await user.click(filterButton(main, t, 'all', 5));
+
+    expect(namesIn(main)).toHaveLength(5);
+    expect([router.state.location.pathname, router.state.location.search]).toEqual([
+      '/clients',
+      '',
+    ]);
+    expect(router.state.historyAction).toBe('REPLACE');
+  });
+
+  it('opens with the filter its address holds chosen', async () => {
+    const { main, t } = await clientListAt(
+      '/clients?filter=attention',
+      'en',
+      clientListAnswer(practiceList),
+    );
+
+    await within(main).findAllByRole('listitem');
+    expect(namesIn(main)).toEqual(['Anna Actief', 'Chris Stil']);
+    expect(filterButton(main, t, 'attention', 2)).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it.each([
+    ['an unknown filter', '/clients?filter=everything'],
+    ['an empty filter', '/clients?filter='],
+    ['a filter in capitals', '/clients?filter=OPEN'],
+  ])('reads %s in its address as All', async (_case, address) => {
+    const { main, t } = await clientListAt(address, 'en', clientListAnswer(practiceList));
+
+    await within(main).findAllByRole('listitem');
+    expect(namesIn(main)).toHaveLength(5);
+    expect(filterButton(main, t, 'all', 5)).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it.each([
+    ['open', 'clients.noneOpen'],
+    ['attention', 'clients.noneAttention'],
+  ] as const)(
+    'says so when no client is under the filter %s, with the filters still there',
+    async (filter, key) => {
+      const { main, t } = await clientListAt(
+        `/clients?filter=${filter}`,
+        'en',
+        clientListAnswer({ clients: [entry(2, 'Bram Begint'), entry(4, 'Dana Nieuw')] }),
+      );
+
+      expect(await within(main).findByText(t(key))).toBeVisible();
+      expect(within(main).queryByRole('list')).toBeNull();
+      expect(within(filtersIn(main, t)).getAllByRole('button')).toEqual([
+        filterButton(main, t, 'all', 2),
+        filterButton(main, t, 'open', 0),
+        filterButton(main, t, 'attention', 0),
+      ]);
+    },
+  );
+
+  it('offers no filters when the list holds no client', async () => {
+    const { main, t } = await clientList('en', clientListAnswer({ clients: [] }));
+
+    expect(await within(main).findByText(t('clients.empty'))).toBeVisible();
+    expect(within(main).queryByRole('group', { name: t('clients.filters') })).toBeNull();
+  });
+});
+
+describe('a row of the client list', () => {
+  it.each(['nl', 'en'] as const)(
+    'shows, in %s, the number of open items as a badge, read out with what it counts, and none without one',
+    async (language) => {
+      const { main, t } = await clientList(language, clientListAnswer(practiceList));
+      await within(main).findAllByRole('listitem');
+
+      const anna = rowOf(main, 'Anna Actief');
+      expect(within(anna).getByText('2')).toBeVisible();
+      expect(within(anna).getByText(t('clients.openItems', { count: 2 }))).toBeInTheDocument();
+      const chris = rowOf(main, 'Chris Stil');
+      expect(within(chris).getByText('1')).toBeVisible();
+      expect(within(chris).getByText(t('clients.openItems', { count: 1 }))).toBeInTheDocument();
+      // A row without open items holds its name, state and trajectory, and nothing more.
+      expect(rowOf(main, 'Bram Begint').textContent).toBe(
+        `Bram Begint${t('accountStates.active')}${t('clients.trajectory.planned', { date: dayOf('2027-01-04', language) })}`,
+      );
+      expect(rowOf(main, 'Dana Nieuw').textContent).toBe(`Dana Nieuw${t('accountStates.invited')}`);
+    },
+  );
+
+  it.each(['nl', 'en'] as const)(
+    'shows, in %s, each signal on as a flag under the name, and none for a client without one',
+    async (language) => {
+      const { main, t } = await clientList(language, clientListAnswer(practiceList));
+      await within(main).findAllByRole('listitem');
+
+      expect(
+        within(rowOf(main, 'Anna Actief')).getByText(t('clients.signal.morePain')),
+      ).toBeVisible();
+      const chris = rowOf(main, 'Chris Stil');
+      expect(
+        within(chris).getByText(t('clients.signal.nothingLogged', { count: 9 })),
+      ).toBeVisible();
+      expect(within(chris).getByText(t('clients.signal.endDatePassed'))).toBeVisible();
+      for (const name of ['Bram Begint', 'Dana Nieuw', 'Eef Klaar']) {
+        const row = rowOf(main, name);
+        expect(within(row).queryByText(t('clients.signal.morePain'))).toBeNull();
+        expect(within(row).queryByText(t('clients.signal.endDatePassed'))).toBeNull();
+      }
+    },
+  );
+
+  it.each(['nl', 'en'] as const)(
+    'says "nothing logged" for one day in the singular and for more in the plural, in %s',
+    async (language) => {
+      const { main, t } = await clientList(
+        language,
+        clientListAnswer({
+          clients: [
+            entry(1, 'Anna Een', { signals: [{ kind: 'nothingLogged', days: 1 }] }),
+            entry(2, 'Bram Twee', { signals: [{ kind: 'nothingLogged', days: 2 }] }),
+          ],
+        }),
+      );
+      await within(main).findAllByRole('listitem');
+
+      const one = t('clients.signal.nothingLogged', { count: 1 });
+      const two = t('clients.signal.nothingLogged', { count: 2 });
+      expect(one).not.toEqual(two.replace('2', '1'));
+      expect(within(rowOf(main, 'Anna Een')).getByText(one)).toBeVisible();
+      expect(within(rowOf(main, 'Bram Twee')).getByText(two)).toBeVisible();
+    },
+  );
+
+  it.each(['nl', 'en'] as const)(
+    'shows, in %s, the trajectory as its week while running, its start day while planned, ended once ended, and the next one’s start day',
+    async (language) => {
+      const { main, t } = await clientList(language, clientListAnswer(practiceList));
+      await within(main).findAllByRole('listitem');
+
+      const anna = rowOf(main, 'Anna Actief');
+      expect(
+        within(anna).getByText(t('clients.trajectory.running', { number: 3, of: 13 })),
+      ).toBeVisible();
+      expect(
+        within(anna).getByText(
+          t('clients.trajectory.next', { date: dayOf('2027-03-08', language) }),
+        ),
+      ).toBeVisible();
+      expect(
+        within(rowOf(main, 'Bram Begint')).getByText(
+          t('clients.trajectory.planned', { date: dayOf('2027-01-04', language) }),
+        ),
+      ).toBeVisible();
+      expect(
+        within(rowOf(main, 'Chris Stil')).getByText(
+          t('clients.trajectory.running', { number: 6, of: 6 }),
+        ),
+      ).toBeVisible();
+      expect(
+        within(rowOf(main, 'Eef Klaar')).getByText(t('clients.trajectory.ended')),
+      ).toBeVisible();
+      const dana = rowOf(main, 'Dana Nieuw');
+      expect(within(dana).queryByText(t('clients.trajectory.ended'))).toBeNull();
+      expect(dana.textContent).toBe(`Dana Nieuw${t('accountStates.invited')}`);
+    },
+  );
 });

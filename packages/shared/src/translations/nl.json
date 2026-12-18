@@ -156,7 +156,29 @@
     "loading": "Je cliënten worden geladen…",
     "empty": "Je zit nog in geen enkel behandelteam van een cliënt.",
     "retry": "Opnieuw proberen",
-    "create": "Cliënt aanmaken"
+    "create": "Cliënt aanmaken",
+    "filters": "Toon cliënten",
+    "filter": {
+      "all": "Alles",
+      "open": "Openstaand",
+      "attention": "Aandacht nodig"
+    },
+    "noneOpen": "Geen van je cliënten heeft openstaande items.",
+    "noneAttention": "Geen van je cliënten heeft aandacht nodig.",
+    "openItems_one": "{{count}} openstaand item",
+    "openItems_other": "{{count}} openstaande items",
+    "signal": {
+      "nothingLogged_one": "{{count}} dag niets gelogd",
+      "nothingLogged_other": "{{count}} dagen niets gelogd",
+      "morePain": "Meer pijn gemeld",
+      "endDatePassed": "Einddatum verstreken"
+    },
+    "trajectory": {
+      "running": "Week {{number}} van {{of}}",
+      "planned": "Begint {{date}}",
+      "ended": "Traject afgelopen",
+      "next": "Volgend traject vanaf {{date}}"
+    }
   },
   "createClient": {
     "heading": "Nieuwe cliënt",

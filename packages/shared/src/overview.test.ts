@@ -114,7 +114,7 @@ const signals = [
 const clientRowOverview = {
   openItems: 2,
   signals,
-  trajectory: { state: 'running', week: { number: 3, of: 12 } },
+  trajectory: { state: 'running', startDate: '2027-03-01', week: { number: 3, of: 12 } },
   next: { startDate: '2027-05-24' },
 };
 
@@ -251,11 +251,14 @@ describe('the overview schemas', () => {
     ['no trajectory and no next one', { ...clientRowOverview, trajectory: null, next: null }],
     [
       'a planned trajectory with no week',
-      { ...clientRowOverview, trajectory: { state: 'planned', week: null } },
+      {
+        ...clientRowOverview,
+        trajectory: { state: 'planned', startDate: '2027-03-01', week: null },
+      },
     ],
     [
       'an ended trajectory with no week',
-      { ...clientRowOverview, trajectory: { state: 'ended', week: null } },
+      { ...clientRowOverview, trajectory: { state: 'ended', startDate: '2027-03-01', week: null } },
     ],
     ['no open items', { ...clientRowOverview, openItems: 0 }],
   ])("a client's row accepts %s", (_case, body) => {
@@ -265,7 +268,22 @@ describe('the overview schemas', () => {
   it.each<[string, string, unknown]>([
     ['a negative count of open items', 'openItems', -1],
     ['open items as a list', 'openItems', [openTraining]],
-    ['a trajectory in the next state', 'trajectory', { state: 'next', week: null }],
+    [
+      'a trajectory in the next state',
+      'trajectory',
+      { state: 'next', startDate: '2027-03-01', week: null },
+    ],
+    ['a trajectory without its start date', 'trajectory', { state: 'planned', week: null }],
+    [
+      'a running trajectory without its start date',
+      'trajectory',
+      { state: 'running', week: { number: 3, of: 12 } },
+    ],
+    [
+      'a trajectory starting in 2100',
+      'trajectory',
+      { state: 'planned', startDate: '2100-01-01', week: null },
+    ],
     [
       'a next trajectory with its end date',
       'next',

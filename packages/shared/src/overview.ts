@@ -32,6 +32,7 @@ export const clientRowOverviewSchema = z.strictObject({
   trajectory: z
     .strictObject({
       state: z.enum(['planned', 'running', 'ended']),
+      startDate: dateSchema,
       week: weekSchema.nullable(),
     })
     .nullable(),

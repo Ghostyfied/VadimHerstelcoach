@@ -25,7 +25,7 @@ const member = { id: practitionerId, name: 'Sanne de Vries', roleLabel: 'physio'
 const rowOverview = {
   openItems: 1,
   signals: [{ kind: 'morePain' }],
-  trajectory: { state: 'running', week: { number: 3, of: 13 } },
+  trajectory: { state: 'running', startDate: '2026-12-07', week: { number: 3, of: 13 } },
   next: { startDate: '2027-03-01' },
 };
 

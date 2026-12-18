@@ -16,21 +16,120 @@
   margin: 0;
 }
 
-/* A client's name on the left, their state on the right. */
-.row {
+/* The filters as one segmented control, as the library's, above the clients they choose: the chosen one raised on the band. */
+.filters {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 4px 12px;
+  gap: 2px;
+  width: fit-content;
+  min-width: 0;
+  max-width: 100%;
+  margin: 0 0 16px;
+  padding: 2px;
+  border: 0;
+  border-radius: var(--radius-button);
+  background: var(--colour-line);
+}
+
+.filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 11px;
+  border: 0;
+  border-radius: var(--radius-button);
+  background: transparent;
+  color: var(--colour-ink-2);
+  font-size: var(--font-size-button);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.filter[aria-pressed="true"] {
+  background: var(--colour-surface);
+  color: var(--colour-ink);
+  font-weight: var(--font-weight-strong);
+}
+
+.count {
+  color: var(--colour-ink-3);
+  font-variant-numeric: tabular-nums;
+}
+
+/* A client's name, details and flags on the left, the number of their open items on the right. */
+.row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+}
+
+.main {
+  display: grid;
+  justify-items: start;
+  gap: 3px;
+  min-width: 0;
 }
 
 .name {
   min-width: 0;
+  max-width: 100%;
   overflow-wrap: anywhere;
   font-weight: var(--font-weight-strong);
 }
 
-.state {
+/* The client's state, trajectory and next trajectory, side by side and wrapped where there is no room. */
+.details {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 12px;
+  color: var(--colour-ink-3);
+  font-size: var(--font-size-button);
+}
+
+.flag {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--font-size-table-head);
+  font-weight: var(--font-weight-medium);
+}
+
+.warning {
+  color: var(--colour-warn);
+}
+
+.critical {
+  color: var(--colour-crit);
+}
+
+.icon {
   flex: none;
+  width: 14px;
+  height: 14px;
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: var(--radius-pill);
+  background: var(--colour-brand);
+  color: var(--colour-on-brand);
+  font-size: var(--font-size-unit);
+  font-weight: var(--font-weight-strong);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Text only a screen reader reads. */
+.hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }

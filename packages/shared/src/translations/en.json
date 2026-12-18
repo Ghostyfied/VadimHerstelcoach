@@ -156,7 +156,29 @@
     "loading": "Loading your clients…",
     "empty": "You are not on the treatment team of any client yet.",
     "retry": "Try again",
-    "create": "Create a client"
+    "create": "Create a client",
+    "filters": "Show clients",
+    "filter": {
+      "all": "All",
+      "open": "Open items",
+      "attention": "Needs attention"
+    },
+    "noneOpen": "None of your clients has open items.",
+    "noneAttention": "None of your clients needs attention.",
+    "openItems_one": "{{count}} open item",
+    "openItems_other": "{{count}} open items",
+    "signal": {
+      "nothingLogged_one": "Nothing logged for {{count}} day",
+      "nothingLogged_other": "Nothing logged for {{count}} days",
+      "morePain": "More pain reported",
+      "endDatePassed": "End date passed"
+    },
+    "trajectory": {
+      "running": "Week {{number}} of {{of}}",
+      "planned": "Starts {{date}}",
+      "ended": "Trajectory ended",
+      "next": "Next from {{date}}"
+    }
   },
   "createClient": {
     "heading": "New client",

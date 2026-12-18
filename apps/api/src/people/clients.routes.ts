@@ -20,7 +20,8 @@ import { addMember, removeMember } from './teams.service.ts';
  * shared access check before it reads or changes anything.
  * `GET /clients`: the clients on whose team the practitioner is an active member — the owner
  * alike — each with id, name and state, and their row's overview: the number of open items, the
- * signals, the current trajectory's state and week, and the next trajectory's start date.
+ * signals, the current trajectory's state, start date and week, and the next trajectory's start
+ * date.
  * `POST /clients`: invites a client, the practitioner their team's one member; 201 with the
  * client's id and whether the email was sent.
  * `GET /clients/:clientId`: for a member of the client's team and for the client themself, the

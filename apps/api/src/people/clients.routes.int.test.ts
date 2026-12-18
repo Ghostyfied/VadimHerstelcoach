@@ -376,7 +376,7 @@ describe('GET /api/clients', () => {
 });
 
 describe("GET /api/clients, each client's row", () => {
-  it("answers each client's open items, signals, trajectory with its week and next trajectory; a client who is not active has no open item and no signal", async () => {
+  it("answers each client's open items, signals, trajectory with its start date and week and next trajectory; a client who is not active has no open item and no signal", async () => {
     const clock = testClock(moment);
     const w = await practice(clock);
     const rows = await rowsRecord(w);
@@ -392,7 +392,7 @@ describe("GET /api/clients, each client's row", () => {
         {
           openItems: 0,
           signals: [{ kind: 'nothingLogged', days: 7 }],
-          trajectory: { state: 'running', week: { number: 2, of: 8 } },
+          trajectory: { state: 'running', startDate: '2026-12-07', week: { number: 2, of: 8 } },
           next: null,
         },
       ],
@@ -401,7 +401,7 @@ describe("GET /api/clients, each client's row", () => {
         {
           openItems: 1,
           signals: [{ kind: 'endDatePassed', endDate: '2026-12-10' }],
-          trajectory: { state: 'running', week: { number: 11, of: 11 } },
+          trajectory: { state: 'running', startDate: '2026-10-01', week: { number: 11, of: 11 } },
           next: null,
         },
       ],
@@ -410,7 +410,7 @@ describe("GET /api/clients, each client's row", () => {
         {
           openItems: 1,
           signals: [{ kind: 'morePain' }],
-          trajectory: { state: 'running', week: { number: 2, of: 13 } },
+          trajectory: { state: 'running', startDate: '2026-12-01', week: { number: 2, of: 13 } },
           next: { startDate: '2027-03-01' },
         },
       ],
@@ -419,7 +419,7 @@ describe("GET /api/clients, each client's row", () => {
         {
           openItems: 0,
           signals: [],
-          trajectory: { state: 'running', week: { number: 9, of: 9 } },
+          trajectory: { state: 'running', startDate: '2026-10-01', week: { number: 9, of: 9 } },
           next: null,
         },
       ],

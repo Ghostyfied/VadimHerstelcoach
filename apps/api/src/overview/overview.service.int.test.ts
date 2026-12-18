@@ -284,7 +284,7 @@ describe('clientOverview', () => {
     expect(overview.signals).toEqual([]);
   });
 
-  it('answers a planned current trajectory with no week', async () => {
+  it('answers a planned current trajectory with its start date and no week', async () => {
     const clock = testClock(moment);
     const w = await practice(clock);
     await makeTrajectory(w.robin, w.bo.account, { startDate: '2026-12-21', endDate: '2027-01-31' });
@@ -295,7 +295,7 @@ describe('clientOverview', () => {
     expect(await rowOfRobin(w, today)).toEqual({
       openItems: 0,
       signals: [],
-      trajectory: { state: 'planned', week: null },
+      trajectory: { state: 'planned', startDate: '2026-12-21', week: null },
       next: null,
     });
   });
@@ -368,7 +368,7 @@ describe('clientOverview and rowOf, for a client who is not active', () => {
     expect(await rowOfRobin(w, today)).toEqual({
       openItems: 1,
       signals: on,
-      trajectory: { state: 'running', week: { number: 6, of: 6 } },
+      trajectory: { state: 'running', startDate: '2026-11-01', week: { number: 6, of: 6 } },
       next: null,
     });
   });
@@ -387,7 +387,7 @@ describe('clientOverview and rowOf, for a client who is not active', () => {
       expect(await rowOfRobin(w, today)).toEqual({
         openItems: 0,
         signals: [],
-        trajectory: { state: 'running', week: { number: 6, of: 6 } },
+        trajectory: { state: 'running', startDate: '2026-11-01', week: { number: 6, of: 6 } },
         next: null,
       });
     },
@@ -452,7 +452,7 @@ describe('"nothing logged" with a mark in force later than the last training', (
 });
 
 describe('rowOf', () => {
-  it('answers the count and signals clientOverview gives for the same record, the trajectory with its week and the next by its start date', async () => {
+  it('answers the count and signals clientOverview gives for the same record, the trajectory with its start date and week and the next by its start date', async () => {
     const clock = testClock(moment);
     const w = await practice(clock);
     await overviewRecord(w);
@@ -463,7 +463,7 @@ describe('rowOf', () => {
     expect(row).toEqual({
       openItems: 2,
       signals: [{ kind: 'morePain' }],
-      trajectory: { state: 'running', week: { number: 3, of: 13 } },
+      trajectory: { state: 'running', startDate: '2026-12-01', week: { number: 3, of: 13 } },
       next: { startDate: '2027-03-01' },
     });
     expect([row.openItems, row.signals]).toEqual([overview.openItems.length, overview.signals]);
@@ -489,7 +489,7 @@ describe('rowOf', () => {
     ]);
   });
 
-  it('answers an ended trajectory with no week, and none for a client without one', async () => {
+  it('answers an ended trajectory with its start date and no week, and none for a client without one', async () => {
     const clock = testClock(moment);
     const w = await practice(clock);
     const none = await rowOfRobin(w, today);
@@ -501,7 +501,12 @@ describe('rowOf', () => {
 
     expect([none, await rowOfRobin(w, today)]).toEqual([
       { openItems: 0, signals: [], trajectory: null, next: null },
-      { openItems: 0, signals: [], trajectory: { state: 'ended', week: null }, next: null },
+      {
+        openItems: 0,
+        signals: [],
+        trajectory: { state: 'ended', startDate: '2026-09-01', week: null },
+        next: null,
+      },
     ]);
   });
 });
