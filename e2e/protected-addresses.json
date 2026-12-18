@@ -14,5 +14,6 @@
   "/library/:exerciseId",
   "/library/:exerciseId/edit",
   "/practitioners",
-  "/team-overview"
+  "/team-overview",
+  "/practice"
 ]

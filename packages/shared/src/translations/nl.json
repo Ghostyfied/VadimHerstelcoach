@@ -148,7 +148,8 @@
     "clients": "Cliënten",
     "library": "Bi\u00adblio\u00adtheek",
     "practitioners": "Be\u00adhan\u00adde\u00adlaars",
-    "teamOverview": "Team\u00adover\u00adzicht"
+    "teamOverview": "Team\u00adover\u00adzicht",
+    "practiceSettings": "Prak\u00adtijk\u00adin\u00adstel\u00adlin\u00adgen"
   },
   "clients": {
     "heading": "Cliënten",
@@ -385,6 +386,18 @@
       "add": "{{name}} is aan het team toegevoegd.",
       "remove": "{{name}} is uit het team gehaald."
     }
+  },
+  "practiceSettings": {
+    "heading": "Praktijkinstellingen",
+    "loading": "De praktijkinstellingen worden geladen…",
+    "retry": "Opnieuw proberen",
+    "inactivity": "Signaal bij stilvallen",
+    "inactivityHelp": "Geldt voor elke cliënt van de praktijk. Het behandelteam kan een cliënt een eigen aantal dagen geven.",
+    "inactivityDays": "Geef een signaal als een cliënt zoveel dagen niets heeft gelogd",
+    "daysUnit": "dagen",
+    "wrongDays": "Vul een heel getal in van 1 tot en met {{max}}.",
+    "save": "Opslaan",
+    "saved": "Opgeslagen."
   },
   "library": {
     "heading": "Oefenbibliotheek",

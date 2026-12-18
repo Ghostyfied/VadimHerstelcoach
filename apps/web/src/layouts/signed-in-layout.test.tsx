@@ -88,7 +88,13 @@ describe('SignedInLayout', () => {
     [
       'the owner',
       true,
-      ['rail.clients', 'rail.library', 'rail.practitioners', 'rail.teamOverview'],
+      [
+        'rail.clients',
+        'rail.library',
+        'rail.practitioners',
+        'rail.teamOverview',
+        'rail.practiceSettings',
+      ],
     ],
     ['a practitioner', false, ['rail.clients', 'rail.library']],
   ] as const)(

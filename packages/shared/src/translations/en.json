@@ -148,7 +148,8 @@
     "clients": "Clients",
     "library": "Library",
     "practitioners": "Prac\u00adti\u00adtion\u00aders",
-    "teamOverview": "Team over\u00adview"
+    "teamOverview": "Team over\u00adview",
+    "practiceSettings": "Prac\u00adtice set\u00adtings"
   },
   "clients": {
     "heading": "Clients",
@@ -385,6 +386,18 @@
       "add": "{{name}} has been added to the team.",
       "remove": "{{name}} has been removed from the team."
     }
+  },
+  "practiceSettings": {
+    "heading": "Practice settings",
+    "loading": "Loading the practice settings…",
+    "retry": "Try again",
+    "inactivity": "Signal when nothing is logged",
+    "inactivityHelp": "Applies to every client of the practice. The treatment team can give a client a number of days of their own.",
+    "inactivityDays": "Signal when a client has logged nothing for this many days",
+    "daysUnit": "days",
+    "wrongDays": "Enter a whole number from 1 to {{max}}.",
+    "save": "Save",
+    "saved": "Saved."
   },
   "library": {
     "heading": "Exercise library",

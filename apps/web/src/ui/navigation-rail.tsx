@@ -9,11 +9,12 @@ const practitionerEntries = [
 const ownerEntries = [
   { to: '/practitioners', label: 'rail.practitioners' },
   { to: '/team-overview', label: 'rail.teamOverview' },
+  { to: '/practice', label: 'rail.practiceSettings' },
 ] as const;
 
 /**
  * The practitioner's navigation: the client list and the exercise library, and for the owner also
- * the practitioners and the team overview. The entry of the page shown, or of a page under it, is marked as the current one.
+ * the practitioners, the team overview and the practice settings. The entry of the page shown, or of a page under it, is marked as the current one.
  */
 export function NavigationRail({ isOwner }: { isOwner: boolean }) {
   const { t } = useTranslation();

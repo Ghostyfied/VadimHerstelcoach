@@ -10,6 +10,7 @@ import { LibraryPage } from './screens/library/library-page.tsx';
 import { NotFoundPage } from './screens/not-found/not-found-page.tsx';
 import { ForgotPasswordPage } from './screens/password-reset/forgot-password-page.tsx';
 import { ResetPasswordPage } from './screens/password-reset/reset-password-page.tsx';
+import { PracticeSettingsPage } from './screens/practice-settings/practice-settings-page.tsx';
 import { PractitionersPage } from './screens/practitioners/practitioners-page.tsx';
 import { SchemaEditorPage } from './screens/schema-editor/schema-editor-page.tsx';
 import { SecondStepPage } from './screens/second-step/second-step-page.tsx';
@@ -91,6 +92,7 @@ export const routes: RouteObject[] = [
                     children: [
                       { path: 'practitioners', element: <PractitionersPage /> },
                       { path: 'team-overview', element: <TeamOverviewPage /> },
+                      { path: 'practice', element: <PracticeSettingsPage /> },
                     ],
                   },
                 ],

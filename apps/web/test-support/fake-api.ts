@@ -33,9 +33,11 @@ import {
   invitationInspectResponseSchema,
   type MeResponse,
   meResponseSchema,
+  type PracticeSettings,
   type PractitionerInvitationResendResponse,
   type PractitionerInviteResponse,
   type PractitionerListResponse,
+  practiceSettingsSchema,
   practitionerInvitationResendResponseSchema,
   practitionerInviteResponseSchema,
   practitionerListResponseSchema,
@@ -195,6 +197,11 @@ export function teamOverviewAnswer(body: TeamOverviewResponse): Answer {
   return jsonAnswer(200, teamOverviewResponseSchema.parse(body));
 }
 
+/** `GET /api/practice-settings`, parsed with `practiceSettingsSchema`. */
+export function practiceSettingsAnswer(body: PracticeSettings): Answer {
+  return jsonAnswer(200, practiceSettingsSchema.parse(body));
+}
+
 /**
  * A client's trajectory as a `TodayView` holds it: running since Monday 7 December 2026, in its
  * second week of twelve on Thursday 17 December 2026.
@@ -252,9 +259,9 @@ export function exerciseCreateAnswer(body: ExerciseCreateResponse): Answer {
 
 /**
  * A success without a body — `POST /api/auth/sign-out`, a team change, the owner's included, an
- * owner's change of a practitioner's state, `POST /api/me/reconfirm`, the marking and unmarking
- * of a favourite exercise, the change, archiving and unarchiving of one, and
- * `POST /api/me/updates/seen` answer 204; a reset request and
+ * owner's change of a practitioner's state, `PUT /api/practice-settings`,
+ * `POST /api/me/reconfirm`, the marking and unmarking of a favourite exercise, the change,
+ * archiving and unarchiving of one, and `POST /api/me/updates/seen` answer 204; a reset request and
  * `PUT /api/exercises/:exerciseId/video-upload` 202.
  */
 export function noContentAnswer(status: 202 | 204): Answer {

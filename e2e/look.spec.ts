@@ -492,7 +492,7 @@ test.describe('the client list, at both widths', () => {
     );
   });
 
-  test('the navigation rail is white, and holds the owner’s four entries', async ({
+  test('the navigation rail is white, and holds the owner’s five entries', async ({
     page,
     text,
   }) => {
@@ -504,6 +504,7 @@ test.describe('the client list, at both widths', () => {
       text('rail.library'),
       text('rail.practitioners'),
       text('rail.teamOverview'),
+      text('rail.practiceSettings'),
     ]);
   });
 });
@@ -537,7 +538,7 @@ test.describe('the client list at 1280 pixels wide', () => {
       // link: the link's box is as wide as the rail whatever its text does, and a word that
       // could not break would run out of it.
       const entries = await rail.getByRole('link').all();
-      expect(entries).toHaveLength(4);
+      expect(entries).toHaveLength(5);
       for (const entry of entries) {
         const written = await entry.evaluate((link) => {
           const range = document.createRange();
@@ -626,7 +627,7 @@ test.describe('the client list at 390 pixels wide', () => {
   test.skip(({ viewport }) => viewport?.width !== 390, 'This is the phone width.');
 
   for (const words of bothLanguages) {
-    test(`the rail is a bar across the top of the content, below the top bar, with its entries in a row and nothing scrolling sideways, for an account in ${words}`, async ({
+    test(`the rail is a bar across the top of the content, below the top bar, with its entries in a row that scrolls sideways inside the bar, as the concept's, and nothing else scrolling sideways, for an account in ${words}`, async ({
       page,
       language,
     }) => {
@@ -643,10 +644,17 @@ test.describe('the client list at 390 pixels wide', () => {
       // The page's column is the window's here, whoever is signed in.
       expect(main.x).toBe(0);
       expect(main.width).toBe(390);
-      const entries = await Promise.all((await rail.getByRole('link').all()).map(boxOf));
-      expect(entries).toHaveLength(4);
+      const links = await rail.getByRole('link').all();
+      const entries = await Promise.all(links.map(boxOf));
+      expect(entries).toHaveLength(5);
       for (const entry of entries) {
         expect(entry.y).toBe(entries[0]?.y);
+      }
+      // A row wider than the window scrolls inside the bar: each entry can be brought into view.
+      for (const link of links) {
+        await link.scrollIntoViewIfNeeded();
+        const entry = await boxOf(link);
+        expect(entry.x).toBeGreaterThanOrEqual(0);
         expect(entry.x + entry.width).toBeLessThanOrEqual(390);
       }
       await expectNoSidewaysScrolling(page, 390);
