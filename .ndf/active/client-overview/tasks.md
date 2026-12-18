@@ -295,7 +295,8 @@ Built on `main` once `schema-and-training` has shipped and been merged into it, 
 
 ## Task 10: A client's own inactivity days
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
+**Cost:** class=C3+security · reviewers=tqg,pg,sc,sr · promotions=0 · waivers=0 · dispatches=5 · runtime=n/a
 **Class:** C3 +security
 **Reviewers (declared):** tqg, pg, sc, sr
 **Files affected:**
