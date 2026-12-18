@@ -1,5 +1,5 @@
 import { endDateForWeeks, type TrajectorySlot } from '@herstelcoach/shared';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ConflictError, InvalidInputError } from '../errors.ts';
 import {
   checkChange,
@@ -62,6 +62,35 @@ describe('trajectoryState', () => {
     expect(trajectoryState(facts, today)).toBe(state);
   });
 });
+
+// Run in zones whose clocks change, since in UTC a count in local time would give the same days.
+describe.each(['UTC', 'Europe/Amsterdam', 'America/New_York', 'Pacific/Auckland'])(
+  'weekOf, with the process in %s',
+  (zone) => {
+    beforeEach(() => {
+      vi.stubEnv('TZ', zone);
+    });
+
+    afterEach(() => {
+      vi.unstubAllEnvs();
+    });
+
+    it('runs in that zone', () => {
+      expect(Intl.DateTimeFormat().resolvedOptions().timeZone).toBe(zone);
+    });
+
+    it.each<[string, string, string, { number: number; of: number }]>([
+      ['the European spring clock change', '2026-03-23', '2026-03-30', { number: 2, of: 4 }],
+      ['the European autumn clock change', '2026-10-20', '2026-10-27', { number: 2, of: 4 }],
+      ['the American spring clock change', '2026-03-02', '2026-03-09', { number: 2, of: 4 }],
+      ['the American autumn clock change', '2026-10-27', '2026-11-03', { number: 2, of: 4 }],
+      ['the New Zealand spring clock change', '2026-09-21', '2026-09-28', { number: 2, of: 4 }],
+      ['the New Zealand autumn clock change', '2026-03-30', '2026-04-06', { number: 2, of: 4 }],
+    ])('counts a week and a whole trajectory across %s', (_case, startDate, day, week) => {
+      expect(weekOf(startDate, endDateForWeeks(startDate, 4), day)).toEqual(week);
+    });
+  },
+);
 
 describe('weekOf', () => {
   const start = '2026-12-07';
