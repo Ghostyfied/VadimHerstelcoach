@@ -53,23 +53,27 @@ export async function insertMark(
 }
 
 /**
- * Every mark of the scope's client, undone ones among them, in the order they were made. With
- * `lock`, first waits for and holds until the transaction ends the client's marking lock, so that
- * of two transactions that read with it, the second reads the marks the first stored. A value that
- * is not a real `ClientTeamScope` is refused before any query.
+ * Waits for the scope's client's marking lock and holds it until the transaction ends, so that of
+ * two transactions that take it, the second runs its next statements after the first has ended and
+ * reads the marks it stored. It is a statement of its own: a read after it sees what was committed
+ * while it waited. A value that is not a real `ClientTeamScope` is refused before any query.
+ */
+export async function lockMarking(ctx: OrganisationContext, scope: ClientTeamScope): Promise<void> {
+  const { clientId } = teamScopeChecked(scope);
+  await ctx.tx.execute(
+    sql`select pg_advisory_xact_lock(${MARKING_LOCK_CLASS}::int, hashtext(${clientId}::text))`,
+  );
+}
+
+/**
+ * Every mark of the scope's client, undone ones among them, in the order they were made. A value
+ * that is not a real `ClientTeamScope` is refused before any query.
  */
 export async function marksOf(
   ctx: OrganisationContext,
   scope: ClientTeamScope,
-  { lock = false }: { readonly lock?: boolean } = {},
 ): Promise<MarkFacts[]> {
   const { clientId } = teamScopeChecked(scope);
-  if (lock) {
-    // A statement of its own, so the read below sees what was committed while it waited.
-    await ctx.tx.execute(
-      sql`select pg_advisory_xact_lock(${MARKING_LOCK_CLASS}::int, hashtext(${clientId}::text))`,
-    );
-  }
   return ctx.tx
     .select({
       id: handledMarks.id,

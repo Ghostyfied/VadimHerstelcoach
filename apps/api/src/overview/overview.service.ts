@@ -38,7 +38,7 @@ import {
   trajectoryHistory,
 } from '../training/trajectories.data.ts';
 import { trajectoryState, weekOf } from '../training/trajectories.rules.ts';
-import { insertMark, marksOf, undoMark } from './handled-marks.data.ts';
+import { insertMark, lockMarking, marksOf, undoMark } from './handled-marks.data.ts';
 import { inactivityDaysOf, setInactivityDays } from './inactivity-days.data.ts';
 import {
   feedItems,
@@ -113,7 +113,8 @@ export async function markHandled(
   if (upTo.getTime() > now.getTime()) {
     throw new InvalidInputError('A client cannot be marked handled up to a time after now.');
   }
-  const since = handledTime(await marksOf(ctx, scope, { lock: true }));
+  await lockMarking(ctx, scope);
+  const since = handledTime(await marksOf(ctx, scope));
   if (since !== null && upTo.getTime() <= since.getTime()) {
     throw new ConflictError("The time is not later than the client's handled time.");
   }

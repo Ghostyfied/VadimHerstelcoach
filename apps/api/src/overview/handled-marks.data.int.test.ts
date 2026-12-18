@@ -6,6 +6,8 @@ import {
   ownerRows,
   refusal,
   refusedInAFailedTransaction,
+  untilALockIsAwaited,
+  workerOwnerPool,
 } from '../../test-support/databases.ts';
 import {
   type HandledMark,
@@ -17,7 +19,7 @@ import { actorOf, type SignedIn, signInAs } from '../../test-support/sign-in.ts'
 import { authorise, type ClientTeamScope } from '../access/authorise.ts';
 import type { OrganisationContext } from '../db/database.ts';
 import { ConflictError } from '../errors.ts';
-import { insertMark, marksOf, undoMark } from './handled-marks.data.ts';
+import { insertMark, lockMarking, marksOf, undoMark } from './handled-marks.data.ts';
 import type { MarkFacts } from './overview.rules.ts';
 
 // Far from the real date, so a time the database's own clock set could not pass for one of these.
@@ -197,6 +199,87 @@ describe('marksOf', () => {
   });
 });
 
+/**
+ * Whether another connection, of the owner role, could take the marking lock of the client
+ * `clientId` at once: false when a lock the work holds stands in its way. The lock's key is worked
+ * out apart from the data module: "mark" in ASCII, and the hash of the client's id.
+ */
+async function markingLockableAtOnce(clientId: string): Promise<boolean> {
+  const holder = await workerOwnerPool().connect();
+  try {
+    await holder.query('begin');
+    const { rows } = await holder.query<{ got: boolean }>(
+      'select pg_try_advisory_xact_lock($1::int, hashtext($2::text)) as got',
+      [0x6d61726b, clientId],
+    );
+    return rows[0]?.got === true;
+  } finally {
+    await holder.query('rollback');
+    holder.release();
+  }
+}
+
+describe('lockMarking', () => {
+  it("holds the client's marking lock until the transaction ends, and not another client's", async () => {
+    const s = await marksScene();
+    const { ana } = await scopesOf(s);
+
+    const unlocked = await inOrganisation(s.first, async (ctx) => {
+      await marksOf(ctx, ana);
+      return markingLockableAtOnce(s.ana.account.id);
+    });
+    const whileHeld = await inOrganisation(s.first, async (ctx) => {
+      await lockMarking(ctx, ana);
+      return [
+        await markingLockableAtOnce(s.ana.account.id),
+        await markingLockableAtOnce(s.ben.account.id),
+      ];
+    });
+    const afterwards = await markingLockableAtOnce(s.ana.account.id);
+
+    expect(unlocked).toBe(true);
+    expect(whileHeld).toEqual([false, true]);
+    expect(afterwards).toBe(true);
+  });
+
+  it("makes a second transaction that takes it wait until the first has ended, then read the first's mark", async () => {
+    const s = await marksScene();
+    const { ana, corOnAna } = await scopesOf(s);
+    let release = (): void => {};
+    const released = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let firstHolds = (): void => {};
+    const holding = new Promise<void>((resolve) => {
+      firstHolds = resolve;
+    });
+
+    const first = inOrganisation(s.first, async (ctx) => {
+      await lockMarking(ctx, ana);
+      await insertMark(ctx, ana, upTo, now);
+      firstHolds();
+      await released;
+    });
+    await holding;
+    let settled = false;
+    const second = inOrganisation(s.first, async (ctx) => {
+      await lockMarking(ctx, corOnAna);
+      return marksOf(ctx, corOnAna);
+    }).finally(() => {
+      settled = true;
+    });
+    await untilALockIsAwaited(() => settled);
+    const waited = !settled;
+    release();
+    await first;
+
+    expect(waited).toBe(true);
+    expect((await second).map((mark) => [mark.markedBy, mark.upTo])).toEqual([
+      [s.bo.account.id, upTo],
+    ]);
+  });
+});
+
 describe('undoMark', () => {
   it("undoes the client's newest mark by the scope's practitioner at now, setting only when and by whom, and changes no other row", async () => {
     const s = await marksScene();
@@ -344,6 +427,10 @@ describe('the scope, checked before any query', () => {
       'insertMark',
       (ctx: OrganisationContext, value: unknown) =>
         insertMark(ctx, value as ClientTeamScope, upTo, now),
+    ],
+    [
+      'lockMarking',
+      (ctx: OrganisationContext, value: unknown) => lockMarking(ctx, value as ClientTeamScope),
     ],
     [
       'marksOf',

@@ -616,11 +616,11 @@ describe('two members marking with the same time', () => {
     expect(await robinsMarks(w)).toEqual([robinsMark(w, new Date(upTo), w.member.account, moment)]);
   });
 
-  it('stores both of two marks sent at once with different times, the later time the handled time', async () => {
+  it('stores both of two marks sent at once, the second with a later time, which is then the handled time', async () => {
     const clock = testClock(moment);
     const w = await practice(clock);
 
-    const { first, second } = await oneThenTheOther(
+    const { first, second, waited } = await oneThenTheOther(
       clock,
       (call) =>
         call('POST', handledPath(w.self.account.id), w.member.cookie, {
@@ -631,9 +631,16 @@ describe('two members marking with the same time', () => {
           upTo: at(moment, -minute).toISOString(),
         }),
     );
+    const app = await setUp(clock);
+    const between = await app.call('POST', handledPath(w.self.account.id), w.member.cookie, {
+      upTo: at(moment, -30 * minute).toISOString(),
+    });
 
     await expectDone(first);
     await expectDone(second);
+    expect(waited).toBe(true);
+    // A time between the two is not later than the handled time.
+    await expectRefused(between, 409, 'conflict');
     // Both were made at the same moment: in the order of their times.
     const stored = (await robinsMarks(w)).sort(
       (a, b) => (a.up_to as Date).getTime() - (b.up_to as Date).getTime(),
@@ -641,6 +648,77 @@ describe('two members marking with the same time', () => {
     expect(stored.map((row) => [row.marked_by, row.up_to])).toEqual([
       [w.member.account.id, at(moment, -hour)],
       [w.colleague.account.id, at(moment, -minute)],
+    ]);
+  });
+
+  it('answers conflict to the second of two marks sent at once when its time is earlier than the first, which waits for it; one mark is stored', async () => {
+    const clock = testClock(moment);
+    const w = await practice(clock);
+
+    const { first, second, waited } = await oneThenTheOther(
+      clock,
+      (call) =>
+        call('POST', handledPath(w.self.account.id), w.member.cookie, {
+          upTo: at(moment, -minute).toISOString(),
+        }),
+      (call) =>
+        call('POST', handledPath(w.self.account.id), w.colleague.cookie, {
+          upTo: at(moment, -hour).toISOString(),
+        }),
+    );
+
+    await expectDone(first);
+    await expectRefused(second, 409, 'conflict');
+    expect(waited).toBe(true);
+    expect(await robinsMarks(w)).toEqual([
+      robinsMark(w, at(moment, -minute), w.member.account, moment),
+    ]);
+  });
+});
+
+describe('an undo sent at the same time as another write of the marks', () => {
+  it('answers 204 to the first of two undos of the newest mark sent at once and conflict to the second, which waits for it; the mark is undone by the first', async () => {
+    const clock = testClock(moment);
+    const w = await practice(clock);
+    const mark = await robinsFirstMark(w);
+    const path = undoPath(w.self.account.id, mark.id);
+
+    const { first, second, waited } = await oneThenTheOther(
+      clock,
+      (call) => call('POST', path, w.member.cookie),
+      (call) => call('POST', path, w.colleague.cookie),
+    );
+
+    await expectDone(first);
+    await expectRefused(second, 409, 'conflict');
+    expect(waited).toBe(true);
+    expect((await robinsMarks(w)).map((row) => [row.id, row.undone_by, row.undone_at])).toEqual([
+      [mark.id, w.member.account.id, moment],
+    ]);
+  });
+
+  it('undoes the mark it read when a new mark sent just before it has not committed yet: the undo does not wait, and the new mark, once committed, stands', async () => {
+    const clock = testClock(moment);
+    const w = await practice(clock);
+    const mark = await robinsFirstMark(w);
+
+    const { first, second, waited } = await oneThenTheOther(
+      clock,
+      (call) =>
+        call('POST', handledPath(w.self.account.id), w.member.cookie, {
+          upTo: at(moment, -minute).toISOString(),
+        }),
+      (call) => call('POST', undoPath(w.self.account.id, mark.id), w.colleague.cookie),
+    );
+
+    await expectDone(first);
+    await expectDone(second);
+    expect(waited).toBe(false);
+    expect(
+      (await robinsMarks(w)).map((row) => [row.id === mark.id, row.up_to, row.undone_by]),
+    ).toEqual([
+      [true, at(moment, -hour), w.colleague.account.id],
+      [false, at(moment, -minute), null],
     ]);
   });
 });
