@@ -114,8 +114,8 @@ as WhatsApp with one structured place for chat, reports and notes.
   confirms; goal structures can be saved as templates.
 - Progress per exercise with effort and pain, as chart or table.
 - Review of client execution videos with written feedback.
-- One chat per client shared with the whole treatment team, with quick replies
-  and an inactivity reminder message.
+- One chat per client shared with the whole treatment team, with an inactivity
+  reminder message.
 - Internal notes and internal reports.
 - An organisation-wide exercise library with a "mine" filter, favourites, copy
   and adapt, and optional video. It starts empty.
@@ -163,6 +163,8 @@ Out of scope for version one:
 - Push notifications, notification emails, and training-day or appointment
   reminders.
 - Auto-reply outside online hours.
+- Quick replies in the chat (decided by the owner while planning `chat`,
+  2026-12-18).
 - Offline use.
 - Integration with a practice system.
 - Translation fields for content, and goal or exercise content shipped with the
