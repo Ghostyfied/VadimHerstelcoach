@@ -11,6 +11,7 @@ import { practitionersRoutes } from './people/practitioners.routes.ts';
 import { teamOverviewRoutes } from './people/team-overview.routes.ts';
 import { clientSchemaRoutes } from './training/client-schema.routes.ts';
 import { meRoutes } from './training/me.routes.ts';
+import { trajectoriesRoutes } from './training/trajectories.routes.ts';
 
 /**
  * What the server makes once for its app: every handler's dependencies, and the video parts, which
@@ -32,6 +33,7 @@ export function appRouteSets(videoParts: VideoParts): readonly RouteSet[] {
     videoFileRoutes(videoParts),
     clientSchemaRoutes,
     meRoutes,
+    trajectoriesRoutes,
   ];
 }
 

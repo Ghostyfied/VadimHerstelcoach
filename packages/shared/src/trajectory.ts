@@ -44,6 +44,11 @@ export const trajectoryInputSchema = z.union([
 
 export type TrajectoryInput = z.infer<typeof trajectoryInputSchema>;
 
+/** The answer to a start: the new trajectory's id and the slot it took. */
+export const trajectoryStartResponseSchema = z.strictObject({ id: idSchema, slot: slotSchema });
+
+export type TrajectoryStartResponse = z.infer<typeof trajectoryStartResponseSchema>;
+
 /** `PUT /api/clients/:clientId/trajectories/:trajectoryId`; `expectedSlot` is the slot shown. */
 export const trajectoryChangeSchema = z.strictObject({
   expectedSlot: slotSchema,
