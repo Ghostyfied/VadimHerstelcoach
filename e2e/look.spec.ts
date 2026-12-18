@@ -547,9 +547,10 @@ test.describe('the client list, at both widths', () => {
     );
   });
 
-  test('the filters, as the concept’s: one group on the lighter grey band as wide as the list, padding 3px, radius 10px; each button padding 6px 8px, radius 8px, weight 500; the chosen one white, weight 600, raised by the small shadow', async ({
+  test('the filters, as the concept’s: one group on the lighter grey band, as wide as the list on a phone and as its buttons on a PC, padding 3px, radius 10px; each button padding 6px 8px, radius 8px, weight 500; the chosen one white, weight 600, raised by the small shadow', async ({
     page,
     text,
+    viewport,
   }) => {
     const main = page.getByRole('main');
     const group = main.getByRole('group', { name: text('clients.filters') });
@@ -564,7 +565,19 @@ test.describe('the client list, at both widths', () => {
       'border-bottom-right-radius': '10px',
     });
     const [groupBox, listBox] = [await boxOf(group), await boxOf(main.getByRole('list'))];
-    expect([groupBox.x, groupBox.width]).toEqual([listBox.x, listBox.width]);
+    if ((viewport?.width ?? 0) <= 860) {
+      expect([groupBox.x, groupBox.width]).toEqual([listBox.x, listBox.width]);
+    } else {
+      // At the list's left, and only as wide as its buttons, its 3px padding and its 2px gaps.
+      const buttons = await group.getByRole('button').all();
+      let widths = 0;
+      for (const button of buttons) {
+        widths += (await boxOf(button)).width;
+      }
+      expect(groupBox.x).toBe(listBox.x);
+      expect(groupBox.width).toBeLessThan(listBox.width);
+      expect(groupBox.width).toBeCloseTo(widths + 2 * 3 + (buttons.length - 1) * 2, 1);
+    }
     const unchosen = group.getByRole('button', { pressed: false });
     await expect(unchosen).toHaveCount(2);
     for (const button of await unchosen.all()) {

@@ -16,12 +16,14 @@
   margin: 0;
 }
 
-/* The filters as the concept's one group above the clients, as wide as the list: the chosen one raised on the band. */
+/* The filters as the concept's one group above the clients, as wide as its buttons on a PC: the chosen one raised on the band. */
 .filters {
   display: flex;
   flex-wrap: wrap;
   gap: 2px;
+  width: fit-content;
   min-width: 0;
+  max-width: 100%;
   margin: 0 0 16px;
   padding: 3px;
   border: 0;
@@ -31,7 +33,7 @@
 
 .filter {
   display: inline-flex;
-  flex: auto;
+  flex: none;
   align-items: center;
   justify-content: center;
   gap: 5px;
@@ -51,6 +53,17 @@
   color: var(--colour-ink);
   font-weight: var(--font-weight-strong);
   box-shadow: var(--shadow-raised);
+}
+
+/* Where the rail becomes a bar, the group fills the list's width, as the concept's narrow list does. */
+@media (max-width: 860px) {
+  .filters {
+    width: auto;
+  }
+
+  .filter {
+    flex: auto;
+  }
 }
 
 .count {
