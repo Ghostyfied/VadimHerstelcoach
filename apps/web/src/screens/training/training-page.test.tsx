@@ -640,6 +640,8 @@ describe('the training page', () => {
       });
       await user.clear(reps);
       await user.type(reps, '9');
+      await user.click(choiceIn(main, t('training.effort'), '6'));
+      await user.click(choiceIn(main, t('training.pain'), t('training.pains.more')));
       await user.type(noteIn(main, t), 'Knie voelde stijf');
       await user.click(within(main).getByRole('button', { name: t('training.save') }));
 
@@ -647,6 +649,11 @@ describe('the training page', () => {
       expect(within(main).queryByRole('button', { name: t('training.tryAgain') })).toBeNull();
       expect(router.state.location.pathname).toBe(trainingAddress);
       expect(reps).toHaveValue('9');
+      expect(choiceIn(main, t('training.effort'), '6')).toHaveAttribute('aria-pressed', 'true');
+      expect(choiceIn(main, t('training.pain'), t('training.pains.more'))).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      );
       expect(noteIn(main, t)).toHaveValue('Knie voelde stijf');
       expect(requestsTo(fake).slice(3)).toEqual([
         expect.objectContaining({ method: 'POST', path: '/api/me/trainings' }),
@@ -659,9 +666,36 @@ describe('the training page', () => {
       await waitFor(() => expect(router.state.location.pathname).toBe('/'));
       const [first, second] = savesIn(fake);
       expect(first?.note).toBe('Knie voelde stijf');
+      expect(first?.lines[0]).toEqual({
+        lineKey: keys.bridge,
+        effort: 6,
+        pain: 'more',
+        sets: [
+          { amount: 9, weightKg: null, done: true },
+          { amount: 12, weightKg: null, done: true },
+        ],
+      });
       expect(second).toEqual(first);
     },
   );
+
+  it('keeps its own handling of a conflict when today cannot be read after it: the conflict’s text and "try again"', async () => {
+    const { main, user, fake, router, t } = await training('nl', errorOf('conflict'), noAnswer);
+
+    await user.type(noteIn(main, t), 'Knie voelde stijf');
+    await user.click(within(main).getByRole('button', { name: t('training.save') }));
+
+    expect(await within(main).findByRole('alert')).toHaveTextContent(t('errors.conflict'));
+    expect(within(main).getByRole('button', { name: t('training.tryAgain') })).toBeVisible();
+    expect(within(main).queryByText(t('training.notRunning'))).toBeNull();
+    expect(noteIn(main, t)).toHaveValue('Knie voelde stijf');
+    expect(router.state.location.pathname).toBe(trainingAddress);
+    expect(requestsTo(fake).at(-1)).toEqual({
+      method: 'GET',
+      path: '/api/me/today',
+      body: undefined,
+    });
+  });
 
   it('keeps its own handling of a conflict while the trajectory runs: the conflict’s text and "try again"', async () => {
     const { main, user, fake, router, t } = await training(

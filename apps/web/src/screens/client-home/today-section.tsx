@@ -64,7 +64,7 @@ export function TodaySection() {
     <>
       {updates.length > 0 && <Updates updates={updates} reload={load} />}
       {trajectory.state !== 'running' ? (
-        <NotRunningCard trajectory={trajectory} hasTrainings={schema !== null} />
+        <NotRunningCard trajectory={trajectory} hasSchema={schema !== null} />
       ) : schema === null ? (
         <>
           <Panel>
@@ -329,13 +329,7 @@ function WeekCard({ week }: { week: Week }) {
  * Today while the client's trajectory is not running: the day it starts, the day it was ended, or
  * that the team has not started one; and, once the client has a schema, "my trainings".
  */
-function NotRunningCard({
-  trajectory,
-  hasTrainings,
-}: {
-  trajectory: NotRunning;
-  hasTrainings: boolean;
-}) {
+function NotRunningCard({ trajectory, hasSchema }: { trajectory: NotRunning; hasSchema: boolean }) {
   const { t } = useTranslation();
   const { language } = useLanguage();
 
@@ -350,7 +344,7 @@ function NotRunningCard({
               : t('today.noTrajectory')}
         </p>
       </Panel>
-      {hasTrainings && (
+      {hasSchema && (
         <div className={styles.more}>
           <LinkButton variant="secondary" to={trainingsAddress}>
             {t('today.myTrainings')}
