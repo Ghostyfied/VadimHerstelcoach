@@ -607,7 +607,8 @@ Built on `main` once `schema-and-training` has shipped and been merged into it, 
 
 ## Task 22: A browser test of the inbox and the client's week
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
+**Cost:** class=C1 · reviewers=tqg · promotions=0 · waivers=0 · dispatches=2 · runtime=n/a
 **Class:** C1
 **Reviewers (declared):** tqg
 **Files affected:**
