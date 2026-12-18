@@ -480,13 +480,16 @@ Built on `main` once `schema-and-training` has shipped and been merged into it, 
 
 ## Task 17: The client list's filters and rows
 
-**Status:** NOT STARTED
-**Class:** C3
+**Status:** COMPLETE
+**Cost:** class=C3+security · reviewers=tqg,pg,sc,sr · promotions=0 · waivers=0 · dispatches=12 · runtime=n/a
+**Class:** C3 +security
 **Reviewers (declared):** tqg, pg, sc, sr
 **Files affected:**
 - `apps/web/src/screens/clients/client-list-page.tsx`, its module CSS and test (modified)
 - `packages/shared/src/translations/nl.json`, `en.json` (modified)
 - `packages/shared/src/overview.ts` and its test (modified: the row's trajectory gains `startDate`), `packages/shared/src/people.test.ts` (modified: its list entry's trajectory), `apps/api/src/overview/overview.service.ts` (modified: `rowTrajectory` answers it; `rowOf`'s doc comment) and `overview.service.int.test.ts`, `apps/api/src/people/clients.routes.int.test.ts` (modified: the row's shape), `apps/api/src/people/clients.routes.ts` (modified: its doc comment only), and every other test that builds a client list row with a trajectory (`decisions.md` [2026-12-18][t])
+- `apps/web/src/ui/screen-reader.module.css` (new), `apps/web/src/ui/button.module.css` and `button.tsx`, `apps/web/src/screens/schema-editor/schema-editor.module.css` and `workout-section.tsx`, `apps/web/src/styles/style-sheets.test.ts` (modified: one shared screen-reader-only rule; `decisions.md` [2026-12-18][u] (6))
+- `apps/web/src/styles/tokens.css` (modified: `--shadow-raised`) and `e2e/look.spec.ts` (modified: the filter group's look at both widths) (`decisions.md` [2026-12-18][u] (9))
 
 **Acceptance criteria:**
 - Three filter buttons, "All", "Open items" and "Needs attention", each with its count and `aria-pressed`; the chosen one is kept in the address as `?filter=open|attention` with `useSearchParams` and `replace`, and none or an unknown value shows all. The list filters the answer it loaded and stays ordered by name.
@@ -528,6 +531,7 @@ Built on `main` once `schema-and-training` has shipped and been merged into it, 
 **Reviewers (declared):** tqg, pg, sc
 **Files affected:**
 - `apps/web/src/screens/client-overview/overview-panel.tsx`, `feed-panel.tsx` (new), their module CSS and tests (new)
+- `apps/web/src/ui/alert-icon.tsx` (new) and its test (new): the concept's alert triangle the client list's flags draw inline today, lifted so the signal cards and the list share it; `apps/web/src/screens/clients/client-list-page.tsx`, its module CSS and test (modified: the list draws it) (`decisions.md` [2026-12-18][u] (8))
 - `apps/web/src/screens/clients/client-summary-page.tsx` and its test (modified: the panels above the team panel)
 - `apps/web/test-support/fake-api.ts` (modified)
 - `packages/shared/src/translations/nl.json`, `en.json` (modified)
@@ -536,6 +540,7 @@ Built on `main` once `schema-and-training` has shipped and been merged into it, 
 - `OverviewPanel` shows the signals as cards, the open items (workout, when, "edited", "more pain"), each a link to the team's training page of Task 18, and "Handled" only while there are open items; "Handled" sends the newest `itemTime` the panel shows, exactly as the server gave it. After a mark it shows "Handled by <name> at <time>" with "Undo" while `canUndo`, or "Undone by <name>". A `conflict` reloads the panel.
 - `FeedPanel` shows the feed newest first, each item's text by its kind, a training linking to the team's training page, and "Show more" while `hasMore`, which asks again with 30 more and replaces the list.
 - A change in one panel reloads the overview; each panel loads with `useLoaded` and changes with `useChange`.
+- The signal cards and the client list's flags draw the one `AlertIcon` of `apps/web/src/ui/alert-icon.tsx`, decorative (hidden from screen readers), its size given by the caller — the list's 14 pixels kept, so the client list's tests and its rendered look stay as they are (`decisions.md` [2026-12-18][u] (8)).
 - Every text comes from both translation files; the page is designed for a PC and usable on a phone.
 - The look matches the concept.
   - Verification: rendered-output check — `Herstelcoach-concept-v0.2.html`, the client's open bar with "Afgehandeld", its done state with "Ongedaan maken", and the signal cards; binding and incidental parts as listed in design.md (Verification ground truth)

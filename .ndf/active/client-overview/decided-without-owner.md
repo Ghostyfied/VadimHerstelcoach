@@ -5,6 +5,13 @@ the owner's standing instruction to make plan and execution decisions and write
 them down, chose itself. Each names the choice, why, and what changing it later
 takes. Newest first.
 
+## 11. The client list says "Trajectory ended", and "All" is the bare address (2026-12-18, Task 17)
+
+**Where it would have stopped:** plan-guardian's review of Task 17 found the built page departing from the plan's words in places you see: "Trajectory ended" where the plan quotes "Ended", "All" leaving no `filter` in the address where the library writes `filter=all`, and the filters hidden on an empty list with a text when a filter leaves nobody.
+**Chosen:** keep all three as built (`decisions.md` [2026-12-18][u] (1)–(3)). Two look choices against the concept, found by the rendered-output check: on a PC the filter group is only as wide as its buttons, where the concept's fills its narrow list column — ours would stretch three buttons across some 960 pixels ((9)); the badge's number is 12 pixels, the app's unit size, against the concept's 11 ((5)).
+**Why:** each row also shows the account's state ("Active"), beside which a bare "Ended" reads as the client having ended; the plan's own address is `?filter=open|attention`; three zero counts over an empty list say nothing.
+**To change it later:** the keys `clients.trajectory.ended`, `clients.noneOpen`, `clients.noneAttention` in the translation files, and `filterOf` / `choose` in `apps/web/src/screens/clients/client-list-page.tsx`; for the group's width, the `@media (max-width: 860px)` block and `width: fit-content` in `client-list-page.module.css`, and the look test "the filters, as the concept's …" in `e2e/look.spec.ts`.
+
 ## 10. The client list's row carries the trajectory's start date (2026-12-18, before Task 17)
 
 **Where it would have stopped:** Task 17's implementer halted `plan-suspect`: the row is to show "Starts <date>" for a planned trajectory, but the shared contract built in Tasks 2, 13 and 15 carries no start date; adding a field to a shared contract is a design change the owner would otherwise make.
