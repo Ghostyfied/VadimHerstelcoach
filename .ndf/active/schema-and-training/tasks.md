@@ -625,12 +625,14 @@ Built on `main` as it stands with `foundation` and `exercise-library` shipped (r
 ## Task 18: A browser test of critical paths 2 and 3
 
 **Needs:** Tasks 13, 14, 15, 17 and 20 built before it.
-**Status:** NOT STARTED
+**Status:** COMPLETE
+**Cost:** class=C1 · reviewers=tqg,pg · promotions=1 · waivers=0 · dispatches=5 · runtime=n/a
 **Class:** C1
 **Reviewers (declared):** tqg
 **Files affected:**
 - `e2e/schema-and-training.spec.ts` (new)
-- `e2e/fixtures.ts` (modified only if `makePractice` needs more; exercises are made with `apps/api/test-support/factories.ts#makeExercise`, as `e2e/library.spec.ts` does)
+- `e2e/fixtures.ts` (modified only if `makePractice` needs more; exercises are made with `apps/api/test-support/factories.ts#makeExercise`, as `e2e/library.spec.ts` does; `makePractice` also returns the organisation, for its time zone)
+- `apps/api/package.json` (modified: `./src/training/today.rules.ts` exported, so the spec works out today with the server's own `localDay`, as `e2e/prepare-database.ts` imports `./src/cli/migrate.ts`; `decisions.md` [2026-12-18][z])
 
 **Acceptance criteria:**
 - In both the phone and the desktop project of `e2e/playwright.config.ts`, a practitioner opens the client's page, follows "Schema", and saves a schema with a workout on today's weekday.

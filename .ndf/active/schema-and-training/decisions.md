@@ -1,5 +1,14 @@
 <!-- Append new entries at top. Newest first. -->
 
+## [2026-12-18][z] — K1 correction: tasks.md — Task 18: the browser test as built
+
+**Author:** task-implementer and main agent (ghosty session)
+**Decision.** `e2e/schema-and-training.spec.ts` runs one test in the phone (Dutch) and desktop (English) projects: (1) Which day is today comes from the server's own `localDay` in the organisation's time zone, imported through a new `exports` entry of `apps/api/package.json` (`./src/training/today.rules.ts`, a pure module), as `e2e/prepare-database.ts` imports `./src/cli/migrate.ts`; `localDay` has its own unit tests. The workout gets today's and the next weekday, so it is still today's if midnight passes; the "Log again" checks work out the date again and expect "Start training" when it has moved, the list of trainings still proving the save. (2) The practitioner and the client take turns on one page by swapping the browser's cookies, as if on two devices: a second sign-in would need a new authenticator code, and one page keeps the whole path under the page watch. (3) The change the client must see is an amount (10 to 12), not an added line. (4) The training's button is the built `training.save` ("Save training"), where the plan says "done" (parked). (5) After sign-in the client lands on today; one tap on "Start training" opens the training. K1: Task 18's Files affected names `apps/api/package.json` and that `e2e/fixtures.ts#makePractice` also returns the organisation. The test checks that one tap reaches the training, which keeps within "at most two taps"; it does not count taps. Edited: tasks.md, Task 18.
+**Rationale.** (1) A copy of the day rule in the test could drift from the server's.
+**Alternatives considered.** (1) An independent `Intl.DateTimeFormat` in the spec, without the export. (2) A second browser context.
+**Impact.** None.
+**Open questions created.** none
+
 ## [2026-12-18][y] — K2 correction: tasks.md, design.md — Task 17: the schema editor as built
 
 **Author:** task-implementer and main agent (ghosty session)

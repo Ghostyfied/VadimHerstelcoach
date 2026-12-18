@@ -9,6 +9,8 @@
 
 ## Parked findings (planning-quality)
 
+- [2026-12-18] LOW — testing.md's "a browser test counts them" (critical path 2's taps) overstates the browser test, which checks that one tap reaches the training; Task 19 should say so; the close's "done" → "Save training" text fix also covers Task 18's criterion 2 and spec.md's "Browser test" line (.ndf/project/testing.md, Suite execution; decisions.md [2026-12-18][z]; .ndf/active/schema-and-training/tasks.md, Tasks 18, 19; spec.md, Browser test)
+
 - [2026-12-18] LOW — Task 17's criteria and design.md Screens "Schema editor" do not yet say "Saved by you" for the signed-in saver, the disabled "Save" for an unchanged draft, or the picker's two requests (`filter=all` and `filter=mine`) and its grouping; [y] (2), (3), (6) and entry 14 record them; bring the Screens text to the build at the close (.ndf/active/schema-and-training/tasks.md, Task 17; design.md, Screens "Schema editor"; decisions.md [2026-12-18][y])
 
 - [2026-12-18] LOW — Task 16's criteria name only `draftOf`, the actions and `toInput`; `open`, `refreshExercises`, `checkPrescription` and `saveProblems` are traceable through Task 17's criteria and [x]; [x]'s known limit (a line added with an exercise whose measure the library changes before the save) is not carried into Task 17's criteria; design.md Screens "Schema editor" says "a line shows 'saved by…'" where requirement 10 and Task 17 say the editor shows it for the version it opened (.ndf/active/schema-and-training/tasks.md, Tasks 16, 17; decisions.md [2026-12-18][x]; design.md, Screens "Schema editor")
