@@ -180,7 +180,9 @@ export async function trajectoryOf(
  * in this transaction — the dates `dates`, only while it is not ended, and stores the change with
  * the held row's dates as the old ones, by the scope's practitioner at `now`. `ConflictError`,
  * storing nothing, for a trajectory ended since. Any other row, and one a change was already made
- * from, is refused before any query, as is a value that is not a real `ClientTeamScope`.
+ * from, is refused before any query, as is a value that is not a real `ClientTeamScope`. Matching
+ * the held dates in the update's condition alone would keep the old dates true too, but would not
+ * show that the caller judged the change on rows it holds locked.
  */
 export async function updateDates(
   ctx: OrganisationContext,

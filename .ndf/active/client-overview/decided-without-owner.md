@@ -5,6 +5,13 @@ the owner's standing instruction to make plan and execution decisions and write
 them down, chose itself. Each names the choice, why, and what changing it later
 takes. Newest first.
 
+## 3. A locked trajectory row is proven by a private registry, not by matching its dates (2026-12-18, Task 5)
+
+**Where it would have stopped:** a TENSION in Task 5's review: simplicity-challenger found the module-private registry of rows read with `lock` more machinery than needed and proposed matching the held dates in `updateDates`' update condition instead; plan-guardian accepted the registry as the literal form of the design's "a row `openTrajectories` returned with `lock`".
+**Chosen:** keep the registry (`decisions.md` [2026-12-18][e] (1)); `updateDates`' doc comment names the alternative.
+**Why:** both keep the stored "old dates" true; only the registry also makes the service judge each change on the rows it holds locked, which the race cases of Task 6 (#fm-change-end, #fm-stale-slot) rely on; it is built, tested and passed the security review.
+**To change it later:** `updateDates` and `openTrajectories` in `apps/api/src/training/trajectories.data.ts` and their tests ("updateDates" refusal cases); add the two date conditions to the update and drop the `WeakMap`.
+
 ## 2. A resent "done" is looked up before the trajectory check, not caught by a rollback after the insert (2026-12-18, Task 2)
 
 **Where it would have stopped:** the review of the correction in entry 1 was a TENSION: simplicity-challenger found it simpler to insert first and, when the insert stored a new training and no trajectory runs, throw and let the transaction roll back — no lookup before the insert at all; the plan has the lookup and the trajectory check before the insert.
