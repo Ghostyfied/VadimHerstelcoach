@@ -16,7 +16,7 @@ import headingStyles from '../../ui/section-heading.module.css';
 import listStyles from '../../ui/separated-list.module.css';
 import { dayOf, momentOf } from '../client-home/when.ts';
 import styles from './overview-panel.module.css';
-import { teamTrainingAddress } from './team-training-page.tsx';
+import { teamTrainingAddress } from './team-training-address.ts';
 
 type Handled = NonNullable<ClientOverview['handled']>;
 type Translate = ReturnType<typeof useTranslation>['t'];

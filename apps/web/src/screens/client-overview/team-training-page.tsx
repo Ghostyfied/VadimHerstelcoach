@@ -10,11 +10,6 @@ import { summaryAddress } from '../clients/client-summary-page.tsx';
 import { Stored } from '../trainings/stored-training-page.tsx';
 import styles from '../trainings/trainings.module.css';
 
-/** The address of the team's page of a client's training, as the router has it. */
-export function teamTrainingAddress(clientId: string, trainingId: string): string {
-  return `/clients/${encodeURIComponent(clientId)}/trainings/${encodeURIComponent(trainingId)}`;
-}
-
 /**
  * A client's training as stored, for a practitioner on the client's team, read-only. A training
  * the practitioner does not reach is shown as the not-found text and nothing of it.

@@ -24,7 +24,7 @@ import {
 } from '../../../test-support/fake-api.ts';
 import { renderApp } from '../../../test-support/render-app.tsx';
 import { dayOf, momentOf } from '../client-home/when.ts';
-import { teamTrainingAddress } from './team-training-page.tsx';
+import { teamTrainingAddress } from './team-training-address.ts';
 
 const leakedMessage = 'A developer message that must never reach the screen';
 const clientId = '0b6f8f0e-4c1d-4a57-9a3e-1d2c3b4a5f60';
@@ -304,6 +304,60 @@ describe('"Show more" in the activity', () => {
 
     await waitFor(() => expect(itemsIn(activity)).toHaveLength(600));
     expect(within(activity).queryByRole('button', { name: t('feed.showMore') })).toBeNull();
+  });
+
+  it('offers "Show more" with 570 shown, which asks for the most the server gives, 600, also when pressed again before the answer, and then no more', async () => {
+    const pages = Array.from({ length: 19 }, (_, index) =>
+      feedAnswer({ items: marks(30 * (index + 1)), hasMore: true }),
+    );
+    const [first, ...more] = pages as [Answer, ...Answer[]];
+    const { activity, fake, t, user } = await pageOf(
+      'en',
+      first,
+      nothing,
+      ...more,
+      pendingAnswer,
+      feedAnswer({ items: marks(600), hasMore: true }),
+    );
+    for (let shown = 30; shown <= 570; shown += 30) {
+      await waitFor(() => expect(itemsIn(activity)).toHaveLength(shown));
+      await user.click(within(activity).getByRole('button', { name: t('feed.showMore') }));
+    }
+    // The first ask for 600 is still unanswered: the 570 items and the button are still shown.
+    await user.click(within(activity).getByRole('button', { name: t('feed.showMore') }));
+
+    await waitFor(() => expect(itemsIn(activity)).toHaveLength(600));
+    expect(within(activity).queryByRole('button', { name: t('feed.showMore') })).toBeNull();
+    expect(
+      requestsTo(fake)
+        .slice(-3)
+        .map(({ path }) => path),
+    ).toEqual([feedPath(570), feedPath(600), feedPath(600)]);
+  }, 30_000);
+
+  it('shows the text for a failed "Show more", and "try again" asks again for 30 more', async () => {
+    const { activity, fake, t, user } = await pageOf(
+      'en',
+      feedAnswer({ items: marks(30), hasMore: true }),
+      nothing,
+      errorOf('unexpected', leakedMessage),
+      feedAnswer({ items: marks(60), hasMore: false }),
+    );
+    await waitFor(() => expect(itemsIn(activity)).toHaveLength(30));
+
+    await user.click(within(activity).getByRole('button', { name: t('feed.showMore') }));
+
+    expect(await within(activity).findByRole('alert')).toHaveTextContent(t('errors.unexpected'));
+    expect(screen.queryByText(leakedMessage, { exact: false })).toBeNull();
+    await user.click(within(activity).getByRole('button', { name: t('feed.retry') }));
+
+    await waitFor(() => expect(itemsIn(activity)).toHaveLength(60));
+    expect(within(activity).queryByRole('alert')).toBeNull();
+    expect(
+      requestsTo(fake)
+        .slice(4)
+        .map(({ path }) => path),
+    ).toEqual([feedPath(30), feedPath(60), feedPath(60)]);
   });
 });
 

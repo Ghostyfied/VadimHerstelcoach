@@ -26,7 +26,7 @@ import {
 import { renderApp } from '../../../test-support/render-app.tsx';
 import { AlertIcon } from '../../ui/alert-icon.tsx';
 import { dayOf, momentOf } from '../client-home/when.ts';
-import { teamTrainingAddress } from './team-training-page.tsx';
+import { teamTrainingAddress } from './team-training-address.ts';
 
 const leakedMessage = 'A developer message that must never reach the screen';
 const clientId = '0b6f8f0e-4c1d-4a57-9a3e-1d2c3b4a5f60';
@@ -402,6 +402,34 @@ describe('"Undo" on the client’s page', () => {
     ).toBeVisible();
     expect(within(main).getByRole('button', { name: t('overview.undo') })).toBeVisible();
   });
+
+  it.each([
+    ['with nothing open, in the done bar', []],
+    ['beside the items that came in since, in the line under the open bar', [editedWithPain]],
+  ] as const)(
+    'offers no "Undo" for a mark that may not be undone, %s',
+    async (_where, openItems) => {
+      const { main, fake, t } = await pageOf(
+        'en',
+        clientOverviewAnswer({
+          ...handledBySam,
+          openItems: [...openItems],
+          handled: {
+            ...(handledBySam.handled as NonNullable<ClientOverview['handled']>),
+            canUndo: false,
+          },
+        }),
+      );
+
+      expect(
+        await within(main).findByText(
+          t('overview.handledBy', { name: 'Sam Proef', when: momentOf(markedAt, 'en') }),
+        ),
+      ).toBeVisible();
+      await waitFor(() => expect(requestsTo(fake)).toHaveLength(5));
+      expect(within(main).queryByRole('button', { name: t('overview.undo') })).toBeNull();
+    },
+  );
 
   it('shows its own text for a conflict, and loads the open items again', async () => {
     const { main, fake, t, user } = await pageOf(

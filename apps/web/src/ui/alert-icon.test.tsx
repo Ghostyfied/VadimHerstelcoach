@@ -12,11 +12,17 @@ function drawn(size: number): SVGSVGElement {
 }
 
 describe('AlertIcon', () => {
-  it('draws the alert triangle with its exclamation mark, in the colour of the text around it', () => {
+  // The values of the triangle the client list's flags drew inline before it was shared, so the
+  // list keeps its look: an outline in the text's colour, 2 units wide, with rounded ends and corners.
+  it('draws the alert triangle with its exclamation mark, as the client list’s flags drew it', () => {
     const icon = drawn(14);
 
     expect(icon).toHaveAttribute('viewBox', '0 0 24 24');
+    expect(icon).toHaveAttribute('fill', 'none');
     expect(icon).toHaveAttribute('stroke', 'currentColor');
+    expect(icon).toHaveAttribute('stroke-width', '2');
+    expect(icon).toHaveAttribute('stroke-linecap', 'round');
+    expect(icon).toHaveAttribute('stroke-linejoin', 'round');
     expect([...icon.querySelectorAll('path')].map((path) => path.getAttribute('d'))).toEqual([
       'M12 3 2 20h20z',
       'M12 10v4M12 17h.01',

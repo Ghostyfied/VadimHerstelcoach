@@ -19,7 +19,7 @@ import headingStyles from '../../ui/section-heading.module.css';
 import listStyles from '../../ui/separated-list.module.css';
 import { dayOf, momentOf } from '../client-home/when.ts';
 import styles from './feed-panel.module.css';
-import { teamTrainingAddress } from './team-training-page.tsx';
+import { teamTrainingAddress } from './team-training-address.ts';
 
 type Translate = ReturnType<typeof useTranslation>['t'];
 
@@ -28,8 +28,8 @@ export interface Feed {
   state: Loaded<FeedPage>;
   /** Asks again for as many items as were last asked for. */
   load: () => Promise<void>;
-  /** Asks again for 30 more than the `shown` items, whose answer replaces them. */
-  showMore: (shown: number) => Promise<void>;
+  /** Asks again for 30 more than were asked for last, whose answer replaces what is shown. */
+  showMore: () => Promise<void>;
 }
 
 /**
@@ -44,13 +44,11 @@ export function useFeed(clientId: string): Feed {
       `/clients/${encodeURIComponent(clientId)}/feed?limit=${limit.current}`,
     ),
   );
-  const showMore = useCallback(
-    (shown: number) => {
-      limit.current = shown + FEED_LIMIT_STEP;
-      return load();
-    },
-    [load],
-  );
+  const showMore = useCallback(() => {
+    // A second press before the answer never asks for more than the server gives.
+    limit.current = Math.min(limit.current + FEED_LIMIT_STEP, FEED_LIMIT_MAX);
+    return load();
+  }, [load]);
   return { state, load, showMore };
 }
 
@@ -92,10 +90,7 @@ export function FeedPanel({ clientId, feed }: { clientId: string; feed: Feed }) 
           state.value.hasMore &&
           state.value.items.length < FEED_LIMIT_MAX && (
             <div>
-              <Button
-                variant="secondary"
-                onClick={() => void feed.showMore(state.value.items.length)}
-              >
+              <Button variant="secondary" onClick={() => void feed.showMore()}>
                 {t('feed.showMore')}
               </Button>
             </div>
