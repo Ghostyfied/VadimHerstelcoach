@@ -5,6 +5,13 @@ the owner's standing instruction to make plan and execution decisions and write
 them down, chose itself. Each names the choice, why, and what changing it later
 takes. Newest first.
 
+## 15. The whole-feature check's two style gaps fixed at the close instead of halting (2026-12-18, feature close)
+
+**Where it would have stopped:** `/implement` Step 12 d-ter halts the close for the owner when the whole-feature acceptance check fails. It failed on two unrecorded gaps against the concept: the today card's heading lacked the concept's heading rule (letter-spacing -0.01em, balanced wrapping — "Volgende training: zaterdag 19 / december" broke badly), and the training screen's block headings lacked its letter-spacing.
+**Chosen:** a close-time Task 21 applies the rule; the check ran again on the fixed code (`decisions.md` [2026-12-18][aa] (1)).
+**Why:** the gaps are a two-line style fix, not a scope or re-planning question, and the owner ranks usability high.
+**To change it later:** `.title` in `apps/web/src/screens/client-home/today-section.module.css` and `.blockHeading` in `apps/web/src/screens/training/training-page.module.css`.
+
 ## 14. The schema editor departs from the concept on a phone, and refuses a save that changes nothing (2026-12-18, Task 17)
 
 **Where it would have stopped:** the rendered-output check failed the editor on two unrecorded departures from `fSchema` — at phone width each line becomes stacked rows instead of the concept's table scrolling sideways, and fields are 16 px instead of 15 — and the plan review found the editor's disabled "Save" for an unchanged draft answers the parked question of empty versions without a record.
@@ -52,7 +59,7 @@ takes. Newest first.
 **Where it would have stopped:** Task 7's review and re-review: plan-guardian (MEDIUM, twice) — an empty note kept as `""` would mark an untouched training edited, and what an edit that changes nothing answers was unsettled (a parked MEDIUM). A MEDIUM on a re-run halts for the owner.
 **Chosen:** a note sent empty is stored as no note; an edit that changes nothing answers the stored training and writes nothing, even on a stale copy; a set typed with exactly the prescribed values counts as "as prescribed". `decisions.md` [2026-12-17][l]; Task 12's criteria carry the route side.
 **Why:** a client should never see "edited" on a training they did not change, and a stale copy that changes nothing overwrites nothing.
-**To change it later:** `noteOf` in `apps/api/src/training/trainings.rules.ts`, and Task 12's edit criteria.
+**To change it later:** in `apps/api/src/training/trainings.rules.ts`, `noteOf` (the empty note), `buildTraining`'s `asPrescribed` comparison (typed prescribed values) and `applyEdit`'s `null` for an edit that changes nothing; in `apps/api/src/training/me.service.ts`, `editTraining`'s answer of the stored training on that `null`, before `updateTraining`'s check; and Task 12's edit criteria.
 
 ## 7. No source rule against timers; the scope a save needs keeps scheduled jobs out (2026-12-17, Task 5)
 

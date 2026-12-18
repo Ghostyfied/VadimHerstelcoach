@@ -1,5 +1,15 @@
 <!-- Append new entries at top. Newest first. -->
 
+## [2026-12-18][aa] — Feature close: a close-time fix task, what the backstop found, and the conventions this feature fixed
+
+**Author:** main agent (feature close)
+**Amends:** [2026-12-17][n] — K2 correction: tasks.md, design.md — the updates list reads no document; the ready-upload rule left in three files; a training gets its version's id; what Task 8 fixed for later tasks
+**Decision.** (1) The whole-feature rendered-output check failed on two unrecorded gaps — the today card's heading without the concept's heading rule (`letter-spacing: -0.01em; text-wrap: balance`), and the training screen's block headings without its letter-spacing. Under the owner's standing instruction (`decided-without-owner.md` 15) the close did not halt: Task 21 applies the rule, and the check ran again. (2) [n] (3) said `exercisesByIds`' ids "come from a stored schema document, never from a request"; `saveSchema` also passes the ids of a parsed save. As shipped: the ids come from a stored document or from the lines of a parsed save; the read is bounded by the organisation's context and the id-form filter, and returns only the facts listed. The function's comment says so. (3) [u] (9)–(11) — the today card's look and its intended divergences — are choices, also in `decided-without-owner.md` 12, though [u] is labelled K1. (4) [x] (3)'s starting prescription for an added line (3 sets of 10 repetitions or 20 seconds, 2 kg when weighed) was weighed against Key rule 4: the rule is about what a person reports, and these values are shown in the editor, editable, and saved only when the practitioner presses "Save"; the browser test pins them. (5) Conventions this feature fixed, stated in `.ndf/project/conventions.md` with their `Decided:` lines: lengths counted in UTF-16 units ([d]); a route reads its body with `bodyOf` before the access check ([q]); a form field keeps the text typed and an `invalid_input` answer offers no retry ([v]); an optional text sent empty is stored as `null` ([l]).
+**Rationale.** (1) A two-line style fix is not a scope decision; the owner ranks usability high.
+**Alternatives considered.** (1) Halting the close for the owner. (4) Adding lines with empty fields marked as needing values.
+**Impact.** None beyond this close.
+**Open questions created.** Four, from the parked-findings sweep (`open-questions.md`): the today screen's list of what changed, the privacy notice, a cap on video streams, the archive action's word on clients' video; and the description statement corrected on the last check.
+
 ## [2026-12-18][z] — K1 correction: tasks.md — Task 18: the browser test as built
 
 **Author:** task-implementer and main agent (ghosty session)
