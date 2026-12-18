@@ -1969,6 +1969,7 @@ describe('findSourceViolations, on the account functions that take a bare accoun
       'listPractitioners',
       'listActivePractitioners',
       'clientSummaryFields',
+      'practitionerNames',
       'lockClient',
       'LockedClient',
       'isLockedClient',

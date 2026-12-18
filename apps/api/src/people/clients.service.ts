@@ -2,6 +2,7 @@ import type { Language } from '@herstelcoach/shared';
 import {
   type ClientScope,
   type ClientTeamScope,
+  isClientScope,
   isClientTeamScope,
   type PractitionerScope,
 } from '../access/authorise.ts';
@@ -69,11 +70,17 @@ export async function create(
   return invited;
 }
 
-/** The client's name and state and the open members of their team, the same for team and client. */
+/**
+ * The client's name and state and the open members of their team, the same for team and client. A
+ * value that is not a real `ClientScope` is refused with a plain error before any query.
+ */
 export async function summary(
   ctx: OrganisationContext,
   scope: ClientScope,
 ): Promise<ClientSummary> {
+  if (!isClientScope(scope)) {
+    throw new Error('Not a client scope.');
+  }
   const fields = await clientSummaryFields(ctx, scope);
   if (fields === null) {
     throw new NotFoundError('No such client.');

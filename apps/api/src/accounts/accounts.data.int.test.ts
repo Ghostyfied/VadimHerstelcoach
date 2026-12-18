@@ -49,6 +49,7 @@ import {
   lockClient,
   type NewAccountRow,
   practitionerById,
+  practitionerNames,
   recipientOf,
   reopenPractitioner,
   setAccountEmail,
@@ -1231,7 +1232,15 @@ describe('clientSummaryFields', () => {
     expect(await ownerRows('accounts', second)).toEqual(before);
   });
 
-  it('refuses, before any query, a copy of a ClientScope, an object with its fields, and a scope of another class', async () => {
+  it("gives a member's ClientTeamScope the client's name and state, and nothing else", async () => {
+    const { first, teamScope } = await clientScene();
+
+    const found = await inOrganisation(first, (ctx) => clientSummaryFields(ctx, teamScope));
+
+    expect(found).toEqual({ name: 'Robin Proef', state: 'active' });
+  });
+
+  it('refuses, before any query, a copy of a ClientScope or a ClientTeamScope, an object with the fields of either, and a scope of another class', async () => {
     const { first, client, member, owner, teamScope } = await clientScene();
     const clientScope = await inOrganisation(first, (ctx) =>
       authorise.client(ctx, member, client.id),
@@ -1239,7 +1248,8 @@ describe('clientSummaryFields', () => {
     const scopes: unknown[] = [
       { ...clientScope },
       { clientId: client.id, viewer: 'team' },
-      teamScope,
+      { ...teamScope },
+      { clientId: client.id, practitionerId: member.account.id },
       authorise.practitioner(member),
       authorise.owner(owner),
     ];
@@ -1250,7 +1260,90 @@ describe('clientSummaryFields', () => {
       ),
     );
 
-    expect(refusals).toEqual(Array(5).fill('Not a client scope.'));
+    expect(refusals).toEqual(Array(6).fill('Not a client scope or a client team scope.'));
+  });
+});
+
+describe('practitionerNames', () => {
+  it("names the organisation's practitioners among the ids, in every state, the owner included, by id", async () => {
+    const { first, owner, teamScope } = await clientScene();
+    const kim = await practitioner(first, { name: 'Kim Proef', state: 'deactivated' });
+    const bo = await practitioner(first, { name: 'Bo Proef', state: 'withdrawn' });
+    const ivo = await practitioner(first, { name: 'Ivo Proef', state: 'invited' });
+
+    const names = await inOrganisation(first, (ctx) =>
+      practitionerNames(ctx, teamScope, [kim.id, bo.id, ivo.id, owner.account.id]),
+    );
+
+    expect(names).toEqual(
+      new Map([
+        [kim.id, { id: kim.id, name: 'Kim Proef' }],
+        [bo.id, { id: bo.id, name: 'Bo Proef' }],
+        [ivo.id, { id: ivo.id, name: 'Ivo Proef' }],
+        [owner.account.id, { id: owner.account.id, name: 'Sam Proef' }],
+      ]),
+    );
+  });
+
+  it("leaves out a client's id, the second organisation's practitioner, an unknown id and a repeated id, naming the rest once", async () => {
+    const { first, second, client, teamScope } = await clientScene();
+    const kim = await practitioner(first, { name: 'Kim Proef' });
+    const anotherClient = await makeAccount(first, { role: 'client', name: 'Ab Proef' });
+    const elsewhere = await practitioner(second, { name: 'Els Proef' });
+
+    const names = await inOrganisation(first, (ctx) =>
+      practitionerNames(ctx, teamScope, [
+        client.id,
+        anotherClient.id,
+        elsewhere.id,
+        randomUUID(),
+        kim.id,
+        kim.id,
+      ]),
+    );
+
+    expect(names).toEqual(new Map([[kim.id, { id: kim.id, name: 'Kim Proef' }]]));
+  });
+
+  it.each([
+    ['no ids', () => []],
+    ['texts that are no id in the database form', (id: string) => ['abc', '', id.toUpperCase()]],
+  ])('answers an empty map for %s, sending the database no statement', async (_what, idsOf) => {
+    const { first, teamScope } = await clientScene();
+    const kim = await practitioner(first, { name: 'Kim Proef' });
+    let answered: unknown;
+
+    const refused = await refusedInAFailedTransaction(first, async (ctx) => {
+      answered = await practitionerNames(ctx, teamScope, idsOf(kim.id));
+    });
+
+    expect(refused).toBeUndefined();
+    expect(answered).toEqual(new Map());
+  });
+
+  it('refuses, before any query, a copy of a ClientTeamScope, an object with its fields, and a scope of another class', async () => {
+    const { first, client, member, owner, teamScope } = await clientScene();
+    const kim = await practitioner(first, { name: 'Kim Proef' });
+    const clientScope = await inOrganisation(first, (ctx) =>
+      authorise.client(ctx, member, client.id),
+    );
+    const scopes: unknown[] = [
+      { ...teamScope },
+      { clientId: client.id, practitionerId: member.account.id },
+      clientScope,
+      authorise.practitioner(member),
+      authorise.owner(owner),
+    ];
+
+    const refusals = await Promise.all(
+      scopes.map((scope) =>
+        refusedBeforeAnyQueryWith(first, (ctx) =>
+          practitionerNames(ctx, scope as ClientTeamScope, [kim.id]),
+        ),
+      ),
+    );
+
+    expect(refusals).toEqual(Array(5).fill('Not a client team scope.'));
   });
 });
 

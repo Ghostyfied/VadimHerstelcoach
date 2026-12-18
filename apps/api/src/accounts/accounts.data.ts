@@ -1,11 +1,12 @@
 import type { RoleLabel } from '@herstelcoach/shared';
-import { and, asc, eq, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
 import { isAccountId } from '../access/access.rules.ts';
 import {
   type ClientScope,
   type ClientTeamScope,
   checkTeamTarget,
   isClientScope,
+  isClientTeamScope,
   isOwnerScope,
   isPractitionerScope,
   type OwnerScope,
@@ -230,22 +231,48 @@ export async function listActivePractitioners(
 }
 
 /**
- * The name and state of the client the scope names, for the client's summary; null when the
- * context cannot read that client. A value that is not a real `ClientScope` is refused with a plain
- * error before any query.
+ * The name and state of the client the scope names, for the client's summary and overview; null
+ * when the context cannot read that client. A value that is not a real `ClientScope` or
+ * `ClientTeamScope` is refused with a plain error before any query.
  */
 export async function clientSummaryFields(
   ctx: OrganisationContext,
-  scope: ClientScope,
+  scope: ClientScope | ClientTeamScope,
 ): Promise<{ name: string; state: AccountRow['state'] } | null> {
-  if (!isClientScope(scope)) {
-    throw new Error('Not a client scope.');
+  if (!isClientScope(scope) && !isClientTeamScope(scope)) {
+    throw new Error('Not a client scope or a client team scope.');
   }
   const [row] = await ctx.tx
     .select({ name: accounts.name, state: accounts.state })
     .from(accounts)
     .where(and(eq(accounts.id, scope.clientId), eq(accounts.role, 'client')));
   return row ?? null;
+}
+
+/**
+ * The names of the organisation's practitioners among `ids`, in whatever state, by id: the authors
+ * of the scope's client's record, which keeps a deactivated author's name. Any other id is left
+ * out, and so, before any query, are a repeated id and a text that is not an id in the database's
+ * form; none left answers an empty map without a query. A value that is not a real
+ * `ClientTeamScope` is refused with a plain error before any query.
+ */
+export async function practitionerNames(
+  ctx: OrganisationContext,
+  scope: ClientTeamScope,
+  ids: readonly string[],
+): Promise<Map<string, { id: string; name: string }>> {
+  if (!isClientTeamScope(scope)) {
+    throw new Error('Not a client team scope.');
+  }
+  const wanted = [...new Set(ids.filter(isAccountId))];
+  if (wanted.length === 0) {
+    return new Map();
+  }
+  const rows = await ctx.tx
+    .select({ id: accounts.id, name: accounts.name })
+    .from(accounts)
+    .where(and(inArray(accounts.id, wanted), isPractitioner));
+  return new Map(rows.map((row) => [row.id, row]));
 }
 
 /**

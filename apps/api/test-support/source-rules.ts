@@ -176,6 +176,7 @@ export const mayImportOfAccountsData = [
   'listPractitioners',
   'listActivePractitioners',
   'clientSummaryFields',
+  'practitionerNames',
   'lockClient',
   'LockedClient',
   'isLockedClient',

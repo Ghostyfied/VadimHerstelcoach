@@ -169,6 +169,8 @@ describe('buildApp — registered routes', () => {
       { method: 'GET', path: '/api/clients/:clientId/trainings/:trainingId', kind: 'full' },
       { method: 'GET', path: '/api/practice-settings', kind: 'full', owner: 'read' },
       { method: 'PUT', path: '/api/practice-settings', kind: 'full', owner: 'change' },
+      { method: 'GET', path: '/api/clients/:clientId/overview', kind: 'full' },
+      { method: 'GET', path: '/api/clients/:clientId/feed', kind: 'full' },
       { method: 'PUT', path: '/api/clients/:clientId/inactivity-days', kind: 'full' },
     ]);
   });
