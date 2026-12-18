@@ -308,6 +308,12 @@
       "close": "Sluiten"
     }
   },
+  "teamTraining": {
+    "heading": "Training",
+    "loading": "De training wordt geladen…",
+    "retry": "Opnieuw proberen",
+    "toClient": "Terug naar de cliënt"
+  },
   "teamPanel": {
     "heading": "Behandelteam",
     "remove": "Uit het team halen",

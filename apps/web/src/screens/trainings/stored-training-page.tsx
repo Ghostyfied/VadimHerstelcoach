@@ -85,7 +85,11 @@ function Opened({ id }: { id: string }) {
   );
 }
 
-function Stored({ training, onEdit }: { training: TrainingView; onEdit: () => void }) {
+/**
+ * A stored training, read-only: its workout, when it was logged and last edited, each exercise
+ * with its sets, effort and pain, and the note; with "change" only when `onEdit` is given.
+ */
+export function Stored({ training, onEdit }: { training: TrainingView; onEdit?: () => void }) {
   const { t } = useTranslation();
   const { language } = useLanguage();
   const noteId = useId();
@@ -119,11 +123,13 @@ function Stored({ training, onEdit }: { training: TrainingView; onEdit: () => vo
           </section>
         )}
       </div>
-      <div className={styles.actions}>
-        <Button variant="primary" size="large" onClick={onEdit}>
-          {t('trainings.change')}
-        </Button>
-      </div>
+      {onEdit !== undefined && (
+        <div className={styles.actions}>
+          <Button variant="primary" size="large" onClick={onEdit}>
+            {t('trainings.change')}
+          </Button>
+        </div>
+      )}
     </>
   );
 }

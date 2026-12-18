@@ -226,7 +226,7 @@ export function workoutAnswer(body: WorkoutForTraining): Answer {
 /**
  * A training as stored, parsed with `trainingViewSchema`: `POST /api/me/trainings` answers 201 for
  * a training stored now, 200 for one already stored with the request's id; `GET` and `PUT
- * /api/me/trainings/:id` answer 200.
+ * /api/me/trainings/:id` and `GET /api/clients/:clientId/trainings/:trainingId` answer 200.
  */
 export function trainingAnswer(status: 200 | 201, body: TrainingView): Answer {
   return jsonAnswer(status, trainingViewSchema.parse(body));

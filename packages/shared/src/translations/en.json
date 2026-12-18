@@ -308,6 +308,12 @@
       "close": "Close"
     }
   },
+  "teamTraining": {
+    "heading": "Training",
+    "loading": "Loading the training…",
+    "retry": "Try again",
+    "toClient": "Back to the client"
+  },
   "teamPanel": {
     "heading": "Treatment team",
     "remove": "Remove from the team",

@@ -146,6 +146,31 @@ describe('the route table', () => {
   );
 });
 
+describe('the team’s training page', () => {
+  it('is for practitioners: a client is sent to their home, and the training is never asked for', async () => {
+    const clientId = '3c5e0a7d-2b1f-4e8a-9d6c-7f0b1a2c3d4e';
+    const fake = fakeApi(
+      sessionAnswer({ kind: 'full' }),
+      meAnswer({
+        id: clientId,
+        name: 'Chris Cliënt',
+        role: 'client',
+        isOwner: false,
+        language: 'en',
+      }),
+    );
+
+    const { router } = renderApp(
+      `/clients/${clientId}/trainings/0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d`,
+    );
+
+    await waitFor(() => expect(router.state.location.pathname).toBe('/'));
+    expect(requestsTo(fake).map(({ path }) => path)).not.toContainEqual(
+      expect.stringContaining('/trainings/'),
+    );
+  });
+});
+
 describe('the practice settings', () => {
   const practitioner: MeResponse = {
     id: '7e2a9c41-5b3d-4e6f-8a1b-2c3d4e5f6a7b',

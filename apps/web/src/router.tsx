@@ -1,6 +1,7 @@
 import type { RouteObject } from 'react-router';
 import { PublicLayout } from './layouts/public-layout.tsx';
 import { SignedInLayout } from './layouts/signed-in-layout.tsx';
+import { TeamTrainingPage } from './screens/client-overview/team-training-page.tsx';
 import { ClientListPage } from './screens/clients/client-list-page.tsx';
 import { ClientSummaryPage } from './screens/clients/client-summary-page.tsx';
 import { InvitationPage } from './screens/invitation/invitation-page.tsx';
@@ -82,6 +83,10 @@ export const routes: RouteObject[] = [
                   { path: 'clients', element: <ClientListPage /> },
                   { path: 'clients/:clientId', element: <ClientSummaryPage /> },
                   { path: 'clients/:clientId/schema', element: <SchemaEditorPage /> },
+                  {
+                    path: 'clients/:clientId/trainings/:trainingId',
+                    element: <TeamTrainingPage />,
+                  },
                   { path: 'library', element: <LibraryPage /> },
                   // The router ranks the fixed `new` above an exercise's id, in any order.
                   { path: 'library/new', element: <NewExercisePage /> },
