@@ -1,6 +1,7 @@
 import {
   accountStates,
   type ClientListResponse,
+  type ClientRowOverview,
   createTranslator,
   type ErrorCode,
   type Language,
@@ -35,10 +36,27 @@ function practitionerIn(language: Language): MeResponse {
   };
 }
 
+const nothingOn: ClientRowOverview = { openItems: 0, signals: [], trajectory: null, next: null };
+
 const twoClients: ClientListResponse = {
   clients: [
-    { id: '0b6f8f0e-4c1d-4a57-9a3e-1d2c3b4a5f60', name: 'Chris Cliënt', state: 'active' },
-    { id: '7e2a9c41-5b3d-4e6f-8a1b-2c3d4e5f6a7b', name: 'Dana Nieuw', state: 'invited' },
+    {
+      id: '0b6f8f0e-4c1d-4a57-9a3e-1d2c3b4a5f60',
+      name: 'Chris Cliënt',
+      state: 'active',
+      overview: {
+        openItems: 2,
+        signals: [{ kind: 'morePain' }],
+        trajectory: { state: 'running', week: { number: 3, of: 13 } },
+        next: null,
+      },
+    },
+    {
+      id: '7e2a9c41-5b3d-4e6f-8a1b-2c3d4e5f6a7b',
+      name: 'Dana Nieuw',
+      state: 'invited',
+      overview: nothingOn,
+    },
   ],
 };
 
@@ -115,7 +133,9 @@ describe('the client list', () => {
   it('puts a client’s id in the address as one part of it, whatever it holds', async () => {
     const { main } = await clientList(
       'en',
-      clientListAnswer({ clients: [{ id: 'a/b?c#d', name: 'Eva Vreemd', state: 'active' }] }),
+      clientListAnswer({
+        clients: [{ id: 'a/b?c#d', name: 'Eva Vreemd', state: 'active', overview: nothingOn }],
+      }),
     );
 
     expect(await within(main).findByRole('link', { name: 'Eva Vreemd' })).toHaveAttribute(

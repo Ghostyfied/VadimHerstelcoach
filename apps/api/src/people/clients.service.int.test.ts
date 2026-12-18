@@ -8,6 +8,7 @@ import {
 } from '../../test-support/databases.ts';
 import { makeAccount, makeInvitation, twoOrganisations } from '../../test-support/factories.ts';
 import { actorOf, signInAs } from '../../test-support/sign-in.ts';
+import type { Actor } from '../access/actor.ts';
 import {
   authorise,
   type ClientScope,
@@ -15,6 +16,7 @@ import {
   type PractitionerScope,
 } from '../access/authorise.ts';
 import type { OrganisationContext } from '../db/database.ts';
+import { NotAllowedError } from '../errors.ts';
 import { activePractitioners, create, list, resendInvitation, summary } from './clients.service.ts';
 
 const moment = new Date('2026-12-14T09:00:00.000Z');
@@ -62,12 +64,6 @@ const calls: readonly (readonly [
   (ctx: OrganisationContext, scope: unknown, m: Member) => Promise<unknown>,
   string,
 ])[] = [
-  [
-    'list',
-    (m) => [{ ...m.practitioner }, m.clientScope],
-    (ctx, scope) => list(ctx, scope as PractitionerScope),
-    'Not a practitioner scope.',
-  ],
   [
     'create',
     (m) => [{ ...m.practitioner }, m.clientScope],
@@ -122,6 +118,33 @@ describe('the clients service, on the scope it is handed', () => {
       }).toEqual(before);
     },
   );
+
+  it("list refuses a client's actor as authorise.practitioner refuses it, and a copy of an actor as no Actor, before any statement", async () => {
+    const m = await member();
+    const clientActor = actorOf(await signInAs(m.first, 'client', { clock: m.clock }));
+    const practitionerActor = actorOf(
+      await signInAs(m.first, 'practitioner', { clock: m.clock, memberOf: m.client }),
+    );
+    const refusedByAuthorise = (() => {
+      try {
+        authorise.practitioner(clientActor);
+      } catch (error) {
+        return error;
+      }
+      return undefined;
+    })();
+
+    const refused = [
+      await refusedInAFailedTransaction(m.first, (ctx) => list(ctx, clientActor, m.clock)),
+      await refusedInAFailedTransaction(m.first, (ctx) =>
+        list(ctx, { ...practitionerActor } as Actor, m.clock),
+      ),
+    ];
+
+    expect(refusedByAuthorise).toBeInstanceOf(NotAllowedError);
+    expect(refused[0]).toBeInstanceOf(NotAllowedError);
+    expect(refused).toEqual([refusedByAuthorise, new Error('Not an Actor.')]);
+  });
 
   it("create is refused by the database, storing no account, link or membership in either organisation, for a scope of the second organisation's practitioner in the first's transaction", async () => {
     const m = await member();

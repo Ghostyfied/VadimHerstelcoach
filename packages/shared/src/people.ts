@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { languages } from './languages.ts';
+import { clientRowOverviewSchema } from './overview.ts';
 
 // A name and an address are texts here with no limit of their own: the invitation service judges
 // both and refuses what it cannot store as `invalid_input`.
@@ -22,13 +23,14 @@ const teamMemberSchema = z.strictObject({
 
 export type TeamMember = z.infer<typeof teamMemberSchema>;
 
-/** `GET /api/clients`; `id` is the client's account id. */
+/** `GET /api/clients`; `id` is the client's account id, `overview` what the list shows beside the name. */
 export const clientListResponseSchema = z.strictObject({
   clients: z.array(
     z.strictObject({
       id: z.string(),
       name: z.string(),
       state: z.enum(accountStates),
+      overview: clientRowOverviewSchema,
     }),
   ),
 });

@@ -127,7 +127,7 @@ const designDirections: Record<string, readonly string[]> = {
   audit: ['db', 'access'],
   mail: [],
   accounts: ['db', 'access', 'mail', 'http'],
-  people: ['db', 'access', 'audit', 'http', 'accounts'],
+  people: ['db', 'access', 'audit', 'http', 'accounts', 'overview'],
   library: ['db', 'access', 'http', 'accounts'],
   // Rule 31 narrows what a file of training takes of library to two names of one file.
   training: ['db', 'access', 'http', 'accounts', 'library'],
@@ -527,6 +527,7 @@ describe('findSourceViolations, on the directions (rule 1)', () => {
   it.each([
     ['app.ts', './overview/practice-settings.routes.ts'],
     ['server.ts', './overview/overview.service.ts'],
+    ['people/clients.service.ts', '../overview/overview.service.ts'],
   ])('lets %s import overview', (from, module) => {
     expect(rulesBroken(file(from, importing(module)))).toEqual([]);
   });

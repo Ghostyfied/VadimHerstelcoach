@@ -1,5 +1,7 @@
-import type { Language } from '@herstelcoach/shared';
+import type { ClientRowOverview, Language } from '@herstelcoach/shared';
+import type { Actor } from '../access/actor.ts';
 import {
+  authorise,
   type ClientScope,
   type ClientTeamScope,
   isClientScope,
@@ -18,9 +20,11 @@ import {
   issueNewInvitation,
   type NewInvitation,
 } from '../accounts/invitations.service.ts';
+import { practiceInactivityDays } from '../accounts/organisations.data.ts';
 import type { Clock } from '../clock.ts';
 import type { OrganisationContext } from '../db/database.ts';
 import { NotFoundError } from '../errors.ts';
+import { rowOf, todayOf } from '../overview/overview.service.ts';
 import { addFirstMember } from './team-members.data.ts';
 
 /** Whom a practitioner invites as a client. */
@@ -30,8 +34,10 @@ export type ClientInvite = {
   readonly language: Language;
 };
 
-/** A client as the client list shows them. */
-export type ListedClient = Awaited<ReturnType<typeof clientsOf>>[number];
+/** A client as the client list shows them: id, name and state, and their row's overview. */
+export type ListedClient = Awaited<ReturnType<typeof clientsOf>>[number] & {
+  readonly overview: ClientRowOverview;
+};
 
 /** A client's summary: their name and state, and the open members of their treatment team. */
 export type ClientSummary = {
@@ -40,12 +46,28 @@ export type ClientSummary = {
   readonly team: readonly TeamMember[];
 };
 
-/** The clients on whose team the scope's practitioner is an active member, by name. */
+/**
+ * The clients on whose team the actor, a practitioner, is an active member, by name, each with
+ * their row's overview on today in the organisation's time zone. Each client's facts are read with
+ * the scope the shared access check gives for that client. A client's actor is not allowed.
+ */
 export async function list(
   ctx: OrganisationContext,
-  scope: PractitionerScope,
+  actor: Actor,
+  clock: Clock,
 ): Promise<ListedClient[]> {
-  return clientsOf(ctx, scope);
+  const clients = await clientsOf(ctx, authorise.practitioner(actor));
+  const practiceDays = await practiceInactivityDays(ctx);
+  const today = await todayOf(ctx, clock);
+  const listed: ListedClient[] = [];
+  for (const client of clients) {
+    const scope = await authorise.clientAsPractitioner(ctx, actor, client.id);
+    listed.push({
+      ...client,
+      overview: await rowOf(ctx, scope, client.state, practiceDays, today),
+    });
+  }
+  return listed;
 }
 
 /**

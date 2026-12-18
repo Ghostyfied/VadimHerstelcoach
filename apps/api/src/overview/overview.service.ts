@@ -51,6 +51,11 @@ import {
 
 type Person = { readonly id: string; readonly name: string };
 
+/** Today, `YYYY-MM-DD`, in the organisation's time zone at the clock's time. */
+export async function todayOf(ctx: OrganisationContext, clock: Clock): Promise<string> {
+  return localDay(clock.now(), await organisationTimeZone(ctx)).date;
+}
+
 function teamScopeChecked(scope: ClientTeamScope): ClientTeamScope {
   if (!isClientTeamScope(scope)) {
     throw new Error('Not a client team scope.');
@@ -322,7 +327,7 @@ export async function clientOverview(
   if (client === null) {
     throw new NotFoundError('No such client.');
   }
-  const today = localDay(clock.now(), await organisationTimeZone(ctx)).date;
+  const today = await todayOf(ctx, clock);
   const practiceDays = await practiceInactivityDays(ctx);
   const facts = await factsOf(ctx, scope);
   const active = client.state === 'active';

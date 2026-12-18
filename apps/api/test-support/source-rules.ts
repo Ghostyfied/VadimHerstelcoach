@@ -20,7 +20,8 @@ const directions: Readonly<Record<string, readonly string[]>> = {
   audit: ['db', 'access'],
   mail: [],
   accounts: ['db', 'access', 'mail', 'http'],
-  people: ['db', 'access', 'audit', 'http', 'accounts'],
+  // The client list asks overview for each client's row.
+  people: ['db', 'access', 'audit', 'http', 'accounts', 'overview'],
   library: ['db', 'access', 'http', 'accounts'],
   // Rule 31 narrows what training takes of library to two names of one file.
   training: ['db', 'access', 'http', 'accounts', 'library'],

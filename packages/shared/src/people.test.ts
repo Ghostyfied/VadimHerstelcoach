@@ -21,6 +21,13 @@ import {
 const clientId = '6f1c2f0e-58a5-4a6e-9c53-0f6f8f1d2a10';
 const practitionerId = '0b9d2f53-7a4c-4d36-8a1e-6a0e6b3f4c21';
 const member = { id: practitionerId, name: 'Sanne de Vries', roleLabel: 'physio', active: true };
+// A client list entry's overview: one open item, one signal, a running trajectory and a next.
+const rowOverview = {
+  openItems: 1,
+  signals: [{ kind: 'morePain' }],
+  trajectory: { state: 'running', week: { number: 3, of: 13 } },
+  next: { startDate: '2027-03-01' },
+};
 
 // Each schema with a body of its documented shape and the bodies it must refuse.
 const cases: [string, z.ZodType, Record<string, unknown>, [string, unknown][]][] = [
@@ -51,25 +58,64 @@ const cases: [string, z.ZodType, Record<string, unknown>, [string, unknown][]][]
   [
     'clientListResponseSchema',
     clientListResponseSchema,
-    { clients: [{ id: clientId, name: 'Kim Proef', state: 'active' }] },
+    { clients: [{ id: clientId, name: 'Kim Proef', state: 'active', overview: rowOverview }] },
     [
       ['an extra field', { clients: [], total: 0 }],
       [
         'an entry with an extra field',
         {
           clients: [
-            { id: clientId, name: 'Kim Proef', state: 'active', email: 'kim@example.test' },
+            {
+              id: clientId,
+              name: 'Kim Proef',
+              state: 'active',
+              overview: rowOverview,
+              email: 'kim@example.test',
+            },
           ],
         },
       ],
       [
         'an entry with an unknown state',
-        { clients: [{ id: clientId, name: 'Kim', state: 'gone' }] },
+        { clients: [{ id: clientId, name: 'Kim', state: 'gone', overview: rowOverview }] },
       ],
-      ['an entry without a state', { clients: [{ id: clientId, name: 'Kim Proef' }] }],
+      [
+        'an entry without a state',
+        { clients: [{ id: clientId, name: 'Kim Proef', overview: rowOverview }] },
+      ],
       [
         'an entry whose name is not a text',
-        { clients: [{ id: clientId, name: 1, state: 'active' }] },
+        { clients: [{ id: clientId, name: 1, state: 'active', overview: rowOverview }] },
+      ],
+      [
+        'an entry without an overview',
+        { clients: [{ id: clientId, name: 'Kim Proef', state: 'active' }] },
+      ],
+      [
+        'an entry whose overview has an extra field',
+        {
+          clients: [
+            {
+              id: clientId,
+              name: 'Kim Proef',
+              state: 'active',
+              overview: { ...rowOverview, note: 'Knie zeurt' },
+            },
+          ],
+        },
+      ],
+      [
+        'an entry whose overview has a negative count of open items',
+        {
+          clients: [
+            {
+              id: clientId,
+              name: 'Kim Proef',
+              state: 'active',
+              overview: { ...rowOverview, openItems: -1 },
+            },
+          ],
+        },
       ],
       ['clients that are not a list', { clients: { id: clientId } }],
     ],
@@ -376,7 +422,7 @@ describe('accountStates', () => {
   });
 
   it.each(accountStates)('a client entry can be %s', (state) => {
-    const body = { clients: [{ id: clientId, name: 'Kim Proef', state }] };
+    const body = { clients: [{ id: clientId, name: 'Kim Proef', state, overview: rowOverview }] };
 
     expect(clientListResponseSchema.safeParse(body).success).toBe(true);
   });
