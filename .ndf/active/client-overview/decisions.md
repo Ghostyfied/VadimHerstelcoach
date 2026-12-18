@@ -1,5 +1,14 @@
 <!-- Append new entries at top. Newest first. -->
 
+## [2026-12-18][b] — The overview tables' author columns each have a role column, and the names Task 3 chose
+
+**Author:** task-implementer (ghosty session)
+**Decision.** (1) Each author column of the four tables has its own role column — `started_by_role`, `ended_by_role` (`trajectories`), `changed_by_role` (`trajectory_changes`), `marked_by_role`, `undone_by_role` (`handled_marks`), `set_by_role` (`client_inactivity_days`) — not null, default `'practitioner'`, checked `'practitioner'`, and in no `UPDATE` grant, so the composite reference `(organisation_id, <author>, <author>_role)` → `accounts` admits only a practitioner of the same organisation. A nullable author (`ended_by`, `undone_by`) still has a not-null role: a nullable role would let a row name a client as its author with a null role, since the reference is skipped when any of its columns is null. (2) Names the design left open: migrations `0012_overview_tables` and `0013_overview_grants_and_triggers`; the partial unique index `trajectories_one_open_per_slot`; the trigger functions `trajectory_end_is_final()` and `handled_mark_undo_is_final()`, shaped as `team_membership_end_is_final`. (3) `trajectory_changes` has no check of its own that the new end date is not before the new start date; the trajectory's row holds that rule, and the data function that writes a change does so from the row it updates. Built in `[client-overview][task-3]`.
+**Rationale.** (1) A foreign key cannot target a partial index, so a reference limited to practitioners needs the role among its columns; the built `schema_versions.saved_by_role` is the precedent. (3) The design lists no such check, and the change row is written only beside the checked update.
+**Alternatives considered.** (1) A trigger checking the author's role — more code than six columns and checks; a nullable role set with its author — it would need the role in the `UPDATE` grants and leaves the null hole above.
+**Impact.** design.md, Data model (the role columns named); later tasks writing these tables (5, 10, 12) set no role column — the default holds.
+**Open questions created.** none
+
 ## [2026-12-18][a] — K2 correction: design.md, tasks.md — a resent "done" is found by the built `storedOfRequest`, exported with a client scope, before the trajectory check
 
 **Author:** /implement (ghosty session)
