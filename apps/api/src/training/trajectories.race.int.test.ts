@@ -1,3 +1,4 @@
+import { trajectoryStartResponseSchema } from '@herstelcoach/shared';
 import { describe, expect, it } from 'vitest';
 import { type TestClock, testClock } from '../../test-support/clock.ts';
 import {
@@ -130,6 +131,8 @@ async function trajectoriesOf(t: Team, { next = false } = {}) {
 }
 
 describe('the trajectory routes, on two database connections', () => {
+  // The second start waits on the partial unique index, not on a row lock: with no open row, the
+  // locked read holds nothing. It proves the index's refusal; the start's lock is the next test's.
   it('answers one of two starts at once 201 and the other, which waits for the first, conflict: one trajectory is stored', async () => {
     const clock = testClock(moment);
     const t = await team(clock);
@@ -156,6 +159,32 @@ describe('the trajectory routes, on two database connections', () => {
     ]);
   });
 
+  // The start's lock: without it the start reads the current one still open, takes slot `next`
+  // without waiting, and leaves a next with no current.
+  it('starts the current one when a start waits for an end of the current, which left none open', async () => {
+    const clock = testClock(moment);
+    const t = await team(clock);
+    const { current } = await trajectoriesOf(t);
+
+    const { first, second, waited } = await oneThenTheOther(
+      clock,
+      (call) => call('POST', endPath(t, current.id), t.member.cookie, { expectedSlot: 'current' }),
+      (call) => call('POST', startPath(t), t.colleague.cookie, nextDates),
+    );
+
+    expect(waited).toBe(true);
+    expect(first.status).toBe(204);
+    expect(second.status).toBe(201);
+    const { id, slot } = trajectoryStartResponseSchema.parse(await second.json());
+    expect(slot).toBe('current');
+    expect(await storedOf(t)).toEqual([
+      expect.objectContaining({ id: current.id, slot: 'current', endedAt: moment }),
+      expect.objectContaining({ id, slot: 'current', ...nextDates, endedAt: null }),
+    ]);
+  });
+
+  // The outcome only: without the end's locked read, its conditional update would wait on the
+  // change's row lock all the same. The end's lock is proved by the last test of this file.
   it('ends the changed trajectory when an end waits for a change of its dates', async () => {
     const clock = testClock(moment);
     const t = await team(clock);
@@ -188,6 +217,8 @@ describe('the trajectory routes, on two database connections', () => {
     ]);
   });
 
+  // The change's lock: without it the change reads its row unlocked, and `updateDates`, which takes
+  // only a row read with the lock in its transaction, refuses it.
   it('refuses with conflict a change of dates that waits for an end of the same trajectory, storing no change', async () => {
     const clock = testClock(moment);
     const t = await team(clock);
@@ -219,6 +250,8 @@ describe('the trajectory routes, on two database connections', () => {
     expect(await changesOf(t)).toEqual([]);
   });
 
+  // The outcome only: the change locks both open rows, so an end without its locked read would
+  // still wait, at its update, and promote the next with its new dates.
   it('makes the next the current one with its new dates when an end of the current waits for a change of the next', async () => {
     const clock = testClock(moment);
     const t = await team(clock);
@@ -251,6 +284,7 @@ describe('the trajectory routes, on two database connections', () => {
     ]);
   });
 
+  // The end's lock: without it the second end would read the next still in slot `next` and end it.
   it('answers conflict, ending nothing, to an end of the next sent as the next that waits for an end of the current, which made it the current one', async () => {
     const clock = testClock(moment);
     const t = await team(clock);

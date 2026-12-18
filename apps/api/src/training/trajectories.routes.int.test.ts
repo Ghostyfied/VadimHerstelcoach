@@ -538,6 +538,42 @@ describe('PUT /api/clients/:clientId/trajectories/:trajectoryId', () => {
     expect(await runningOn(w, today)).toEqual({ id: current.id });
   });
 
+  it.each([
+    ['19 December, today there, so it runs: the start date stays', '2026-12-19', 409],
+    ['20 December, tomorrow there, so it is planned: the start date moves', '2026-12-20', 204],
+  ] as const)(
+    "at 00:30 on 19 December in the practice's time zone, still 18 December in UTC, judges a current one starting on %s",
+    async (_what, startDate, status) => {
+      // 23:30 UTC on 18 December is 00:30 on 19 December in Amsterdam.
+      const clock = testClock(new Date('2026-12-18T23:30:00.000Z'));
+      const w = await practice(clock);
+      expect(w.first.timeZone).toBe('Europe/Amsterdam');
+      const routes = await setUp(clock);
+      const current = await makeTrajectory(w.self.account, w.member.account, {
+        startDate,
+        endDate: '2027-03-28',
+      });
+      const before = await bothOf(w.first, w.second);
+
+      const response = await routes.call(
+        'PUT',
+        changePath(w.self.account.id, current.id),
+        w.member.cookie,
+        { expectedSlot: 'current', startDate: '2026-12-21', endDate: '2027-03-28' },
+      );
+
+      if (status === 409) {
+        await expectRefused(response, 409, 'conflict');
+        expect(await bothOf(w.first, w.second)).toEqual(before);
+      } else {
+        await expectDone(response);
+        expect((await storedOf(w.self.account.id)).map((row) => row.startDate)).toEqual([
+          '2026-12-21',
+        ]);
+      }
+    },
+  );
+
   it("changes a planned current one's start and end dates", async () => {
     const clock = testClock(moment);
     const w = await practice(clock);
