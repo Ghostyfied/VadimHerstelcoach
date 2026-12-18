@@ -63,10 +63,12 @@ import {
   type TodayView,
   type TrainingList,
   type TrainingView,
+  type TrajectoryStartResponse,
   teamOverviewResponseSchema,
   todayViewSchema,
   trainingListSchema,
   trainingViewSchema,
+  trajectoryStartResponseSchema,
   type WorkoutForTraining,
   workoutForTrainingSchema,
 } from '@herstelcoach/shared';
@@ -191,6 +193,11 @@ export function quietClientPageAnswers(): Answer[] {
   ];
 }
 
+/** `POST /api/clients/:clientId/trajectories`: 201, parsed with `trajectoryStartResponseSchema`. */
+export function trajectoryStartAnswer(body: TrajectoryStartResponse): Answer {
+  return jsonAnswer(201, trajectoryStartResponseSchema.parse(body));
+}
+
 /** `POST /api/clients`: 201, parsed with `clientCreateResponseSchema`. */
 export function clientCreateAnswer(body: ClientCreateResponse): Answer {
   return jsonAnswer(201, clientCreateResponseSchema.parse(body));
@@ -294,7 +301,9 @@ export function exerciseCreateAnswer(body: ExerciseCreateResponse): Answer {
  * owner's change of a practitioner's state, `PUT /api/practice-settings`,
  * `POST /api/me/reconfirm`, the marking and unmarking of a favourite exercise, the change,
  * archiving and unarchiving of one, `POST /api/me/updates/seen`, and a client's "handled" mark and
- * its undo (`POST /api/clients/:clientId/handled` and `…/handled/:markId/undo`) answer 204; a reset
+ * its undo (`POST /api/clients/:clientId/handled` and `…/handled/:markId/undo`), a trajectory's
+ * change and end (`PUT /api/clients/:clientId/trajectories/:trajectoryId` and `…/end`), and a
+ * client's own inactivity days (`PUT /api/clients/:clientId/inactivity-days`) answer 204; a reset
  * request and `PUT /api/exercises/:exerciseId/video-upload` 202.
  */
 export function noContentAnswer(status: 202 | 204): Answer {

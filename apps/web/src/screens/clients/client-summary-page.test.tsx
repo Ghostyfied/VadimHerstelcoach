@@ -171,6 +171,66 @@ describe('the client summary', () => {
     expect(follows(activity, team)).toBe(true);
   });
 
+  it('shows the trajectory and the inactivity days, read from the one overview the page loaded, between the open items and the activity', async () => {
+    const { main, fake, t } = await summaryOf(
+      'en',
+      clientSummaryAnswer(active),
+      clientOverviewAnswer({
+        ...nothingOpen,
+        openItems: [
+          {
+            kind: 'training',
+            id: '1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d',
+            workoutName: 'Training A',
+            loggedAt: '2026-12-18T08:05:00.000Z',
+            editedAt: null,
+            itemTime: '2026-12-18T08:05:00.000Z',
+            morePain: false,
+          },
+        ],
+        days: { own: 12, practice: 7 },
+      }),
+      feedAnswer({ items: [], hasMore: false }),
+    );
+
+    const handled = await within(main).findByRole('button', { name: t('overview.handle') });
+    const trajectory = within(main).getByRole('region', { name: t('trajectory.heading') });
+    const days = within(main).getByRole('region', { name: t('clientDays.heading') });
+    const activity = within(main).getByRole('region', { name: t('feed.heading') });
+    const follows = (first: Node, second: Node) =>
+      (first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+    expect(follows(handled, trajectory)).toBe(true);
+    expect(follows(trajectory, days)).toBe(true);
+    expect(follows(days, activity)).toBe(true);
+    expect(within(trajectory).getByText(t('trajectory.none'))).toBeVisible();
+    expect(within(days).getByText(t('clientDays.own', { count: 12 }))).toBeVisible();
+    expect(requestsTo(fake).filter(({ path }) => path === overviewPath)).toHaveLength(1);
+  });
+
+  it.each([
+    ['while the overview is loading', pendingAnswer, 'overview.loading'],
+    ['once its load failed', errorOf('unexpected', leakedMessage), 'errors.unexpected'],
+  ] as const)(
+    'shows neither the trajectory nor the inactivity days %s, only what the open items’ panel says, and asks for no overview of their own',
+    async (_when, overview, said) => {
+      const { main, fake, t } = await summaryOf(
+        'en',
+        clientSummaryAnswer(active),
+        overview,
+        feedAnswer({ items: [], hasMore: false }),
+      );
+
+      expect(await within(main).findByText(t(said))).toBeVisible();
+      await within(main).findByRole('region', { name: t('feed.heading') });
+      await waitFor(() => expect(requestsTo(fake)).toHaveLength(5));
+      expect(within(main).queryByRole('region', { name: t('trajectory.heading') })).toBeNull();
+      expect(within(main).queryByRole('region', { name: t('clientDays.heading') })).toBeNull();
+      expect(within(main).queryByText(t('trajectory.start'))).toBeNull();
+      expect(within(main).queryByLabelText(t('clientDays.label'))).toBeNull();
+      expect(requestsTo(fake).filter(({ path }) => path === overviewPath)).toHaveLength(1);
+    },
+  );
+
   it('puts the client’s id in the address as one part of it, whatever it holds', async () => {
     const fake = fakeApi(
       sessionAnswer({ kind: 'full' }),

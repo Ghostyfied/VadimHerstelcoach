@@ -1,0 +1,31 @@
+.panel {
+  display: grid;
+  gap: 12px;
+}
+
+/* A trajectory: its dates, its state or what it waits for, and its actions. */
+.block {
+  display: grid;
+  gap: 8px;
+}
+
+/* The next trajectory, set off from the current one above it. */
+.next {
+  padding-top: 12px;
+  border-top: var(--border-width) solid var(--colour-line);
+}
+
+.text {
+  margin: 0;
+}
+
+.state {
+  margin: 0;
+  font-weight: var(--font-weight-medium);
+}
+
+.note {
+  margin: 0;
+  color: var(--colour-ink-3);
+  font-size: var(--font-size-small);
+}

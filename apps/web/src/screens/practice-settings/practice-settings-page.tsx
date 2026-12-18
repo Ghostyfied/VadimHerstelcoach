@@ -14,19 +14,8 @@ import formStyles from '../../ui/form.module.css';
 import { LoadFailed } from '../../ui/load-failed.tsx';
 import { PageHeading } from '../../ui/page-heading.tsx';
 import { Panel } from '../../ui/panel.tsx';
+import { daysIn, WholeNumberField } from '../../ui/whole-number-field.tsx';
 import styles from './practice-settings-page.module.css';
-
-/** The whole number `text` holds, written in digits only, else `null`. */
-function wholeNumberIn(text: string): number | null {
-  const trimmed = text.trim();
-  return /^\d+$/.test(trimmed) ? Number(trimmed) : null;
-}
-
-/** The settings as `text` sends them: a whole number the shared schema takes, else `null`. */
-function settingsIn(text: string): PracticeSettings | null {
-  const parsed = practiceSettingsSchema.safeParse({ inactivityDays: wholeNumberIn(text) });
-  return parsed.success ? parsed.data : null;
-}
 
 /**
  * The owner's settings of the practice: after how many days without a logged training a client is
@@ -66,7 +55,6 @@ export function PracticeSettingsPage() {
 function InactivityDaysForm({ held, reload }: { held: number; reload: () => Promise<void> }) {
   const { t } = useTranslation();
   const heading = useId();
-  const field = useId();
   const [text, setText] = useState(String(held));
   const [wrong, setWrong] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -75,11 +63,12 @@ function InactivityDaysForm({ held, reload }: { held: number; reload: () => Prom
   function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setSaved(false);
-    const body = settingsIn(text);
-    setWrong(body === null);
-    if (body === null) {
+    const inactivityDays = daysIn(text);
+    setWrong(inactivityDays === null);
+    if (inactivityDays === null) {
       return;
     }
+    const body: PracticeSettings = { inactivityDays };
     void run('save', async () => {
       await apiRequest(null, '/practice-settings', { method: 'PUT', body });
       setSaved(true);
@@ -98,26 +87,14 @@ function InactivityDaysForm({ held, reload }: { held: number; reload: () => Prom
           {t('practiceSettings.inactivity')}
         </h2>
         <p className={styles.help}>{t('practiceSettings.inactivityHelp')}</p>
-        <div className={styles.field}>
-          <label className={styles.label} htmlFor={field}>
-            {t('practiceSettings.inactivityDays')}
-          </label>
-          <span className={styles.entry}>
-            <input
-              id={field}
-              className={wrong ? `${styles.input} ${styles.wrong}` : styles.input}
-              type="text"
-              inputMode="numeric"
-              autoComplete="off"
-              aria-invalid={wrong || undefined}
-              value={text}
-              onChange={(event) => change(event.target.value)}
-            />
-            <span className={styles.unit}>
-              {t('practiceSettings.daysUnit', { count: wholeNumberIn(text) ?? held })}
-            </span>
-          </span>
-        </div>
+        <WholeNumberField
+          label={t('practiceSettings.inactivityDays')}
+          unitOf={(count) => t('practiceSettings.daysUnit', { count })}
+          text={text}
+          onChange={change}
+          wrong={wrong}
+          fallback={held}
+        />
         {wrong && <Notice>{t('practiceSettings.wrongDays', { max: MAX_INACTIVITY_DAYS })}</Notice>}
         {!wrong && failure !== null && <ErrorNotice code={failure} />}
         {saved && (

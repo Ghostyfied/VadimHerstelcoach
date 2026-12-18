@@ -20,7 +20,9 @@ import { Panel } from '../../ui/panel.tsx';
 import headingStyles from '../../ui/section-heading.module.css';
 import { TextField } from '../../ui/text-field.tsx';
 import { FeedPanel, useFeed } from '../client-overview/feed-panel.tsx';
+import { InactivityDaysPanel } from '../client-overview/inactivity-days-panel.tsx';
 import { OverviewPanel } from '../client-overview/overview-panel.tsx';
+import { TrajectoryPanel } from '../client-overview/trajectory-panel.tsx';
 import { schemaAddress } from '../schema-editor/schema-editor-page.tsx';
 import styles from './client-summary-page.module.css';
 import { TeamPanel } from './team-panel.tsx';
@@ -43,8 +45,9 @@ export function summaryAddress(clientId: string): string {
 /**
  * A client's summary, for a practitioner on the client's team: the client's name and state, the
  * way to the client's schema, an open invitation to send again or to a corrected address, the
- * client's open items, signals and activity, and the treatment team with its changes. A practitioner who does not reach the client is shown the not-found text and nothing of
- * the client.
+ * client's open items, signals, trajectory, inactivity days and activity, and the treatment team
+ * with its changes. A practitioner who does not reach the client is shown the not-found text and
+ * nothing of the client.
  */
 export function ClientSummaryPage() {
   const { clientId = '' } = useParams();
@@ -118,8 +121,11 @@ function Summary({ clientId }: { clientId: string }) {
 }
 
 /**
- * The client's open items and signals, and their activity: asked for once the summary is shown, and
- * both asked for again after a change in either, since a change shows in both.
+ * The client's overview — open items and signals, trajectory and inactivity days — and their
+ * activity: asked for once the summary is shown, and both asked for again after a change in any
+ * of them, since a change shows in both. The trajectory and the inactivity days are shown from the
+ * one overview once it is loaded; while it loads, or after its load failed, the open items' panel
+ * says so.
  */
 function ClientRecord({ clientId }: { clientId: string }) {
   const { state: overview, load: loadOverview } = useLoaded(() =>
@@ -139,6 +145,17 @@ function ClientRecord({ clientId }: { clientId: string }) {
         reload={reload}
         onRetry={() => void loadOverview()}
       />
+      {overview.status === 'loaded' && (
+        <>
+          <TrajectoryPanel
+            clientId={clientId}
+            trajectory={overview.value.trajectory}
+            next={overview.value.next}
+            reload={reload}
+          />
+          <InactivityDaysPanel clientId={clientId} days={overview.value.days} reload={reload} />
+        </>
+      )}
       <FeedPanel clientId={clientId} feed={feed} />
     </>
   );
