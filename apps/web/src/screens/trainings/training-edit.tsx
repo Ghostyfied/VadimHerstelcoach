@@ -104,15 +104,13 @@ export function TrainingEditForm({
       note: draft.note === '' ? null : draft.note,
       lines: checked.sent,
     };
+    // Kept with the draft, so "try again" after "save mine over it" sends over the newer copy too.
     onChange((held) => ({ ...held, basedOnEditedAt }));
     void run('save', async () => {
-      const saved = await apiRequest(
-        trainingViewSchema,
-        `/me/trainings/${encodeURIComponent(training.id)}`,
-        { method: 'PUT', body },
-      );
-      // The edit is now made on the copy it stored, so the training read again is no newer one.
-      onChange((held) => ({ ...held, basedOnEditedAt: saved.editedAt }));
+      await apiRequest(trainingViewSchema, `/me/trainings/${encodeURIComponent(training.id)}`, {
+        method: 'PUT',
+        body,
+      });
       await reload();
       onClose();
     });

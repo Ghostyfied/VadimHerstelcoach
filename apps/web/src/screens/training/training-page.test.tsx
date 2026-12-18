@@ -271,6 +271,10 @@ describe('the training page', () => {
       ] as const) {
         const row = rowOf(main, name);
         expect(within(row).getByText(prescription)).toBeVisible();
+        // Under the blocks' level-2 headings, each exercise's row is a level-3 heading.
+        expect(row.parentElement).toBe(
+          within(main).getByRole('heading', { level: 3, name: new RegExp(`^${name}\\b`) }),
+        );
         expect(row).toHaveAttribute('aria-expanded', name === 'Bruggetje' ? 'true' : 'false');
       }
       expect(

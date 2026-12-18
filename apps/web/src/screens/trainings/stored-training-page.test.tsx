@@ -314,6 +314,13 @@ describe('the edit of a training', () => {
 
     await user.click(within(main).getByRole('button', { name: t('trainings.change') }));
 
+    // With no blocks, the exercises' rows sit right below the page's heading, one level down.
+    for (const name of ['Squat', 'Plank']) {
+      expect(
+        within(main).getByRole('heading', { level: 2, name: new RegExp(`^${name}\\b`) }),
+      ).toContainElement(within(main).getByRole('button', { name: new RegExp(`^${name}\\b`) }));
+    }
+    expect(within(main).queryByRole('heading', { level: 3 })).toBeNull();
     expect(fieldIn(main, t('training.fields.kg', { number: 1 }))).toHaveValue('12,5');
     expect(fieldIn(main, t('training.fields.repetitions', { number: 1 }))).toHaveValue('10');
     expect(fieldIn(main, t('training.fields.kg', { number: 2 }))).toHaveValue('15');
