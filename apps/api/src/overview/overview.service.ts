@@ -96,11 +96,12 @@ export function setDays(
 }
 
 /**
- * Marks the scope's client handled by the scope's practitioner at the clock's time, up to `upTo`,
- * the newest item time their screen showed. `InvalidInputError` for a time after now;
- * `ConflictError` for one not later than the client's handled time. Marks of one client are made
- * one after the other, so of two with the same time the second is the conflict. A value that is
- * not a real `ClientTeamScope` is refused before any query.
+ * Marks the scope's client handled by the scope's practitioner, up to `upTo`, the newest item time
+ * their screen showed. Marks of one client are made one after the other: the clock is read once
+ * the wait for the client's marking lock is over, so the time a mark is made follows the order the
+ * marks are stored, and of two with the same `upTo` the second is the conflict. `InvalidInputError`
+ * for an `upTo` after that time; `ConflictError` for one not later than the client's handled time.
+ * A value that is not a real `ClientTeamScope` is refused before any query.
  */
 export async function markHandled(
   ctx: OrganisationContext,
@@ -109,11 +110,11 @@ export async function markHandled(
   clock: Clock,
 ): Promise<void> {
   teamScopeChecked(scope);
+  await lockMarking(ctx, scope);
   const now = clock.now();
   if (upTo.getTime() > now.getTime()) {
     throw new InvalidInputError('A client cannot be marked handled up to a time after now.');
   }
-  await lockMarking(ctx, scope);
   const since = handledTime(await marksOf(ctx, scope));
   if (since !== null && upTo.getTime() <= since.getTime()) {
     throw new ConflictError("The time is not later than the client's handled time.");

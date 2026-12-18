@@ -3,7 +3,13 @@ import { type ClientOverview, clientOverviewSchema } from '@herstelcoach/shared'
 import { sql } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import { type TestClock, testClock } from '../../test-support/clock.ts';
-import { inOrganisation, ownerRows, refusal } from '../../test-support/databases.ts';
+import {
+  inOrganisation,
+  ownerRows,
+  refusal,
+  untilALockIsAwaited,
+  workerOwnerPool,
+} from '../../test-support/databases.ts';
 import {
   makeAccount,
   makeHandledMark,
@@ -720,6 +726,67 @@ describe('an undo sent at the same time as another write of the marks', () => {
       [true, at(moment, -hour), w.colleague.account.id],
       [false, at(moment, -minute), null],
     ]);
+  });
+});
+
+describe('a mark that waits for the marking lock', () => {
+  it('is made at the time it is stored, after the wait: the newest mark, which can be undone, when another was stored while it waited', async () => {
+    const clock = testClock(moment);
+    const w = await practice(clock);
+    const app = await setUp(clock);
+    const holder = await workerOwnerPool().connect();
+    let settled = false;
+    try {
+      await holder.query('begin');
+      // Robin's marking lock, its key worked out apart from the data module: "mark" in ASCII and
+      // the hash of the client's id.
+      await holder.query('select pg_advisory_xact_lock($1::int, hashtext($2::text))', [
+        0x6d61726b,
+        w.self.account.id,
+      ]);
+      const sending = Promise.resolve(
+        app.call('POST', handledPath(w.self.account.id), w.colleague.cookie, {
+          upTo: at(moment, -minute).toISOString(),
+        }),
+      ).finally(() => {
+        settled = true;
+      });
+      // A send that fails is reported where it is awaited below, not as an unhandled rejection.
+      sending.catch(() => {});
+      await untilALockIsAwaited(() => settled);
+      const waited = !settled;
+      // Bo's mark, stored while Cor's waits, a minute later; Cor's is stored two minutes later.
+      const stored = await makeHandledMark(w.self.account, w.member.account, {
+        upTo: at(moment, -hour),
+        markedAt: at(moment, minute),
+      });
+      clock.advance(2 * minute);
+      await holder.query('commit');
+      await expectDone(await sending);
+
+      expect(waited).toBe(true);
+      const marks = await robinsMarks(w);
+      expect(marks.map((row) => [row.id, row.marked_by, row.marked_at])).toEqual([
+        [stored.id, w.member.account.id, at(moment, minute)],
+        [expect.any(String), w.colleague.account.id, at(moment, 2 * minute)],
+      ]);
+      const newestId = String(marks[1]?.id);
+      const seen = await overviewIn(
+        await app.call('GET', overviewPath(w.self.account.id), w.member.cookie),
+      );
+      expect(seen.handled).toMatchObject({
+        markId: newestId,
+        by: { id: w.colleague.account.id, name: 'Cor Collega' },
+        canUndo: true,
+      });
+      await expectDone(
+        await app.call('POST', undoPath(w.self.account.id, newestId), w.member.cookie),
+      );
+    } finally {
+      // Ends the transaction when something failed before the commit; after it, this does nothing.
+      await holder.query('rollback');
+      holder.release();
+    }
   });
 });
 
