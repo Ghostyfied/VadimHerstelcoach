@@ -1,7 +1,7 @@
 import { localDay, type Weekday } from '@herstelcoach/api/src/training/today.rules.ts';
 import { makeExercise } from '@herstelcoach/api/test-support/factories.ts';
 import type { Language } from '@herstelcoach/shared';
-import type { BrowserContext, Cookie, Page } from '@playwright/test';
+import type { BrowserContext, Cookie, Locator, Page } from '@playwright/test';
 import {
   expect,
   expectNoTranslationKey,
@@ -35,6 +35,46 @@ async function switchTo(context: BrowserContext, cookies: Cookie[]): Promise<voi
   await context.addCookies(cookies);
 }
 
+/** The date it is now in `timeZone`, as the server reckons a day. */
+function dateIn(timeZone: string): string {
+  return localDay(new Date(), timeZone).date;
+}
+
+/** One tap on `target`: a touch on a touch screen, a click elsewhere. */
+async function tap(target: Locator, hasTouch: boolean): Promise<void> {
+  await (hasTouch ? target.tap() : target.click());
+}
+
+/** Either link on today's card to a training of its workout: "Log again" or "Start training". */
+function nextTrainingLink(card: Locator, text: (key: string) => string): Locator {
+  return card
+    .getByRole('link', { name: text('today.logAgain') })
+    .or(card.getByRole('link', { name: text('today.start') }));
+}
+
+/**
+ * The link to the next training of the workout on today's card, once the card shows one, checked
+ * against the day the training was logged on and the day the card was shown on: "Log again" on the
+ * same day, "Start training" on a later one. Either day is null when midnight passed in the
+ * organisation's time zone while it was reckoned; the server's day is then not known, and the link
+ * the card shows is taken as it is.
+ */
+async function nextTraining(
+  card: Locator,
+  text: (key: string) => string,
+  { loggedOn, shownOn }: { loggedOn: string | null; shownOn: string | null },
+): Promise<Locator> {
+  const logAgain = card.getByRole('link', { name: text('today.logAgain') });
+  const start = card.getByRole('link', { name: text('today.start') });
+  if (loggedOn === null || shownOn === null) {
+    return nextTrainingLink(card, text);
+  }
+  const [shown, gone] = loggedOn === shownOn ? [logAgain, start] : [start, logAgain];
+  await expect(shown).toBeVisible();
+  await expect(gone).toHaveCount(0);
+  return shown;
+}
+
 /**
  * The exercise's row on the training screen, open, with the prescription `sets` × `amount` beside
  * its name and its sets filled with it.
@@ -64,6 +104,7 @@ test('a practitioner saves a schema through "Schema" with a workout on today’s
   page,
   context,
   pageWatch,
+  hasTouch,
   language,
   text,
 }) => {
@@ -79,9 +120,11 @@ test('a practitioner saves a schema through "Schema" with a workout on today’s
   const editorHeading = textIn(language, 'schemaEditor.headingOf', { name: client.name });
   const saveSchema = main.getByRole('button', { name: text('schemaEditor.save'), exact: true });
   const todayCard = main.getByRole('region', { name: WORKOUT });
+  const zone = organisation.timeZone;
   // Today as the server reckons it, in the organisation's time zone; the day after it too, so the
-  // workout is still today's should midnight pass there while the test runs.
-  const today = localDay(new Date(), organisation.timeZone).weekday;
+  // workout keeps its card on today's screen should midnight pass there while the test runs.
+  // Whether the card then offers "Log again" or "Start training" is `nextTraining`'s to check.
+  const today = localDay(new Date(), zone).weekday;
   const trainingDays: Weekday[] = [today, ((today % 7) + 1) as Weekday];
 
   await page.goto('/sign-in');
@@ -143,20 +186,32 @@ test('a practitioner saves a schema through "Schema" with a workout on today’s
   await expect(page).toHaveURL('/');
   await expect(todayCard.getByText(text('today.todaysWorkout'))).toBeVisible();
   await expect(todayCard).toContainText(textIn(language, 'today.exercises_one', { count: '1' }));
-  await todayCard.getByRole('link', { name: text('today.start') }).click();
+  await expectNoTranslationKey(page);
+  await tap(todayCard.getByRole('link', { name: text('today.start') }), hasTouch);
   await expectTraining(page, language, { sets: 3, amount: 10 });
   await expectNoTranslationKey(page);
+  // The days the training may have been logged on, and the card shown on, are read around each.
+  const savedFrom = dateIn(zone);
   await main.getByRole('button', { name: text('training.save') }).click();
-
   await expect(page).toHaveURL('/');
-  await expect(todayCard.getByRole('link', { name: text('today.logAgain') })).toBeVisible();
-  await expect(todayCard.getByRole('link', { name: text('today.start') })).toHaveCount(0);
+  const savedTo = dateIn(zone);
+  await expect(nextTrainingLink(todayCard, text)).toBeVisible();
+  const firstShownTo = dateIn(zone);
+  const loggedOn = savedFrom === savedTo ? savedFrom : null;
+
+  await nextTraining(todayCard, text, {
+    loggedOn,
+    shownOn: savedFrom === firstShownTo ? savedFrom : null,
+  });
+  await expectNoTranslationKey(page);
+  // The list proves the save whatever day the card counts it on.
   await main.getByRole('link', { name: text('today.myTrainings') }).click();
   await expect(page).toHaveURL('/trainings');
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(text('trainings.heading'));
   const trainings = main.getByRole('listitem');
   await expect(trainings).toHaveCount(1);
   await expect(trainings).toContainText(WORKOUT);
+  await expectNoTranslationKey(page);
   const clientSession = await context.cookies();
 
   // The practitioner, still signed in on their own device, changes the amount and saves again.
@@ -172,8 +227,15 @@ test('a practitioner saves a schema through "Schema" with a workout on today’s
 
   // The client's next training of the workout follows the newest schema.
   await switchTo(context, clientSession);
+  const openedFrom = dateIn(zone);
   await page.goto('/');
-  await todayCard.getByRole('link', { name: text('today.logAgain') }).click();
+  await expect(nextTrainingLink(todayCard, text)).toBeVisible();
+  const openedTo = dateIn(zone);
+  const next = await nextTraining(todayCard, text, {
+    loggedOn,
+    shownOn: openedFrom === openedTo ? openedFrom : null,
+  });
+  await tap(next, hasTouch);
   await expectTraining(page, language, { sets: 3, amount: 12 });
   expect(pageWatch.problems()).toEqual([]);
 });
