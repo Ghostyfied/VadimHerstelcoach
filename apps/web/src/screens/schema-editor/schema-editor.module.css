@@ -38,6 +38,7 @@
 
 .nameField {
   flex: 1;
+  letter-spacing: -0.01em;
   min-width: 0;
   padding: 4px 10px;
   border: var(--border-width) solid var(--colour-line);
@@ -109,9 +110,14 @@
 /* A block: its title row with the number of exercises, its table, and "add exercise". */
 .block {
   display: grid;
-  gap: 4px;
+  gap: 0;
   min-width: 0;
   margin-top: 6px;
+}
+
+/* The concept's block title stands 4px above its table; the table meets "add exercise". */
+.blockHead {
+  margin-bottom: 4px;
 }
 
 .count {
@@ -382,6 +388,15 @@
   color: var(--colour-ink-3);
 }
 
+/* The name of a group of the picker's exercises: the concept's group label. */
+.groupLabel {
+  margin: 0;
+  padding: 4px 0 0;
+  color: var(--colour-ink-3);
+  font-size: var(--font-size-button);
+  font-weight: var(--font-weight-strong);
+}
+
 .list {
   display: grid;
   margin: 0;
@@ -489,6 +504,13 @@
 
   .tool {
     padding: 4px 6px;
+  }
+
+  /* Level with the fields beside it: a field's line, padding and border. */
+  .dash {
+    display: inline-flex;
+    align-items: center;
+    min-height: calc(var(--font-size-entry) * var(--line-height-body) + 14px);
   }
 
   .cellLabel {

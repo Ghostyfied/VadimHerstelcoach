@@ -187,6 +187,7 @@
   },
   "schemaEditor": {
     "heading": "Schema",
+    "headingOf": "Schema — {{name}}",
     "loading": "Het schema wordt geladen…",
     "retry": "Opnieuw proberen",
     "toClient": "Terug naar de cliënt",
@@ -272,12 +273,14 @@
     "conflictNewer": "{{name}} heeft een nieuwere versie opgeslagen, {{when}}, terwijl jij aan het aanpassen was. Je eigen wijzigingen staan hieronder nog.",
     "saveMineOver": "Mijn versie toch opslaan",
     "discardMine": "Mijn versie weggooien en de nieuwste openen",
-    "conflictArchived": "Niet opgeslagen: een oefening die je hebt toegevoegd, is intussen in de bibliotheek gearchiveerd. Verwijder de regels die als gearchiveerd zijn gemarkeerd en sla opnieuw op.",
+    "conflictArchived": "Niet opgeslagen: een oefening die je hebt toegevoegd, is intussen in de bibliotheek gearchiveerd. Verwijder de regels die je hebt toegevoegd en die nu als gearchiveerd zijn gemarkeerd, en sla opnieuw op. Regels die al in het schema stonden, mogen blijven.",
     "picker": {
       "heading": "Oefening toevoegen aan {{block}}",
       "add": "{{name}} toevoegen",
       "addMark": "Toevoegen",
-      "detail": "{{measure}} · {{creator}}",
+      "mine": "Mijn oefeningen",
+      "organisation": "Organisatie",
+      "detail": "{{measure}} · van {{creator}}",
       "close": "Sluiten"
     }
   },

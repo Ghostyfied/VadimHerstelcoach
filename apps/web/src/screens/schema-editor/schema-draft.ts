@@ -317,11 +317,11 @@ export type CountLimit =
   | 'linesInSchema';
 
 /**
- * A reason a draft cannot be saved, with the key of the workout, block or line it is about; a limit
- * on the whole schema has none.
+ * A reason a draft cannot be saved, with the key of the workout, block or line it is about; one
+ * about the whole schema has none.
  */
 export type SaveProblem =
-  | { kind: 'noWorkouts' }
+  | { kind: 'noWorkouts'; key: null }
   | { kind: 'nameMissing'; key: string }
   | { kind: 'nameRefused'; key: string }
   | { kind: 'noBlocks'; key: string }
@@ -372,7 +372,7 @@ export function saveProblems(draft: SchemaDraft): SaveProblem[] {
     workout.blocks.flatMap((block) => block.lines),
   ).length;
   return [
-    ...(draft.workouts.length === 0 ? [{ kind: 'noWorkouts' } as const] : []),
+    ...(draft.workouts.length === 0 ? [{ kind: 'noWorkouts', key: null } as const] : []),
     ...tooMany(draft.workouts.length, MAX_WORKOUTS, 'workouts', null),
     ...tooMany(lines, MAX_LINES_IN_SCHEMA, 'linesInSchema', null),
     ...draft.workouts.flatMap(workoutProblems),

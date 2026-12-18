@@ -764,7 +764,7 @@ describe('saveProblems', () => {
   });
 
   it('names a draft with no workouts', () => {
-    expect(saveProblems(empty)).toEqual([{ kind: 'noWorkouts' }]);
+    expect(saveProblems(empty)).toEqual([{ kind: 'noWorkouts', key: null }]);
   });
 
   it('names each workout, block and line that keeps the draft from being saved, by its key, in the order of the draft', () => {

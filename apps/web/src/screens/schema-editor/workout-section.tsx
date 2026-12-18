@@ -44,7 +44,8 @@ function isNameProblem(problem: SaveProblem): boolean {
   return problem.kind === 'nameMissing' || problem.kind === 'nameRefused';
 }
 
-function Problems({ problems, id }: { problems: SaveProblem[]; id?: string }) {
+/** The reasons a save was refused, at the place they concern. */
+export function Problems({ problems, id }: { problems: SaveProblem[]; id?: string }) {
   const { t } = useTranslation();
 
   if (problems.length === 0) {
@@ -288,7 +289,7 @@ function BlockPart({
 
   return (
     <section className={styles.block} aria-label={label}>
-      <div className={styles.head}>
+      <div className={`${styles.head} ${styles.blockHead}`}>
         <NameField
           value={block.name}
           label={t('schemaEditor.blockName')}
@@ -398,6 +399,10 @@ function LineRow({
   const { t } = useTranslation();
   const name = line.exercise.name;
   const checked = checkPrescription(line);
+  // The fields follow the line's own measure. A line added in this draft shows the measure its
+  // exercise had when it was picked, unless a later reading of the schema shows that exercise. A
+  // known limit: should the library change that measure before the save, the server settles the
+  // line with the new one, which these fields did not show.
   const unit = line.measure === 'seconds' ? 'seconds' : 'repetitions';
 
   return (

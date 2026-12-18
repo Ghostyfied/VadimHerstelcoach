@@ -1,5 +1,5 @@
 import type { CodeRequest } from '@herstelcoach/shared';
-import { type FormEvent, type SyntheticEvent, useEffect, useId, useRef, useState } from 'react';
+import { type FormEvent, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { type ApiErrorCode, apiErrorCodeOf, apiRequest } from '../api/api-client.ts';
 import { Button } from '../ui/button.tsx';
@@ -7,6 +7,7 @@ import { ErrorNotice, Notice } from '../ui/error-notice.tsx';
 import formStyles from '../ui/form.module.css';
 import headingStyles from '../ui/section-heading.module.css';
 import { TextField } from '../ui/text-field.tsx';
+import { useModalDialog } from '../ui/use-modal-dialog.ts';
 import styles from './reconfirm-dialog.module.css';
 
 export interface ReconfirmDialogProps {
@@ -32,7 +33,6 @@ const sixDigits = /^\d{6}$/;
 export function ReconfirmDialog({ onConfirmed, onCancel, onSessionOver }: ReconfirmDialogProps) {
   const { t } = useTranslation();
   const heading = useId();
-  const dialog = useRef<HTMLDialogElement>(null);
   const field = useRef<HTMLDivElement>(null);
   const [code, setCode] = useState('');
   const [notACode, setNotACode] = useState(false);
@@ -40,44 +40,14 @@ export function ReconfirmDialog({ onConfirmed, onCancel, onSessionOver }: Reconf
   // Not shown anywhere, so not state: it keeps a second press, and a close, from acting meanwhile.
   const sending = useRef(false);
 
-  useEffect(() => {
-    const element = dialog.current;
-    const before = document.activeElement;
-    element?.showModal();
-    field.current?.querySelector('input')?.focus();
-    return () => {
-      element?.close();
-      if (before instanceof HTMLElement && before.isConnected) {
-        before.focus();
-      }
-    };
-  }, []);
+  const dialogProps = useModalDialog({
+    onDismiss: onCancel,
+    held: () => sending.current,
+    focus: () => field.current?.querySelector('input')?.focus(),
+  });
 
   function cancel() {
     if (!sending.current) {
-      onCancel();
-    }
-  }
-
-  // On Escape the browser asks a modal dialog before it closes it; the page removes it instead.
-  function onBrowserCancel(event: SyntheticEvent<HTMLDialogElement>) {
-    event.preventDefault();
-    cancel();
-  }
-
-  // A browser may close a modal dialog without asking, on a second Escape for one. The dialog is
-  // the page's to remove: closed under a code being checked it is shown again, and otherwise the
-  // close is the owner's cancel. The close this component makes itself as it goes is neither: by
-  // then React has taken the element from `dialog`. And a browser reports a close a turn late, so
-  // one that arrives while the dialog is shown — closed and shown again meanwhile — is nobody's.
-  function onBrowserClose() {
-    const element = dialog.current;
-    if (element === null || element.open) {
-      return;
-    }
-    if (sending.current) {
-      element.showModal();
-    } else {
       onCancel();
     }
   }
@@ -109,11 +79,9 @@ export function ReconfirmDialog({ onConfirmed, onCancel, onSessionOver }: Reconf
 
   return (
     <dialog
-      ref={dialog}
+      {...dialogProps}
       className={`${styles.dialog} ${formStyles.narrow}`}
       aria-labelledby={heading}
-      onCancel={onBrowserCancel}
-      onClose={onBrowserClose}
     >
       <form className={formStyles.form} noValidate onSubmit={(event) => void confirm(event)}>
         <h2 id={heading} className={headingStyles.heading}>

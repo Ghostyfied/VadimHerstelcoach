@@ -3,28 +3,44 @@ import {
   type ExerciseListResponse,
   exerciseListResponseSchema,
 } from '@herstelcoach/shared';
-import { type SyntheticEvent, useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { apiRequest } from '../../api/api-client.ts';
 import { useLoaded } from '../../session/use-loaded.ts';
 import { Button } from '../../ui/button.tsx';
 import { LoadFailed } from '../../ui/load-failed.tsx';
+import { useModalDialog } from '../../ui/use-modal-dialog.ts';
+import { listPath } from '../library/library-page.tsx';
 import type { LineExercise } from './schema-draft.ts';
 import styles from './schema-editor.module.css';
 
 type ListedExercise = ExerciseListResponse['exercises'][number];
 
-/** The library's unarchived exercises whose name or instructions hold `search`; all of them for none. */
-export function unarchivedPath(search = ''): string {
-  const searched = search.trim() === '' ? '' : `&search=${encodeURIComponent(search)}`;
-  return `/exercises?filter=all${searched}`;
+/** The exercises a search found, and which of them the practitioner made. */
+interface Found {
+  exercises: ListedExercise[];
+  own: ReadonlySet<string>;
+}
+
+/**
+ * The library's unarchived exercises that hold `search`, with the practitioner's own among them:
+ * the list names each exercise's creator only by name, so the practitioner's own are asked for
+ * beside it.
+ */
+async function find(search: string): Promise<Found> {
+  const [all, mine] = await Promise.all([
+    apiRequest(exerciseListResponseSchema, listPath({ filter: 'all', search })),
+    apiRequest(exerciseListResponseSchema, listPath({ filter: 'mine', search })),
+  ]);
+  return { exercises: all.exercises, own: new Set(mine.exercises.map(({ id }) => id)) };
 }
 
 /**
  * Picks an exercise of the library for a block: a modal dialog over the library's unarchived
- * exercises, with a search that asks the server again at each change; only the latest answer is
- * shown. The focus moves to the search as it opens and back to where it was when it is gone.
- * Escape or "close" leaves it; a pick hands the exercise on, and the editor closes it.
+ * exercises, grouped as the concept groups them — the practitioner's own and favourites, then the
+ * rest of the organisation's — with a search that asks the server again at each change; only the
+ * latest answer is shown. The focus moves to the search as it opens and back to where it was when
+ * it is gone. Escape or "close" leaves it; a pick hands the exercise on, and the editor closes it.
  */
 export function ExercisePicker({
   blockLabel,
@@ -38,14 +54,15 @@ export function ExercisePicker({
 }) {
   const { t } = useTranslation();
   const heading = useId();
-  const dialog = useRef<HTMLDialogElement>(null);
   const searchField = useRef<HTMLInputElement>(null);
+  const dialogProps = useModalDialog({
+    onDismiss: onClose,
+    focus: () => searchField.current?.focus(),
+  });
   const [search, setSearch] = useState('');
   // The search of the latest request; the list is asked for again only from the effect below.
   const asked = useRef(search);
-  const { state: list, load } = useLoaded(() =>
-    apiRequest(exerciseListResponseSchema, unarchivedPath(asked.current)),
-  );
+  const { state: found, load } = useLoaded(() => find(asked.current));
 
   useEffect(() => {
     if (search !== asked.current) {
@@ -54,46 +71,8 @@ export function ExercisePicker({
     }
   }, [search, load]);
 
-  useEffect(() => {
-    const element = dialog.current;
-    const before = document.activeElement;
-    element?.showModal();
-    searchField.current?.focus();
-    return () => {
-      element?.close();
-      if (before instanceof HTMLElement && before.isConnected) {
-        before.focus();
-      }
-    };
-  }, []);
-
-  // On Escape the browser asks a modal dialog before it closes it; the editor removes it instead.
-  function onBrowserCancel(event: SyntheticEvent<HTMLDialogElement>) {
-    event.preventDefault();
-    onClose();
-  }
-
-  // A browser may close a modal dialog without asking, on a second Escape for one; the editor then
-  // removes it too. The close this component makes as it goes is not one: by then React has taken
-  // the element from `dialog`.
-  function onBrowserClose() {
-    if (dialog.current !== null && !dialog.current.open) {
-      onClose();
-    }
-  }
-
-  function pick({ id, name, archived, measure }: ListedExercise) {
-    onPick({ id, name, archived, measure });
-  }
-
   return (
-    <dialog
-      ref={dialog}
-      className={styles.dialog}
-      aria-labelledby={heading}
-      onCancel={onBrowserCancel}
-      onClose={onBrowserClose}
-    >
+    <dialog {...dialogProps} className={styles.dialog} aria-labelledby={heading}>
       <div className={styles.dialogBody}>
         <h2 id={heading} className={styles.dialogTitle}>
           {t('schemaEditor.picker.heading', { block: blockLabel })}
@@ -108,43 +87,36 @@ export function ExercisePicker({
           value={search}
           onChange={(event) => setSearch(event.target.value)}
         />
-        {list.status === 'loading' && <p className={styles.text}>{t('library.loading')}</p>}
-        {list.status === 'failed' && (
+        {found.status === 'loading' && <p className={styles.text}>{t('library.loading')}</p>}
+        {found.status === 'failed' && (
           <LoadFailed
-            code={list.code}
+            code={found.code}
             retryLabel={t('library.retry')}
             onRetry={() => void load()}
           />
         )}
-        {list.status === 'loaded' && list.value.exercises.length === 0 && (
+        {found.status === 'loaded' && found.value.exercises.length === 0 && (
           <p className={styles.text}>{t('library.empty')}</p>
         )}
-        {list.status === 'loaded' && list.value.exercises.length > 0 && (
-          <ul className={styles.list}>
-            {list.value.exercises.map((exercise) => (
-              <li key={exercise.id} className={styles.item}>
-                <button
-                  type="button"
-                  className={styles.pick}
-                  aria-label={t('schemaEditor.picker.add', { name: exercise.name })}
-                  onClick={() => pick(exercise)}
-                >
-                  <span className={styles.grow}>
-                    <span className={styles.itemName}>{exercise.name}</span>
-                    <span className={styles.itemSub}>
-                      {t('schemaEditor.picker.detail', {
-                        measure: t(`measures.${exercise.measure}`),
-                        creator: t('library.by', { name: exercise.creatorName }),
-                      })}
-                    </span>
-                  </span>
-                  <span className={`${styles.chip} ${styles.chipBrand}`}>
-                    {t('schemaEditor.picker.addMark')}
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ul>
+        {found.status === 'loaded' && (
+          <>
+            <Group
+              label={t('schemaEditor.picker.mine')}
+              exercises={found.value.exercises.filter(
+                (exercise) => found.value.own.has(exercise.id) || exercise.favourite,
+              )}
+              own={found.value.own}
+              onPick={onPick}
+            />
+            <Group
+              label={t('schemaEditor.picker.organisation')}
+              exercises={found.value.exercises.filter(
+                (exercise) => !found.value.own.has(exercise.id) && !exercise.favourite,
+              )}
+              own={found.value.own}
+              onPick={onPick}
+            />
+          </>
         )}
         <div className={styles.close}>
           <Button variant="secondary" onClick={onClose}>
@@ -153,5 +125,62 @@ export function ExercisePicker({
         </div>
       </div>
     </dialog>
+  );
+}
+
+/**
+ * A group of the picker's exercises under its label, nothing when it is empty: each with its
+ * measure, and who made it when that is a colleague.
+ */
+function Group({
+  label,
+  exercises,
+  own,
+  onPick,
+}: {
+  label: string;
+  exercises: ListedExercise[];
+  own: ReadonlySet<string>;
+  onPick: (exercise: LineExercise) => void;
+}) {
+  const { t } = useTranslation();
+  const labelId = useId();
+
+  if (exercises.length === 0) {
+    return null;
+  }
+  return (
+    <div>
+      <p id={labelId} className={styles.groupLabel}>
+        {label}
+      </p>
+      <ul className={styles.list} aria-labelledby={labelId}>
+        {exercises.map(({ id, name, archived, measure, creatorName }) => (
+          <li key={id} className={styles.item}>
+            <button
+              type="button"
+              className={styles.pick}
+              aria-label={t('schemaEditor.picker.add', { name })}
+              onClick={() => onPick({ id, name, archived, measure })}
+            >
+              <span className={styles.grow}>
+                <span className={styles.itemName}>{name}</span>
+                <span className={styles.itemSub}>
+                  {own.has(id)
+                    ? t(`measures.${measure}`)
+                    : t('schemaEditor.picker.detail', {
+                        measure: t(`measures.${measure}`),
+                        creator: creatorName,
+                      })}
+                </span>
+              </span>
+              <span className={`${styles.chip} ${styles.chipBrand}`}>
+                {t('schemaEditor.picker.addMark')}
+              </span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }

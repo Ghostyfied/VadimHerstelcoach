@@ -18,7 +18,8 @@ import { ExerciseCard, type ExerciseListEntry, type OpenedFromLibrary } from './
 import { sendStar } from './favourite-star.tsx';
 import styles from './library-page.module.css';
 
-interface Query {
+/** A list of the library: its filter and its search. */
+export interface Query {
   filter: ExerciseFilter;
   search: string;
 }
@@ -40,7 +41,7 @@ function sameQuery(one: Query, other: Query): boolean {
 }
 
 /** The list's request; a search of spaces alone narrows nothing, so it is not sent. */
-function listPath({ filter, search }: Query): string {
+export function listPath({ filter, search }: Query): string {
   const searched = search.trim() === '' ? '' : `&search=${encodeURIComponent(search)}`;
   return `/exercises?filter=${filter}${searched}`;
 }

@@ -187,6 +187,7 @@
   },
   "schemaEditor": {
     "heading": "Schema",
+    "headingOf": "Schema — {{name}}",
     "loading": "Loading the schema…",
     "retry": "Try again",
     "toClient": "Back to the client",
@@ -272,12 +273,14 @@
     "conflictNewer": "{{name}} saved a newer version, {{when}}, while you were editing. Your changes are still below.",
     "saveMineOver": "Save mine over it",
     "discardMine": "Discard mine and open the newest",
-    "conflictArchived": "Not saved: an exercise you added has been archived in the library meanwhile. Remove the lines marked archived and save again.",
+    "conflictArchived": "Not saved: an exercise you added has been archived in the library meanwhile. Remove the lines you added that are now marked archived, and save again. Lines that were already in the schema may stay.",
     "picker": {
       "heading": "Add an exercise to {{block}}",
       "add": "Add {{name}}",
       "addMark": "Add",
-      "detail": "{{measure}} · {{creator}}",
+      "mine": "My exercises",
+      "organisation": "Organisation",
+      "detail": "{{measure}} · by {{creator}}",
       "close": "Close"
     }
   },

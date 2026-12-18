@@ -43,10 +43,3 @@ export function NewerVersionNotice({
     </>
   );
 }
-
-/** A save that met no newer version: an exercise it adds was archived since it was picked. */
-export function ArchivedNotice() {
-  const { t } = useTranslation();
-
-  return <Notice>{t('schemaEditor.conflictArchived')}</Notice>;
-}
