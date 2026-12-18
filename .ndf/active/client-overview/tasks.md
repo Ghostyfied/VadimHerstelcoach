@@ -175,7 +175,8 @@ Built on `main` once `schema-and-training` has shipped and been merged into it, 
 
 ## Task 6: Starting, changing and ending a trajectory
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
+**Cost:** class=C3+security · reviewers=tqg,pg,sc,sr · promotions=0 · waivers=0 · dispatches=5 · runtime=n/a
 **Class:** C3 +security
 **Reviewers (declared):** tqg, pg, sc, sr
 **Files affected:**
@@ -184,15 +185,16 @@ Built on `main` once `schema-and-training` has shipped and been merged into it, 
 - `apps/api/src/training/trajectories.routes.int.test.ts` (new)
 - `apps/api/src/training/trajectories.race.int.test.ts` (new)
 - `apps/api/src/app.ts` and `apps/api/src/app.int.test.ts` (modified: `trajectoriesRoutes` in `appRouteSets` and its pinned list)
+- `packages/shared/src/trajectory.ts` and `index.ts` (modified: `trajectoryStartResponseSchema`, the 201 answer)
 
 **Acceptance criteria:**
 - `POST /clients/:clientId/trajectories`, `PUT /clients/:clientId/trajectories/:trajectoryId` and `POST /clients/:clientId/trajectories/:trajectoryId/end` are kind B: each asks `authorise.clientAsPractitioner` first inside the organisation's transaction and answers each caller of the access matrix as kind B lists; a refused call changes nothing (`route-tests.ts`'s snapshot). A refused body is answered only to a caller the route allows, through the shared `apps/api/src/http/request-body.ts#bodyOf`, as the people routes do.
-- The service reads the organisation's time zone and the clock once, takes today with `localDay` (*planned*), and in one transaction reads the open trajectories with `lock`, checks with the rules of Task 4 — handing them the resolved `{ startDate, endDate }` — and writes, as design.md (Module contracts, `training/trajectories.service.ts`) states. A start with `weeks` checks the end date `endDateForWeeks` gives against `dateSchema` again.
+- Each of `start`, `change` and `end` reads the clock once — only `change` reads the organisation's time zone and takes today with `localDay` (`decisions.md` [2026-12-18][g]) — and in one transaction reads the open trajectories with `lock`, checks with the rules of Task 4 — handing them the resolved `{ startDate, endDate }` — and writes, as design.md (Module contracts, `training/trajectories.service.ts`) states. A start with `weeks` checks the end date `endDateForWeeks` gives against `dateSchema` again.
 - A change hands `updateDates` the very row object `openTrajectories(ctx, scope, { lock: true })` answered in the same transaction — not a copy, a spread or a view of it — once per locked read (`decisions.md` [2026-12-18][e]).
 - A change or an end of an id not among the locked open rows answers `not_found` when `trajectoryOf` answers `null` and `conflict` when it is ended; one whose slot is not the request's `expectedSlot` answers `conflict` with nothing changed (design.md #fm-stale-slot).
 - The spec's integration criterion for starting, changing and ending holds through the HTTP API, except its "readable in the feed", which Task 13 tests: weeks set the end date, and an end date from weeks outside the years 2000 to 2099 answers `invalid_input`; a first start dated before today is accepted and the trajectory runs at once (#fm-backdated); a second start makes the next; a next not after the current, and a date outside 2000 to 2099, answer `invalid_input`; a third start, a start-date change on a running one and any change to an ended one answer `conflict`; ending the current makes the next the current, running from its start date; an end date before the start date answers `invalid_input`; ending client X's current leaves client Y's next untouched; an id that is no trajectory of the client answers `not_found`.
 - On two database connections: two starts at once answer one 201 and one `conflict`, with one trajectory stored; a change of dates and an end of the same trajectory at once leave either the changed trajectory ended or the change refused with `conflict`; an end of the current while the next is changed waits, then the next becomes the current with its new dates; ending the current, then ending the id that was the next with `expectedSlot: 'next'`, answers `conflict` with nothing ended.
-- A practitioner removed from the team between the shared check and the write is the window design.md accepts for the people services' kind; this task either takes the client's row lock as the people services do or writes the accepted window in `decisions.md`.
+- A practitioner removed from the team between the shared check and the write: no client row lock is taken, and the accepted window is written in `decisions.md` [2026-12-18][g].
 
 **Test plan:**
 - Route tests per caller of kind B, as the people routes' tests do, and the integration cases above.

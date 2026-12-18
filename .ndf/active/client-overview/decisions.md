@@ -1,5 +1,14 @@
 <!-- Append new entries at top. Newest first. -->
 
+## [2026-12-18][g] — The trajectory routes take no client row lock; only a change reads today; the start's answer has a shared schema
+
+**Author:** task-implementer (ghosty session)
+**Decision.** As built in `[client-overview][task-6]`: (1) The trajectory service takes no lock on the client's account row. A practitioner removed from the client's team after `authorise.clientAsPractitioner` answered can still finish that one start, change or end; it is attributed to them (`started_by`, `changed_by`, `ended_by`) and a change is also a `trajectory_changes` row. This is the window the built schema save (`saveSchema` in `training/client-schema.service.ts`) accepts. Tasks 10 and 14 follow the same choice. (2) Only `change` reads the organisation's time zone and takes today with `localDay`: `checkStart` and the end take no today, so `start` and `end` read the clock for `now` alone; design.md (Module contracts, `training/trajectories.service.ts`) now says so. (3) The 201 answer of a start, `{ id, slot }`, is `trajectoryStartResponseSchema` in `packages/shared/src/trajectory.ts`, as the repository's other create routes have one; Task 6's Files affected now lists that file and `index.ts`.
+**Rationale.** (1) The window is one request long, for someone who was on the team a moment before, and discloses nothing (the answer is `{ id, slot }` or 204); the client's account row is locked only by the team writers (`lockClient` in `people/teams.service.ts`), and locking it here would need source rule 21 (`mayNameLockClient`) widened and would contend with every other write of the client, without closing the window for the other kind B routes; the security review of Task 6 judged it acceptable. (2) Reading a time zone nothing uses is dead work. (3) The route test parses every 201 body with the strict schema, so it is the response's allow-list.
+**Alternatives considered.** (1) Taking `lockClient` in each trajectory write, as the team services do.
+**Impact.** design.md, Module contracts; tasks.md, Task 6; open-questions.md: the parked findings on the removal window, on Task 6's row-lock option and on `bodyOf` (settled by [2026-12-18], Task 1) are removed.
+**Open questions created.** none
+
 ## [2026-12-18][f] — K1 correction: tasks.md — Task 6 states the backdated start
 
 **Author:** /implement (ghosty session)
