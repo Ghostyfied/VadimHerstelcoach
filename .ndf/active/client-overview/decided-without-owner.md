@@ -5,6 +5,13 @@ the owner's standing instruction to make plan and execution decisions and write
 them down, chose itself. Each names the choice, why, and what changing it later
 takes. Newest first.
 
+## 9. On a phone the owner's navigation bar scrolls sideways (2026-12-18, Task 16)
+
+**Where it would have stopped:** with "Practice settings" the owner has five entries in the navigation bar, and at phone width they no longer fit one row; `exercise-library` had decided to keep the row fitting (with four entries), and plan-guardian found the change reversed that.
+**Chosen:** the row scrolls sideways inside the bar, as the concept's does (`decisions.md` [2026-12-18][s] (1)); measured 474 pixels of entries in English and 519 in Dutch against a 390-pixel window; a browser test proves the bar scrolls and that "Practice settings" can be scrolled into view.
+**Why:** five labels cannot fit at a readable, tappable size; the practitioner's screens are made for a PC first; the concept's own phone bar scrolls.
+**To change it later:** `apps/web/src/ui/navigation-rail.module.css` (the narrow bar's entries) and the 390-pixel rail test in `e2e/look.spec.ts`; the alternatives are smaller labels, two rows, or a menu button for the owner's entries. Not done, and worth a look: on a phone the current page's entry is not scrolled into view when a page opens, so on "Practice settings" the bar shows its first entries; scrolling the current entry into view is a small change to `navigation-rail.tsx`. The page's other differences from the concept — a "Save" button rather than saving on change, and the field's label at the app's 14-pixel small size rather than 13 — are in `decisions.md` [2026-12-18][s] (4).
+
 ## 8. The client list leaves out a client whose team the practitioner left while it loaded (2026-12-18, Task 15)
 
 **Where it would have stopped:** plan-guardian's review of Task 15 (the security reviewer's too, as a LOW) found that a membership ended between the list's read of the clients and its per-client access check made the whole `GET /clients` answer `not_found`, a behaviour the plan never chose.

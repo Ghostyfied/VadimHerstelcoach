@@ -454,7 +454,8 @@ Built on `main` once `schema-and-training` has shipped and been merged into it, 
 
 ## Task 16: The owner's "Practice settings" page
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
+**Cost:** class=C3 · reviewers=tqg,pg,sc · promotions=0 · waivers=0 · dispatches=9 · runtime=n/a
 **Class:** C3
 **Reviewers (declared):** tqg, pg, sc
 **Files affected:**
@@ -462,11 +463,12 @@ Built on `main` once `schema-and-training` has shipped and been merged into it, 
 - `apps/web/src/router.tsx`, `apps/web/src/router.test.tsx` and `e2e/protected-addresses.json` (modified: `/practice`, owner only)
 - `apps/web/src/ui/navigation-rail.tsx` and `navigation-rail.test.tsx` (modified: "Practice settings" among the owner's entries)
 - `packages/shared/src/translations/nl.json`, `en.json` (modified)
+- `apps/web/test-support/fake-api.ts` (modified: `practiceSettingsAnswer`), `apps/web/src/layouts/signed-in-layout.test.tsx`, `e2e/first-run.spec.ts` and `e2e/look.spec.ts` (modified: the owner's five entries; the page among the look tests' signed-in screens; the phone rail's scrolling — `decisions.md` [2026-12-18][s])
 
 **Acceptance criteria:**
 - `/practice` shows the one control, "Signal when a client has logged nothing for this many days" (1 to 90), loaded with `useLoaded` and saved through `useOwnerChange`, which asks for the owner's code on `second_step_required`.
 - The page refuses a value outside 1 to 90 before sending it, shows `invalid_input` from the server, and keeps the value entered after a failed save.
-- The rail shows "Practice settings" to the owner and not to another practitioner; `/settings` stays the signed-in person's own page.
+- The rail shows "Practice settings" to the owner and not to another practitioner; `/settings` stays the signed-in person's own page. At 390 pixels the owner's rail is one row that scrolls sideways inside the bar, with "Practice settings" reachable by scrolling, and the page itself does not scroll sideways (`decisions.md` [2026-12-18][s] (1)).
 - Every text comes from both translation files.
 - The look matches the concept.
   - Verification: rendered-output check — `Herstelcoach-concept-v0.2.html`, the practice setting's one control; binding and incidental parts as listed in design.md (Verification ground truth)
@@ -549,12 +551,13 @@ Built on `main` once `schema-and-training` has shipped and been merged into it, 
 **Files affected:**
 - `apps/web/src/screens/client-overview/trajectory-panel.tsx`, `trajectory-form.tsx`, `inactivity-days-panel.tsx` (new), their module CSS and tests (new)
 - `apps/web/src/screens/clients/client-summary-page.tsx` and its test (modified)
+- one shared file under `apps/web/src/ui/` (new), with its own test (new): the whole-number parse with the 1–90 range, and the days field with its unit and wrong-value mark, its texts passed in or under neutral keys; each page still builds its own body (`{ inactivityDays }` for the practice, `{ days }` for the client); moved from `apps/web/src/screens/practice-settings/practice-settings-page.tsx` and its module CSS (modified), and used by both pages (`decisions.md` [2026-12-18][s] (5))
 - `packages/shared/src/translations/nl.json`, `en.json` (modified)
 
 **Acceptance criteria:**
 - `TrajectoryPanel` shows each state as design.md (Screens, *Client's page*) describes: none, planned or running, a waiting next, ended with nothing open; "End trajectory" and "Remove" ask first with `AskFirst`; "Set up the next trajectory" opens the same form while a current is open and no next. A change or an end sends the slot the panel showed as `expectedSlot`; a `conflict` reloads.
 - `TrajectoryForm` takes a start date and either an end date or a number of weeks, showing the end date `endDateForWeeks` gives; the start date cannot be changed while running; a date outside 2000 to 2099, an end before the start, or weeks outside 1 to 104 are refused before sending; `invalid_input` from the server is shown; a failed save keeps the values entered.
-- `InactivityDaysPanel` shows the days that apply and whose they are, a form for the client's own (1 to 90) with the same handling of invalid input and a failed save, and "Use the practice setting", which clears them.
+- `InactivityDaysPanel` shows the days that apply and whose they are, a form for the client's own (1 to 90) with the same handling of invalid input and a failed save, and "Use the practice setting", which clears them. Its field, unit ("day"/"days") and parse are the practice settings page's, moved to one shared place both pages use — no second copy — and the practice settings page's tests stay green unchanged in what they assert (`decisions.md` [2026-12-18][s] (5)).
 - Every text comes from both translation files; the page is designed for a PC and usable on a phone.
 
 **Test plan:**
