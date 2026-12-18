@@ -5,6 +5,13 @@ the owner's standing instruction to make plan and execution decisions and write
 them down, chose itself. Each names the choice, why, and what changing it later
 takes. Newest first.
 
+## 6. The client's state for the overview is read by widening `clientSummaryFields` to the team scope (2026-12-18, Task 13)
+
+**Where it would have stopped:** Task 13's implementer halted `plan-suspect`: the planned `clientSummaryFields` refuses the team scope the overview holds. Correcting it changes a built, security-checked reader, a decision the owner would otherwise make.
+**Chosen:** `clientSummaryFields` takes a `ClientTeamScope` as well as a `ClientScope` (`decisions.md` [2026-12-18][n]).
+**Why:** only an active team member holds a team scope, and they can read the same name and state through the general client check; it is the smallest change and adds no reader.
+**To change it later:** `clientSummaryFields` in `apps/api/src/accounts/accounts.data.ts` and its refusal test; the alternative is a separate state reader on rule 22's list.
+
 ## 5. Authors' names come from a new reader in the accounts module, and Task 13 stays one task (2026-12-18, before Task 13)
 
 **Where it would have stopped:** two parked MEDIUM findings name Task 13: no task says how author ids become names, and Task 13 may be too large for one cycle; a finding whose fix changes what was decided is the owner's.

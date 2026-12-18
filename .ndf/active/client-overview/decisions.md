@@ -1,5 +1,14 @@
 <!-- Append new entries at top. Newest first. -->
 
+## [2026-12-18][n] — K2 correction: design.md, tasks.md — `clientSummaryFields` takes the team scope too
+
+**Author:** /implement (ghosty session)
+**Decision.** The plan has `clientOverview(ctx, scope: ClientTeamScope, clock)` read the client's state through `accounts/accounts.data.ts#clientSummaryFields`, but the built reader takes a `ClientScope` only and refuses every other scope before any query (its test "refuses, before any query, a copy of a ClientScope, an object with its fields, and a scope of another class" lists the team scope); Task 13's implementer stopped on it (`plan-suspect`). `clientSummaryFields` now takes a `ClientScope` or a `ClientTeamScope`, checked with `isClientScope` or `isClientTeamScope` before any query, and still answers the client's name and state only; its refusal test keeps refusing copies, casts and other scope classes and gains a team scope answered. Built in Task 13. Passages: design.md, Module contracts (`accounts/accounts.data.ts`, `overview/overview.service.ts`); tasks.md, Task 13 (Files affected, the `clientOverview` criterion).
+**Rationale.** A `ClientTeamScope` is issued only to an active member of the client's team, who can reach the same name and state through `authorise.client` (kind A admits the team); widening exposes nothing new, adds no reader, and keeps rule 22's list as it is. The client's summary (`people/clients.service.ts`), its one other caller, is unchanged.
+**Alternatives considered.** A separate state reader taking a `ClientTeamScope`, added to rule 22's list — more surface for the same two fields; the overview route also asking `authorise.client` and passing its scope — a second membership check per request, and the service's signature changed.
+**Impact.** design.md; tasks.md, Task 13; reviewed as one fan-out (simplicity-challenger, plan-guardian, planning-quality) on this delta; the security reviewer sees the widened reader in Task 13's review set.
+**Open questions created.** none
+
 ## [2026-12-18][m] — K2 correction: design.md, tasks.md — authors are named by a new reader, `accounts.data.ts#practitionerNames`
 
 **Author:** /implement (ghosty session)
