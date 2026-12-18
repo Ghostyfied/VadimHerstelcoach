@@ -1,12 +1,21 @@
 <!-- Append new entries at top. Newest first. -->
 
+## [2026-12-18][w] — The team's training page: not-found in the page, a way back, the note's heading, and its address for Task 19
+
+**Author:** /implement (ghosty session)
+**Decision.** As built in `[client-overview][task-18]` (`apps/web/src/screens/client-overview/team-training-page.tsx`): (1) K1: Task 18's criterion said "`not_found` shows the not-found page"; an answer `not_found` shows the not-found text in the page (`ErrorNotice`), nothing of a training, and the link back to the client — as every other page shows one (`client-summary-page.tsx`, `library/exercise-page.tsx`, `exercise-form.tsx`, `schema-editor-page.tsx`, `training/training-page.tsx`, `trainings/stored-training-page.tsx`); `NotFoundPage` is the router's page for an unknown address, and its link goes to the start, not to the client. The criterion is reworded to what is built. (2) The page carries a link back to the client's page (`summaryAddress`), on every state, as the schema editor does. (3) The shared display keeps its note heading, "Note for your team" / "Notitie voor je team", for the team too: the note was written for the client's team, which a practitioner on this page is part of; a heading per caller would be a prop and two keys nobody asked for. (4) The page lays out with the `page` and `text` classes of `trainings/trainings.module.css`, the sheet `Stored` is drawn in. (5) The page exports no address helper yet; Task 19, whose open items and feed link here, adds `teamTrainingAddress(clientId, trainingId)` beside the page, so both panels build the address in one place (Task 19's Files affected). (6) Changed outside Task 18's list: `apps/web/test-support/fake-api.ts` (a doc line naming this route among `trainingAnswer`'s).
+**Rationale.** plan-guardian's and simplicity-challenger's reviews of Task 18; none of these changes what the plan intended.
+**Alternatives considered.** (1) Rendering `NotFoundPage` for an answer `not_found` — no other page does, and it loses the way back to the client. (3) A heading key passed to `Stored` — see above.
+**Impact.** tasks.md, Task 18 (criterion) and Task 19 (Files affected); design.md, Screens (*Team's training page*).
+**Open questions created.** none
+
 ## [2026-12-18][v] — K1 correction: tasks.md — Task 18 names the client's stored-training page, whose display it reuses
 
 **Author:** /implement (ghosty session)
-**Decision.** Task 18 shows a stored training "through the read-only display of `apps/web/src/screens/trainings/`, not a second one"; as built (`schema-and-training`), that display is `Stored` (with `StoredExercise`), private to `apps/web/src/screens/trainings/stored-training-page.tsx` and drawn with the client's "Edit" action. Task 18's Files affected gains that file and its test: the display is exported, its edit action optional, so the client's page shows it as today and the team's page without "Edit"; the client's page's tests stay green unchanged in what they assert.
+**Decision.** Task 18 shows a stored training "through the *planned* read-only display of `apps/web/src/screens/trainings/`, not a second one"; as built (`schema-and-training`), that display is `Stored` (with `StoredExercise`), private to `apps/web/src/screens/trainings/stored-training-page.tsx` and drawn with the client's edit action ("Change", `trainings.change`). Task 18's Files affected gains that file and its test: the display is exported, its edit action optional, so the client's page shows it as today and the team's page without it; the client's page's tests stay green unchanged in what they assert. The display is built, so "*planned*" is dropped from it in Task 18's criterion and design.md's *Team's training page*, which now say the team's page shows no edit action; design.md's Module decomposition lists the file (planning-quality's review of this entry).
 **Rationale.** Read before Task 18's dispatch; nobody would have decided otherwise had the entry said it.
 **Alternatives considered.** none
-**Impact.** tasks.md, Task 18 (Files affected).
+**Impact.** tasks.md, Task 18 (Files affected, criterion); design.md, Module decomposition (Web modified) and Screens (*Team's training page*).
 **Open questions created.** none
 
 ## [2026-12-18][u] — The client list's filters and rows: the words, the address, the empty texts, one screen-reader style

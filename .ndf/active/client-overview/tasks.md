@@ -506,7 +506,8 @@ Built on `main` once `schema-and-training` has shipped and been merged into it, 
 
 ## Task 18: The team's training page
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
+**Cost:** class=C3 · reviewers=tqg,pg,sc · promotions=0 · waivers=0 · dispatches=5 · runtime=n/a
 **Class:** C3
 **Reviewers (declared):** tqg, pg, sc
 **Files affected:**
@@ -514,10 +515,11 @@ Built on `main` once `schema-and-training` has shipped and been merged into it, 
 - `apps/web/src/screens/trainings/stored-training-page.tsx` and its test (modified: its read-only display, `Stored`, exported with its edit action optional; `decisions.md` [2026-12-18][v])
 - `apps/web/src/router.tsx`, `apps/web/src/router.test.tsx` and `e2e/protected-addresses.json` (modified: `/clients/:clientId/trainings/:trainingId`, practitioners)
 - `packages/shared/src/translations/nl.json`, `en.json` (modified)
+- `apps/web/test-support/fake-api.ts` (modified: a doc line; `decisions.md` [2026-12-18][w] (6))
 
 **Acceptance criteria:**
-- The page reads `GET /api/clients/:clientId/trainings/:trainingId` and shows the stored training read-only — workout, when, edited, each exercise with its sets, effort and pain, the note as text — through the *planned* read-only display of `apps/web/src/screens/trainings/`, not a second one.
-- `not_found` shows the not-found page; a client never reaches this address.
+- The page reads `GET /api/clients/:clientId/trainings/:trainingId` and shows the stored training read-only — workout, when, edited, each exercise with its sets, effort and pain, the note as text — through the read-only display of `apps/web/src/screens/trainings/` (`stored-training-page.tsx#Stored`), not a second one, and with no edit action, while the client's own page keeps its edit action ("Change", `trainings.change`).
+- `not_found` shows the not-found text in the page (`ErrorNotice`), nothing of a training, and the link back to the client's page — as every other page shows an answer `not_found`; a client never reaches this address (`decisions.md` [2026-12-18][w]).
 - Every text comes from both translation files.
 
 **Test plan:**
@@ -535,6 +537,7 @@ Built on `main` once `schema-and-training` has shipped and been merged into it, 
 - `apps/web/src/ui/alert-icon.tsx` (new) and its test (new): the concept's alert triangle the client list's flags draw inline today, lifted so the signal cards and the list share it; `apps/web/src/screens/clients/client-list-page.tsx`, its module CSS and test (modified: the list draws it) (`decisions.md` [2026-12-18][u] (8))
 - `apps/web/src/screens/clients/client-summary-page.tsx` and its test (modified: the panels above the team panel)
 - `apps/web/test-support/fake-api.ts` (modified)
+- `apps/web/src/screens/client-overview/team-training-page.tsx` (modified: `teamTrainingAddress(clientId, trainingId)` exported beside the page, the one place the panels build its address; `decisions.md` [2026-12-18][w] (5))
 - `packages/shared/src/translations/nl.json`, `en.json` (modified)
 
 **Acceptance criteria:**
@@ -547,7 +550,7 @@ Built on `main` once `schema-and-training` has shipped and been merged into it, 
   - Verification: rendered-output check — `Herstelcoach-concept-v0.2.html`, the client's open bar with "Afgehandeld", its done state with "Ongedaan maken", and the signal cards; binding and incidental parts as listed in design.md (Verification ground truth)
 
 **Test plan:**
-- Component tests with mocked responses built through the shared schemas' `parse`: marking handled (the `upTo` sent is the newest shown), undoing, a `conflict` reloading, "Show more"; `pnpm e2e` once.
+- Component tests with mocked responses built through the shared schemas' `parse`: marking handled (the `upTo` sent is the newest shown), undoing, a `conflict` reloading, "Show more", and an open item's and a feed training's link going to `teamTrainingAddress(clientId, trainingId)`; `pnpm e2e` once.
 
 ---
 
