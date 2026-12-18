@@ -187,6 +187,8 @@ export {
   clientTrajectorySchema,
   dateSchema,
   endDateForWeeks,
+  FIRST_DATE,
+  LAST_DATE,
   MAX_TRAJECTORY_WEEKS,
   type TrajectoryChange,
   type TrajectoryEnd,
@@ -202,5 +204,6 @@ export {
   trajectoryStartResponseSchema,
   trajectoryStates,
   trajectoryViewSchema,
+  trajectoryWeeksSchema,
 } from './trajectory.ts';
 export { createTranslator } from './translator.ts';

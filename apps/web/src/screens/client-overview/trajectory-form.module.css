@@ -1,29 +1,3 @@
-/* A field: its label, and below it the day; as the shared field for a whole number. */
-.field {
-  display: grid;
-  gap: 6px;
-  justify-items: start;
-}
-
-.label {
-  font-size: var(--font-size-small);
-}
-
-.input {
-  padding: 9px 12px;
-  border: var(--border-width) solid var(--colour-line);
-  border-radius: var(--radius-field);
-  background: var(--colour-surface);
-  color: var(--colour-ink);
-  font: inherit;
-  font-variant-numeric: tabular-nums;
-}
-
-/* A day that is not sent as it stands; last, so it outlines the field. */
-.wrong {
-  border-color: var(--colour-crit);
-}
-
 .help {
   margin: 0;
   color: var(--colour-ink-3);

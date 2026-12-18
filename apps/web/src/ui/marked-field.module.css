@@ -1,4 +1,5 @@
-/* The control: its question, and below it the number with its unit beside it. */
+/* A labelled field whose wrong value is marked, for a number or a day: its question, and below it
+   the value, with a number's unit beside it. */
 .field {
   display: grid;
   gap: 6px;
@@ -15,9 +16,7 @@
   gap: 8px;
 }
 
-/* Wide enough for a few digits, as the concept's field is only as wide as what it holds. */
 .input {
-  width: 5em;
   padding: 9px 12px;
   border: var(--border-width) solid var(--colour-line);
   border-radius: var(--radius-field);
@@ -27,7 +26,12 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* A number that is not sent as it stands; last, so it outlines the field. */
+/* Wide enough for a few digits, as the concept's field is only as wide as what it holds. */
+.number {
+  width: 5em;
+}
+
+/* A value that is not sent as it stands; last, so it outlines the field. */
 .wrong {
   border-color: var(--colour-crit);
 }

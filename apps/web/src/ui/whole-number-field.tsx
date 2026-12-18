@@ -1,6 +1,6 @@
 import { practiceSettingsSchema } from '@herstelcoach/shared';
 import { useId } from 'react';
-import styles from './whole-number-field.module.css';
+import styles from './marked-field.module.css';
 
 /** The whole number `text` holds, written in digits only, else `null`. */
 export function wholeNumberIn(text: string): number | null {
@@ -51,7 +51,7 @@ export function WholeNumberField({
       <span className={styles.entry}>
         <input
           id={id}
-          className={wrong ? `${styles.input} ${styles.wrong}` : styles.input}
+          className={`${styles.input} ${styles.number}${wrong ? ` ${styles.wrong}` : ''}`}
           type="text"
           inputMode="numeric"
           autoComplete="off"

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { dayOf, momentOf, timeOf } from './when.ts';
+import { dayOf, dayWithYearOf, momentOf, timeOf } from './when.ts';
 
 /** `at`'s hours and minutes on this device's clock, as two digits each. */
 function clockOf(at: string): string {
@@ -8,7 +8,7 @@ function clockOf(at: string): string {
   return `${twoDigits(moment.getHours())}:${twoDigits(moment.getMinutes())}`;
 }
 
-describe('dayOf', () => {
+describe('dayOf and dayWithYearOf', () => {
   // A zone behind UTC, where the start of a date in UTC is still the day before. Node takes a
   // change of `TZ` at once, for `Date` and `Intl` alike.
   const westOfUtc = 'America/Los_Angeles';
@@ -40,6 +40,19 @@ describe('dayOf', () => {
     'names the date in %s: %s is %s, on a device behind UTC too',
     (language, date, named) => {
       expect(dayOf(date, language)).toBe(named);
+    },
+  );
+
+  it.each([
+    ['nl', '2026-12-18', 'vrijdag 18 december 2026'],
+    ['en', '2026-12-18', 'Friday, 18 December 2026'],
+    ['nl', '2028-03-19', 'zondag 19 maart 2028'],
+    ['en', '2000-01-01', 'Saturday, 1 January 2000'],
+    ['en', '2099-12-31', 'Thursday, 31 December 2099'],
+  ] as const)(
+    'names the date with its year in %s: %s is %s, on a device behind UTC too',
+    (language, date, named) => {
+      expect(dayWithYearOf(date, language)).toBe(named);
     },
   );
 });

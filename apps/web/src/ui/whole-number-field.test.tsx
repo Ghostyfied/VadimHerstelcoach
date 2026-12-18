@@ -3,7 +3,7 @@ import { render, screen } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { useState } from 'react';
 import { describe, expect, it } from 'vitest';
-import styles from './whole-number-field.module.css';
+import styles from './marked-field.module.css';
 import { daysIn, WholeNumberField, wholeNumberIn } from './whole-number-field.tsx';
 
 const label = 'Signal after this many days';
@@ -69,6 +69,7 @@ describe('WholeNumberField', () => {
     expect(input).toHaveAttribute('inputmode', 'numeric');
     expect(input).toHaveValue('12');
     expect(input).toHaveClass(styles.input ?? 'input');
+    expect(input).toHaveClass(styles.number ?? 'number');
     expect(input).not.toHaveAttribute('aria-invalid');
     expect(screen.getByText('days')).toBeVisible();
 

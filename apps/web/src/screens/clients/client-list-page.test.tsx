@@ -24,7 +24,7 @@ import {
 } from '../../../test-support/fake-api.ts';
 import { renderApp } from '../../../test-support/render-app.tsx';
 import { AlertIcon } from '../../ui/alert-icon.tsx';
-import { dayOf } from '../client-home/when.ts';
+import { dayWithYearOf } from '../client-home/when.ts';
 
 const leakedMessage = 'A developer message that must never reach the screen';
 
@@ -448,7 +448,7 @@ describe('a row of the client list', () => {
       expect(within(chris).getByText(t('clients.openItems', { count: 1 }))).toBeInTheDocument();
       // A row without open items holds its name, state and trajectory, and nothing more.
       expect(rowOf(main, 'Bram Begint').textContent).toBe(
-        `Bram Begint${t('accountStates.active')}${t('clients.trajectory.planned', { date: dayOf('2027-01-04', language) })}`,
+        `Bram Begint${t('accountStates.active')}${t('clients.trajectory.planned', { date: dayWithYearOf('2027-01-04', language) })}`,
       );
       expect(rowOf(main, 'Dana Nieuw').textContent).toBe(`Dana Nieuw${t('accountStates.invited')}`);
     },
@@ -518,14 +518,16 @@ describe('a row of the client list', () => {
     },
   );
 
-  it('words a row in English as written here, its dates as the day, the date and the month', async () => {
+  it('words a row in English as written here, its dates as the day, the date, the month and the year', async () => {
     const { main } = await clientList('en', clientListAnswer(practiceList));
     await within(main).findAllByRole('listitem');
 
     expect(rowOf(main, 'Anna Actief').textContent).toBe(
-      'Anna ActiefActiveWeek 3 of 13Next from Monday 8 MarchMore pain reported22 open items',
+      'Anna ActiefActiveWeek 3 of 13Next from Monday, 8 March 2027More pain reported22 open items',
     );
-    expect(rowOf(main, 'Bram Begint').textContent).toBe('Bram BegintActiveStarts Monday 4 January');
+    expect(rowOf(main, 'Bram Begint').textContent).toBe(
+      'Bram BegintActiveStarts Monday, 4 January 2027',
+    );
     expect(rowOf(main, 'Chris Stil').textContent).toBe(
       'Chris StilActiveWeek 6 of 6Nothing logged for 9 daysEnd date passed11 open item',
     );
@@ -564,7 +566,7 @@ describe('a row of the client list', () => {
       await within(main).findAllByRole('listitem');
 
       expect(rowOf(main, 'Anna Actief').textContent).toBe(
-        `Anna Actief${t('accountStates.active')}${t('clients.trajectory.next', { date: dayOf('2027-03-08', language) })}`,
+        `Anna Actief${t('accountStates.active')}${t('clients.trajectory.next', { date: dayWithYearOf('2027-03-08', language) })}`,
       );
     },
   );
@@ -581,12 +583,12 @@ describe('a row of the client list', () => {
       ).toBeVisible();
       expect(
         within(anna).getByText(
-          t('clients.trajectory.next', { date: dayOf('2027-03-08', language) }),
+          t('clients.trajectory.next', { date: dayWithYearOf('2027-03-08', language) }),
         ),
       ).toBeVisible();
       expect(
         within(rowOf(main, 'Bram Begint')).getByText(
-          t('clients.trajectory.planned', { date: dayOf('2027-01-04', language) }),
+          t('clients.trajectory.planned', { date: dayWithYearOf('2027-01-04', language) }),
         ),
       ).toBeVisible();
       expect(

@@ -3,17 +3,20 @@ import {
   endDateForWeeks,
   MAX_TRAJECTORY_WEEKS,
   type TrajectoryInput,
+  trajectoryWeeksSchema,
 } from '@herstelcoach/shared';
 import { type FormEvent, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLanguage } from '../../language/language-provider.tsx';
 import { useChange } from '../../session/use-change.ts';
 import { Button } from '../../ui/button.tsx';
+import { DateField } from '../../ui/date-field.tsx';
 import { ErrorNotice, Notice } from '../../ui/error-notice.tsx';
 import formStyles from '../../ui/form.module.css';
+import fieldStyles from '../../ui/marked-field.module.css';
 import headingStyles from '../../ui/section-heading.module.css';
 import { WholeNumberField, wholeNumberIn } from '../../ui/whole-number-field.tsx';
-import { dayOf } from '../client-home/when.ts';
+import { dayWithYearOf } from '../client-home/when.ts';
 import styles from './trajectory-form.module.css';
 
 /** A trajectory's first and last day, `YYYY-MM-DD`. */
@@ -33,19 +36,15 @@ interface Wrong {
 
 const nothingWrong: Wrong = { start: false, end: false, weeks: null };
 
-/** The first and the last day a trajectory may have, as the shared date schema takes them. */
-const firstDay = '2000-01-01';
-const lastDay = '2099-12-31';
-
 /** `text` when it is a day the shared date schema takes, else `null`. */
 function dateIn(text: string): string | null {
   return dateSchema.safeParse(text).success ? text : null;
 }
 
-/** The number of weeks `text` holds, a whole number from 1 to 104, else `null`. */
+/** The number of weeks `text` holds, as the shared weeks schema takes it, else `null`. */
 function weeksIn(text: string): number | null {
-  const weeks = wholeNumberIn(text);
-  return weeks !== null && weeks >= 1 && weeks <= MAX_TRAJECTORY_WEEKS ? weeks : null;
+  const parsed = trajectoryWeeksSchema.safeParse(wholeNumberIn(text));
+  return parsed.success ? parsed.data : null;
 }
 
 interface TrajectoryFormProps {
@@ -126,9 +125,9 @@ export function TrajectoryForm({
         {heading}
       </h3>
       {startFixed && held !== null ? (
-        <div className={styles.field}>
-          <span className={styles.label}>{t('trajectory.form.startDate')}</span>
-          <span>{dayOf(held.startDate, language)}</span>
+        <div className={fieldStyles.field}>
+          <span className={fieldStyles.label}>{t('trajectory.form.startDate')}</span>
+          <span>{dayWithYearOf(held.startDate, language)}</span>
           <span className={styles.help}>{t('trajectory.form.startFixed')}</span>
         </div>
       ) : (
@@ -140,7 +139,7 @@ export function TrajectoryForm({
         />
       )}
       <fieldset className={formStyles.choices}>
-        <legend className={`${formStyles.legend} ${styles.label}`}>
+        <legend className={`${formStyles.legend} ${fieldStyles.label}`}>
           {t('trajectory.form.length')}
         </legend>
         {(['weeks', 'endDate'] as const).map((choice) => (
@@ -170,7 +169,7 @@ export function TrajectoryForm({
           />
           {endForWeeks !== null && (
             <p className={styles.help}>
-              {t('trajectory.form.endsOn', { date: dayOf(endForWeeks, language) })}
+              {t('trajectory.form.endsOn', { date: dayWithYearOf(endForWeeks, language) })}
             </p>
           )}
         </>
@@ -198,35 +197,5 @@ export function TrajectoryForm({
         </Button>
       </div>
     </form>
-  );
-}
-
-interface DateFieldProps {
-  label: string;
-  value: string;
-  onChange: (value: string) => void;
-  wrong: boolean;
-}
-
-/** A day picked or typed, with its label above it; a refused day is marked. */
-function DateField({ label, value, onChange, wrong }: DateFieldProps) {
-  const id = useId();
-
-  return (
-    <div className={styles.field}>
-      <label className={styles.label} htmlFor={id}>
-        {label}
-      </label>
-      <input
-        id={id}
-        className={wrong ? `${styles.input} ${styles.wrong}` : styles.input}
-        type="date"
-        min={firstDay}
-        max={lastDay}
-        aria-invalid={wrong || undefined}
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-      />
-    </div>
   );
 }

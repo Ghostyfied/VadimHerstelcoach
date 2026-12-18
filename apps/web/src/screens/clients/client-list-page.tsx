@@ -18,7 +18,7 @@ import { PageHeading } from '../../ui/page-heading.tsx';
 import { Panel } from '../../ui/panel.tsx';
 import screenReader from '../../ui/screen-reader.module.css';
 import listStyles from '../../ui/separated-list.module.css';
-import { dayOf } from '../client-home/when.ts';
+import { dayWithYearOf } from '../client-home/when.ts';
 import styles from './client-list-page.module.css';
 import { summaryAddress } from './client-summary-page.tsx';
 import { CreateClientForm } from './create-client-form.tsx';
@@ -145,7 +145,9 @@ function ClientRow({ client }: { client: ClientEntry }) {
           <span>{t(`accountStates.${client.state}`)}</span>
           {trajectoryShown !== null && <span>{trajectoryShown}</span>}
           {next !== null && (
-            <span>{t('clients.trajectory.next', { date: dayOf(next.startDate, language) })}</span>
+            <span>
+              {t('clients.trajectory.next', { date: dayWithYearOf(next.startDate, language) })}
+            </span>
           )}
         </span>
         {signals.map((signal) => (
@@ -175,7 +177,9 @@ function trajectoryText(
 ): string | null {
   switch (trajectory.state) {
     case 'planned':
-      return t('clients.trajectory.planned', { date: dayOf(trajectory.startDate, language) });
+      return t('clients.trajectory.planned', {
+        date: dayWithYearOf(trajectory.startDate, language),
+      });
     case 'running':
       return trajectory.week === null ? null : t('clients.trajectory.running', trajectory.week);
     case 'ended':

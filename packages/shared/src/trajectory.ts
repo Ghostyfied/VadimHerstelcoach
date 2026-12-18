@@ -11,10 +11,15 @@ export const trajectoryStates = ['next', 'planned', 'running', 'ended'] as const
 
 export type TrajectoryState = (typeof trajectoryStates)[number];
 
+/** The first and the last day `dateSchema` takes. */
+export const FIRST_DATE = '2000-01-01';
+export const LAST_DATE = '2099-12-31';
+
 /** A day the calendar has, `YYYY-MM-DD`, in the years 2000 to 2099. */
-export const dateSchema = z.iso
-  .date()
-  .refine((date) => date >= '2000-01-01' && date <= '2099-12-31');
+export const dateSchema = z.iso.date().refine((date) => date >= FIRST_DATE && date <= LAST_DATE);
+
+/** A trajectory's length in whole weeks, 1 to 104. */
+export const trajectoryWeeksSchema = z.int().min(1).max(MAX_TRAJECTORY_WEEKS);
 
 /**
  * The last day of a trajectory of `weeks` weeks from `startDate`: the start date plus
@@ -39,7 +44,7 @@ export const weekSchema = z.strictObject({ number: z.int().min(1), of: z.int().m
 /** `POST /api/clients/:clientId/trajectories`: an end date, or a number of weeks. */
 export const trajectoryInputSchema = z.union([
   z.strictObject({ startDate: dateSchema, endDate: dateSchema }),
-  z.strictObject({ startDate: dateSchema, weeks: z.int().min(1).max(MAX_TRAJECTORY_WEEKS) }),
+  z.strictObject({ startDate: dateSchema, weeks: trajectoryWeeksSchema }),
 ]);
 
 export type TrajectoryInput = z.infer<typeof trajectoryInputSchema>;

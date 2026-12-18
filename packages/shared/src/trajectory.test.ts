@@ -9,11 +9,31 @@ import {
   clientTrajectorySchema,
   dateSchema,
   endDateForWeeks,
+  FIRST_DATE,
+  LAST_DATE,
+  MAX_TRAJECTORY_WEEKS,
   trajectoryChangeSchema,
   trajectoryEndSchema,
   trajectoryInputSchema,
   trajectoryViewSchema,
+  trajectoryWeeksSchema,
 } from './trajectory.ts';
+
+describe('the first and the last date', () => {
+  it('are the first day of 2000 and the last of 2099, the bounds dateSchema keeps', () => {
+    expect([FIRST_DATE, LAST_DATE]).toEqual(['2000-01-01', '2099-12-31']);
+  });
+});
+
+describe('trajectoryWeeksSchema', () => {
+  it.each([1, 52, MAX_TRAJECTORY_WEEKS])('accepts %i weeks', (weeks) => {
+    expect(trajectoryWeeksSchema.parse(weeks)).toBe(weeks);
+  });
+
+  it.each<unknown>([0, MAX_TRAJECTORY_WEEKS + 1, 1.5, '4', null])('refuses %j', (weeks) => {
+    expect(trajectoryWeeksSchema.safeParse(weeks).success).toBe(false);
+  });
+});
 
 describe('dateSchema', () => {
   it.each([

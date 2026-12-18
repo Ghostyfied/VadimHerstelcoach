@@ -25,7 +25,7 @@ import {
   trajectoryStartAnswer,
 } from '../../../test-support/fake-api.ts';
 import { renderApp } from '../../../test-support/render-app.tsx';
-import { dayOf, momentOf } from '../client-home/when.ts';
+import { dayWithYearOf, momentOf } from '../client-home/when.ts';
 
 const leakedMessage = 'A developer message that must never reach the screen';
 const clientId = '0b6f8f0e-4c1d-4a57-9a3e-1d2c3b4a5f60';
@@ -159,8 +159,8 @@ describe('the trajectory on the client’s page', () => {
       expect(
         within(panel).getByText(
           t('trajectory.dates', {
-            start: dayOf(running.startDate, language),
-            end: dayOf(running.endDate, language),
+            start: dayWithYearOf(running.startDate, language),
+            end: dayWithYearOf(running.endDate, language),
           }),
         ),
       ).toBeVisible();
@@ -177,7 +177,9 @@ describe('the trajectory on the client’s page', () => {
     const { panel, t } = await pageOf('en', { ...nothing, trajectory: planned });
 
     expect(
-      within(panel).getByText(t('trajectory.planned', { date: dayOf(planned.startDate, 'en') })),
+      within(panel).getByText(
+        t('trajectory.planned', { date: dayWithYearOf(planned.startDate, 'en') }),
+      ),
     ).toBeVisible();
     expect(within(panel).getByRole('button', { name: t('trajectory.change') })).toBeVisible();
     expect(within(panel).getByRole('button', { name: t('trajectory.end') })).toBeVisible();
@@ -196,8 +198,8 @@ describe('the trajectory on the client’s page', () => {
       expect(
         within(next).getByText(
           t('trajectory.dates', {
-            start: dayOf(waiting.startDate, language),
-            end: dayOf(waiting.endDate, language),
+            start: dayWithYearOf(waiting.startDate, language),
+            end: dayWithYearOf(waiting.endDate, language),
           }),
         ),
       ).toBeVisible();
@@ -219,8 +221,8 @@ describe('the trajectory on the client’s page', () => {
       expect(
         within(panel).getByText(
           t('trajectory.dates', {
-            start: dayOf(ended.startDate, language),
-            end: dayOf(ended.endDate, language),
+            start: dayWithYearOf(ended.startDate, language),
+            end: dayWithYearOf(ended.endDate, language),
           }),
         ),
       ).toBeVisible();
@@ -255,7 +257,7 @@ describe('starting a trajectory on the client’s page', () => {
       expect(
         within(form).getByText(
           t('trajectory.form.endsOn', {
-            date: dayOf(endDateForWeeks('2027-01-04', 12), language),
+            date: dayWithYearOf(endDateForWeeks('2027-01-04', 12), language),
           }),
         ),
       ).toBeVisible();
@@ -263,7 +265,7 @@ describe('starting a trajectory on the client’s page', () => {
 
       expect(
         await within(panel).findByText(
-          t('trajectory.planned', { date: dayOf(planned.startDate, language) }),
+          t('trajectory.planned', { date: dayWithYearOf(planned.startDate, language) }),
         ),
       ).toBeVisible();
       expect(within(panel).queryByRole('form')).toBeNull();
@@ -376,7 +378,7 @@ describe('changing a trajectory’s dates on the client’s page', () => {
       const form = within(panel).getByRole('form', { name: t('trajectory.change') });
       expect(within(form).queryByLabelText(t('trajectory.form.startDate'))).toBeNull();
       expect(within(form).getByText(t('trajectory.form.startFixed'))).toBeVisible();
-      expect(within(form).getByText(dayOf(running.startDate, language))).toBeVisible();
+      expect(within(form).getByText(dayWithYearOf(running.startDate, language))).toBeVisible();
       const end = within(form).getByLabelText(t('trajectory.form.endDate'));
       expect(end).toHaveValue(running.endDate);
       await user.clear(end);
@@ -386,8 +388,8 @@ describe('changing a trajectory’s dates on the client’s page', () => {
       expect(
         await within(panel).findByText(
           t('trajectory.dates', {
-            start: dayOf(running.startDate, language),
-            end: dayOf('2027-02-07', language),
+            start: dayWithYearOf(running.startDate, language),
+            end: dayWithYearOf('2027-02-07', language),
           }),
         ),
       ).toBeVisible();
@@ -534,7 +536,7 @@ describe('ending and removing a trajectory on the client’s page', () => {
 
     expect(
       within(panel).getByText(
-        t('trajectory.endQuestionNext', { date: dayOf(waiting.startDate, 'en') }),
+        t('trajectory.endQuestionNext', { date: dayWithYearOf(waiting.startDate, 'en') }),
       ),
     ).toBeVisible();
   });
@@ -605,7 +607,7 @@ describe('ending and removing a trajectory on the client’s page', () => {
     );
     expect(
       await within(panel).findByText(
-        t('trajectory.planned', { date: dayOf(promoted.startDate, 'en') }),
+        t('trajectory.planned', { date: dayWithYearOf(promoted.startDate, 'en') }),
       ),
     ).toBeVisible();
     expect(within(panel).queryByRole('region', { name: t('trajectory.next') })).toBeNull();
@@ -638,6 +640,88 @@ describe('ending and removing a trajectory on the client’s page', () => {
       expect(await within(panel).findByRole('alert')).toHaveTextContent(t(`errors.${code}`));
       expect(within(panel).getByRole('button', { name: t('trajectory.end') })).toBeVisible();
       expect(sentAfterLoading(fake)).toHaveLength(1);
+    },
+  );
+
+  it('says an end refused as conflict in its own words, and shows the trajectory as it is now', async () => {
+    const { fake, panel, t, user } = await pageOf(
+      'en',
+      { ...nothing, trajectory: running },
+      errorOf('conflict', leakedMessage),
+      clientOverviewAnswer({ ...nothing, trajectory: ended }),
+      feedAnswer({ items: [], hasMore: false }),
+    );
+
+    await user.click(within(panel).getByRole('button', { name: t('trajectory.end') }));
+    await user.click(within(panel).getByRole('button', { name: t('trajectory.endConfirm') }));
+
+    expect(await within(panel).findByRole('alert')).toHaveTextContent(t('trajectory.conflict.end'));
+    expect(
+      await within(panel).findByText(
+        t('trajectory.ended', { name: 'Kees Kracht', when: momentOf(endedAt, 'en') }),
+      ),
+    ).toBeVisible();
+    expect(within(panel).getAllByRole('alert')).toHaveLength(1);
+    expect(screen.queryByText(leakedMessage, { exact: false })).toBeNull();
+    expect(sentAfterLoading(fake)).toEqual([
+      {
+        method: 'POST',
+        path: `${trajectoriesPath}/${running.id}/end`,
+        body: { expectedSlot: 'current' },
+      },
+      ...reloads,
+    ]);
+  });
+});
+
+describe('what the panel says after a refusal', () => {
+  it('closes the form of a change answered not_found, says the trajectory changed, and shows the trajectories as they are now', async () => {
+    const { fake, panel, t, user } = await pageOf(
+      'en',
+      { ...nothing, trajectory: running },
+      errorOf('not_found', leakedMessage),
+      clientOverviewAnswer(nothing),
+      feedAnswer({ items: [], hasMore: false }),
+    );
+
+    await user.click(within(panel).getByRole('button', { name: t('trajectory.change') }));
+    const form = within(panel).getByRole('form', { name: t('trajectory.change') });
+    await user.click(within(form).getByRole('button', { name: t('trajectory.form.save') }));
+
+    expect(await within(panel).findByRole('alert')).toHaveTextContent(
+      t('trajectory.conflict.change'),
+    );
+    expect(await within(panel).findByText(t('trajectory.none'))).toBeVisible();
+    expect(within(panel).queryByRole('form')).toBeNull();
+    expect(sentAfterLoading(fake).slice(1)).toEqual(reloads);
+  });
+
+  it.each([
+    ['a form', 'trajectory.change'],
+    ['a question', 'trajectory.end'],
+  ] as const)(
+    'takes the notice of an earlier conflict away once %s is opened',
+    async (_what, button) => {
+      const { panel, t, user } = await pageOf(
+        'en',
+        { ...nothing, trajectory: running, next: waiting },
+        errorOf('conflict', leakedMessage),
+        clientOverviewAnswer({ ...nothing, trajectory: running }),
+        feedAnswer({ items: [], hasMore: false }),
+      );
+      const next = within(panel).getByRole('region', { name: t('trajectory.next') });
+      await user.click(within(next).getByRole('button', { name: t('trajectory.remove') }));
+      await user.click(within(next).getByRole('button', { name: t('trajectory.removeConfirm') }));
+      expect(await within(panel).findByRole('alert')).toHaveTextContent(
+        t('trajectory.conflict.remove'),
+      );
+      await waitFor(() =>
+        expect(within(panel).queryByRole('region', { name: t('trajectory.next') })).toBeNull(),
+      );
+
+      await user.click(within(panel).getByRole('button', { name: t(button) }));
+
+      expect(within(panel).queryByRole('alert')).toBeNull();
     },
   );
 });

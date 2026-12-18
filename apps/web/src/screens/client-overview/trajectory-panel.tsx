@@ -8,7 +8,7 @@ import {
   type TrajectoryView,
   trajectoryStartResponseSchema,
 } from '@herstelcoach/shared';
-import { type ReactNode, useId, useState } from 'react';
+import { type ReactNode, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { apiRequest } from '../../api/api-client.ts';
 import { useLanguage } from '../../language/language-provider.tsx';
@@ -19,16 +19,21 @@ import { ErrorNotice, Notice } from '../../ui/error-notice.tsx';
 import formStyles from '../../ui/form.module.css';
 import { Panel } from '../../ui/panel.tsx';
 import headingStyles from '../../ui/section-heading.module.css';
-import { dayOf, momentOf } from '../client-home/when.ts';
+import { dayWithYearOf, momentOf } from '../client-home/when.ts';
 import { TrajectoryForm } from './trajectory-form.tsx';
 import styles from './trajectory-panel.module.css';
 
 type Translate = ReturnType<typeof useTranslation>['t'];
 
-/** What the form was opened for: a new trajectory, or new dates for one shown. */
-type Editing = { kind: 'start' } | { kind: 'change'; shown: TrajectoryView };
+/**
+ * What is open in the panel: the form for a new trajectory, the form for new dates of one shown,
+ * or the question before ending the current one or removing the next.
+ */
+type Mode = { kind: 'start' } | { kind: 'change' | 'end' | 'remove'; shown: TrajectoryView };
 
-/** Ending the current trajectory, or removing the next one, asked about before it is sent. */
+type Action = Mode['kind'];
+
+/** The question asked before an end is sent. */
 interface Asking {
   kind: 'end' | 'remove';
   shown: TrajectoryView;
@@ -62,27 +67,31 @@ export function TrajectoryPanel({ clientId, trajectory, next, reload }: Trajecto
   const { t } = useTranslation();
   const { language } = useLanguage();
   const heading = useId();
-  const [editing, setEditing] = useState<Editing | null>(null);
-  const [asking, setAsking] = useState<Asking | null>(null);
-  const [stale, setStale] = useState<Editing['kind'] | null>(null);
-  const ending = useChange<Asking['kind']>(reload);
+  const [mode, setMode] = useState<Mode | null>(null);
+  const [conflict, setConflict] = useState<Action | null>(null);
   const open = trajectory !== null && trajectory.ended === null;
   const path = trajectoriesPath(clientId);
 
-  function edit(chosen: Editing) {
-    setAsking(null);
-    setStale(null);
-    setEditing(chosen);
+  /** What follows a `conflict` or a `not_found` on `action`: it is said, and the page reloaded. */
+  function changedSince(action: Action) {
+    return async () => {
+      setConflict(action);
+      setMode(null);
+      await reload();
+    };
   }
 
-  function ask(chosen: Asking) {
-    setEditing(null);
-    setStale(null);
-    setAsking(chosen);
+  // The end or the removal last sent, which a refusal of it names.
+  const lastEnd = useRef<Asking['kind']>('end');
+  const ending = useChange<Asking['kind']>(() => changedSince(lastEnd.current)());
+
+  function show(chosen: Mode | null) {
+    setConflict(null);
+    setMode(chosen);
   }
 
   async function saved() {
-    setEditing(null);
+    setMode(null);
     await reload();
   }
 
@@ -101,16 +110,9 @@ export function TrajectoryPanel({ clientId, trajectory, next, reload }: Trajecto
     await saved();
   }
 
-  function staleAfter(kind: Editing['kind']) {
-    return async () => {
-      setStale(kind);
-      setEditing(null);
-      await reload();
-    };
-  }
-
   function end({ kind, shown }: Asking) {
-    setAsking(null);
+    setMode(null);
+    lastEnd.current = kind;
     const body: TrajectoryEnd = { expectedSlot: shown.slot };
     void ending.run(kind, async () => {
       await apiRequest(null, `${path}/${encodeURIComponent(shown.id)}/end`, {
@@ -123,35 +125,36 @@ export function TrajectoryPanel({ clientId, trajectory, next, reload }: Trajecto
 
   /** The actions for `shown`: its form or its question when open, else their buttons. */
   function actionsOf(shown: TrajectoryView, kind: Asking['kind']) {
-    if (editing?.kind === 'change' && editing.shown.id === shown.id) {
-      return (
-        <TrajectoryForm
-          heading={t('trajectory.change')}
-          held={shown}
-          startFixed={shown.state === 'running'}
-          send={(input) => sendChange(shown, input)}
-          stale={staleAfter('change')}
-          onCancel={() => setEditing(null)}
-        />
-      );
-    }
-    if (asking?.shown.id === shown.id) {
+    if (mode !== null && mode.kind !== 'start' && mode.shown.id === shown.id) {
+      if (mode.kind === 'change') {
+        return (
+          <TrajectoryForm
+            heading={t('trajectory.change')}
+            held={shown}
+            startFixed={shown.state === 'running'}
+            send={(input) => sendChange(shown, input)}
+            stale={changedSince('change')}
+            onCancel={() => show(null)}
+          />
+        );
+      }
+      const asking: Asking = { kind: mode.kind, shown: mode.shown };
       return (
         <AskFirst
           question={questionOf(asking, next, t, language)}
           confirmLabel={t(kind === 'end' ? 'trajectory.endConfirm' : 'trajectory.removeConfirm')}
           cancelLabel={t(kind === 'end' ? 'trajectory.endCancel' : 'trajectory.removeCancel')}
           onConfirm={() => end(asking)}
-          onCancel={() => setAsking(null)}
+          onCancel={() => show(null)}
         />
       );
     }
     return (
       <div className={formStyles.actions}>
-        <Button variant="secondary" onClick={() => edit({ kind: 'change', shown })}>
+        <Button variant="secondary" onClick={() => show({ kind: 'change', shown })}>
           {t('trajectory.change')}
         </Button>
-        <Button variant="secondary" onClick={() => ask({ kind, shown })}>
+        <Button variant="secondary" onClick={() => show({ kind, shown })}>
           {t(kind === 'end' ? 'trajectory.end' : 'trajectory.remove')}
         </Button>
       </div>
@@ -174,22 +177,21 @@ export function TrajectoryPanel({ clientId, trajectory, next, reload }: Trajecto
           </div>
         )}
         {next !== null && <NextTrajectory shown={next}>{actionsOf(next, 'remove')}</NextTrajectory>}
-        {stale !== null && <Notice>{t(`trajectory.conflict.${stale}`)}</Notice>}
-        {ending.conflict !== null && <Notice>{t(`trajectory.conflict.${ending.conflict}`)}</Notice>}
+        {conflict !== null && <Notice>{t(`trajectory.conflict.${conflict}`)}</Notice>}
         {ending.failure !== null && <ErrorNotice code={ending.failure} />}
         {next === null &&
-          (editing?.kind === 'start' ? (
+          (mode?.kind === 'start' ? (
             <TrajectoryForm
               heading={t(open ? 'trajectory.startNext' : 'trajectory.start')}
               held={null}
               startFixed={false}
               send={sendStart}
-              stale={staleAfter('start')}
-              onCancel={() => setEditing(null)}
+              stale={changedSince('start')}
+              onCancel={() => show(null)}
             />
           ) : (
             <div>
-              <Button variant="secondary" onClick={() => edit({ kind: 'start' })}>
+              <Button variant="secondary" onClick={() => show({ kind: 'start' })}>
                 {t(open ? 'trajectory.startNext' : 'trajectory.start')}
               </Button>
             </div>
@@ -210,7 +212,7 @@ function questionOf(
   }
   return next === null
     ? t('trajectory.endQuestion')
-    : t('trajectory.endQuestionNext', { date: dayOf(next.startDate, language) });
+    : t('trajectory.endQuestionNext', { date: dayWithYearOf(next.startDate, language) });
 }
 
 /** The current trajectory's state: planned with its first day, its week, or who ended it when. */
@@ -224,7 +226,7 @@ function stateOf(shown: TrajectoryView, t: Translate, language: Language): strin
   if (shown.week !== null) {
     return t('trajectory.running', { number: shown.week.number, of: shown.week.of });
   }
-  return t('trajectory.planned', { date: dayOf(shown.startDate, language) });
+  return t('trajectory.planned', { date: dayWithYearOf(shown.startDate, language) });
 }
 
 function Dates({ shown }: { shown: TrajectoryView }) {
@@ -234,8 +236,8 @@ function Dates({ shown }: { shown: TrajectoryView }) {
   return (
     <p className={styles.text}>
       {t('trajectory.dates', {
-        start: dayOf(shown.startDate, language),
-        end: dayOf(shown.endDate, language),
+        start: dayWithYearOf(shown.startDate, language),
+        end: dayWithYearOf(shown.endDate, language),
       })}
     </p>
   );
