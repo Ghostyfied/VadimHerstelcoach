@@ -284,6 +284,91 @@ describe('logging and changing a training, by the state of the trajectory', () =
     },
   );
 
+  // 23:30 UTC on the 16th is 00:30 on the 17th in Amsterdam: the gate's day is the organisation's.
+  it.each([
+    [
+      'starts on the organisation’s day, the 17th, which is still the 16th in UTC',
+      '2026-12-17',
+      true,
+    ],
+    ['starts on the 18th, the day after the organisation’s', '2026-12-18', false],
+  ])(
+    'at 00:30 in Amsterdam, stores and changes a training only when the trajectory %s',
+    async (_when, startDate, logs) => {
+      const clock = testClock(new Date('2026-12-16T23:30:00.000Z'));
+      const w = await practice(clock);
+      const stored = await makeTraining(w.version, {
+        workoutKey: w.workout.key,
+        note: 'Ging goed.',
+      });
+      await makeTrajectory(w.self.account, w.colleague.account, {
+        startDate,
+        endDate: '2027-02-28',
+      });
+      const routes = await appWithRecordingMailer(clock);
+      const view = await viewIn(await routes.call('GET', trainingPath(stored.id), w.self.cookie));
+      const before = await bothOf(w.first, w.second);
+
+      const logged = await routes.call('POST', trainingsPath, w.self.cookie, inputOf(w.workout));
+      const changed = await routes.call(
+        'PUT',
+        trainingPath(stored.id),
+        w.self.cookie,
+        noteChangeOf(view, 'Toch zwaar.'),
+      );
+
+      if (logs) {
+        expect((await viewIn(logged, 201)).loggedOn).toBe('2026-12-17');
+        expect((await viewIn(changed)).note).toBe('Toch zwaar.');
+      } else {
+        await expectRefused(logged, 409, 'conflict');
+        await expectRefused(changed, 409, 'conflict');
+        expect(await bothOf(w.first, w.second)).toEqual(before);
+      }
+    },
+  );
+
+  it('with no trajectory, refuses an edit that changes nothing with conflict, and answers not_found, before the trajectory, for an unknown id and for another client’s training', async () => {
+    const clock = testClock(moment);
+    const w = await practice(clock);
+    const stored = await makeTraining(w.version, { workoutKey: w.workout.key, note: 'Ging goed.' });
+    const ab = await signInAs(w.first, 'client', { clock, account: { name: 'Ab Ander' } });
+    const abs = await makeTraining(
+      await makeSchemaVersion(ab.account, w.member.account, {
+        number: 1,
+        document: { workouts: [w.workout] },
+      }),
+    );
+    await makeTrajectory(ab.account, w.colleague.account);
+    const routes = await appWithRecordingMailer(clock);
+    const view = await viewIn(await routes.call('GET', trainingPath(stored.id), w.self.cookie));
+    const before = await bothOf(w.first, w.second);
+
+    const unchanged = await routes.call(
+      'PUT',
+      trainingPath(stored.id),
+      w.self.cookie,
+      noteChangeOf(view, 'Ging goed.'),
+    );
+    const unknown = await routes.call(
+      'PUT',
+      trainingPath(randomUUID()),
+      w.self.cookie,
+      noteChangeOf(view, 'Toch zwaar.'),
+    );
+    const othersTraining = await routes.call(
+      'PUT',
+      trainingPath(abs.id),
+      w.self.cookie,
+      noteChangeOf(view, 'Toch zwaar.'),
+    );
+
+    await expectRefused(unchanged, 409, 'conflict');
+    await expectRefused(unknown, 404, 'not_found');
+    await expectRefused(othersTraining, 404, 'not_found');
+    expect(await bothOf(w.first, w.second)).toEqual(before);
+  });
+
   it('answers a request id stored while the trajectory ran, sent again after it ended, as stored: 200 with the same training, storing nothing; a new one is conflict', async () => {
     const clock = testClock(moment);
     const w = await practice(clock);
