@@ -1,5 +1,23 @@
 <!-- Append new entries at top. Newest first. -->
 
+## [2026-12-18][l] — The feed's started item shows the slot it started in; the feed's other choices
+
+**Author:** /implement (ghosty session)
+**Decision.** As built in `[client-overview][task-11]` (`apps/api/src/overview/overview.rules.ts`): (1) A `trajectoryStarted` item's `slot` is the slot the trajectory started in, worked out from the history `feedItems` receives: it started as the `next` when another trajectory of the client had started earlier and was still open at its `startedAt` (`ended_at` null or later), else as the `current` — exact because a client has at most one open current and one open next and a start beside both is refused ([2026-12-17][b] (4)). The row's `slot` column is not read for it, since a promotion overwrites it. (2) A started item's dates are those before the trajectory's first change (from that change's `from`), or its own dates with no change. (3) `feedItems(trainings, marks, history, personOf)` takes the readers' own types (`TrainingEvent`, `TrajectoryRow`, `TrajectoryChangeRow`) and names authors through the caller's `personOf`; marks are `MarkFacts`, which Task 12's reader answers. (4) Items sort newest first by time, then by the id of the row they come from, highest first. (5) `signals` takes the one number of inactivity days that applies; choosing the client's own or the practice's is the service's.
+**Rationale.** (1) The feed is the team's trace of what was done; "started as the next" is what happened, and a slot read after a promotion would say otherwise (plan-guardian's review of Task 11). (3) [2026-12-18][e] (7): names come from the accounts module, which the rules do not read.
+**Alternatives considered.** (1) The row's slot now — it misreports a promoted next. Storing the starting slot in a column — a migration for a fact the history already holds.
+**Impact.** design.md, Module contracts `overview/overview.rules.ts`; Task 19's feed text reads a started item's `slot` as the slot it started in (Task 20's panel reads `TrajectoryView.slot`, the slot now).
+**Open questions created.** none
+
+## [2026-12-18][k] — K1 correction: design.md, tasks.md — `signals` takes no handled time, and the client's overview reads the tally for its signals
+
+**Author:** /implement (ghosty session)
+**Decision.** Two descriptions of the plan were wrong for the code as built: (1) design.md's `signals({ …, handledTime, … })` listed a handled time that would never change its answer — the tally it reads is already counted since the handled time in SQL ([2026-12-18][i] (1)) and its `lastLoggedOn` is taken over all trainings — so `signals({ clientState, trajectory, tally, days, today })`; (2) design.md and Task 13 had `clientOverview` read "the open trainings in place of the tally", but only the tally carries `lastLoggedOn`, which "nothing logged" counts from; `clientOverview` reads the tally for its signals and `openTrainingsOf` for its open items. Task 13 gains the criterion for the halves of the spec's first success criterion that the pure rules cannot hold — no open item and no signal for a client who is not active, and "nothing logged" still counted from the last training with a mark in force — through `clientOverview` and `rowOf` against PostgreSQL. The other open-item cases of that criterion (before and after the handled time, an edit after it, "more pain" on one line, on none, on a line with no report) are held by Task 8's tests of `trainingTallyOf` and `openTrainingsOf`. Task 11's Files affected gains `training/trajectories.rules.ts` (`daysBetween` exported rather than copied).
+**Rationale.** Plan-guardian's and test-quality-gate's reviews of Task 11; nobody's intent changes.
+**Alternatives considered.** none
+**Impact.** design.md, Module contracts (`overview/overview.rules.ts`, `overview/overview.service.ts`); tasks.md, Tasks 11 and 13.
+**Open questions created.** none
+
 ## [2026-12-18][j] — K1 correction: tasks.md — Task 11 states the backdated start's signal
 
 **Author:** /implement (ghosty session)

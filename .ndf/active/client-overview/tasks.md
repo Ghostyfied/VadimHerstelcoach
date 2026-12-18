@@ -322,16 +322,18 @@ Built on `main` once `schema-and-training` has shipped and been merged into it, 
 
 ## Task 11: The rules for open items, signals and the feed
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
+**Cost:** class=C3 · reviewers=tqg,pg,sc · promotions=0 · waivers=0 · dispatches=6 · runtime=n/a
 **Class:** C3
 **Reviewers (declared):** tqg, pg, sc
 **Files affected:**
 - `apps/api/src/overview/overview.rules.ts` (new)
 - `apps/api/src/overview/overview.rules.test.ts` (new)
+- `apps/api/src/training/trajectories.rules.ts` (modified: `daysBetween` exported, the one UTC day count)
 
 **Acceptance criteria:**
 - `handledTime`, `signals`, `newestMark`, `feedItems` and `feedSlice` are those of design.md (Module contracts, `overview/overview.rules.ts`): pure, with time handed in.
-- The spec's first success criterion holds in full: a training before and after the handled time; an edit after it; a mark whose item time is older than a training logged before the mark was sent; an undone mark and the earlier mark still in force; "more pain" on one line, on no line, and on a line with no report; nothing logged counted from the start date and from the last training — a start date already the inactivity days or more in the past, with nothing logged, is on at once (#fm-backdated) — and, with a "handled" mark in force, still from the last training and not from the start date, at exactly the number of days and one day short, on both sides of midnight in Europe/Amsterdam and across both clock changes; no "nothing logged" for a planned or ended trajectory; end date passed the day after the end date and not on it; no signal and no open item for an invited, a withdrawn and a deactivated client.
+- The spec's first success criterion holds as far as pure rules can hold it — its open-item cases are held by Task 8's readers, and "no open item" for a client who is not active and "nothing logged" with a mark in force through the service by Task 13 (`decisions.md` [2026-12-18][k]): a training before and after the handled time; an edit after it; a mark whose item time is older than a training logged before the mark was sent; an undone mark and the earlier mark still in force; "more pain" on one line, on no line, and on a line with no report; nothing logged counted from the start date and from the last training — a start date already the inactivity days or more in the past, with nothing logged, is on at once (#fm-backdated) — and, with a "handled" mark in force, still from the last training and not from the start date, at exactly the number of days and one day short, on both sides of midnight in Europe/Amsterdam and across both clock changes; no "nothing logged" for a planned or ended trajectory; end date passed the day after the end date and not on it; no signal and no open item for an invited, a withdrawn and a deactivated client.
 - `newestMark` picks the newest by `marked_at`, then id, undone or not, with `canUndo` only when it is not undone.
 - `feedItems` sorts newest first by time, then id; `feedSlice(items, limit)` answers the newest `limit` and `hasMore` when there are more.
 
@@ -374,7 +376,8 @@ Built on `main` once `schema-and-training` has shipped and been merged into it, 
 
 **Acceptance criteria:**
 - `GET /clients/:clientId/overview` and `GET /clients/:clientId/feed?limit=` are kind B, answered to each caller as kind B lists.
-- `clientOverview` reads the client's state through `clientSummaryFields`, their marks, open trainings since the handled time, trajectories and own inactivity days, and the practice's, and answers `ClientOverview` through the rules of Task 11: open items and signals only for an active client; `handled` the newest mark with who made it and, if undone, who undid it, and `canUndo`; `trajectory` and `next` as `TrajectoryView`s with who started and ended them; `days` with the client's own and the practice's. Times are written as ISO strings with milliseconds, so an item's `itemTime` is exactly what a mark sends back.
+- `clientOverview` reads the client's state through `clientSummaryFields`, their marks, open trainings since the handled time, trajectories and own inactivity days, and the practice's, reading the signals from `trainingTallyOf` and the open items from `openTrainingsOf` (`decisions.md` [2026-12-18][k]), and answers `ClientOverview` through the rules of Task 11: open items and signals only for an active client; `handled` the newest mark with who made it and, if undone, who undid it, and `canUndo`; `trajectory` and `next` as `TrajectoryView`s with who started and ended them; `days` with the client's own and the practice's. Times are written as ISO strings with milliseconds, so an item's `itemTime` is exactly what a mark sends back.
+- Against PostgreSQL, through `clientOverview` and `rowOf` alike: an invited, a withdrawn and a deactivated client, each with an open training and a running trajectory past its inactivity days, has no open item and no signal; and with a "handled" mark in force whose item time is later than the client's last training, "nothing logged" still counts from that last training, not from the start date, at exactly the inactivity days and one day short (the halves of the spec's first success criterion the pure rules of Task 11 cannot hold, `decisions.md` [2026-12-18][k]).
 - `rowOf(ctx, scope, clientState, practiceDays, today)` answers `ClientRowOverview` from the tally of Task 8, not from the open trainings, with the same signals and count `clientOverview` gives for the same record.
 - `feed` answers `FeedPage`: newest first by time, then id; `limit=30` answers 30 items and `hasMore` when there are more; `limit=60` answers the same 30 and the next 30; a limit that is not a multiple of 30 from 30 to 600 answers `invalid_input` (`feedLimitSchema`); the feed takes only `limit`, never a page, an offset or a cursor.
 - The feed shows every trajectory started, changed (old and new dates) and ended, every mark and undo, with who and when; and each training logged with `morePain`, and its latest edit — the rest of the spec's trajectory criterion ("every change is readable in the feed with who made it").
