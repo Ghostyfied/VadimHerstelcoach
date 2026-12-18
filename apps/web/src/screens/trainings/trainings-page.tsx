@@ -9,6 +9,7 @@ import { PageHeading } from '../../ui/page-heading.tsx';
 import { Panel } from '../../ui/panel.tsx';
 import listStyles from '../../ui/separated-list.module.css';
 import { dayOf, timeOf } from '../client-home/when.ts';
+import { todayAddress } from '../training/training-page.tsx';
 import styles from './trainings.module.css';
 
 /** The address of a stored training of the client. */
@@ -27,7 +28,7 @@ export function TrainingsPage() {
   return (
     <div className={styles.page}>
       <p className={styles.text}>
-        <Link to="/">{t('training.toToday')}</Link>
+        <Link to={todayAddress}>{t('training.toToday')}</Link>
       </p>
       <PageHeading>{t('trainings.heading')}</PageHeading>
       {listed.status === 'loading' && <p className={styles.text}>{t('trainings.loading')}</p>}

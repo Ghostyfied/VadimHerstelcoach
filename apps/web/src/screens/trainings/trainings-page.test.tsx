@@ -8,6 +8,7 @@ import {
   fakeApi,
   meAnswer,
   noAnswer,
+  pendingAnswer,
   requestsTo,
   sessionAnswer,
   trainingListAnswer,
@@ -112,6 +113,12 @@ describe('the list of trainings', () => {
     await user.click(await within(main).findByRole('link', { name: /^Training B/ }));
 
     expect(router.state.location.pathname).toBe(`/trainings/${ids.latest}`);
+  });
+
+  it('says it is loading the trainings while the answer is awaited', async () => {
+    const { main, t } = await trainings('nl', pendingAnswer);
+
+    expect(await within(main).findByText(t('trainings.loading'))).toBeVisible();
   });
 
   it('says so when the client has logged no training yet', async () => {

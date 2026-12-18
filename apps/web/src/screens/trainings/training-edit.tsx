@@ -20,12 +20,11 @@ import {
   type KeyedPrescription,
   prescribedTexts,
   prescriptionOfStored,
+  type StoredLine,
 } from '../training/training-draft.ts';
+import formStyles from '../training/training-form.module.css';
 import { ExerciseRow, LineEntry, NoteField, SaveFailure } from '../training/training-form.tsx';
-import trainingStyles from '../training/training-page.module.css';
 import styles from './trainings.module.css';
-
-type StoredLine = TrainingView['lines'][number];
 
 /**
  * An edit of a stored training as the client fills it in: its lines and note, and the `editedAt` of
@@ -76,19 +75,19 @@ export function TrainingEditForm({
 }) {
   const { t } = useTranslation();
   const { language } = useLanguage();
-  const { failure, conflict, run } = useChange<'save'>(reload);
+  const { failure, run } = useChange<'save'>(reload);
   const [openLine, setOpenLine] = useState<string | null>(training.lines[0]?.lineKey ?? null);
   const [setsRefused, setSetsRefused] = useState(false);
   const noteWrong = !plainNote.safeParse(draft.note).success;
-  // The training read again after a conflict is newer than the copy the edit was made on.
-  const changedElsewhere = conflict !== null && draft.basedOnEditedAt !== training.editedAt;
+  // The training was read again, after a conflict, and is newer than the copy the edit was made on.
+  const changedElsewhere = draft.basedOnEditedAt !== training.editedAt;
 
   function changeLine(key: string, next: (line: DraftLine) => DraftLine) {
     onChange((held) => ({ ...held, lines: { ...held.lines, [key]: next(held.lines[key]) } }));
   }
 
-  /** Sends the edit as made on the copy edited at `basedOnEditedAt`. */
-  function save(basedOnEditedAt: string | null) {
+  /** Sends the edit as made on the copy edited at `basedOnEditedAt`: by default, its own. */
+  function save(basedOnEditedAt = draft.basedOnEditedAt) {
     const checked = checkLines(training.lines.map(keyedOf), draft.lines, language);
     if (checked.sent === null) {
       // The exercise with the wrong value is opened, so the client sees what to correct.
@@ -107,10 +106,13 @@ export function TrainingEditForm({
     };
     onChange((held) => ({ ...held, basedOnEditedAt }));
     void run('save', async () => {
-      await apiRequest(trainingViewSchema, `/me/trainings/${encodeURIComponent(training.id)}`, {
-        method: 'PUT',
-        body,
-      });
+      const saved = await apiRequest(
+        trainingViewSchema,
+        `/me/trainings/${encodeURIComponent(training.id)}`,
+        { method: 'PUT', body },
+      );
+      // The edit is now made on the copy it stored, so the training read again is no newer one.
+      onChange((held) => ({ ...held, basedOnEditedAt: saved.editedAt }));
       await reload();
       onClose();
     });
@@ -127,6 +129,7 @@ export function TrainingEditForm({
               key={line.lineKey}
               name={line.exerciseName}
               prescription={prescription}
+              level={2}
               expanded={openLine === line.lineKey}
               onToggle={() => setOpenLine(openLine === line.lineKey ? null : line.lineKey)}
             >
@@ -140,14 +143,14 @@ export function TrainingEditForm({
           );
         })}
       </div>
-      <div className={trainingStyles.card}>
+      <div className={formStyles.end}>
         <NoteField
           value={draft.note}
           wrong={noteWrong}
           onChange={(note) => onChange((held) => ({ ...held, note }))}
         />
         {setsRefused && <Notice>{t('training.checkValues')}</Notice>}
-        <SaveFailure failure={failure} onRetry={() => save(draft.basedOnEditedAt)} />
+        <SaveFailure failure={failure} onRetry={() => save()} />
         {changedElsewhere ? (
           <>
             <Notice>{t('trainings.editConflict')}</Notice>
@@ -162,7 +165,7 @@ export function TrainingEditForm({
           </>
         ) : (
           <div className={styles.actions}>
-            <Button variant="primary" size="large" onClick={() => save(draft.basedOnEditedAt)}>
+            <Button variant="primary" size="large" onClick={() => save()}>
               {t('trainings.saveChanges')}
             </Button>
             <Button variant="secondary" size="large" onClick={onClose}>

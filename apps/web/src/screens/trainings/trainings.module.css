@@ -64,27 +64,14 @@
   border-top: var(--border-width) solid var(--colour-line);
 }
 
-/* An exercise's heading: its name, and what was prescribed at the right. */
+/* An exercise's heading: its name, and what was prescribed at the right, as the form's rows show them. */
 .heading {
   display: flex;
   align-items: baseline;
   gap: 12px;
   margin: 0;
   font-size: var(--font-size-body);
-}
-
-.headingName {
-  flex: 1;
-  min-width: 0;
-  font-weight: var(--font-weight-strong);
-}
-
-.prescription {
-  font-size: var(--font-size-button);
   font-weight: var(--font-weight-medium);
-  color: var(--colour-ink-3);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
 }
 
 /* What was done in each set, in the columns of the training screen's sets. */
@@ -106,12 +93,6 @@
 
 .single {
   grid-template-columns: 52px minmax(0, 1fr) auto;
-}
-
-.setLabel {
-  font-size: var(--font-size-button);
-  font-weight: var(--font-weight-medium);
-  color: var(--colour-ink-3);
 }
 
 .notDone {

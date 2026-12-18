@@ -11,12 +11,16 @@ import { LoadFailed } from '../../ui/load-failed.tsx';
 import { PageHeading } from '../../ui/page-heading.tsx';
 import { trainingsAddress } from '../client-home/today-section.tsx';
 import { dayOf, momentOf, timeOf } from '../client-home/when.ts';
-import { isWeighed, prescriptionOfStored, weightText } from '../training/training-draft.ts';
+import {
+  isWeighed,
+  prescriptionOfStored,
+  type StoredLine,
+  weightText,
+} from '../training/training-draft.ts';
+import formStyles from '../training/training-form.module.css';
 import { PrescriptionText } from '../training/training-form.tsx';
 import { type EditDraft, editDraftOf, TrainingEditForm } from './training-edit.tsx';
 import styles from './trainings.module.css';
-
-type StoredLine = TrainingView['lines'][number];
 
 /**
  * A training of the client as stored: each exercise with what was prescribed beside what was done
@@ -144,8 +148,8 @@ function StoredExercise({ line }: { line: StoredLine }) {
   return (
     <section aria-labelledby={headingId} className={styles.part}>
       <h2 id={headingId} className={styles.heading}>
-        <span className={styles.headingName}>{line.exerciseName}</span>{' '}
-        <span className={styles.prescription}>
+        <span className={formStyles.name}>{line.exerciseName}</span>{' '}
+        <span className={formStyles.prescription}>
           <PrescriptionText prescription={prescriptionOfStored(line)} />
         </span>
       </h2>
@@ -156,7 +160,7 @@ function StoredExercise({ line }: { line: StoredLine }) {
             key={index}
             className={weighed ? styles.set : `${styles.set} ${styles.single}`}
           >
-            <span className={styles.setLabel}>{t('training.set', { number: index + 1 })}</span>{' '}
+            <span className={formStyles.setLabel}>{t('training.set', { number: index + 1 })}</span>{' '}
             {weighed && (
               <>
                 <span>

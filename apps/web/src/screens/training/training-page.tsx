@@ -19,6 +19,7 @@ import { LoadFailed } from '../../ui/load-failed.tsx';
 import { PageHeading } from '../../ui/page-heading.tsx';
 import { UploadedVideoPlayer } from '../../ui/uploaded-video-player.tsx';
 import { checkLines, type DraftLine, draftLineOf, prescribedTexts } from './training-draft.ts';
+import formStyles from './training-form.module.css';
 import { ExerciseRow, LineEntry, NoteField, SaveFailure } from './training-form.tsx';
 import styles from './training-page.module.css';
 
@@ -26,7 +27,7 @@ type Line = WorkoutForTraining['workout']['blocks'][number]['lines'][number];
 type Exercise = Line['exercise'];
 
 /** The client's today screen, where the page leads back to and goes once the training is saved. */
-const todayAddress = '/';
+export const todayAddress = '/';
 
 /** The address of the file of an exercise's ready uploaded video, on the client's own route. */
 function clientVideoAddress(exerciseId: string): string {
@@ -146,7 +147,7 @@ function Training({ opened }: { opened: WorkoutForTraining }) {
           </div>
         </div>
       ))}
-      <div className={styles.card}>
+      <div className={formStyles.end}>
         <NoteField value={note} wrong={noteWrong} onChange={setNote} />
         {setsRefused && <Notice>{t('training.checkValues')}</Notice>}
         <SaveFailure failure={failure} onRetry={save} />

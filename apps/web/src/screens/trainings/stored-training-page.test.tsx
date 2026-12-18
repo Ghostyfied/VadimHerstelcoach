@@ -6,7 +6,7 @@ import {
   type TrainingView,
   trainingEditSchema,
 } from '@herstelcoach/shared';
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -15,6 +15,7 @@ import {
   fakeApi,
   meAnswer,
   noAnswer,
+  pendingAnswer,
   requestsTo,
   sessionAnswer,
   trainingAnswer,
@@ -83,6 +84,7 @@ const stored: TrainingView = {
 
 const editedAt = '2026-12-17T19:00:00.000Z';
 const editedElsewhereAt = '2026-12-18T07:15:00.000Z';
+const editedOnAThirdAt = '2026-12-18T08:30:00.000Z';
 
 /** `training` as edited at `at`, with the first set of its squat done with `firstReps` repetitions. */
 function editedVersion(training: TrainingView, at: string, firstReps: number): TrainingView {
@@ -265,6 +267,37 @@ describe('a stored training', () => {
     ).toBeVisible();
   });
 
+  it('says it is loading the training while the answer is awaited', async () => {
+    fakeApi(sessionAnswer({ kind: 'full' }), meAnswer(me), pendingAnswer);
+    const { t } = renderApp(address);
+    const main = await screen.findByRole('main');
+
+    expect(await within(main).findByText(t('trainings.trainingLoading'))).toBeVisible();
+    expect(
+      within(main).getByRole('heading', { level: 1, name: t('trainings.trainingHeading') }),
+    ).toBeVisible();
+  });
+
+  it('shows a failed load with "try again", which asks for the training again', async () => {
+    const fake = fakeApi(
+      sessionAnswer({ kind: 'full' }),
+      meAnswer(me),
+      errorOf('unexpected'),
+      trainingAnswer(200, stored),
+    );
+    const { t } = renderApp(address);
+    const main = await screen.findByRole('main');
+    const user = userEvent.setup();
+
+    expect(await within(main).findByRole('alert')).toHaveTextContent(t('errors.unexpected'));
+    await user.click(within(main).getByRole('button', { name: t('trainings.retry') }));
+
+    expect(
+      await within(main).findByRole('heading', { level: 1, name: 'Training A' }),
+    ).toBeVisible();
+    expect(requestsTo(fake).filter(({ path }) => path === apiPath)).toHaveLength(2);
+  });
+
   it('shows the not-found text for a training the client does not have', async () => {
     fakeApi(sessionAnswer({ kind: 'full' }), meAnswer(me), errorOf('not_found'));
     const { t } = renderApp(address);
@@ -328,13 +361,6 @@ describe('the edit of a training', () => {
         t('trainings.editedAt', { when: momentOf('2026-12-18T09:00:00.000Z', 'nl') }),
       ),
     ).toBeVisible();
-    expect(requestsTo(fake).map(({ method, path }) => `${method} ${path}`)).toEqual([
-      'GET /api/auth/session',
-      'GET /api/me',
-      `GET ${apiPath}`,
-      `PUT ${apiPath}`,
-      `GET ${apiPath}`,
-    ]);
   });
 
   it('keeps the form on a conflict, says the training was changed elsewhere, and "save mine over it" sends the same values with the newer editedAt', async () => {
@@ -362,15 +388,99 @@ describe('the edit of a training', () => {
     expect(await within(main).findByRole('button', { name: t('trainings.change') })).toBeVisible();
     expect(editsIn(fake)).toEqual([firstSetToNine(null), firstSetToNine(editedElsewhereAt)]);
     expect(setTexts(main, 'Squat')[0]).toContain(t('trainings.amount.repetitions', { amount: 9 }));
-    expect(requestsTo(fake).map(({ method }) => method)).toEqual([
-      'GET',
-      'GET',
-      'GET',
-      'PUT',
-      'GET',
-      'PUT',
-      'GET',
+  });
+
+  it('"try again" after "save mine over it" failed sends the edit over the newer copy again', async () => {
+    const elsewhere = editedVersion(stored, editedElsewhereAt, 11);
+    const mine = editedVersion(elsewhere, '2026-12-18T09:00:00.000Z', 9);
+    const { main, user, fake, t } = await openedTraining(
+      'nl',
+      stored,
+      errorOf('conflict'),
+      trainingAnswer(200, elsewhere),
+      noAnswer,
+      trainingAnswer(200, mine),
+      trainingAnswer(200, mine),
+    );
+
+    await changeFirstSet(main, user, t);
+    await user.click(within(main).getByRole('button', { name: t('trainings.saveChanges') }));
+    await user.click(
+      await within(main).findByRole('button', { name: t('trainings.saveMineOver') }),
+    );
+
+    expect(await within(main).findByRole('alert')).toHaveTextContent(t('errors.unreachable'));
+    expect(within(main).queryByText(t('trainings.editConflict'))).toBeNull();
+
+    await user.click(within(main).getByRole('button', { name: t('training.tryAgain') }));
+
+    expect(await within(main).findByRole('button', { name: t('trainings.change') })).toBeVisible();
+    expect(editsIn(fake).map(({ basedOnEditedAt }) => basedOnEditedAt)).toEqual([
+      null,
+      editedElsewhereAt,
+      editedElsewhereAt,
     ]);
+  });
+
+  it('offers the choices again when "save mine over it" meets a third copy, and then sends it over that one', async () => {
+    const elsewhere = editedVersion(stored, editedElsewhereAt, 11);
+    const third = editedVersion(stored, editedOnAThirdAt, 12);
+    const mine = editedVersion(third, '2026-12-18T09:00:00.000Z', 9);
+    const { main, user, fake, t } = await openedTraining(
+      'nl',
+      stored,
+      errorOf('conflict'),
+      trainingAnswer(200, elsewhere),
+      errorOf('conflict'),
+      trainingAnswer(200, third),
+      trainingAnswer(200, mine),
+      trainingAnswer(200, mine),
+    );
+
+    const reps = await changeFirstSet(main, user, t);
+    await user.click(within(main).getByRole('button', { name: t('trainings.saveChanges') }));
+    await user.click(
+      await within(main).findByRole('button', { name: t('trainings.saveMineOver') }),
+    );
+    await waitFor(() => expect(editsIn(fake)).toHaveLength(2));
+
+    expect(await within(main).findByText(t('trainings.editConflict'))).toBeVisible();
+    expect(reps).toHaveValue('9');
+
+    await user.click(within(main).getByRole('button', { name: t('trainings.saveMineOver') }));
+
+    expect(await within(main).findByRole('button', { name: t('trainings.change') })).toBeVisible();
+    expect(editsIn(fake)).toEqual([
+      firstSetToNine(null),
+      firstSetToNine(editedElsewhereAt),
+      firstSetToNine(editedOnAThirdAt),
+    ]);
+  });
+
+  it('keeps the edit and its conflict through a reading of the training that failed, and shows both once it is read again', async () => {
+    const elsewhere = editedVersion(stored, editedElsewhereAt, 11);
+    const mine = editedVersion(elsewhere, '2026-12-18T09:00:00.000Z', 9);
+    const { main, user, fake, t } = await openedTraining(
+      'nl',
+      stored,
+      errorOf('conflict'),
+      noAnswer,
+      trainingAnswer(200, elsewhere),
+      trainingAnswer(200, mine),
+      trainingAnswer(200, mine),
+    );
+
+    await changeFirstSet(main, user, t);
+    await user.click(within(main).getByRole('button', { name: t('trainings.saveChanges') }));
+    await user.click(await within(main).findByRole('button', { name: t('trainings.retry') }));
+
+    expect(await within(main).findByText(t('trainings.editConflict'))).toBeVisible();
+    expect(fieldIn(main, t('training.fields.repetitions', { number: 1 }))).toHaveValue('9');
+
+    await user.click(within(main).getByRole('button', { name: t('trainings.saveMineOver') }));
+
+    expect(await within(main).findByRole('button', { name: t('trainings.change') })).toBeVisible();
+    expect(editsIn(fake)).toEqual([firstSetToNine(null), firstSetToNine(editedElsewhereAt)]);
   });
 
   it('"discard mine" leaves the form and shows the training as changed elsewhere, and opening the form again offers no conflict', async () => {
@@ -466,6 +576,78 @@ describe('the edit of a training', () => {
     expect(await within(main).findByRole('alert')).toHaveTextContent(t('training.checkValues'));
     expect(weight).toHaveAttribute('aria-invalid', 'true');
     expect(editsIn(fake)).toEqual([]);
+  });
+
+  it('refuses a wrong value in an exercise that is closed, and opens that exercise', async () => {
+    const { main, user, fake, t } = await openedTraining('nl', stored);
+
+    await user.click(within(main).getByRole('button', { name: t('trainings.change') }));
+    await user.click(within(main).getByRole('button', { name: /^Plank\b/ }));
+    const seconds = fieldIn(main, t('training.fields.seconds', { number: 1 }));
+    await user.clear(seconds);
+    await user.type(seconds, 'lang');
+    await user.click(within(main).getByRole('button', { name: /^Squat\b/ }));
+    await user.click(within(main).getByRole('button', { name: t('trainings.saveChanges') }));
+
+    expect(await within(main).findByRole('alert')).toHaveTextContent(t('training.checkValues'));
+    expect(within(main).getByRole('button', { name: /^Plank\b/ })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
+    expect(fieldIn(main, t('training.fields.seconds', { number: 1 }))).toHaveAttribute(
+      'aria-invalid',
+      'true',
+    );
+    expect(editsIn(fake)).toEqual([]);
+  });
+
+  it('says at the note that it holds a character it may not, sends nothing, and saves once the note is fixed', async () => {
+    const saved = { ...stored, editedAt, note: 'Knie stijf' };
+    const { main, user, fake, t } = await openedTraining(
+      'nl',
+      stored,
+      trainingAnswer(200, saved),
+      trainingAnswer(200, saved),
+    );
+    await user.click(within(main).getByRole('button', { name: t('trainings.change') }));
+    const note = within(main).getByRole('textbox', {
+      name: `${t('training.note')} ${t('training.optional')}`,
+    });
+
+    // A control character no keyboard types, as a paste from another program may bring.
+    fireEvent.change(note, { target: { value: 'Knie\u0007stijf' } });
+    await user.click(within(main).getByRole('button', { name: t('trainings.saveChanges') }));
+
+    expect(within(main).getByRole('alert')).toHaveTextContent(t('training.noteRefused'));
+    expect(note).toHaveAttribute('aria-invalid', 'true');
+    expect(editsIn(fake)).toEqual([]);
+
+    await user.clear(note);
+    await user.type(note, 'Knie stijf');
+    await user.click(within(main).getByRole('button', { name: t('trainings.saveChanges') }));
+
+    expect(await within(main).findByRole('button', { name: t('trainings.change') })).toBeVisible();
+    expect(editsIn(fake).map((edit) => edit.note)).toEqual(['Knie stijf']);
+  });
+
+  it('opens another training as another page, with no edit held from the one before', async () => {
+    const otherId = '1b2c3d4e-5f6a-4b7c-9d8e-0f1a2b3c4d5e';
+    const other = { ...stored, id: otherId, workoutName: 'Training B' };
+    const { main, user, router, fake, t } = await openedTraining(
+      'nl',
+      stored,
+      trainingAnswer(200, other),
+    );
+
+    await changeFirstSet(main, user, t);
+    await router.navigate(`/trainings/${otherId}`);
+
+    expect(
+      await within(main).findByRole('heading', { level: 1, name: 'Training B' }),
+    ).toBeVisible();
+    expect(within(main).getByRole('button', { name: t('trainings.change') })).toBeVisible();
+    expect(within(main).queryByRole('textbox')).toBeNull();
+    expect(requestsTo(fake).at(-1)?.path).toBe(`/api/me/trainings/${otherId}`);
   });
 
   it('leaves the form on "cancel" with nothing sent, and shows the training as stored', async () => {

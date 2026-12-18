@@ -13,7 +13,8 @@ import { locales } from '../../language/locales.ts';
 type Line = WorkoutForTraining['workout']['blocks'][number]['lines'][number];
 type PerformedLine = TrainingInput['lines'][number];
 type PerformedSet = PerformedLine['sets'][number];
-type StoredLine = TrainingView['lines'][number];
+/** A line of a stored training: what it prescribed, and what was done. */
+export type StoredLine = TrainingView['lines'][number];
 
 /** What a line asks for: how it is measured, how many sets, and the amount and weight of each. */
 export type Prescription = Pick<Line, 'measure' | 'sets' | 'amount' | 'weightKg'>;

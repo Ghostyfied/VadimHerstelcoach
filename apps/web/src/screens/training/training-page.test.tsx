@@ -29,6 +29,7 @@ import {
 import { keptInBrowser } from '../../../test-support/kept-in-browser.ts';
 import { renderApp } from '../../../test-support/render-app.tsx';
 import buttonStyles from '../../ui/button.module.css';
+import formStyles from './training-form.module.css';
 import trainingStyles from './training-page.module.css';
 
 const me: MeResponse = {
@@ -538,7 +539,7 @@ describe('the training page', () => {
     const value = () =>
       within(main)
         .getByRole('group', { name: t('training.effort') })
-        .querySelector(`.${trainingStyles.value}`);
+        .querySelector(`.${formStyles.value}`);
 
     await user.click(zero());
 
@@ -773,7 +774,7 @@ describe('the training page', () => {
     expect(within(main).getByRole('alert')).toHaveTextContent(t('training.noteRefused'));
     expect(noteIn(main, t)).toHaveAttribute('aria-invalid', 'true');
     expect(noteIn(main, t)).toHaveAccessibleDescription(t('training.noteRefused'));
-    expect(noteIn(main, t)).toHaveClass(trainingStyles.wrong ?? '');
+    expect(noteIn(main, t)).toHaveClass(formStyles.wrong ?? '');
 
     await user.click(within(main).getByRole('button', { name: t('training.save') }));
 
@@ -784,7 +785,7 @@ describe('the training page', () => {
 
     expect(within(main).queryByRole('alert')).toBeNull();
     expect(noteIn(main, t)).toHaveAttribute('aria-invalid', 'false');
-    expect(noteIn(main, t)).not.toHaveClass(trainingStyles.wrong ?? '');
+    expect(noteIn(main, t)).not.toHaveClass(formStyles.wrong ?? '');
 
     await user.click(within(main).getByRole('button', { name: t('training.save') }));
 

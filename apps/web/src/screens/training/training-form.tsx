@@ -18,7 +18,7 @@ import {
   withLineNotDone,
   withSet,
 } from './training-draft.ts';
-import styles from './training-page.module.css';
+import styles from './training-form.module.css';
 
 // The parts of the form a training is filled in with, on the training screen and in the edit of a
 // stored training.
@@ -34,12 +34,14 @@ export function PrescriptionText({ prescription }: { prescription: Prescription 
 
 /**
  * An exercise of the form: a row with its name and what it prescribes, which opens to `children`.
- * `kind` marks whether the exercise has a video; a row given none shows no mark.
+ * `kind` marks whether the exercise has a video; a row given none shows no mark. The row's heading
+ * is of `level`, the one below the headings above it.
  */
 export function ExerciseRow({
   name,
   prescription,
   kind,
+  level = 3,
   expanded,
   onToggle,
   children,
@@ -47,13 +49,15 @@ export function ExerciseRow({
   name: string;
   prescription: Prescription;
   kind?: 'video' | 'text';
+  level?: 2 | 3;
   expanded: boolean;
   onToggle: () => void;
   children: ReactNode;
 }) {
+  const Heading = level === 2 ? 'h2' : 'h3';
   return (
     <div className={styles.row}>
-      <h3 className={styles.rowHeading}>
+      <Heading className={styles.rowHeading}>
         <button
           type="button"
           className={styles.rowButton}
@@ -91,7 +95,7 @@ export function ExerciseRow({
             <PrescriptionText prescription={prescription} />
           </span>
         </button>
-      </h3>
+      </Heading>
       {expanded && <div className={styles.rowBody}>{children}</div>}
     </div>
   );
