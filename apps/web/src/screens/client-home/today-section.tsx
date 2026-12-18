@@ -1,4 +1,9 @@
-import { type TodayView, todayViewSchema, type UpdatesSeenInput } from '@herstelcoach/shared';
+import {
+  type ClientTrajectory,
+  type TodayView,
+  todayViewSchema,
+  type UpdatesSeenInput,
+} from '@herstelcoach/shared';
 import { useCallback, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
@@ -13,11 +18,13 @@ import { Panel } from '../../ui/panel.tsx';
 import headingStyles from '../../ui/section-heading.module.css';
 import listStyles from '../../ui/separated-list.module.css';
 import styles from './today-section.module.css';
-import { dayOf, momentOf, timeOf } from './when.ts';
+import { dayOf, dayWithYearOf, momentOf, timeOf } from './when.ts';
 
 type Schema = NonNullable<TodayView['schema']>;
 type Workout = Schema['workouts'][number];
 type Update = TodayView['updates'][number];
+type Week = Extract<ClientTrajectory, { state: 'running' }>['week'];
+type NotRunning = Exclude<ClientTrajectory, { state: 'running' }>;
 
 /** The address of the training of a workout. */
 export function trainingAddress(workoutKey: string): string {
@@ -28,10 +35,11 @@ export function trainingAddress(workoutKey: string): string {
 export const trainingsAddress = '/trainings';
 
 /**
- * The client's today, as the server answers it: what changed in the schema, with "got it"; today's
- * workouts, each to start or, when logged today, to log again; on a rest day the next training day;
- * every workout to log another; and the client's trainings. A client with no schema is told their
- * team has not set it yet.
+ * The client's today, as the server answers it: what changed in the schema, with "got it"; while
+ * the client's trajectory runs, today's workouts, each to start or, when logged today, to log
+ * again; on a rest day the next training day; the trajectory's week; every workout to log another;
+ * and the client's trainings. A client with no schema is told their team has not set it yet. While
+ * the trajectory is not running nothing can be logged: one line says why, above the trainings.
  */
 export function TodaySection() {
   const { t } = useTranslation();
@@ -51,16 +59,21 @@ export function TodaySection() {
       </Panel>
     );
   }
-  const { schema, updates, nextTrainingDate } = today.value;
+  const { schema, updates, nextTrainingDate, trajectory } = today.value;
   return (
     <>
       {updates.length > 0 && <Updates updates={updates} reload={load} />}
-      {schema === null ? (
-        <Panel>
-          <p className={styles.text}>{t('today.noSchema')}</p>
-        </Panel>
+      {trajectory.state !== 'running' ? (
+        <NotRunningCard trajectory={trajectory} hasTrainings={schema !== null} />
+      ) : schema === null ? (
+        <>
+          <Panel>
+            <p className={styles.text}>{t('today.noSchema')}</p>
+          </Panel>
+          <WeekCard week={trajectory.week} />
+        </>
       ) : (
-        <Workouts schema={schema} nextTrainingDate={nextTrainingDate} />
+        <Workouts schema={schema} nextTrainingDate={nextTrainingDate} week={trajectory.week} />
       )}
     </>
   );
@@ -117,16 +130,18 @@ function Updates({ updates, reload }: { updates: Update[]; reload: () => Promise
 }
 
 /**
- * Today's workouts as cards, or the rest day's card when no workout is marked today; then "log
- * another workout", which shows every workout, and "my trainings". The rest day's "log a training"
- * opens the same list and moves to it.
+ * Today's workouts as cards, or the rest day's card when no workout is marked today; the
+ * trajectory's week; then "log another workout", which shows every workout, and "my trainings".
+ * The rest day's "log a training" opens the same list and moves to it.
  */
 function Workouts({
   schema,
   nextTrainingDate,
+  week,
 }: {
   schema: Schema;
   nextTrainingDate: string | null;
+  week: Week;
 }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
@@ -162,6 +177,7 @@ function Workouts({
           onLog={schema.workouts.length > 0 ? openList : null}
         />
       )}
+      <WeekCard week={week} />
       <div className={styles.more}>
         {schema.workouts.length > 0 && (
           <Button variant="secondary" expanded={open} onClick={() => setOpen(!open)}>
@@ -284,5 +300,63 @@ function RestDayCard({
         </>
       )}
     </section>
+  );
+}
+
+/** The running trajectory's week, of its number of weeks, with a bar of how far it has come. */
+function WeekCard({ week }: { week: Week }) {
+  const { t } = useTranslation();
+  const labelId = useId();
+
+  return (
+    <Panel>
+      <div className={styles.trajectory}>
+        <progress
+          className={styles.bar}
+          max={week.of}
+          value={week.number}
+          aria-labelledby={labelId}
+        />
+        <span id={labelId} className={styles.sub}>
+          {t('today.week', { number: week.number, of: week.of })}
+        </span>
+      </div>
+    </Panel>
+  );
+}
+
+/**
+ * Today while the client's trajectory is not running: the day it starts, the day it was ended, or
+ * that the team has not started one; and, once the client has a schema, "my trainings".
+ */
+function NotRunningCard({
+  trajectory,
+  hasTrainings,
+}: {
+  trajectory: NotRunning;
+  hasTrainings: boolean;
+}) {
+  const { t } = useTranslation();
+  const { language } = useLanguage();
+
+  return (
+    <>
+      <Panel>
+        <p className={styles.text}>
+          {trajectory.state === 'planned'
+            ? t('today.trajectoryStarts', { date: dayWithYearOf(trajectory.startDate, language) })
+            : trajectory.state === 'ended'
+              ? t('today.trajectoryEnded', { date: dayWithYearOf(trajectory.endedOn, language) })
+              : t('today.noTrajectory')}
+        </p>
+      </Panel>
+      {hasTrainings && (
+        <div className={styles.more}>
+          <LinkButton variant="secondary" to={trainingsAddress}>
+            {t('today.myTrainings')}
+          </LinkButton>
+        </div>
+      )}
+    </>
   );
 }

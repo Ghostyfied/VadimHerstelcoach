@@ -24,7 +24,7 @@ import {
 } from '../../../test-support/fake-api.ts';
 import { renderApp } from '../../../test-support/render-app.tsx';
 import buttonStyles from '../../ui/button.module.css';
-import { dayOf, timeOf } from './when.ts';
+import { dayOf, dayWithYearOf, timeOf } from './when.ts';
 
 const leakedMessage = 'A developer message that must never reach the screen';
 
@@ -56,6 +56,7 @@ const keys = {
 };
 
 type Workout = NonNullable<TodayView['schema']>['workouts'][number];
+type Translate = ReturnType<typeof createTranslator>['t'];
 
 const workoutA: Workout = {
   key: keys.a,
@@ -426,6 +427,125 @@ describe('the today screen', () => {
       expect(requestsTo(fake).filter(({ path }) => path === '/api/me/today')).toHaveLength(2);
     },
   );
+});
+
+describe('the trajectory on the today screen', () => {
+  it.each(['nl', 'en'] as const)(
+    'shows the running trajectory’s week with a bar of it, below today’s workout, in %s',
+    async (language) => {
+      const { main, t } = await home(language, todayAnswer(todayWith([workoutA, workoutB])));
+
+      const card = await cardOf(main, 'Training A');
+      expect(within(card).getByRole('link', { name: t('today.start') })).toBeVisible();
+      const week = within(main).getByText(t('today.week', { number: 2, of: 12 }));
+      expect(week).toBeVisible();
+      const bar = within(main).getByRole('progressbar', {
+        name: t('today.week', { number: 2, of: 12 }),
+      });
+      expect(bar).toHaveAttribute('max', '12');
+      expect(bar).toHaveAttribute('value', '2');
+      // Below the workout's card, and above "log another workout" and "my trainings".
+      expect(card.compareDocumentPosition(bar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(
+        bar.compareDocumentPosition(
+          within(main).getByRole('link', { name: t('today.myTrainings') }),
+        ) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+      expect(within(main).getByRole('button', { name: t('today.logAnother') })).toBeVisible();
+    },
+  );
+
+  it('shows the week of a running trajectory beside a schema the team has not set yet', async () => {
+    const { main, t } = await home(
+      'en',
+      todayAnswer(
+        todayWith([], {
+          schema: null,
+          nextTrainingDate: null,
+          trajectory: {
+            state: 'running',
+            startDate: '2026-12-14',
+            endDate: '2027-01-24',
+            week: { number: 1, of: 6 },
+          },
+        }),
+      ),
+    );
+
+    expect(await within(main).findByText(t('today.noSchema'))).toBeVisible();
+    expect(
+      within(main).getByRole('progressbar', { name: t('today.week', { number: 1, of: 6 }) }),
+    ).toHaveAttribute('max', '6');
+  });
+
+  const notRunning = [
+    [
+      'planned',
+      { state: 'planned', startDate: '2027-01-04', endDate: '2027-03-28' },
+      (t: Translate, language: Language) =>
+        t('today.trajectoryStarts', { date: dayWithYearOf('2027-01-04', language) }),
+    ],
+    [
+      'ended',
+      { state: 'ended', startDate: '2026-09-07', endDate: '2026-12-27', endedOn: '2026-12-15' },
+      (t: Translate, language: Language) =>
+        t('today.trajectoryEnded', { date: dayWithYearOf('2026-12-15', language) }),
+    ],
+    ['none', { state: 'none' }, (t: Translate) => t('today.noTrajectory')],
+  ] as const;
+
+  it.each(
+    notRunning.flatMap(([state, trajectory, line]) =>
+      (['nl', 'en'] as const).map((language) => [state, language, trajectory, line] as const),
+    ),
+  )(
+    'with a trajectory %s, says so in one line, offers nothing to start or log, and keeps "my trainings", in %s',
+    async (_, language, trajectory, line) => {
+      const { main, t } = await home(
+        language,
+        todayAnswer(todayWith([workoutA, workoutB], { trajectory })),
+      );
+
+      expect(await within(main).findByText(line(t, language))).toBeVisible();
+      expect(within(main).getByRole('link', { name: t('today.myTrainings') })).toHaveAttribute(
+        'href',
+        '/trainings',
+      );
+      expect(within(main).queryByRole('heading', { name: 'Training A' })).toBeNull();
+      expect(within(main).queryByRole('link', { name: t('today.start') })).toBeNull();
+      expect(within(main).queryByRole('button', { name: t('today.logAnother') })).toBeNull();
+      expect(within(main).queryByRole('progressbar')).toBeNull();
+      // "My trainings" is the one action of today.
+      const today = within(main).getAllByRole('link');
+      expect(today).toHaveLength(1);
+      expect(within(main).queryByRole('button')).toBeNull();
+      expect(await within(main).findByText('Pim Fysio')).toBeVisible();
+    },
+  );
+
+  it('offers nothing to log on a rest day either while the trajectory is not running', async () => {
+    const { main, t } = await home(
+      'en',
+      todayAnswer(todayWith([workoutB], { trajectory: { state: 'none' } })),
+    );
+
+    expect(await within(main).findByText(t('today.noTrajectory'))).toBeVisible();
+    expect(within(main).queryByText(t('today.restDay'))).toBeNull();
+    expect(within(main).queryByRole('button', { name: t('today.logTraining') })).toBeNull();
+  });
+
+  it('says only that the trajectory has not started when the schema is not set either', async () => {
+    const { main, t } = await home(
+      'nl',
+      todayAnswer(
+        todayWith([], { schema: null, nextTrainingDate: null, trajectory: { state: 'none' } }),
+      ),
+    );
+
+    expect(await within(main).findByText(t('today.noTrajectory'))).toBeVisible();
+    expect(within(main).queryByText(t('today.noSchema'))).toBeNull();
+    expect(within(main).queryByRole('link')).toBeNull();
+  });
 });
 
 describe('the updates list', () => {

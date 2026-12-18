@@ -59,7 +59,11 @@
     "myTrainings": "Mijn trainingen",
     "updates": "Je schema is aangepast",
     "updateBy": "Door {{name}}, {{when}}",
-    "gotIt": "Begrepen"
+    "gotIt": "Begrepen",
+    "week": "Week {{number}} van {{of}}",
+    "trajectoryStarts": "Je traject begint op {{date}}.",
+    "trajectoryEnded": "Je traject is geëindigd op {{date}}.",
+    "noTrajectory": "Je team heeft je traject nog niet gestart."
   },
   "training": {
     "heading": "Training",
@@ -115,6 +119,7 @@
     "tryAgain": "Opnieuw proberen",
     "checkValues": "Niet opgeslagen: een set heeft een waarde die niet klopt. Die staat rood omrand.",
     "notAccepted": "Niet opgeslagen: een waarde past niet bij een oefening. Controleer je sets en je notitie, en sla dan opnieuw op.",
+    "notRunning": "Je traject loopt niet, dus deze training kan niet worden opgeslagen.",
     "noteRefused": "Je notitie bevat een teken dat niet kan worden opgeslagen, zoals een geplakt stuurteken. Haal het weg en sla opnieuw op."
   },
   "trainings": {

@@ -616,6 +616,73 @@ describe('the training page', () => {
     },
   );
 
+  it.each(['nl', 'en'] as const)(
+    'reads today again on a conflict, and when the trajectory is not running says so, keeps everything entered and offers no "try again", in %s',
+    async (language) => {
+      const ended: TodayView = {
+        ...noSchemaToday,
+        trajectory: {
+          state: 'ended',
+          startDate: '2026-09-07',
+          endDate: '2026-12-27',
+          endedOn: '2026-12-17',
+        },
+      };
+      const { main, user, fake, router, t } = await training(
+        language,
+        errorOf('conflict'),
+        todayAnswer(ended),
+        trainingAnswer(201, stored),
+        ...homeAnswers,
+      );
+      const reps = within(main).getByRole('textbox', {
+        name: t('training.fields.repetitions', { number: 1 }),
+      });
+      await user.clear(reps);
+      await user.type(reps, '9');
+      await user.type(noteIn(main, t), 'Knie voelde stijf');
+      await user.click(within(main).getByRole('button', { name: t('training.save') }));
+
+      expect(await within(main).findByRole('alert')).toHaveTextContent(t('training.notRunning'));
+      expect(within(main).queryByRole('button', { name: t('training.tryAgain') })).toBeNull();
+      expect(router.state.location.pathname).toBe(trainingAddress);
+      expect(reps).toHaveValue('9');
+      expect(noteIn(main, t)).toHaveValue('Knie voelde stijf');
+      expect(requestsTo(fake).slice(3)).toEqual([
+        expect.objectContaining({ method: 'POST', path: '/api/me/trainings' }),
+        { method: 'GET', path: '/api/me/today', body: undefined },
+      ]);
+
+      // Once the team starts a trajectory, the same training is sent again, with its request id.
+      await user.click(within(main).getByRole('button', { name: t('training.save') }));
+
+      await waitFor(() => expect(router.state.location.pathname).toBe('/'));
+      const [first, second] = savesIn(fake);
+      expect(first?.note).toBe('Knie voelde stijf');
+      expect(second).toEqual(first);
+    },
+  );
+
+  it('keeps its own handling of a conflict while the trajectory runs: the conflict’s text and "try again"', async () => {
+    const { main, user, fake, router, t } = await training(
+      'en',
+      errorOf('conflict'),
+      todayAnswer(noSchemaToday),
+    );
+
+    await user.click(within(main).getByRole('button', { name: t('training.save') }));
+
+    expect(await within(main).findByRole('alert')).toHaveTextContent(t('errors.conflict'));
+    expect(within(main).queryByText(t('training.notRunning'))).toBeNull();
+    expect(within(main).getByRole('button', { name: t('training.tryAgain') })).toBeVisible();
+    expect(router.state.location.pathname).toBe(trainingAddress);
+    expect(requestsTo(fake).at(-1)).toEqual({
+      method: 'GET',
+      path: '/api/me/today',
+      body: undefined,
+    });
+  });
+
   it('makes a new request id for a training opened after a save', async () => {
     const { main, user, fake, router, t } = await training(
       'nl',

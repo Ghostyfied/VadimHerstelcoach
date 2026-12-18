@@ -59,7 +59,11 @@
     "myTrainings": "My trainings",
     "updates": "Your schema was changed",
     "updateBy": "By {{name}}, {{when}}",
-    "gotIt": "Got it"
+    "gotIt": "Got it",
+    "week": "Week {{number}} of {{of}}",
+    "trajectoryStarts": "Your trajectory starts on {{date}}.",
+    "trajectoryEnded": "Your trajectory ended on {{date}}.",
+    "noTrajectory": "Your team has not started your trajectory yet."
   },
   "training": {
     "heading": "Training",
@@ -115,6 +119,7 @@
     "tryAgain": "Try again",
     "checkValues": "Not saved: a set holds a value that is not right. It is outlined in red.",
     "notAccepted": "Not saved: a value does not fit an exercise. Check your sets and your note, then save again.",
+    "notRunning": "Your trajectory is not running, so this training cannot be saved.",
     "noteRefused": "Your note holds a character that cannot be saved, such as a pasted control character. Remove it and save again."
   },
   "trainings": {

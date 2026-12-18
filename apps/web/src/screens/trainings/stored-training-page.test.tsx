@@ -2,6 +2,7 @@ import {
   type createTranslator,
   type Language,
   type MeResponse,
+  type TodayView,
   type TrainingEdit,
   type TrainingView,
   trainingEditSchema,
@@ -17,7 +18,9 @@ import {
   noAnswer,
   pendingAnswer,
   requestsTo,
+  runningTrajectory,
   sessionAnswer,
+  todayAnswer,
   trainingAnswer,
 } from '../../../test-support/fake-api.ts';
 import { renderApp } from '../../../test-support/render-app.tsx';
@@ -80,6 +83,16 @@ const stored: TrainingView = {
       ],
     },
   ],
+};
+
+/** The client's today while their trajectory runs, as the page reads it after a conflict. */
+const runningToday: TodayView = {
+  date: '2026-12-18',
+  weekday: 5,
+  schema: null,
+  nextTrainingDate: null,
+  updates: [],
+  trajectory: runningTrajectory,
 };
 
 const editedAt = '2026-12-17T19:00:00.000Z';
@@ -378,6 +391,7 @@ describe('the edit of a training', () => {
       'nl',
       stored,
       errorOf('conflict'),
+      todayAnswer(runningToday),
       trainingAnswer(200, elsewhere),
       trainingAnswer(200, mine),
       trainingAnswer(200, mine),
@@ -405,6 +419,7 @@ describe('the edit of a training', () => {
       'nl',
       stored,
       errorOf('conflict'),
+      todayAnswer(runningToday),
       trainingAnswer(200, elsewhere),
       noAnswer,
       trainingAnswer(200, mine),
@@ -438,8 +453,10 @@ describe('the edit of a training', () => {
       'nl',
       stored,
       errorOf('conflict'),
+      todayAnswer(runningToday),
       trainingAnswer(200, elsewhere),
       errorOf('conflict'),
+      todayAnswer(runningToday),
       trainingAnswer(200, third),
       trainingAnswer(200, mine),
       trainingAnswer(200, mine),
@@ -472,6 +489,7 @@ describe('the edit of a training', () => {
       'nl',
       stored,
       errorOf('conflict'),
+      todayAnswer(runningToday),
       noAnswer,
       trainingAnswer(200, elsewhere),
       trainingAnswer(200, mine),
@@ -497,6 +515,7 @@ describe('the edit of a training', () => {
       'nl',
       stored,
       errorOf('conflict'),
+      todayAnswer(runningToday),
       trainingAnswer(200, elsewhere),
     );
 
@@ -516,6 +535,45 @@ describe('the edit of a training', () => {
     expect(within(main).queryByText(t('trainings.editConflict'))).toBeNull();
     expect(within(main).getByRole('button', { name: t('trainings.saveChanges') })).toBeVisible();
   });
+
+  it.each(['nl', 'en'] as const)(
+    'reads today again on a conflict, and when the trajectory is not running says so and keeps the form as filled in, in %s',
+    async (language) => {
+      const saved = editedVersion(stored, '2026-12-18T09:00:00.000Z', 9);
+      const { main, user, fake, t } = await openedTraining(
+        language,
+        stored,
+        errorOf('conflict'),
+        todayAnswer({
+          ...runningToday,
+          trajectory: { state: 'planned', startDate: '2027-01-04', endDate: '2027-03-28' },
+        }),
+        trainingAnswer(200, saved),
+        trainingAnswer(200, saved),
+      );
+
+      const reps = await changeFirstSet(main, user, t);
+      await user.click(within(main).getByRole('button', { name: t('trainings.saveChanges') }));
+
+      expect(await within(main).findByRole('alert')).toHaveTextContent(t('training.notRunning'));
+      expect(within(main).queryByText(t('trainings.editConflict'))).toBeNull();
+      expect(within(main).queryByRole('button', { name: t('training.tryAgain') })).toBeNull();
+      expect(reps).toHaveValue('9');
+      expect(requestsTo(fake).slice(3)).toEqual([
+        expect.objectContaining({ method: 'PUT', path: apiPath }),
+        { method: 'GET', path: '/api/me/today', body: undefined },
+      ]);
+
+      // Once the trajectory runs, the same edit is sent again, on the copy it was made on.
+      await user.click(within(main).getByRole('button', { name: t('trainings.saveChanges') }));
+
+      expect(
+        await within(main).findByRole('button', { name: t('trainings.change') }),
+      ).toBeVisible();
+      expect(editsIn(fake)).toEqual([firstSetToNine(null), firstSetToNine(null)]);
+      expect(within(main).queryByText(t('training.notRunning'))).toBeNull();
+    },
+  );
 
   it('answers values the server refused with the hint to check them, not with "try again", and keeps them', async () => {
     const saved = editedVersion(stored, '2026-12-18T09:00:00.000Z', 9);
