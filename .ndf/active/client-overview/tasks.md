@@ -64,7 +64,8 @@ Built on `main` once `schema-and-training` has shipped and been merged into it, 
 
 ## Task 2: Shared contracts for trajectories and the overview
 
-**Status:** NOT STARTED
+**Status:** COMPLETE
+**Cost:** class=C3+security · reviewers=tqg,pg,sc,sr · promotions=0 · waivers=0 · dispatches=10 · runtime=n/a
 **Class:** C3 +security
 **Reviewers (declared):** tqg, pg, sc, sr
 **Files affected:**
