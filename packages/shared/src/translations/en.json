@@ -59,7 +59,11 @@
     "myTrainings": "My trainings",
     "updates": "Your schema was changed",
     "updateBy": "By {{name}}, {{when}}",
-    "gotIt": "Got it"
+    "gotIt": "Got it",
+    "week": "Week {{number}} of {{of}}",
+    "trajectoryStarts": "Your trajectory starts on {{date}}.",
+    "trajectoryEnded": "Your trajectory ended on {{date}}.",
+    "noTrajectory": "Your team has not started your trajectory yet."
   },
   "training": {
     "heading": "Training",
@@ -115,6 +119,7 @@
     "tryAgain": "Try again",
     "checkValues": "Not saved: a set holds a value that is not right. It is outlined in red.",
     "notAccepted": "Not saved: a value does not fit an exercise. Check your sets and your note, then save again.",
+    "notRunning": "Your trajectory is not running, so this training cannot be saved.",
     "noteRefused": "Your note holds a character that cannot be saved, such as a pasted control character. Remove it and save again."
   },
   "trainings": {
@@ -148,14 +153,37 @@
     "clients": "Clients",
     "library": "Library",
     "practitioners": "Prac\u00adti\u00adtion\u00aders",
-    "teamOverview": "Team over\u00adview"
+    "teamOverview": "Team over\u00adview",
+    "practiceSettings": "Prac\u00adtice set\u00adtings"
   },
   "clients": {
     "heading": "Clients",
     "loading": "Loading your clients…",
     "empty": "You are not on the treatment team of any client yet.",
     "retry": "Try again",
-    "create": "Create a client"
+    "create": "Create a client",
+    "filters": "Show clients",
+    "filter": {
+      "all": "All",
+      "open": "Open items",
+      "attention": "Needs attention"
+    },
+    "noneOpen": "None of your clients has open items.",
+    "noneAttention": "None of your clients needs attention.",
+    "openItems_one": "{{count}} open item",
+    "openItems_other": "{{count}} open items",
+    "signal": {
+      "nothingLogged_one": "Nothing logged for {{count}} day",
+      "nothingLogged_other": "Nothing logged for {{count}} days",
+      "morePain": "More pain reported",
+      "endDatePassed": "End date passed"
+    },
+    "trajectory": {
+      "running": "Week {{number}} of {{of}}",
+      "planned": "Starts {{date}}",
+      "ended": "Trajectory ended",
+      "next": "Next from {{date}}"
+    }
   },
   "createClient": {
     "heading": "New client",
@@ -285,6 +313,124 @@
       "close": "Close"
     }
   },
+  "teamTraining": {
+    "heading": "Training",
+    "loading": "Loading the training…",
+    "retry": "Try again",
+    "toClient": "Back to the client"
+  },
+  "overview": {
+    "loading": "Loading the open items…",
+    "retry": "Try again",
+    "open_one": "{{count}} item is open:",
+    "open_other": "{{count}} items are open:",
+    "openWhat": "{{what}}. Seen and answered where needed? Then click Handled.",
+    "kinds": {
+      "training_one": "{{count}} training",
+      "training_other": "{{count}} trainings"
+    },
+    "handle": "Handled",
+    "handledBy": "Handled by {{name}}, {{when}}.",
+    "undoneBy": "Undone by {{name}}, {{when}}.",
+    "undo": "Undo",
+    "items": "Open items",
+    "item": {
+      "logged": "Logged {{when}}",
+      "edited": "Edited",
+      "morePain": "More pain"
+    },
+    "conflict": {
+      "handle": "Not marked as handled: the open items changed in the meantime. They are shown as they are now.",
+      "undo": "Not undone: the client was marked handled again, or this was undone already. The open items are shown as they are now."
+    },
+    "signal": {
+      "nothingLogged_one": "No training logged in {{count}} day.",
+      "nothingLogged_other": "No training logged in {{count}} days.",
+      "expected_one": "Expected: at least every day.",
+      "expected_other": "Expected: at least every {{count}} days.",
+      "morePain": "More pain reported.",
+      "morePainHelp": "Look at the open trainings and adjust the schema where needed.",
+      "endDatePassed": "The trajectory's end date, {{date}}, has passed.",
+      "endDatePassedHelp": "End the trajectory or change its dates."
+    }
+  },
+  "feed": {
+    "heading": "Activity",
+    "loading": "Loading the activity…",
+    "retry": "Try again",
+    "none": "No activity yet.",
+    "showMore": "Show more",
+    "trainingLogged": "Training logged",
+    "trainingEdited": "Training edited",
+    "morePain": "more pain",
+    "handled": "Marked handled by {{name}}",
+    "undone": "Handled mark undone by {{name}}",
+    "trajectoryStarted": "Trajectory started by {{name}}",
+    "nextTrajectoryStarted": "Next trajectory set up by {{name}}",
+    "trajectoryChanged": "Trajectory dates changed by {{name}}",
+    "trajectoryEnded": "Trajectory ended by {{name}}",
+    "dates": "{{start}} to {{end}}",
+    "datesChanged": "Was {{fromStart}} to {{fromEnd}}, now {{toStart}} to {{toEnd}}"
+  },
+  "trajectory": {
+    "heading": "Trajectory",
+    "none": "No trajectory has been started yet.",
+    "start": "Start a trajectory",
+    "startNext": "Set up the next trajectory",
+    "dates": "{{start}} to {{end}}",
+    "planned": "Planned: starts {{date}}",
+    "running": "Week {{number}} of {{of}}",
+    "ended": "Ended by {{name}}, {{when}}.",
+    "next": "Next trajectory",
+    "nextWaits": "Waits until the current trajectory is ended, and runs from its start date.",
+    "change": "Change dates",
+    "end": "End trajectory",
+    "endQuestion": "Ending the trajectory cannot be undone. The client can then no longer log trainings.",
+    "endQuestionNext": "Ending the trajectory cannot be undone. The next trajectory then becomes the current one, from {{date}}.",
+    "endConfirm": "Yes, end the trajectory",
+    "endCancel": "Do not end it",
+    "remove": "Remove the next trajectory",
+    "removeQuestion": "Removing the next trajectory cannot be undone. It stays in the client’s activity.",
+    "removeConfirm": "Yes, remove it",
+    "removeCancel": "Keep it",
+    "conflict": {
+      "start": "No trajectory was started: the client’s trajectories changed in the meantime. They are shown as they are now.",
+      "change": "The dates were not changed: the trajectory changed in the meantime. It is shown as it is now.",
+      "end": "The trajectory was not ended: it changed in the meantime. It is shown as it is now.",
+      "remove": "The next trajectory was not removed: it changed in the meantime. The trajectories are shown as they are now."
+    },
+    "form": {
+      "startDate": "Start date",
+      "startFixed": "The start date cannot be changed while the trajectory runs.",
+      "length": "How it ends",
+      "byWeeks": "After a number of weeks",
+      "byEndDate": "On an end date",
+      "weeks": "Number of weeks",
+      "weeksUnit_one": "week",
+      "weeksUnit_other": "weeks",
+      "endDate": "End date",
+      "endsOn": "Ends on {{date}}.",
+      "wrongStart": "Enter a start date in the years 2000 to 2099.",
+      "wrongEnd": "Enter an end date in the years 2000 to 2099, not before the start date.",
+      "wrongWeeks": "Enter a whole number of weeks from 1 to {{max}}.",
+      "wrongWeeksEnd": "These weeks would end after the year 2099. Choose fewer weeks or an earlier start date.",
+      "save": "Save",
+      "cancel": "Cancel"
+    }
+  },
+  "clientDays": {
+    "heading": "Signal when nothing is logged",
+    "practice_one": "Now {{count}} day: the practice setting.",
+    "practice_other": "Now {{count}} days: the practice setting.",
+    "own_one": "Now {{count}} day: set for this client.",
+    "own_other": "Now {{count}} days: set for this client.",
+    "label": "Signal when this client has logged nothing for this many days",
+    "unit_one": "day",
+    "unit_other": "days",
+    "wrong": "Enter a whole number from 1 to {{max}}.",
+    "save": "Save for this client",
+    "usePractice": "Use the practice setting"
+  },
   "teamPanel": {
     "heading": "Treatment team",
     "remove": "Remove from the team",
@@ -385,6 +531,19 @@
       "add": "{{name}} has been added to the team.",
       "remove": "{{name}} has been removed from the team."
     }
+  },
+  "practiceSettings": {
+    "heading": "Practice settings",
+    "loading": "Loading the practice settings…",
+    "retry": "Try again",
+    "inactivity": "Signal when nothing is logged",
+    "inactivityHelp": "Applies to every client of the practice. The treatment team can give a client a number of days of their own.",
+    "inactivityDays": "Signal when a client has logged nothing for this many days",
+    "daysUnit_one": "day",
+    "daysUnit_other": "days",
+    "wrongDays": "Enter a whole number from 1 to {{max}}.",
+    "save": "Save",
+    "saved": "Saved."
   },
   "library": {
     "heading": "Exercise library",

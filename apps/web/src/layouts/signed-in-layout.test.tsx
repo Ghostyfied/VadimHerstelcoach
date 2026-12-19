@@ -12,6 +12,7 @@ import {
   noContentAnswer,
   pendingAnswer,
   requestsTo,
+  runningTrajectory,
   sessionAnswer,
   signedOutAnswer,
   todayAnswer,
@@ -87,7 +88,13 @@ describe('SignedInLayout', () => {
     [
       'the owner',
       true,
-      ['rail.clients', 'rail.library', 'rail.practitioners', 'rail.teamOverview'],
+      [
+        'rail.clients',
+        'rail.library',
+        'rail.practitioners',
+        'rail.teamOverview',
+        'rail.practiceSettings',
+      ],
     ],
     ['a practitioner', false, ['rail.clients', 'rail.library']],
   ] as const)(
@@ -118,6 +125,7 @@ describe('SignedInLayout', () => {
         schema: null,
         nextTrainingDate: null,
         updates: [],
+        trajectory: runningTrajectory,
       }),
       clientSummaryAnswer({ name: me.name, state: 'active', team: [] }),
     );

@@ -1,5 +1,5 @@
 import { localDay, type Weekday } from '@herstelcoach/api/src/training/today.rules.ts';
-import { makeExercise } from '@herstelcoach/api/test-support/factories.ts';
+import { makeExercise, makeTrajectory } from '@herstelcoach/api/test-support/factories.ts';
 import type { Language } from '@herstelcoach/shared';
 import type { BrowserContext, Cookie, Locator, Page } from '@playwright/test';
 import {
@@ -115,6 +115,8 @@ test('a practitioner saves a schema through "Schema" with a workout on today’s
   if (client === undefined) {
     throw new Error('The practice has no client.');
   }
+  // A client logs only while their trajectory runs: this one has run since 5 January 2026.
+  await makeTrajectory(client, practitioner);
   await makeExercise(practitioner, { name: EXERCISE });
   const main = page.getByRole('main');
   const editorHeading = textIn(language, 'schemaEditor.headingOf', { name: client.name });

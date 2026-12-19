@@ -1,0 +1,5 @@
+.help {
+  margin: 0;
+  color: var(--colour-ink-3);
+  font-size: var(--font-size-small);
+}

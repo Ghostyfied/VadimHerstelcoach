@@ -13,6 +13,7 @@ import {
   withinUnits,
 } from './client-schema.ts';
 import { measures, videoLinkSchema } from './library.ts';
+import { clientTrajectorySchema } from './trajectory.ts';
 
 export const NOTE_MAX_LENGTH = 2000;
 
@@ -86,7 +87,10 @@ export const updatesSeenInputSchema = z.strictObject({ upTo: isoTime });
 
 export type UpdatesSeenInput = z.infer<typeof updatesSeenInputSchema>;
 
-/** `GET /api/me/today`; `date` and `weekday` are today in the organisation's time zone. */
+/**
+ * `GET /api/me/today`; `date` and `weekday` are today in the organisation's time zone, and
+ * `trajectory` is the client's current one as they may see it.
+ */
 export const todayViewSchema = z.strictObject({
   date: isoDate,
   weekday: weekdaySchema,
@@ -113,6 +117,7 @@ export const todayViewSchema = z.strictObject({
       savedBy: z.strictObject({ name: z.string() }),
     }),
   ),
+  trajectory: clientTrajectorySchema,
 });
 
 export type TodayView = z.infer<typeof todayViewSchema>;

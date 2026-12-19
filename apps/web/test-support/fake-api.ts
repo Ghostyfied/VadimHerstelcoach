@@ -10,10 +10,13 @@ import {
   type ClientCreateResponse,
   type ClientInvitationResendResponse,
   type ClientListResponse,
+  type ClientOverview,
   type ClientSummaryResponse,
+  type ClientTrajectory,
   clientCreateResponseSchema,
   clientInvitationResendResponseSchema,
   clientListResponseSchema,
+  clientOverviewSchema,
   clientSummaryResponseSchema,
   type ErrorCode,
   type ErrorEnvelope,
@@ -24,6 +27,8 @@ import {
   exerciseCreateResponseSchema,
   exerciseListResponseSchema,
   exerciseResponseSchema,
+  type FeedPage,
+  feedPageSchema,
   type HealthResponse,
   healthResponseSchema,
   type InvitationAcceptResponse,
@@ -32,9 +37,11 @@ import {
   invitationInspectResponseSchema,
   type MeResponse,
   meResponseSchema,
+  type PracticeSettings,
   type PractitionerInvitationResendResponse,
   type PractitionerInviteResponse,
   type PractitionerListResponse,
+  practiceSettingsSchema,
   practitionerInvitationResendResponseSchema,
   practitionerInviteResponseSchema,
   practitionerListResponseSchema,
@@ -56,10 +63,12 @@ import {
   type TodayView,
   type TrainingList,
   type TrainingView,
+  type TrajectoryStartResponse,
   teamOverviewResponseSchema,
   todayViewSchema,
   trainingListSchema,
   trainingViewSchema,
+  trajectoryStartResponseSchema,
   type WorkoutForTraining,
   workoutForTrainingSchema,
 } from '@herstelcoach/shared';
@@ -156,6 +165,39 @@ export function clientSummaryAnswer(body: ClientSummaryResponse): Answer {
   return jsonAnswer(200, clientSummaryResponseSchema.parse(body));
 }
 
+/** `GET /api/clients/:clientId/overview`, parsed with `clientOverviewSchema`. */
+export function clientOverviewAnswer(body: ClientOverview): Answer {
+  return jsonAnswer(200, clientOverviewSchema.parse(body));
+}
+
+/** `GET /api/clients/:clientId/feed?limit=`, parsed with `feedPageSchema`. */
+export function feedAnswer(body: FeedPage): Answer {
+  return jsonAnswer(200, feedPageSchema.parse(body));
+}
+
+/**
+ * What a client's page asks for once it shows the client's summary, the client's overview and
+ * activity, answered with nothing open, no signal, no trajectory and no activity.
+ */
+export function quietClientPageAnswers(): Answer[] {
+  return [
+    clientOverviewAnswer({
+      signals: [],
+      openItems: [],
+      handled: null,
+      trajectory: null,
+      next: null,
+      days: { own: null, practice: 7 },
+    }),
+    feedAnswer({ items: [], hasMore: false }),
+  ];
+}
+
+/** `POST /api/clients/:clientId/trajectories`: 201, parsed with `trajectoryStartResponseSchema`. */
+export function trajectoryStartAnswer(body: TrajectoryStartResponse): Answer {
+  return jsonAnswer(201, trajectoryStartResponseSchema.parse(body));
+}
+
 /** `POST /api/clients`: 201, parsed with `clientCreateResponseSchema`. */
 export function clientCreateAnswer(body: ClientCreateResponse): Answer {
   return jsonAnswer(201, clientCreateResponseSchema.parse(body));
@@ -194,6 +236,22 @@ export function teamOverviewAnswer(body: TeamOverviewResponse): Answer {
   return jsonAnswer(200, teamOverviewResponseSchema.parse(body));
 }
 
+/** `GET /api/practice-settings`, parsed with `practiceSettingsSchema`. */
+export function practiceSettingsAnswer(body: PracticeSettings): Answer {
+  return jsonAnswer(200, practiceSettingsSchema.parse(body));
+}
+
+/**
+ * A client's trajectory as a `TodayView` holds it: running since Monday 7 December 2026, in its
+ * second week of twelve on Thursday 17 December 2026.
+ */
+export const runningTrajectory: ClientTrajectory = {
+  state: 'running',
+  startDate: '2026-12-07',
+  endDate: '2027-02-28',
+  week: { number: 2, of: 12 },
+};
+
 /** `GET /api/me/today`, parsed with `todayViewSchema`. */
 export function todayAnswer(body: TodayView): Answer {
   return jsonAnswer(200, todayViewSchema.parse(body));
@@ -207,7 +265,7 @@ export function workoutAnswer(body: WorkoutForTraining): Answer {
 /**
  * A training as stored, parsed with `trainingViewSchema`: `POST /api/me/trainings` answers 201 for
  * a training stored now, 200 for one already stored with the request's id; `GET` and `PUT
- * /api/me/trainings/:id` answer 200.
+ * /api/me/trainings/:id` and `GET /api/clients/:clientId/trainings/:trainingId` answer 200.
  */
 export function trainingAnswer(status: 200 | 201, body: TrainingView): Answer {
   return jsonAnswer(status, trainingViewSchema.parse(body));
@@ -240,10 +298,13 @@ export function exerciseCreateAnswer(body: ExerciseCreateResponse): Answer {
 
 /**
  * A success without a body — `POST /api/auth/sign-out`, a team change, the owner's included, an
- * owner's change of a practitioner's state, `POST /api/me/reconfirm`, the marking and unmarking
- * of a favourite exercise, the change, archiving and unarchiving of one, and
- * `POST /api/me/updates/seen` answer 204; a reset request and
- * `PUT /api/exercises/:exerciseId/video-upload` 202.
+ * owner's change of a practitioner's state, `PUT /api/practice-settings`,
+ * `POST /api/me/reconfirm`, the marking and unmarking of a favourite exercise, the change,
+ * archiving and unarchiving of one, `POST /api/me/updates/seen`, and a client's "handled" mark and
+ * its undo (`POST /api/clients/:clientId/handled` and `…/handled/:markId/undo`), a trajectory's
+ * change and end (`PUT /api/clients/:clientId/trajectories/:trajectoryId` and `…/end`), and a
+ * client's own inactivity days (`PUT /api/clients/:clientId/inactivity-days`) answer 204; a reset
+ * request and `PUT /api/exercises/:exerciseId/video-upload` 202.
  */
 export function noContentAnswer(status: 202 | 204): Answer {
   return async () => new Response(null, { status });

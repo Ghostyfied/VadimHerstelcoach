@@ -19,7 +19,9 @@ import { addMember, removeMember } from './teams.service.ts';
  * The clients routes, for a full session; each opens the organisation's transaction and asks the
  * shared access check before it reads or changes anything.
  * `GET /clients`: the clients on whose team the practitioner is an active member — the owner
- * alike — each with id, name and state.
+ * alike — each with id, name and state, and their row's overview: the number of open items, the
+ * signals, the current trajectory's state, start date and week, and the next trajectory's start
+ * date.
  * `POST /clients`: invites a client, the practitioner their team's one member; 201 with the
  * client's id and whether the email was sent.
  * `GET /clients/:clientId`: for a member of the client's team and for the client themself, the
@@ -41,12 +43,20 @@ import { addMember, removeMember } from './teams.service.ts';
  * once the transaction has returned; neither its token nor its recipient is in the answer.
  */
 export const clientsRoutes = defineRoutes()
-  .full('GET', '/clients', async (c, { db }, actor) => {
-    const clients = await db.inOrganisation(actor, async (ctx) =>
-      list(ctx, authorise.practitioner(actor)),
-    );
+  .full('GET', '/clients', async (c, { db, clock }, actor) => {
+    const clients = await db.inOrganisation(actor, async (ctx) => list(ctx, actor, clock));
     const body: ClientListResponse = {
-      clients: clients.map(({ id, name, state }) => ({ id, name, state })),
+      clients: clients.map(({ id, name, state, overview }) => ({
+        id,
+        name,
+        state,
+        overview: {
+          openItems: overview.openItems,
+          signals: overview.signals,
+          trajectory: overview.trajectory,
+          next: overview.next,
+        },
+      })),
     };
     return c.json(body);
   })

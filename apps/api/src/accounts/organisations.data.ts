@@ -1,5 +1,8 @@
+import { eq } from 'drizzle-orm';
+import { isOwnerChangeScope, type OwnerChangeScope } from '../access/authorise.ts';
 import type { OrganisationContext } from '../db/database.ts';
 import type { HostContext } from '../db/host-context.ts';
+import { organisationIdOf } from '../db/organisation-ref.ts';
 import { organisations } from '../db/schema.ts';
 
 /**
@@ -34,4 +37,42 @@ export async function organisationTimeZone(ctx: OrganisationContext): Promise<st
     throw new Error('The context does not read its one organisation.');
   }
   return row.timeZone;
+}
+
+/**
+ * The practice's inactivity days of the context's organisation, the one organisation its context
+ * reads: after how many days without a logged training a client is flagged.
+ */
+export async function practiceInactivityDays(ctx: OrganisationContext): Promise<number> {
+  const rows = await ctx.tx
+    .select({ inactivityDays: organisations.inactivityDays })
+    .from(organisations);
+  const [row] = rows;
+  if (row === undefined || rows.length !== 1) {
+    throw new Error('The context does not read its one organisation.');
+  }
+  return row.inactivityDays;
+}
+
+/**
+ * Sets the practice's inactivity days of the scope's organisation, and no other column. A value
+ * that is not a real `OwnerChangeScope` — a copy or a cast included — is refused with a plain error
+ * before any query; a scope of an organisation the context does not read changes nothing and throws.
+ */
+export async function setPracticeInactivityDays(
+  ctx: OrganisationContext,
+  scope: OwnerChangeScope,
+  days: number,
+): Promise<void> {
+  if (!isOwnerChangeScope(scope)) {
+    throw new Error('Not an owner change scope.');
+  }
+  const rows = await ctx.tx
+    .update(organisations)
+    .set({ inactivityDays: days })
+    .where(eq(organisations.id, organisationIdOf(scope.organisation)))
+    .returning({ id: organisations.id });
+  if (rows.length !== 1) {
+    throw new Error("The context does not read the scope's organisation.");
+  }
 }

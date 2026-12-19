@@ -59,7 +59,11 @@
     "myTrainings": "Mijn trainingen",
     "updates": "Je schema is aangepast",
     "updateBy": "Door {{name}}, {{when}}",
-    "gotIt": "Begrepen"
+    "gotIt": "Begrepen",
+    "week": "Week {{number}} van {{of}}",
+    "trajectoryStarts": "Je traject begint op {{date}}.",
+    "trajectoryEnded": "Je traject is geëindigd op {{date}}.",
+    "noTrajectory": "Je team heeft je traject nog niet gestart."
   },
   "training": {
     "heading": "Training",
@@ -115,6 +119,7 @@
     "tryAgain": "Opnieuw proberen",
     "checkValues": "Niet opgeslagen: een set heeft een waarde die niet klopt. Die staat rood omrand.",
     "notAccepted": "Niet opgeslagen: een waarde past niet bij een oefening. Controleer je sets en je notitie, en sla dan opnieuw op.",
+    "notRunning": "Je traject loopt niet, dus deze training kan niet worden opgeslagen.",
     "noteRefused": "Je notitie bevat een teken dat niet kan worden opgeslagen, zoals een geplakt stuurteken. Haal het weg en sla opnieuw op."
   },
   "trainings": {
@@ -148,14 +153,37 @@
     "clients": "Cliënten",
     "library": "Bi\u00adblio\u00adtheek",
     "practitioners": "Be\u00adhan\u00adde\u00adlaars",
-    "teamOverview": "Team\u00adover\u00adzicht"
+    "teamOverview": "Team\u00adover\u00adzicht",
+    "practiceSettings": "Prak\u00adtijk\u00adin\u00adstel\u00adlin\u00adgen"
   },
   "clients": {
     "heading": "Cliënten",
     "loading": "Je cliënten worden geladen…",
     "empty": "Je zit nog in geen enkel behandelteam van een cliënt.",
     "retry": "Opnieuw proberen",
-    "create": "Cliënt aanmaken"
+    "create": "Cliënt aanmaken",
+    "filters": "Toon cliënten",
+    "filter": {
+      "all": "Alles",
+      "open": "Openstaand",
+      "attention": "Aandacht nodig"
+    },
+    "noneOpen": "Geen van je cliënten heeft openstaande items.",
+    "noneAttention": "Geen van je cliënten heeft aandacht nodig.",
+    "openItems_one": "{{count}} openstaand item",
+    "openItems_other": "{{count}} openstaande items",
+    "signal": {
+      "nothingLogged_one": "{{count}} dag niets gelogd",
+      "nothingLogged_other": "{{count}} dagen niets gelogd",
+      "morePain": "Meer pijn gemeld",
+      "endDatePassed": "Einddatum verstreken"
+    },
+    "trajectory": {
+      "running": "Week {{number}} van {{of}}",
+      "planned": "Begint {{date}}",
+      "ended": "Traject afgelopen",
+      "next": "Volgend traject vanaf {{date}}"
+    }
   },
   "createClient": {
     "heading": "Nieuwe cliënt",
@@ -285,6 +313,124 @@
       "close": "Sluiten"
     }
   },
+  "teamTraining": {
+    "heading": "Training",
+    "loading": "De training wordt geladen…",
+    "retry": "Opnieuw proberen",
+    "toClient": "Terug naar de cliënt"
+  },
+  "overview": {
+    "loading": "De openstaande items worden geladen…",
+    "retry": "Opnieuw proberen",
+    "open_one": "{{count}} melding staat open:",
+    "open_other": "{{count}} meldingen staan open:",
+    "openWhat": "{{what}}. Bekeken en zo nodig beantwoord? Klik dan op Afgehandeld.",
+    "kinds": {
+      "training_one": "{{count}} training",
+      "training_other": "{{count}} trainingen"
+    },
+    "handle": "Afgehandeld",
+    "handledBy": "Afgehandeld door {{name}}, {{when}}.",
+    "undoneBy": "Ongedaan gemaakt door {{name}}, {{when}}.",
+    "undo": "Ongedaan maken",
+    "items": "Openstaande items",
+    "item": {
+      "logged": "Gelogd {{when}}",
+      "edited": "Aangepast",
+      "morePain": "Meer pijn"
+    },
+    "conflict": {
+      "handle": "Niet afgehandeld: de openstaande items zijn intussen veranderd. Ze staan nu zoals ze zijn.",
+      "undo": "Niet ongedaan gemaakt: de cliënt is intussen opnieuw afgehandeld, of dit was al ongedaan gemaakt. De openstaande items staan nu zoals ze zijn."
+    },
+    "signal": {
+      "nothingLogged_one": "Geen training gelogd in {{count}} dag.",
+      "nothingLogged_other": "Geen training gelogd in {{count}} dagen.",
+      "expected_one": "Verwacht: minstens elke dag.",
+      "expected_other": "Verwacht: minstens elke {{count}} dagen.",
+      "morePain": "Meer pijn gemeld.",
+      "morePainHelp": "Bekijk de openstaande trainingen en stuur zo nodig het schema bij.",
+      "endDatePassed": "De einddatum van het traject, {{date}}, is verstreken.",
+      "endDatePassedHelp": "Sluit het traject af of pas de data aan."
+    }
+  },
+  "feed": {
+    "heading": "Activiteit",
+    "loading": "De activiteit wordt geladen…",
+    "retry": "Opnieuw proberen",
+    "none": "Nog geen activiteit.",
+    "showMore": "Meer tonen",
+    "trainingLogged": "Training gelogd",
+    "trainingEdited": "Training aangepast",
+    "morePain": "meer pijn",
+    "handled": "Afgehandeld door {{name}}",
+    "undone": "Afhandeling ongedaan gemaakt door {{name}}",
+    "trajectoryStarted": "Traject gestart door {{name}}",
+    "nextTrajectoryStarted": "Volgend traject klaargezet door {{name}}",
+    "trajectoryChanged": "Data van het traject aangepast door {{name}}",
+    "trajectoryEnded": "Traject afgesloten door {{name}}",
+    "dates": "{{start}} tot en met {{end}}",
+    "datesChanged": "Was {{fromStart}} tot en met {{fromEnd}}, nu {{toStart}} tot en met {{toEnd}}"
+  },
+  "trajectory": {
+    "heading": "Traject",
+    "none": "Er is nog geen traject gestart.",
+    "start": "Traject starten",
+    "startNext": "Volgend traject klaarzetten",
+    "dates": "{{start}} tot en met {{end}}",
+    "planned": "Gepland: begint {{date}}",
+    "running": "Week {{number}} van {{of}}",
+    "ended": "Afgesloten door {{name}}, {{when}}.",
+    "next": "Volgend traject",
+    "nextWaits": "Wacht tot het huidige traject is afgesloten, en loopt vanaf de startdatum.",
+    "change": "Data aanpassen",
+    "end": "Traject afsluiten",
+    "endQuestion": "Een afgesloten traject kan niet worden heropend. De cliënt kan daarna geen trainingen meer loggen.",
+    "endQuestionNext": "Een afgesloten traject kan niet worden heropend. Het volgende traject wordt dan het huidige, vanaf {{date}}.",
+    "endConfirm": "Ja, traject afsluiten",
+    "endCancel": "Niet afsluiten",
+    "remove": "Volgend traject verwijderen",
+    "removeQuestion": "Een verwijderd traject komt niet terug. Het blijft zichtbaar in de activiteit van de cliënt.",
+    "removeConfirm": "Ja, verwijderen",
+    "removeCancel": "Laten staan",
+    "conflict": {
+      "start": "Er is geen traject gestart: de trajecten van de cliënt zijn intussen veranderd. Ze worden nu getoond zoals ze zijn.",
+      "change": "De data zijn niet aangepast: het traject is intussen veranderd. Het wordt nu getoond zoals het is.",
+      "end": "Het traject is niet afgesloten: het is intussen veranderd. Het wordt nu getoond zoals het is.",
+      "remove": "Het volgende traject is niet verwijderd: het is intussen veranderd. De trajecten worden nu getoond zoals ze zijn."
+    },
+    "form": {
+      "startDate": "Startdatum",
+      "startFixed": "De startdatum kan niet worden aangepast zolang het traject loopt.",
+      "length": "Hoe het eindigt",
+      "byWeeks": "Na een aantal weken",
+      "byEndDate": "Op een einddatum",
+      "weeks": "Aantal weken",
+      "weeksUnit_one": "week",
+      "weeksUnit_other": "weken",
+      "endDate": "Einddatum",
+      "endsOn": "Eindigt op {{date}}.",
+      "wrongStart": "Vul een startdatum in de jaren 2000 tot en met 2099 in.",
+      "wrongEnd": "Vul een einddatum in de jaren 2000 tot en met 2099 in, niet vóór de startdatum.",
+      "wrongWeeks": "Vul een heel aantal weken in van 1 tot en met {{max}}.",
+      "wrongWeeksEnd": "Met deze weken zou het traject na 2099 eindigen. Kies minder weken of een eerdere startdatum.",
+      "save": "Opslaan",
+      "cancel": "Annuleren"
+    }
+  },
+  "clientDays": {
+    "heading": "Signaal bij stilvallen",
+    "practice_one": "Nu {{count}} dag: de instelling van de praktijk.",
+    "practice_other": "Nu {{count}} dagen: de instelling van de praktijk.",
+    "own_one": "Nu {{count}} dag: ingesteld voor deze cliënt.",
+    "own_other": "Nu {{count}} dagen: ingesteld voor deze cliënt.",
+    "label": "Geef een signaal als deze cliënt zoveel dagen niets heeft gelogd",
+    "unit_one": "dag",
+    "unit_other": "dagen",
+    "wrong": "Vul een heel getal in van 1 tot en met {{max}}.",
+    "save": "Opslaan voor deze cliënt",
+    "usePractice": "Instelling van de praktijk gebruiken"
+  },
   "teamPanel": {
     "heading": "Behandelteam",
     "remove": "Uit het team halen",
@@ -385,6 +531,19 @@
       "add": "{{name}} is aan het team toegevoegd.",
       "remove": "{{name}} is uit het team gehaald."
     }
+  },
+  "practiceSettings": {
+    "heading": "Praktijkinstellingen",
+    "loading": "De praktijkinstellingen worden geladen…",
+    "retry": "Opnieuw proberen",
+    "inactivity": "Signaal bij stilvallen",
+    "inactivityHelp": "Geldt voor elke cliënt van de praktijk. Het behandelteam kan een cliënt een eigen aantal dagen geven.",
+    "inactivityDays": "Geef een signaal als een cliënt zoveel dagen niets heeft gelogd",
+    "daysUnit_one": "dag",
+    "daysUnit_other": "dagen",
+    "wrongDays": "Vul een heel getal in van 1 tot en met {{max}}.",
+    "save": "Opslaan",
+    "saved": "Opgeslagen."
   },
   "library": {
     "heading": "Oefenbibliotheek",

@@ -63,6 +63,7 @@ test('the owner the setup command makes follows the invitation from the email, s
     text('rail.library'),
     text('rail.practitioners'),
     text('rail.teamOverview'),
+    text('rail.practiceSettings'),
   ]);
 
   // Shown once: the setup is over, and its address sends the owner to their start page.

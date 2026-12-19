@@ -6,11 +6,15 @@ import { healthRoutes } from './http/health.routes.ts';
 import type { RouteDependencies, RouteSet } from './http/routes.ts';
 import { exercisesRoutes, type VideoParts } from './library/exercises.routes.ts';
 import { videoFileRoutes } from './library/video-file.routes.ts';
+import { overviewRoutes } from './overview/overview.routes.ts';
+import { practiceSettingsRoutes } from './overview/practice-settings.routes.ts';
 import { clientsRoutes } from './people/clients.routes.ts';
 import { practitionersRoutes } from './people/practitioners.routes.ts';
 import { teamOverviewRoutes } from './people/team-overview.routes.ts';
 import { clientSchemaRoutes } from './training/client-schema.routes.ts';
 import { meRoutes } from './training/me.routes.ts';
+import { teamTrainingsRoutes } from './training/team-trainings.routes.ts';
+import { trajectoriesRoutes } from './training/trajectories.routes.ts';
 
 /**
  * What the server makes once for its app: every handler's dependencies, and the video parts, which
@@ -32,6 +36,10 @@ export function appRouteSets(videoParts: VideoParts): readonly RouteSet[] {
     videoFileRoutes(videoParts),
     clientSchemaRoutes,
     meRoutes,
+    trajectoriesRoutes,
+    teamTrainingsRoutes,
+    practiceSettingsRoutes,
+    overviewRoutes,
   ];
 }
 

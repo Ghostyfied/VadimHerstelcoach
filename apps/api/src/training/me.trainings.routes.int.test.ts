@@ -23,6 +23,7 @@ import {
   makeExercise,
   makeSchemaVersion,
   makeTraining,
+  makeTrajectory,
   type SchemaVersion,
   twoOrganisations,
 } from '../../test-support/factories.ts';
@@ -53,7 +54,8 @@ const ago = (ms: number): Date => new Date(moment.getTime() - ms);
  * Two organisations. In the first, whose time zone is Amsterdam: Robin, a client, signed in, with
  * Bo on the team; Ab, another client, signed in. Bo made three exercises: a squat (repetitions), a
  * leg press (repetitions with weight) and a plank (seconds). In the second: Eva, a client, signed
- * in, and Els, a practitioner, who made a step-up.
+ * in, and Els, a practitioner, who made a step-up. Robin, Ab and Eva each have a trajectory running
+ * since 5 January 2026, so each may log.
  */
 async function practice(clock: TestClock) {
   const [first, second] = await twoOrganisations();
@@ -76,6 +78,9 @@ async function practice(clock: TestClock) {
     name: 'Els Elders',
   });
   const stepUp = await makeExercise(elsewherePractitioner, { name: 'Opstappen' });
+  await makeTrajectory(self.account, member.account);
+  await makeTrajectory(anotherClient.account, member.account);
+  await makeTrajectory(elsewhere.account, elsewherePractitioner);
   return {
     first,
     second,

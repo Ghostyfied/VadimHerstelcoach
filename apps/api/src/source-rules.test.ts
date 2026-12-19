@@ -44,6 +44,7 @@ import {
   mayReadTheOwnerMark,
   mayUpdateTheTrainingTables,
   mayUseTheExercisesTable,
+  onlyWriters,
   organisationRefFile,
   ownerPool,
   ownerRouteFiles,
@@ -114,6 +115,7 @@ const designModules = [
   'people',
   'library',
   'training',
+  'overview',
   'cli',
 ];
 const freeFiles = ['errors.ts', 'config.ts', 'log.ts', 'clock.ts', 'background.ts'];
@@ -125,10 +127,11 @@ const designDirections: Record<string, readonly string[]> = {
   audit: ['db', 'access'],
   mail: [],
   accounts: ['db', 'access', 'mail', 'http'],
-  people: ['db', 'access', 'audit', 'http', 'accounts'],
+  people: ['db', 'access', 'audit', 'http', 'accounts', 'overview'],
   library: ['db', 'access', 'http', 'accounts'],
   // Rule 31 narrows what a file of training takes of library to two names of one file.
   training: ['db', 'access', 'http', 'accounts', 'library'],
+  overview: ['db', 'access', 'http', 'accounts', 'training'],
   cli: ['db', 'accounts', 'mail'],
   'errors.ts': [],
   'config.ts': [],
@@ -227,6 +230,7 @@ describe('the source rules, on the files under apps/api/src', () => {
     schemaFile,
     ...mayUseTheExercisesTable,
     ...mayUpdateTheTrainingTables,
+    ...onlyWriters.flatMap(({ mayWrite }) => mayWrite),
   ];
 
   it.each(pathsNamed)('reads %s, which a rule names', (path) => {
@@ -281,6 +285,17 @@ describe('the source rules, on the files under apps/api/src', () => {
     'finds db/schema.ts declaring $identifier as the table $sqlName, which the honest-record scan names',
     ({ identifier, sqlName }) => {
       const text = files.find((source) => source.path === 'apps/api/src/db/schema.ts')?.text ?? '';
+
+      expect(text).toMatch(
+        new RegExp(`\\bexport const ${identifier} = pgTable\\(\\s*'${sqlName}'`),
+      );
+    },
+  );
+
+  it.each(onlyWriters.flatMap(({ tables }) => tables))(
+    'finds db/schema.ts declaring $identifier as the table $sqlName, which the rule on its one writer names',
+    ({ identifier, sqlName }) => {
+      const text = files.find((source) => source.path === `apps/api/src/${schemaFile}`)?.text ?? '';
 
       expect(text).toMatch(
         new RegExp(`\\bexport const ${identifier} = pgTable\\(\\s*'${sqlName}'`),
@@ -459,13 +474,19 @@ describe('findSourceViolations, on the directions (rule 1)', () => {
   });
 
   // The job code lives in cli and background.ts; neither reaching training is how no scheduled job
-  // has a path to changing a schema.
+  // has a path to changing a schema, and neither reaching overview or training is how none stores
+  // or sets an open item, a signal, a mark or a trajectory.
   describe.each(importForms)('on the form "%s"', (_form, form) => {
     it.each([
-      ['cli/setup.ts', '../training/client-schema.service.ts', 'cli'],
-      ['cli/jobs/run.ts', '../../training/client-schema.service.ts', 'cli'],
-      ['background.ts', './training/client-schema.service.ts', 'background.ts'],
-    ])('reports %s importing training, where job code lives', (from, module, part) => {
+      ['cli/setup.ts', '../training/client-schema.service.ts', 'cli', 'training'],
+      ['cli/jobs/run.ts', '../../training/client-schema.service.ts', 'cli', 'training'],
+      ['background.ts', './training/client-schema.service.ts', 'background.ts', 'training'],
+      ['cli/setup.ts', '../training/trajectories.service.ts', 'cli', 'training'],
+      ['background.ts', './training/trajectories.data.ts', 'background.ts', 'training'],
+      ['cli/setup.ts', '../overview/overview.service.ts', 'cli', 'overview'],
+      ['cli/jobs/run.ts', '../../overview/handled-marks.data.ts', 'cli', 'overview'],
+      ['background.ts', './overview/overview.service.ts', 'background.ts', 'overview'],
+    ])('reports %s importing %s, where job code lives', (from, module, part, to) => {
       const text = form(module);
       // The module's name stands on the last line of the statement.
       const line = text.split('\n').length;
@@ -474,10 +495,41 @@ describe('findSourceViolations, on the directions (rule 1)', () => {
         {
           rule: 1,
           path: `apps/api/src/${from}`,
-          detail: `line ${line}: imports training, which ${part} may not import`,
+          detail: `line ${line}: imports ${to}, which ${part} may not import`,
         },
       ]);
     });
+  });
+
+  it.each([
+    ['training/me.service.ts', '../overview/overview.service.ts'],
+    ['training/trajectories.data.ts', '../overview/overview.rules.ts'],
+  ])('reports %s, a provider of open items, importing overview', (from, module) => {
+    expect(findSourceViolations([file(from, importing(module))])).toEqual([
+      {
+        rule: 1,
+        path: `apps/api/src/${from}`,
+        detail: 'line 1: imports overview, which training may not import',
+      },
+    ]);
+  });
+
+  it.each([
+    ['../db/database.ts'],
+    ['../access/authorise.ts'],
+    ['../http/routes.ts'],
+    ['../accounts/organisations.data.ts'],
+    ['../training/trainings.data.ts'],
+  ])('lets overview import %s', (module) => {
+    expect(rulesBroken(file('overview/overview.service.ts', importing(module)))).toEqual([]);
+  });
+
+  it.each([
+    ['app.ts', './overview/practice-settings.routes.ts'],
+    ['server.ts', './overview/overview.service.ts'],
+    ['people/clients.service.ts', '../overview/overview.service.ts'],
+  ])('lets %s import overview', (from, module) => {
+    expect(rulesBroken(file(from, importing(module)))).toEqual([]);
   });
 
   it.each(modules)('reports nothing for %s importing a file of its own', (module) => {
@@ -903,7 +955,10 @@ describe('findSourceViolations, on SQL that reads the database clock (rule 9)', 
     ["the input 'yesterday'", 'accounts/sessions.data.ts', "where failed_at > 'YESTERDAY'"],
     ['now() in a file of training', 'training/trainings.data.ts', 'where logged_at < now()'],
     ['current_date in a file of training', 'training/a/b.ts', 'where logged_on = current_date'],
-  ])('reports %s in a file of db, accounts or training', (_what, path, text) => {
+    ['now() in a file of overview', 'overview/handled-marks.data.ts', 'where up_to <= now()'],
+    ["the input 'today' in a file of overview", 'overview/a/b.ts', "where d <= 'today'::date"],
+    ['current_date in the overview service', 'overview/overview.service.ts', 'select current_date'],
+  ])('reports %s in a file of db, accounts, training or overview', (_what, path, text) => {
     expect(rulesBroken(file(path, text))).toEqual([9]);
   });
 
@@ -927,10 +982,15 @@ describe('findSourceViolations, on SQL that reads the database clock (rule 9)', 
     expect(rulesBroken(file('accounts/sessions.data.ts', text))).toEqual([]);
     expect(rulesBroken(file('db/identity.ts', text))).toEqual([]);
     expect(rulesBroken(file('training/me.service.ts', text))).toEqual([]);
+    expect(rulesBroken(file('overview/overview.service.ts', text))).toEqual([]);
+  });
+
+  it('applies to db, accounts, training and overview', () => {
+    expect(mayNotReadTheDatabaseClock).toEqual(['db/', 'accounts/', 'training/', 'overview/']);
   });
 
   it.each(['http/session.ts', 'cli/setup.ts', 'server.ts', 'mail/mailer.ts'])(
-    'reports nothing for now() in %s, outside db, accounts and training',
+    'reports nothing for now() in %s, outside db, accounts, training and overview',
     (path) => {
       expect(rulesBroken(file(path, 'select now()'))).toEqual([]);
     },
@@ -1910,6 +1970,7 @@ describe('findSourceViolations, on the account functions that take a bare accoun
       'listPractitioners',
       'listActivePractitioners',
       'clientSummaryFields',
+      'practitionerNames',
       'lockClient',
       'LockedClient',
       'isLockedClient',
@@ -2145,10 +2206,11 @@ describe('findSourceViolations, on the account functions that take a bare accoun
 });
 
 describe("findSourceViolations, on how the owner's route files register a route (rule 23)", () => {
-  it('holds people/practitioners.routes.ts and people/team-overview.routes.ts to the owner methods', () => {
+  it('holds people/practitioners.routes.ts, people/team-overview.routes.ts and overview/practice-settings.routes.ts to the owner methods', () => {
     expect(ownerRouteFiles).toEqual([
       'people/practitioners.routes.ts',
       'people/team-overview.routes.ts',
+      'overview/practice-settings.routes.ts',
     ]);
     expect(ownerRouteMethods).toEqual(['ownerRead', 'ownerChange']);
   });
@@ -2181,14 +2243,18 @@ describe("findSourceViolations, on how the owner's route files register a route 
     ['taken out under another name', 'const { public: open } = defineRoutes();'],
   ] as const;
 
-  it.each(registrations)('reports %s in either file', (_what, text) => {
+  it.each(registrations)('reports %s in each of those files', (_what, text) => {
     for (const path of ownerRouteFiles) {
       expect(rulesBroken(file(path, text)), `${path}: ${text}`).toEqual([23]);
     }
   });
 
   it.each(registrations)('reports nothing for %s in another routes file', (_what, text) => {
-    for (const path of ['people/clients.routes.ts', 'accounts/account.routes.ts']) {
+    for (const path of [
+      'people/clients.routes.ts',
+      'accounts/account.routes.ts',
+      'overview/overview.routes.ts',
+    ]) {
       expect(rulesBroken(file(path, text)), `${path}: ${text}`).toEqual([]);
     }
   });
@@ -2206,6 +2272,24 @@ describe("findSourceViolations, on how the owner's route files register a route 
     ].join('\n');
 
     expect(rulesBroken(file('people/practitioners.routes.ts', text))).toEqual([]);
+  });
+
+  it("reports a full route in the practice settings' route file, and nothing for its owner methods", () => {
+    const owner = [
+      'export const practiceSettingsRoutes = defineRoutes()',
+      "  .ownerRead('GET', '/practice-settings', handler)",
+      "  .ownerChange('PUT', '/practice-settings', handler);",
+    ].join('\n');
+    const full = "defineRoutes().full('PUT', '/practice-settings', handler);";
+
+    expect(rulesBroken(file('overview/practice-settings.routes.ts', owner))).toEqual([]);
+    expect(findSourceViolations([file('overview/practice-settings.routes.ts', full)])).toEqual([
+      {
+        rule: 23,
+        path: 'apps/api/src/overview/practice-settings.routes.ts',
+        detail: 'line 1: holds ".full"',
+      },
+    ]);
   });
 });
 
@@ -2948,14 +3032,33 @@ describe('findSourceViolations, on what training takes of library (rule 31)', ()
 });
 
 describe('findSourceViolations, on deleting from a client record (rule 30)', () => {
-  it("names the four tables of a client's training record, by the schema's identifier and the SQL name", () => {
+  it("names the four tables of a client's training record and the three of their trajectories and handled marks, by the schema's identifier and the SQL name", () => {
     expect(clientRecordTables).toEqual([
       { identifier: 'schemaVersions', sqlName: 'schema_versions' },
       { identifier: 'trainings', sqlName: 'trainings' },
       { identifier: 'trainingLines', sqlName: 'training_lines' },
       { identifier: 'trainingSets', sqlName: 'training_sets' },
+      { identifier: 'trajectories', sqlName: 'trajectories' },
+      { identifier: 'trajectoryChanges', sqlName: 'trajectory_changes' },
+      { identifier: 'handledMarks', sqlName: 'handled_marks' },
     ]);
   });
+
+  it.each([
+    ['trajectories', 'trajectories'],
+    ['trajectoryChanges', 'trajectory_changes'],
+    ['handledMarks', 'handled_marks'],
+  ])(
+    'reports a deletion from %s through the query builder and from %s in SQL, in a file that is not a test',
+    (identifier, sqlName) => {
+      for (const text of [
+        `await ctx.tx.delete(${identifier}).where(eq(${identifier}.id, id));`,
+        `await ctx.tx.execute(sql\`delete from ${sqlName} where id = \${id}\`);`,
+      ]) {
+        expect(rulesBroken(file('library/exercises.data.ts', text)), text).toEqual([30]);
+      }
+    },
+  );
 
   it('lists no allowed removal yet', () => {
     expect(allowedClientRecordRemovals).toEqual([]);
@@ -3511,6 +3614,492 @@ describe('findSourceViolations, on updating the tables of a training (rule 33)',
   });
 });
 
+describe('findSourceViolations, on writing a table that one file alone writes (rule 34)', () => {
+  it("names the trajectories and their changes, the organisations, the clients' inactivity days, and the handled marks, and lets each one writer, the schema, the migrations and the expected grants write them, and no other file", () => {
+    expect(onlyWriters).toEqual([
+      {
+        tables: [
+          { identifier: 'trajectories', sqlName: 'trajectories' },
+          { identifier: 'trajectoryChanges', sqlName: 'trajectory_changes' },
+        ],
+        mayWrite: [
+          'training/trajectories.data.ts',
+          'db/schema.ts',
+          'db/migrations/',
+          'db/schema-checks.expected.ts',
+        ],
+      },
+      {
+        tables: [{ identifier: 'organisations', sqlName: 'organisations' }],
+        mayWrite: [
+          'accounts/organisations.data.ts',
+          'db/schema.ts',
+          'db/migrations/',
+          'db/schema-checks.expected.ts',
+        ],
+      },
+      {
+        tables: [{ identifier: 'clientInactivityDays', sqlName: 'client_inactivity_days' }],
+        mayWrite: [
+          'overview/inactivity-days.data.ts',
+          'db/schema.ts',
+          'db/migrations/',
+          'db/schema-checks.expected.ts',
+        ],
+      },
+      {
+        tables: [{ identifier: 'handledMarks', sqlName: 'handled_marks' }],
+        mayWrite: [
+          'overview/handled-marks.data.ts',
+          'db/schema.ts',
+          'db/migrations/',
+          'db/schema-checks.expected.ts',
+        ],
+      },
+    ]);
+  });
+
+  /** The path from the file at `path` under apps/api/src to the schema. */
+  const schemaFrom = (path: string): string =>
+    path.includes('/')
+      ? `${'../'.repeat(path.split('/').length - 1)}db/schema.ts`
+      : './db/schema.ts';
+
+  const writes: readonly (readonly [string, (path: string) => string])[] = [
+    ['an insert through the query builder', () => 'await ctx.tx.insert(trajectories).values(row);'],
+    [
+      'an update through the query builder',
+      () => "await ctx.tx.update(trajectoryChanges).set({ toEndDate: '2026-05-01' });",
+    ],
+    [
+      'an insert over several lines',
+      () => 'await ctx.tx\n  .insert(\n    trajectoryChanges,\n  )\n  .values(change);',
+    ],
+    [
+      'an update with a comment before the table',
+      () => 'await tx.update(/* open */ trajectories);',
+    ],
+    ['an insert on an optional chain', () => 'await tx?.insert(trajectories).values(row);'],
+    ['an update by a quoted method name', () => "await tx['update'](trajectories).set(values);"],
+    [
+      'an insert of a table reached through a namespace',
+      () => 'await tx.insert(schema.trajectoryChanges).values(change);',
+    ],
+    [
+      'an update of a table reached by a quoted key',
+      () => "await tx.update(schema['trajectories']).set(values);",
+    ],
+    [
+      'an insert of a table imported under another name',
+      (path) =>
+        `import { trajectories as stored } from '${schemaFrom(path)}';\nawait tx.insert(stored).values(row);`,
+    ],
+    [
+      'an update of a table imported under another name, over several lines',
+      (path) =>
+        `import {\n  accounts,\n  trajectoryChanges as changes,\n} from '${schemaFrom(path)}';\nawait tx.update(changes).set(values);`,
+    ],
+    ['an insert in SQL', () => "await pool.query('insert into trajectories (id) values ($1)');"],
+    [
+      'an update in SQL, in capitals',
+      () => "await pool.query('UPDATE TRAJECTORIES SET ended_at = $1');",
+    ],
+    [
+      'an insert in SQL, with its schema and quoted',
+      () => 'const statement = \'insert into "public"."trajectory_changes" (id) values ($1)\';',
+    ],
+    [
+      'an update in SQL, with a comment between the words',
+      () => "const statement = 'update /* all */ trajectories set slot = $1';",
+    ],
+    [
+      'an insert in SQL, with the table placed in the text',
+      () => `await tx.execute(sql\`insert into \${schema.trajectoryChanges} (id) values (1)\`);`,
+    ],
+    [
+      'an update in SQL, with a table imported under another name placed in the text',
+      (path) =>
+        `import { trajectories as stored } from '${schemaFrom(path)}';\nawait tx.execute(sql\`update \${stored} set slot = 'current'\`);`,
+    ],
+  ];
+
+  /** The rules `text` breaks at `path`: an import that renames a table also breaks rule 30. */
+  const expectedAt = (text: string): number[] =>
+    /\bas\s+(?:stored|changes)\b/.test(text) ? [30, 34] : [34];
+
+  it.each(writes)('reports %s in any other file but a test', (_how, text) => {
+    for (const path of [
+      'training/trajectories.service.ts',
+      'training/trajectories.rules.ts',
+      'training/trainings.data.ts',
+      'training/a/trajectories.data.ts',
+      'library/exercises.data.ts',
+      'people/clients.service.ts',
+      'db/database.ts',
+      'app.ts',
+    ]) {
+      expect(rulesBroken(file(path, text(path))), path).toEqual(expectedAt(text(path)));
+    }
+  });
+
+  it.each(writes)('reports no write in those files or a test file: %s', (_how, text) => {
+    for (const path of [
+      'training/trajectories.data.ts',
+      'db/schema.ts',
+      'db/migrations/0014_more.sql',
+      'db/schema-checks.expected.ts',
+      'training/trajectories.data.int.test.ts',
+      'library/exercises.data.int.test.ts',
+    ]) {
+      expect(
+        rulesBroken(file(path, text(path))).filter((rule) => rule === 34),
+        path,
+      ).toEqual([]);
+    }
+  });
+
+  it('names the file, the rule, the line and the write', () => {
+    const text = [
+      '// first line',
+      'await tx.insert(trajectoryChanges).values(change);',
+      "await pool.query('update trajectories set slot = $1');",
+    ].join('\n');
+
+    expect(findSourceViolations([file('training/trajectories.service.ts', text)])).toEqual([
+      {
+        rule: 34,
+        path: 'apps/api/src/training/trajectories.service.ts',
+        detail:
+          'line 2: writes a table that only training/trajectories.data.ts writes: ".insert(trajectoryChanges"',
+      },
+      {
+        rule: 34,
+        path: 'apps/api/src/training/trajectories.service.ts',
+        detail:
+          'line 3: writes a table that only training/trajectories.data.ts writes: "update trajectories"',
+      },
+    ]);
+  });
+
+  it('reports nothing for a read, a lock, a write of another table or a longer name, or an update of a hash', () => {
+    const text = [
+      'await tx.select().from(trajectories).where(eq(trajectoryChanges.trajectoryId, id));',
+      "await tx.select({ id: trajectories.id }).from(trajectories).for('update');",
+      'await tx.insert(trajectoriesArchive).values(row);',
+      'await tx.update(schema.trajectoryChangesOld).set(values);',
+      "await tx.insert(schema['trajectoriesOld']).values(row);",
+      "await pool.query('update trajectories_archive set slot = $1');",
+      "await pool.query('insert into old_trajectory_changes (id) values ($1)');",
+      "await pool.query('select * from trajectories for update');",
+      'hash.update(trajectoryId);',
+      '// Only the one writer starts, changes or ends a trajectory.',
+    ].join('\n');
+
+    expect(rulesBroken(file('training/trajectories.service.ts', text))).toEqual([]);
+  });
+
+  describe('on the organisations', () => {
+    const organisationWrites: readonly (readonly [string, (path: string) => string])[] = [
+      [
+        'an update through the query builder',
+        () => 'await ctx.tx.update(organisations).set({ inactivityDays: 14 });',
+      ],
+      [
+        'an insert through the query builder',
+        () => "await ctx.tx.insert(organisations).values({ name: 'Praktijk' });",
+      ],
+      [
+        'an update of the table reached through a namespace',
+        () => 'await tx.update(schema.organisations).set(values);',
+      ],
+      [
+        'an update of the table imported under another name',
+        (path) =>
+          `import { organisations as practices } from '${schemaFrom(path)}';\nawait tx.update(practices).set(values);`,
+      ],
+      [
+        'an update in SQL',
+        () => "await pool.query('update organisations set inactivity_days = $1');",
+      ],
+      [
+        'an insert in SQL, with its schema and quoted',
+        () => 'const statement = \'insert into "public"."organisations" (name) values ($1)\';',
+      ],
+      [
+        'an update in SQL, with the table placed in the text',
+        () => `await tx.execute(sql\`update \${organisations} set time_zone = 'UTC'\`);`,
+      ],
+    ];
+
+    it.each(organisationWrites)('reports %s in any other file but a test', (_how, text) => {
+      for (const path of [
+        'overview/overview.service.ts',
+        'overview/practice-settings.routes.ts',
+        'accounts/host.service.ts',
+        'accounts/accounts.data.ts',
+        'accounts/a/organisations.data.ts',
+        'db/host-context.ts',
+        'training/trajectories.data.ts',
+      ]) {
+        expect(rulesBroken(file(path, text(path))), path).toEqual([34]);
+      }
+    });
+
+    it.each(organisationWrites)(
+      'reports no write in those files or a test file: %s',
+      (_how, text) => {
+        for (const path of [
+          'accounts/organisations.data.ts',
+          'db/schema.ts',
+          'db/migrations/0014_more.sql',
+          'db/schema-checks.expected.ts',
+          'accounts/organisations.data.int.test.ts',
+          'overview/practice-settings.routes.int.test.ts',
+        ]) {
+          expect(
+            rulesBroken(file(path, text(path))).filter((rule) => rule === 34),
+            path,
+          ).toEqual([]);
+        }
+      },
+    );
+
+    it('names the file, the rule, the line and the write', () => {
+      const text = [
+        '// first line',
+        'await tx.update(organisations).set({ inactivityDays: days });',
+      ].join('\n');
+
+      expect(findSourceViolations([file('overview/overview.service.ts', text)])).toEqual([
+        {
+          rule: 34,
+          path: 'apps/api/src/overview/overview.service.ts',
+          detail:
+            'line 2: writes a table that only accounts/organisations.data.ts writes: ".update(organisations"',
+        },
+      ]);
+    });
+
+    it('reports nothing for a read, a write of another table or a longer name', () => {
+      const text = [
+        'await tx.select({ days: organisations.inactivityDays }).from(organisations);',
+        'await tx.update(organisationsArchive).set(values);',
+        "await pool.query('update organisations_archive set name = $1');",
+        "await pool.query('select inactivity_days from organisations');",
+        '// Only the data file of accounts updates the organisations.',
+      ].join('\n');
+
+      expect(rulesBroken(file('overview/overview.service.ts', text))).toEqual([]);
+    });
+  });
+
+  describe("on the clients' inactivity days", () => {
+    const daysWrites: readonly (readonly [string, (path: string) => string])[] = [
+      [
+        'an insert through the query builder that updates on a conflict',
+        () =>
+          'await ctx.tx\n  .insert(clientInactivityDays)\n  .values(row)\n  .onConflictDoUpdate({ target, set });',
+      ],
+      [
+        'an update through the query builder',
+        () => 'await ctx.tx.update(clientInactivityDays).set({ days: null });',
+      ],
+      [
+        'an update of the table reached through a namespace',
+        () => 'await tx.update(schema.clientInactivityDays).set(values);',
+      ],
+      [
+        'an insert of the table imported under another name',
+        (path) =>
+          `import { clientInactivityDays as ownDays } from '${schemaFrom(path)}';\nawait tx.insert(ownDays).values(row);`,
+      ],
+      [
+        'an insert in SQL that updates on a conflict',
+        () =>
+          "await pool.query('insert into client_inactivity_days (days) values ($1) on conflict (organisation_id, client_account_id) do update set days = excluded.days');",
+      ],
+      [
+        'an update in SQL, in capitals',
+        () => "await pool.query('UPDATE CLIENT_INACTIVITY_DAYS SET days = $1');",
+      ],
+      [
+        'an update in SQL, with the table placed in the text',
+        () => `await tx.execute(sql\`update \${clientInactivityDays} set days = 14\`);`,
+      ],
+    ];
+
+    it.each(daysWrites)('reports %s in any other file but a test', (_how, text) => {
+      for (const path of [
+        'overview/overview.service.ts',
+        'overview/overview.routes.ts',
+        'overview/handled-marks.data.ts',
+        'overview/a/inactivity-days.data.ts',
+        'people/clients.service.ts',
+        'accounts/organisations.data.ts',
+        'training/trajectories.data.ts',
+      ]) {
+        expect(rulesBroken(file(path, text(path))), path).toEqual([34]);
+      }
+    });
+
+    it.each(daysWrites)('reports no write in those files or a test file: %s', (_how, text) => {
+      for (const path of [
+        'overview/inactivity-days.data.ts',
+        'db/schema.ts',
+        'db/migrations/0014_more.sql',
+        'db/schema-checks.expected.ts',
+        'overview/inactivity-days.data.int.test.ts',
+        'overview/overview.routes.int.test.ts',
+      ]) {
+        expect(
+          rulesBroken(file(path, text(path))).filter((rule) => rule === 34),
+          path,
+        ).toEqual([]);
+      }
+    });
+
+    it('names the file, the rule, the line and the write', () => {
+      const text = ['// first line', 'await tx.insert(clientInactivityDays).values(row);'].join(
+        '\n',
+      );
+
+      expect(findSourceViolations([file('overview/overview.service.ts', text)])).toEqual([
+        {
+          rule: 34,
+          path: 'apps/api/src/overview/overview.service.ts',
+          detail:
+            'line 2: writes a table that only overview/inactivity-days.data.ts writes: ".insert(clientInactivityDays"',
+        },
+      ]);
+    });
+
+    it('reports nothing for a read, a write of another table or a longer name', () => {
+      const text = [
+        'await tx.select({ days: clientInactivityDays.days }).from(clientInactivityDays);',
+        'await tx.update(clientInactivityDaysArchive).set(values);',
+        "await pool.query('update client_inactivity_days_archive set days = $1');",
+        "await pool.query('select days from client_inactivity_days');",
+        "// Only the overview's data file of inactivity days sets a client's days.",
+      ].join('\n');
+
+      expect(rulesBroken(file('overview/overview.service.ts', text))).toEqual([]);
+    });
+  });
+
+  describe('on the handled marks', () => {
+    const markWrites: readonly (readonly [string, (path: string) => string])[] = [
+      [
+        'an insert through the query builder',
+        () => 'await ctx.tx.insert(handledMarks).values(row);',
+      ],
+      [
+        'an update through the query builder',
+        () => 'await ctx.tx.update(handledMarks).set({ undoneAt: now, undoneBy: id });',
+      ],
+      [
+        'an update of the table reached through a namespace',
+        () => 'await tx.update(schema.handledMarks).set(values);',
+      ],
+      [
+        'an insert of the table imported under another name',
+        (path) =>
+          `import { handledMarks as marks } from '${schemaFrom(path)}';\nawait tx.insert(marks).values(row);`,
+      ],
+      [
+        'an insert in SQL',
+        () => "await pool.query('insert into handled_marks (up_to) values ($1)');",
+      ],
+      [
+        'an update in SQL, in capitals',
+        () => "await pool.query('UPDATE HANDLED_MARKS SET undone_at = $1, undone_by = $2');",
+      ],
+      [
+        'an update in SQL, with the table placed in the text',
+        () => `await tx.execute(sql\`update \${handledMarks} set undone_at = \${now}\`);`,
+      ],
+    ];
+
+    /** The rules `text` breaks: an import that renames the table, of the record, also breaks rule 30. */
+    const markExpectedAt = (text: string): number[] =>
+      /\bas\s+marks\b/.test(text) ? [30, 34] : [34];
+
+    it.each(markWrites)('reports %s in any other file but a test', (_how, text) => {
+      for (const path of [
+        'overview/overview.service.ts',
+        'overview/overview.routes.ts',
+        'overview/inactivity-days.data.ts',
+        'overview/a/handled-marks.data.ts',
+        'people/clients.service.ts',
+        'training/trajectories.data.ts',
+      ]) {
+        expect(rulesBroken(file(path, text(path))), path).toEqual(markExpectedAt(text(path)));
+      }
+    });
+
+    it.each(markWrites)('reports no write in those files or a test file: %s', (_how, text) => {
+      for (const path of [
+        'overview/handled-marks.data.ts',
+        'db/schema.ts',
+        'db/migrations/0014_more.sql',
+        'db/schema-checks.expected.ts',
+        'overview/handled-marks.data.int.test.ts',
+        'overview/overview.routes.int.test.ts',
+      ]) {
+        expect(
+          rulesBroken(file(path, text(path))).filter((rule) => rule === 34),
+          path,
+        ).toEqual([]);
+      }
+    });
+
+    it('names the file, the rule, the line and the write', () => {
+      const text = [
+        '// first line',
+        'await tx.update(handledMarks).set({ undoneAt: now, undoneBy: id });',
+      ].join('\n');
+
+      expect(findSourceViolations([file('overview/overview.service.ts', text)])).toEqual([
+        {
+          rule: 34,
+          path: 'apps/api/src/overview/overview.service.ts',
+          detail:
+            'line 2: writes a table that only overview/handled-marks.data.ts writes: ".update(handledMarks"',
+        },
+      ]);
+    });
+
+    it('reports nothing for a read, a write of another table or a longer name', () => {
+      const text = [
+        'await tx.select({ upTo: handledMarks.upTo }).from(handledMarks);',
+        "const later = alias(handledMarks, 'later');",
+        'await tx.update(handledMarksArchive).set(values);',
+        "await pool.query('update handled_marks_archive set undone_at = $1');",
+        "await pool.query('select up_to from handled_marks');",
+        "// Only the overview's data file of marks marks a client handled or undoes it.",
+      ].join('\n');
+
+      expect(rulesBroken(file('overview/overview.service.ts', text))).toEqual([]);
+    });
+  });
+
+  // Known limits of a scan of the text, which follows the schema's names and not values made of
+  // them; the grants and the trigger hold what the database enforces. Each case here fails on
+  // purpose if the rule starts catching it.
+  it.each([
+    ['a copy of the table', 'const t = trajectories;\nawait tx.insert(t).values(row);'],
+    [
+      'a rename by destructuring',
+      'const { trajectoryChanges: c } = schema;\nawait tx.update(c).set(values);',
+    ],
+    [
+      'a table named by sql.identifier',
+      `await tx.execute(sql\`update \${sql.identifier('trajectories')} set slot = 'next'\`);`,
+    ],
+  ])('does not catch a write through %s', (_how, text) => {
+    expect(rulesBroken(file('training/trajectories.service.ts', text))).toEqual([]);
+  });
+});
+
 describe('findSourceViolations, on test files', () => {
   const errors = file('errors.ts', 'export class NotFoundError extends Error {}');
 
@@ -3578,6 +4167,16 @@ describe('findSourceViolations, on test files', () => {
     [
       'an update of a training in SQL (rule 33)',
       "await pool.query('update training_sets set done = true');",
+    ],
+    ['a write of a trajectory (rule 34)', 'await tx.insert(trajectories).values(row);'],
+    ['a write of an organisation (rule 34)', 'await tx.update(organisations).set(values);'],
+    [
+      "a write of a client's inactivity days (rule 34)",
+      'await tx.insert(clientInactivityDays).values(row);',
+    ],
+    [
+      'a write of a trajectory in SQL (rule 34)',
+      "await pool.query('update trajectories set slot = $1');",
     ],
   ])('reports nothing for %s', (_what, text) => {
     expect(rulesBroken(file('http/routes.test.ts', text))).toEqual([]);

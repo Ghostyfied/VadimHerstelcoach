@@ -31,7 +31,7 @@ describe('makeOrganisation', () => {
     expect(organisation.name).not.toBe('');
     expect(organisation.timeZone).toBe('Europe/Amsterdam');
     const { rows } = await workerOwnerPool().query(
-      'select id, name, time_zone as "timeZone" from organisations',
+      'select id, name, time_zone as "timeZone", inactivity_days as "inactivityDays" from organisations',
     );
     expect(rows).toEqual([organisation]);
   });

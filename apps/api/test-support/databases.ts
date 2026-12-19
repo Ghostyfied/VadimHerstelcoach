@@ -171,6 +171,35 @@ export function failingLastDatabase(): Database {
 }
 
 /**
+ * This worker's real database, except that a transaction, once its work has run, waits for
+ * `release` before it commits; `reached` resolves once the work has run. For holding one request's
+ * writes uncommitted while a second request, on a connection of its own, meets them.
+ */
+export function heldDatabase() {
+  let reach = (): void => {};
+  let release = (): void => {};
+  const reached = new Promise<void>((resolve) => {
+    reach = resolve;
+  });
+  const released = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const db: Database = {
+    ...workerDatabase(),
+    inOrganisation: (source, fn) =>
+      workerDatabase().inOrganisation(source, async (ctx) => {
+        try {
+          return await fn(ctx);
+        } finally {
+          reach();
+          await released;
+        }
+      }),
+  };
+  return { db, reached, release };
+}
+
+/**
  * Resolves once a statement on this worker's database waits for a lock another transaction
  * holds — `waiting` connections' statements, when more than one is given — or once `settled()`
  * is true, so that work which never waits fails its test's expectation instead of hanging here.
@@ -259,6 +288,7 @@ export async function whileAChangeIsUncommitted(
 const keyOrder: Readonly<Record<string, string>> = {
   exercise_favourites: 'exercise_id, practitioner_account_id',
   client_updates_seen: 'client_account_id',
+  client_inactivity_days: 'client_account_id',
 };
 
 /**
@@ -282,7 +312,11 @@ export async function ownerRows(
     | 'trainings'
     | 'training_lines'
     | 'training_sets'
-    | 'client_updates_seen',
+    | 'client_updates_seen'
+    | 'trajectories'
+    | 'trajectory_changes'
+    | 'handled_marks'
+    | 'client_inactivity_days',
   organisation: { readonly id: string },
 ): Promise<Record<string, unknown>[]> {
   const { rows } = await workerOwnerPool().query(

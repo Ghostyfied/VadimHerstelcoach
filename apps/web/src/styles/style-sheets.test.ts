@@ -325,6 +325,16 @@ describe('the style sheets under apps/web/src', () => {
     );
   });
 
+  it('hide text from the eye, for a screen reader alone, in one shared rule', () => {
+    const hiding = styleSheetsUnderSource().filter((path) =>
+      /clip-path\s*:\s*inset\(\s*50%\s*\)/.test(withoutComments(readFileSync(path, 'utf8'))),
+    );
+
+    expect(hiding.map((path) => relative(sourceRoot, path))).toEqual([
+      'ui/screen-reader.module.css',
+    ]);
+  });
+
   it('state no colour, font size or radius of their own outside tokens.css', () => {
     const sheets = styleSheetsUnderSource().filter((path) => path !== tokensPath);
 
@@ -492,14 +502,17 @@ describe('tokens.css', () => {
       '--colour-ink-2': 'rgb(74, 83, 92)',
       '--colour-ink-3': 'rgb(100, 108, 117)',
       '--colour-surface-2': 'rgb(245, 246, 247)',
+      '--colour-surface-3': 'rgb(233, 235, 238)',
       '--colour-good': 'rgb(6, 118, 71)',
       '--colour-good-soft': 'rgb(236, 253, 243)',
       '--colour-crit': 'rgb(180, 35, 24)',
       '--colour-crit-soft': 'rgb(254, 243, 242)',
       '--colour-brand-soft': 'rgb(238, 244, 244)',
       '--colour-warn': 'rgb(181, 71, 8)',
+      '--colour-warn-soft': 'rgb(255, 248, 235)',
       '--colour-overlay': 'rgba(16, 24, 40, 0.32)',
       '--shadow-dialog': '0 12px 32px rgba(16, 24, 40, 0.1)',
+      '--shadow-raised': '0 1px 2px rgba(16, 24, 40, 0.06)',
       '--font-family': '"Figtree", system-ui, sans-serif',
       '--font-size-body': '15px',
       '--line-height-body': '1.5',
@@ -526,6 +539,7 @@ describe('tokens.css', () => {
       '--radius-field': '10px',
       '--radius-icon': '7px',
       '--radius-media': '12px',
+      '--radius-card': '12px',
       '--radius-panel': '16px',
       '--panel-padding-block': '18px',
       '--panel-padding-inline': '20px',

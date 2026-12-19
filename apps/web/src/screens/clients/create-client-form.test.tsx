@@ -17,6 +17,7 @@ import {
   fakeApi,
   meAnswer,
   noAnswer,
+  quietClientPageAnswers,
   requestsTo,
   sessionAnswer,
 } from '../../../test-support/fake-api.ts';
@@ -117,6 +118,7 @@ describe('creating a client', () => {
       'nl',
       clientCreateAnswer({ id: newClientId, emailSent: true }),
       clientSummaryAnswer(newClient),
+      ...quietClientPageAnswers(),
     );
     await fillIn(user, form, t);
 
@@ -138,6 +140,8 @@ describe('creating a client', () => {
         body: { name: 'Noor Nieuw', email: 'noor@example.test', language: 'en' },
       },
       { method: 'GET', path: `/api/clients/${newClientId}`, body: undefined },
+      { method: 'GET', path: `/api/clients/${newClientId}/overview`, body: undefined },
+      { method: 'GET', path: `/api/clients/${newClientId}/feed?limit=30`, body: undefined },
     ]);
   });
 
@@ -146,6 +150,7 @@ describe('creating a client', () => {
       'en',
       clientCreateAnswer({ id: newClientId, emailSent: false }),
       clientSummaryAnswer(newClient),
+      ...quietClientPageAnswers(),
       clientInvitationAnswer({ emailSent: true }),
     );
     await fillIn(user, form, t);

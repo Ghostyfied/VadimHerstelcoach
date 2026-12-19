@@ -2,6 +2,7 @@ import {
   type createTranslator,
   type Language,
   type MeResponse,
+  type TodayView,
   type TrainingEdit,
   type TrainingView,
   trainingEditSchema,
@@ -17,7 +18,9 @@ import {
   noAnswer,
   pendingAnswer,
   requestsTo,
+  runningTrajectory,
   sessionAnswer,
+  todayAnswer,
   trainingAnswer,
 } from '../../../test-support/fake-api.ts';
 import { renderApp } from '../../../test-support/render-app.tsx';
@@ -80,6 +83,16 @@ const stored: TrainingView = {
       ],
     },
   ],
+};
+
+/** The client's today while their trajectory runs, as the page reads it after a conflict. */
+const runningToday: TodayView = {
+  date: '2026-12-18',
+  weekday: 5,
+  schema: null,
+  nextTrainingDate: null,
+  updates: [],
+  trajectory: runningTrajectory,
 };
 
 const editedAt = '2026-12-17T19:00:00.000Z';
@@ -250,6 +263,7 @@ describe('a stored training', () => {
       );
 
       expect(within(main).getByText('Knie voelde stijf')).toBeVisible();
+      expect(within(main).getByRole('button', { name: t('trainings.change') })).toBeVisible();
       const editedPrefix = t('trainings.editedAt', { when: '' }).trim();
       expect(within(main).queryByText((text) => text.startsWith(editedPrefix))).toBeNull();
       expect(within(main).getByRole('link', { name: t('trainings.toList') })).toHaveAttribute(
@@ -377,6 +391,7 @@ describe('the edit of a training', () => {
       'nl',
       stored,
       errorOf('conflict'),
+      todayAnswer(runningToday),
       trainingAnswer(200, elsewhere),
       trainingAnswer(200, mine),
       trainingAnswer(200, mine),
@@ -404,6 +419,7 @@ describe('the edit of a training', () => {
       'nl',
       stored,
       errorOf('conflict'),
+      todayAnswer(runningToday),
       trainingAnswer(200, elsewhere),
       noAnswer,
       trainingAnswer(200, mine),
@@ -437,8 +453,10 @@ describe('the edit of a training', () => {
       'nl',
       stored,
       errorOf('conflict'),
+      todayAnswer(runningToday),
       trainingAnswer(200, elsewhere),
       errorOf('conflict'),
+      todayAnswer(runningToday),
       trainingAnswer(200, third),
       trainingAnswer(200, mine),
       trainingAnswer(200, mine),
@@ -471,6 +489,7 @@ describe('the edit of a training', () => {
       'nl',
       stored,
       errorOf('conflict'),
+      todayAnswer(runningToday),
       noAnswer,
       trainingAnswer(200, elsewhere),
       trainingAnswer(200, mine),
@@ -496,6 +515,7 @@ describe('the edit of a training', () => {
       'nl',
       stored,
       errorOf('conflict'),
+      todayAnswer(runningToday),
       trainingAnswer(200, elsewhere),
     );
 
@@ -514,6 +534,98 @@ describe('the edit of a training', () => {
     expect(fieldIn(main, t('training.fields.repetitions', { number: 1 }))).toHaveValue('11');
     expect(within(main).queryByText(t('trainings.editConflict'))).toBeNull();
     expect(within(main).getByRole('button', { name: t('trainings.saveChanges') })).toBeVisible();
+  });
+
+  it.each(['nl', 'en'] as const)(
+    'reads today again on a conflict, and when the trajectory is not running says so and keeps every field as filled in, in %s',
+    async (language) => {
+      const saved = editedVersion(stored, '2026-12-18T09:00:00.000Z', 9);
+      const { main, user, fake, t } = await openedTraining(
+        language,
+        stored,
+        errorOf('conflict'),
+        todayAnswer({
+          ...runningToday,
+          trajectory: { state: 'planned', startDate: '2027-01-04', endDate: '2027-03-28' },
+        }),
+        trainingAnswer(200, saved),
+        trainingAnswer(200, saved),
+      );
+      const noteName = `${t('training.note')} ${t('training.optional')}`;
+
+      await changeFirstSet(main, user, t);
+      await user.click(choiceIn(main, t('training.effort'), '5'));
+      await user.click(choiceIn(main, t('training.pain'), t('training.pains.more')));
+      const note = within(main).getByRole('textbox', { name: noteName });
+      await user.clear(note);
+      await user.type(note, 'Knie beter');
+      await user.click(within(main).getByRole('button', { name: /^Plank\b/ }));
+      const seconds = fieldIn(main, t('training.fields.seconds', { number: 2 }));
+      await user.clear(seconds);
+      await user.type(seconds, '28');
+      await user.click(within(main).getByRole('button', { name: t('trainings.saveChanges') }));
+
+      expect(await within(main).findByRole('alert')).toHaveTextContent(t('training.notRunning'));
+      expect(within(main).queryByText(t('trainings.editConflict'))).toBeNull();
+      expect(within(main).queryByRole('button', { name: t('training.tryAgain') })).toBeNull();
+      expect(requestsTo(fake).slice(3)).toEqual([
+        expect.objectContaining({ method: 'PUT', path: apiPath }),
+        { method: 'GET', path: '/api/me/today', body: undefined },
+      ]);
+      expect(seconds).toHaveValue('28');
+      expect(within(main).getByRole('textbox', { name: noteName })).toHaveValue('Knie beter');
+      await user.click(within(main).getByRole('button', { name: /^Squat\b/ }));
+      expect(fieldIn(main, t('training.fields.repetitions', { number: 1 }))).toHaveValue('9');
+      expect(choiceIn(main, t('training.effort'), '5')).toHaveAttribute('aria-pressed', 'true');
+      expect(choiceIn(main, t('training.pain'), t('training.pains.more'))).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      );
+
+      // Once the trajectory runs, the same edit is sent again, on the copy it was made on.
+      await user.click(within(main).getByRole('button', { name: t('trainings.saveChanges') }));
+
+      expect(
+        await within(main).findByRole('button', { name: t('trainings.change') }),
+      ).toBeVisible();
+      const [first, second] = editsIn(fake);
+      const [squat, plank] = firstSetToNine(null).lines;
+      expect(first).toEqual({
+        basedOnEditedAt: null,
+        note: 'Knie beter',
+        lines: [
+          { ...squat, effort: 5, pain: 'more' },
+          { ...plank, sets: [plank?.sets[0], { amount: 28, weightKg: null, done: true }] },
+        ],
+      });
+      expect(second).toEqual(first);
+      expect(within(main).queryByText(t('training.notRunning'))).toBeNull();
+    },
+  );
+
+  it('keeps the edit conflict’s own handling when today cannot be read after a conflict', async () => {
+    const elsewhere = editedVersion(stored, editedElsewhereAt, 11);
+    const { main, user, fake, t } = await openedTraining(
+      'nl',
+      stored,
+      errorOf('conflict'),
+      noAnswer,
+      trainingAnswer(200, elsewhere),
+    );
+
+    const reps = await changeFirstSet(main, user, t);
+    await user.click(within(main).getByRole('button', { name: t('trainings.saveChanges') }));
+
+    expect(await within(main).findByText(t('trainings.editConflict'))).toBeVisible();
+    expect(within(main).getByRole('button', { name: t('trainings.saveMineOver') })).toBeVisible();
+    expect(within(main).queryByText(t('training.notRunning'))).toBeNull();
+    expect(within(main).queryByText(t('errors.unreachable'))).toBeNull();
+    expect(reps).toHaveValue('9');
+    expect(requestsTo(fake).slice(3)).toEqual([
+      expect.objectContaining({ method: 'PUT', path: apiPath }),
+      { method: 'GET', path: '/api/me/today', body: undefined },
+      { method: 'GET', path: apiPath, body: undefined },
+    ]);
   });
 
   it('answers values the server refused with the hint to check them, not with "try again", and keeps them', async () => {

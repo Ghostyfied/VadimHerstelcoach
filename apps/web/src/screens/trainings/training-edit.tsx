@@ -24,6 +24,7 @@ import {
 } from '../training/training-draft.ts';
 import formStyles from '../training/training-form.module.css';
 import { ExerciseRow, LineEntry, NoteField, SaveFailure } from '../training/training-form.tsx';
+import { savedWhileRunning } from '../training/trajectory-gate.ts';
 import styles from './trainings.module.css';
 
 /**
@@ -55,7 +56,8 @@ function keyedOf(line: StoredLine): KeyedPrescription {
  * The training form over a stored training, filled with its values, with its first exercise open.
  * "Save changes" sends the edit with the `editedAt` it was opened with. When the training was
  * changed elsewhere since, the server answers `conflict`: the training is read again, the form
- * keeps what the client filled in, and offers to save it over the newer copy, or to discard it. As
+ * keeps what the client filled in, and offers to save it over the newer copy, or to discard it. A
+ * `conflict` while the client's trajectory is not running keeps the form as it is and says so. As
  * on the training screen, values the server refused offer no "try again"; other failures do.
  */
 export function TrainingEditForm({
@@ -78,6 +80,7 @@ export function TrainingEditForm({
   const { failure, run } = useChange<'save'>(reload);
   const [openLine, setOpenLine] = useState<string | null>(training.lines[0]?.lineKey ?? null);
   const [setsRefused, setSetsRefused] = useState(false);
+  const [notRunning, setNotRunning] = useState(false);
   const noteWrong = !plainNote.safeParse(draft.note).success;
   // The training was read again, after a conflict, and is newer than the copy the edit was made on.
   const changedElsewhere = draft.basedOnEditedAt !== training.editedAt;
@@ -107,10 +110,17 @@ export function TrainingEditForm({
     // Kept with the draft, so "try again" after "save mine over it" sends over the newer copy too.
     onChange((held) => ({ ...held, basedOnEditedAt }));
     void run('save', async () => {
-      await apiRequest(trainingViewSchema, `/me/trainings/${encodeURIComponent(training.id)}`, {
-        method: 'PUT',
-        body,
-      });
+      setNotRunning(false);
+      const saved = await savedWhileRunning(() =>
+        apiRequest(trainingViewSchema, `/me/trainings/${encodeURIComponent(training.id)}`, {
+          method: 'PUT',
+          body,
+        }),
+      );
+      if (!saved) {
+        setNotRunning(true);
+        return;
+      }
       await reload();
       onClose();
     });
@@ -148,6 +158,7 @@ export function TrainingEditForm({
           onChange={(note) => onChange((held) => ({ ...held, note }))}
         />
         {setsRefused && <Notice>{t('training.checkValues')}</Notice>}
+        {notRunning && <Notice>{t('training.notRunning')}</Notice>}
         <SaveFailure failure={failure} onRetry={() => save()} />
         {changedElsewhere ? (
           <>

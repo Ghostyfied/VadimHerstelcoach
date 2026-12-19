@@ -426,9 +426,11 @@ describe.each(cases)('public.%s, the database function', (_name, lookup) => {
 });
 
 describe("the schema checks' list of functions", () => {
-  it('names the five identity functions, each SECURITY DEFINER and executable by the application role alone, and besides them only the trigger function of team_memberships, which is neither', () => {
+  it('names the five identity functions, each SECURITY DEFINER and executable by the application role alone, and besides them only the trigger functions of team_memberships, trajectories and handled_marks, which are neither', () => {
     expect(expectedSchema.functions).toEqual([
       { signature: 'team_membership_end_is_final()', securityDefiner: false, executableBy: [] },
+      { signature: 'trajectory_end_is_final()', securityDefiner: false, executableBy: [] },
+      { signature: 'handled_mark_undo_is_final()', securityDefiner: false, executableBy: [] },
       ...Object.values(lookups).map((lookup) => ({
         signature: lookup.signature,
         securityDefiner: true,

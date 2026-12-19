@@ -61,7 +61,7 @@ describe('the application role on organisations, outside a transaction', () => {
     await expect(workerAppPool().query(statement)).rejects.toMatchObject({ code: '42501' });
 
     const { rows } = await workerOwnerPool().query(
-      'select id, name, time_zone as "timeZone" from organisations order by name',
+      'select id, name, time_zone as "timeZone", inactivity_days as "inactivityDays" from organisations order by name',
     );
     expect(rows).toEqual([first, second]);
   });

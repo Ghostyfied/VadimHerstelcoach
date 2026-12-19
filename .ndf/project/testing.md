@@ -20,7 +20,8 @@ listed for it. A test asserts
 both the response and, when access is refused, that nothing was changed.
 
 *Kind A — a route about one client's data, open to the client and to the
-treatment team* (for example reading trainings, or the chat):
+treatment team* (for example the team's reading of one of the client's
+trainings, `GET /clients/:clientId/trainings/:trainingId`, or the chat):
 
 1. a practitioner on the client's treatment team — allowed;
 2. a practitioner of the same organisation who is not on the team — answered "not found";
@@ -69,6 +70,20 @@ caller 17 from the same organisation is served the video; a client of another
 organisation, an exercise of another organisation and every video it does not
 play are answered "not found", with one body.
 
+The routes of `client-overview`, by kind: kind A — `GET
+/clients/:clientId/trainings/:trainingId`; kind B — `GET
+/clients/:clientId/overview`, `GET /clients/:clientId/feed`, `POST
+/clients/:clientId/handled`, `POST /clients/:clientId/handled/:markId/undo`,
+`PUT /clients/:clientId/inactivity-days`, `POST
+/clients/:clientId/trajectories`, `PUT
+/clients/:clientId/trajectories/:trajectoryId` and `POST
+/clients/:clientId/trajectories/:trajectoryId/end`; kind C — `GET /clients`,
+whose rows now carry each client's overview, read with that client's own scope;
+kind D — `GET /practice-settings` (an owner read) and `PUT /practice-settings`
+(an owner change); kind E — the today view's trajectory (`GET /me/today`), and
+the refusal of `POST /me/trainings` and of a training's change while no
+trajectory runs.
+
 *Account routes — for any signed-in user, about themself* (the current user,
 changing language or password): allowed for every caller with a full session;
 nobody signed in — "not signed in". Signing out is accepted from a session of
@@ -104,7 +119,7 @@ weighs; falling short is a review finding, not an automatic failure of the run.
 - Owner role (Key rule 1): a test over the imports of the files under `apps/api/src` fails if a file outside `cli` (the host commands and the migration runner) imports the owner pool — the tests reach the owner role through `apps/api/test-support`, which that test does not read — and a test over the Compose configuration fails if the server's container is given that role's secret or the database superuser's.
 - Identity lookups (Key rule 1): each lookup that runs before an organisation is known returns one row for its exact key and nothing for any other input, and a public intake submission is written only into the organisation of the intake page it came from.
 - Sensitive data (Key rule 5): integration tests capture the application log and fail if message text, note text, an intake answer, a pain value, or anything shaped like a card number or a bank account number appears in it; a test over the database schema fails on a column meant for card or bank details; the email fake fails a test whose email carries anything beyond the template, the recipient's name and email address.
-- Honest record (Key rule 3): a source rule (`apps/api/test-support/source-rules.ts#clientRecordRemovalsIn`, rule 30, tested in `apps/api/src/source-rules.test.ts`) reads every file under `apps/api/src` that is not a test, the `.sql` migrations included, comments and strings read like code, and fails on a query builder's `.delete(` of a client-record table, on SQL text that deletes from, truncates, drops or merges into one (`delete from`, `truncate`, `drop table`, `merge into`), and on any rename of such a table in an import or re-export. The tables are those of `clientRecordTables`: `schema_versions`, `trainings`, `training_lines` and `training_sets`; a feature that adds a table to the record adds it there. An allowed removal is one `{ file, table }` entry for that exact file and table; the list is empty. Its known limits — a copy of the table, a destructuring rename, `sql.identifier(...)`, a rename in an export with no `from` — are pinned by tests that fail if the rule starts catching them; the grants (no DELETE on these tables for the application role) are what the database enforces. An update to a note, a report or video feedback sets edited-at; editing a schema leaves the prescription stored with an already-logged training unchanged.
+- Honest record (Key rule 3): a source rule (`apps/api/test-support/source-rules.ts#clientRecordRemovalsIn`, rule 30, tested in `apps/api/src/source-rules.test.ts`) reads every file under `apps/api/src` that is not a test, the `.sql` migrations included, comments and strings read like code, and fails on a query builder's `.delete(` of a client-record table, on SQL text that deletes from, truncates, drops or merges into one (`delete from`, `truncate`, `drop table`, `merge into`), and on any rename of such a table in an import or re-export. The tables are those of `clientRecordTables`: `schema_versions`, `trainings`, `training_lines` and `training_sets`, and, from `client-overview`, `trajectories`, `trajectory_changes` and `handled_marks`; a feature that adds a table to the record adds it there. An allowed removal is one `{ file, table }` entry for that exact file and table; the list is empty. Its known limits — a copy of the table, a destructuring rename, `sql.identifier(...)`, a rename in an export with no `from` — are pinned by tests that fail if the rule starts catching them; the grants (no DELETE on these tables for the application role) are what the database enforces. An update to a note, a report or video feedback sets edited-at; editing a schema leaves the prescription stored with an already-logged training unchanged.
 - A practitioner decides (Key rule 4): no scheduled job can confirm a sub-goal, start a phase or change a schema; a test asserts that the job code has no path to those services. For a schema that is two tests: the directions case in `apps/api/src/source-rules.test.ts` ("reports … importing training, where job code lives": `cli` and `background.ts` may not import `training`), and, as an import is not the only way code runs on a timer, the scope-first tests — a save takes a `ClientTeamScope`, made only by `authorise.clientAsPractitioner` from a signed-in practitioner, and `apps/api/src/training/schema-versions.data.int.test.ts` ("the scope, checked before any query") and `client-schema.routes.int.test.ts` (refusing "a copy or a cast of a real scope, and any other scope, before any query") show a copy or a cast one is refused before any query. The refusal for a client caller is caller 8 of the matrix.
 - Two languages (Key rule 6): the Dutch and English translation files have identical sets of keys; component and browser tests run with a translation function that fails on a missing key. Hard-coded text in a component is caught by a lint rule where the linter offers one, and otherwise in review.
 
@@ -281,9 +296,9 @@ Not run, here or in the runs above, because they need `sudo` or the host itself:
 - **Never run the browser tests at the same time as the Vitest integration tests against the same database.** They use separate databases; where a session has only one, they run one after the other.
 - **Critical paths the browser tests cover**, each added by the feature that builds it:
   1. sign-in, including the second step for a practitioner, and sign-out;
-  2. a client opens the app, reaches today's training in at most two taps, saves it ("Save training"), and the practitioner sees the training as an open item. `e2e/schema-and-training.spec.ts` (`schema-and-training`) covers it up to the client's list of trainings; the open item comes with `client-overview`;
+  2. a client opens the app, reaches today's training in at most two taps, saves it ("Save training"), and the practitioner sees the training as an open item. `e2e/schema-and-training.spec.ts` (`schema-and-training`) covers it up to the client's list of trainings; `e2e/client-overview.spec.ts` (`client-overview`) covers the last step — the training, saved by a client with a running trajectory, is an open item in the practitioner's list and on the client's page;
   3. a practitioner changes a schema and the client's next training shows the change — `e2e/schema-and-training.spec.ts`, which also saves the first schema through the client's "Schema" entry;
-  4. a chat message from client to team and back, and "handled" clearing the open items for a second practitioner;
+  4. a chat message from client to team and back, and "handled" clearing the open items for a second practitioner — the "handled" part is covered by `e2e/client-overview.spec.ts` (`client-overview`): a colleague on the team marks the client handled, and the first practitioner sees no open item in the list or on the client's page; the chat part comes with `chat`;
   5. a practitioner who is not on the team cannot reach the client;
   6. an intake submission from the public page reaching the submissions list, and its conversion into a client;
   7. a payment request paid and shown as paid. In the suite the payment provider adapter is replaced by its fake, including a fake hosted payment page, so no key and no network are needed. Paying through the provider's real test page is the real-system exercise recipe, run with the owner's test key. The details of this path are settled when the provider is chosen;

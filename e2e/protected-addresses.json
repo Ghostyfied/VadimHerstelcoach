@@ -9,10 +9,12 @@
   "/clients",
   "/clients/:clientId",
   "/clients/:clientId/schema",
+  "/clients/:clientId/trainings/:trainingId",
   "/library",
   "/library/new",
   "/library/:exerciseId",
   "/library/:exerciseId/edit",
   "/practitioners",
-  "/team-overview"
+  "/team-overview",
+  "/practice"
 ]

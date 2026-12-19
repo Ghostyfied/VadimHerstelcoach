@@ -1,0 +1,41 @@
+/* A labelled field whose wrong value is marked, for a number or a day: its question, and below it
+   the value, with a number's unit beside it. */
+.field {
+  display: grid;
+  gap: 6px;
+  justify-items: start;
+}
+
+.label {
+  font-size: var(--font-size-small);
+}
+
+.entry {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.input {
+  padding: 9px 12px;
+  border: var(--border-width) solid var(--colour-line);
+  border-radius: var(--radius-field);
+  background: var(--colour-surface);
+  color: var(--colour-ink);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Wide enough for a few digits, as the concept's field is only as wide as what it holds. */
+.number {
+  width: 5em;
+}
+
+/* A value that is not sent as it stands; last, so it outlines the field. */
+.wrong {
+  border-color: var(--colour-crit);
+}
+
+.unit {
+  color: var(--colour-ink-2);
+}

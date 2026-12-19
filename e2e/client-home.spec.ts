@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import {
   makeExercise,
   makeSchemaVersion,
+  makeTrajectory,
   schemaDocumentWith,
 } from '@herstelcoach/api/test-support/factories.ts';
 import type { SchemaDocument } from '@herstelcoach/shared';
@@ -61,8 +62,8 @@ for (const language of ['nl', 'en'] as const) {
         textIn(language, 'home.greeting', { name: client.name }),
       );
       const main = page.getByRole('main');
-      // A new client has no schema yet: the today screen says so, above the team.
-      await expect(main.getByText(textIn(language, 'today.noSchema'))).toBeVisible();
+      // A new client has no trajectory yet: the today screen says so, above the team.
+      await expect(main.getByText(textIn(language, 'today.noTrajectory'))).toBeVisible();
       await expect(main.getByRole('heading', { level: 2 })).toHaveText(
         textIn(language, 'home.team'),
       );
@@ -110,6 +111,8 @@ for (const language of ['nl', 'en'] as const) {
         workouts: [{ ...workout, name: 'Training A', weekdays: [1, 2, 3, 4, 5, 6, 7] }],
       };
       await makeSchemaVersion(client, practitioner, { document });
+      // A client logs only while their trajectory runs: this one has run since 5 January 2026.
+      await makeTrajectory(client, practitioner);
 
       await page.goto('/sign-in');
       await signIn(page, client, language);
@@ -121,6 +124,8 @@ for (const language of ['nl', 'en'] as const) {
       await expect(
         card.getByRole('link', { name: textIn(language, 'today.start') }),
       ).toHaveAttribute('href', `/training/${workout.key}`);
+      // The running trajectory's week, with its bar, below today's workout.
+      await expect(main.getByRole('progressbar')).toBeVisible();
       const updates = main.getByRole('list', { name: textIn(language, 'today.updates') });
       await expect(updates.getByRole('listitem')).toHaveCount(1);
       await expect(updates.getByRole('listitem')).toContainText(practitioner.name);

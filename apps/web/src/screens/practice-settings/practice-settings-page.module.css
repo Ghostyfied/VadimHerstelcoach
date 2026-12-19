@@ -1,0 +1,22 @@
+.page {
+  display: grid;
+  gap: 16px;
+}
+
+.text {
+  margin: 0;
+}
+
+/* The panel's title, as the concept's. */
+.heading {
+  margin: 0;
+  font-size: var(--font-size-panel-title);
+  font-weight: var(--font-weight-strong);
+  line-height: var(--line-height-heading);
+}
+
+.help {
+  margin: 0;
+  color: var(--colour-ink-3);
+  font-size: var(--font-size-small);
+}

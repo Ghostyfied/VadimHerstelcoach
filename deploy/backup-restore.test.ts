@@ -35,6 +35,8 @@ import {
   makeAuditEntry,
   makeExercise,
   makeFavourite,
+  makeHandledMark,
+  makeInactivityDays,
   makeInvitation,
   makeMembership,
   makePasswordReset,
@@ -43,6 +45,7 @@ import {
   makeSecondStepLink,
   makeSession,
   makeTraining,
+  makeTrajectory,
   makeUpdatesSeen,
   twoOrganisations,
 } from '@herstelcoach/api/test-support/factories.ts';
@@ -362,6 +365,29 @@ async function fillSource(): Promise<FilledSource> {
     await makeFavourite(await makeExercise(practitioner), practitioner);
     await makeTraining(await makeSchemaVersion(client, practitioner), { note: 'Ging goed.' });
     await makeUpdatesSeen(client);
+    await makeTrajectory(client, practitioner, { endedAt: at });
+    const trajectory = await makeTrajectory(client, practitioner);
+    await makeHandledMark(client, practitioner, { undoneAt: at });
+    await makeHandledMark(client, practitioner);
+    await makeInactivityDays(client, practitioner);
+    // `trajectory_changes` has no factory.
+    await asOwner(BACKUP_SOURCE_DATABASE, (owner) =>
+      owner.query(
+        `insert into trajectory_changes
+           (organisation_id, client_account_id, trajectory_id, from_start_date, from_end_date,
+            to_start_date, to_end_date, changed_by, changed_at)
+         values ($1, $2, $3, $4, $5, $4, '2026-04-26', $6, $7)`,
+        [
+          organisation.id,
+          client.id,
+          trajectory.id,
+          trajectory.startDate,
+          trajectory.endDate,
+          practitioner.id,
+          at,
+        ],
+      ),
+    );
     for (const account of [practitioner, client]) {
       filled.openTokens.push((await makeSession(account, { expiresAt: later })).token);
     }

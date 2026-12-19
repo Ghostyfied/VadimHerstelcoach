@@ -129,7 +129,12 @@ describe('pnpm cli setup', { timeout: 30_000 }, () => {
       });
       const [organisation] = await allOrganisations();
       expect(await allOrganisations()).toEqual([
-        { id: expect.any(String), name: 'Praktijk Proefstad', time_zone: 'Europe/Amsterdam' },
+        {
+          id: expect.any(String),
+          name: 'Praktijk Proefstad',
+          time_zone: 'Europe/Amsterdam',
+          inactivity_days: 7,
+        },
       ]);
       const id = String(organisation?.id);
       const [owner] = await ownerRows('accounts', { id });

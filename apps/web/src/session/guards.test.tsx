@@ -15,7 +15,9 @@ import {
   meAnswer,
   noAnswer,
   pendingAnswer,
+  quietClientPageAnswers,
   requestsTo,
+  runningTrajectory,
   sessionAnswer,
   signedOutAnswer,
   teamOverviewAnswer,
@@ -74,6 +76,7 @@ const noSchemaToday: TodayView = {
   schema: null,
   nextTrainingDate: null,
   updates: [],
+  trajectory: runningTrajectory,
 };
 
 /**
@@ -346,6 +349,7 @@ describe('the guards by role', () => {
         sessionAnswer({ kind: 'full' }),
         meAnswer(people[who]),
         clientSummaryAnswer({ name: 'Chris Cliënt', state: 'active', team: [] }),
+        ...quietClientPageAnswers(),
       );
 
       const { router, t } = renderApp(address);
@@ -356,7 +360,7 @@ describe('the guards by role', () => {
       ).toBeVisible();
       expect(screen.getByRole('navigation', { name: t('rail.label') })).toBeVisible();
       expect(router.state.location.pathname).toBe(address);
-      expect(requestsTo(fake).at(-1)?.path).toBe(`/api${address}`);
+      expect(requestsTo(fake)[2]?.path).toBe(`/api${address}`);
     },
   );
 

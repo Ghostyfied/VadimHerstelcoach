@@ -1,0 +1,8 @@
+.panel {
+  display: grid;
+  gap: 12px;
+}
+
+.text {
+  margin: 0;
+}

@@ -1,4 +1,8 @@
-import { type ClientListResponse, clientListResponseSchema } from '@herstelcoach/shared';
+import {
+  type ClientListResponse,
+  type ClientRowOverview,
+  clientListResponseSchema,
+} from '@herstelcoach/shared';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -17,13 +21,26 @@ import { apiRequest } from '../api/api-client.ts';
 import { SessionProvider, useSession } from './session-provider.tsx';
 import { type Loaded, useLoaded } from './use-loaded.ts';
 
+const nothingOn: ClientRowOverview = { openItems: 0, signals: [], trajectory: null, next: null };
 const one: ClientListResponse = {
-  clients: [{ id: '0b6f8f0e-4c1d-4a57-9a3e-1d2c3b4a5f60', name: 'Chris Cliënt', state: 'active' }],
+  clients: [
+    {
+      id: '0b6f8f0e-4c1d-4a57-9a3e-1d2c3b4a5f60',
+      name: 'Chris Cliënt',
+      state: 'active',
+      overview: nothingOn,
+    },
+  ],
 };
 const two: ClientListResponse = {
   clients: [
     ...one.clients,
-    { id: '7e2a9c41-5b3d-4e6f-8a1b-2c3d4e5f6a7b', name: 'Dana Nieuw', state: 'invited' },
+    {
+      id: '7e2a9c41-5b3d-4e6f-8a1b-2c3d4e5f6a7b',
+      name: 'Dana Nieuw',
+      state: 'invited',
+      overview: nothingOn,
+    },
   ],
 };
 

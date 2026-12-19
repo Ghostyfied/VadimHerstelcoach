@@ -60,6 +60,36 @@
   gap: 8px;
 }
 
+/* The trajectory's week: the bar across the card, and below it the week in words. */
+.trajectory {
+  display: grid;
+  gap: 6px;
+}
+
+/* A thin bar in the brand colour on the concept's grey track. */
+.bar {
+  display: block;
+  width: 100%;
+  height: 4px;
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--radius-pill);
+  appearance: none;
+  background: var(--colour-surface-3);
+}
+
+.bar::-webkit-progress-bar {
+  background: var(--colour-surface-3);
+}
+
+.bar::-webkit-progress-value {
+  background: var(--colour-brand);
+}
+
+.bar::-moz-progress-bar {
+  background: var(--colour-brand);
+}
+
 /* A workout to log: its name, and its number of exercises below it. */
 .workout {
   display: grid;

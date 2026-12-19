@@ -1,0 +1,142 @@
+/* The open bar or the last mark, the signal cards and the open items, one below the other. */
+.overview {
+  display: grid;
+  gap: 12px;
+}
+
+.text {
+  margin: 0;
+}
+
+/* The concept's open bar: what is open and "Handled", wrapped below each other where there is no room. */
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: var(--radius-card);
+  background: var(--colour-brand-soft);
+  color: var(--colour-ink-2);
+  font-size: var(--font-size-small);
+}
+
+.bar strong {
+  color: var(--colour-ink);
+  font-weight: var(--font-weight-strong);
+}
+
+.barText {
+  flex: 1;
+  min-width: 200px;
+  margin: 0;
+}
+
+.barIcon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+
+/* The bar once the items are handled. */
+.done {
+  background: var(--colour-good-soft);
+}
+
+.done .barIcon {
+  color: var(--colour-good);
+}
+
+.buttonIcon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-inline-end: 8px;
+}
+
+/* The last mark beside items that came in since, or one that was undone. */
+.mark {
+  margin: 0;
+  color: var(--colour-ink-2);
+  font-size: var(--font-size-small);
+}
+
+/* The concept's link-style button. */
+.linkButton {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--colour-brand);
+  font-weight: var(--font-weight-strong);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+/* The concept's signal card: the alert icon beside what is the matter and what to look at. */
+.signal {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  border-radius: var(--radius-card);
+  background: var(--colour-warn-soft);
+  color: var(--colour-ink-2);
+  font-size: var(--font-size-small);
+}
+
+.signal strong {
+  color: var(--colour-ink);
+  font-weight: var(--font-weight-strong);
+}
+
+.signalIcon {
+  display: flex;
+  color: var(--colour-warn);
+}
+
+.signalText {
+  flex: 1;
+  min-width: 200px;
+  margin: 0;
+}
+
+.critical {
+  background: var(--colour-crit-soft);
+}
+
+.critical .signalIcon {
+  color: var(--colour-crit);
+}
+
+.section {
+  display: grid;
+  gap: 12px;
+}
+
+/* An open item: its workout, and below it when it was logged, whether it was edited, more pain. */
+.item {
+  display: grid;
+  justify-items: start;
+  gap: 2px;
+}
+
+.workout {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  font-weight: var(--font-weight-strong);
+}
+
+.details {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 12px;
+  color: var(--colour-ink-3);
+  font-size: var(--font-size-button);
+}
+
+.morePain {
+  color: var(--colour-crit);
+  font-weight: var(--font-weight-medium);
+}

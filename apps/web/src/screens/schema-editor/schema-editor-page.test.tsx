@@ -20,6 +20,7 @@ import {
   fakeApi,
   meAnswer,
   pendingAnswer,
+  quietClientPageAnswers,
   requestsTo,
   schemaViewAnswer,
   sessionAnswer,
@@ -343,6 +344,7 @@ describe('the "Schema" entry', () => {
       sessionAnswer({ kind: 'full' }),
       meAnswer(me),
       clientSummaryAnswer(client),
+      ...quietClientPageAnswers(),
       schemaViewAnswer(version4),
       clientSummaryAnswer(client),
     );
@@ -359,7 +361,7 @@ describe('the "Schema" entry', () => {
     expect(router.state.location.pathname).toBe(address);
     expect(
       requestsTo(fake)
-        .slice(3)
+        .slice(5)
         .map(({ method, path }) => [method, path]),
     ).toEqual([
       ['GET', schemaPath],

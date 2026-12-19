@@ -1,0 +1,49 @@
+.section {
+  display: grid;
+  gap: 12px;
+}
+
+.text {
+  margin: 0;
+}
+
+/* What happened on the left, when on the right, as the concept's activity. */
+.entry {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 12px;
+}
+
+.what {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+
+.title {
+  margin: 0;
+  font-weight: var(--font-weight-medium);
+  overflow-wrap: anywhere;
+}
+
+.detail {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 8px;
+  margin: 0;
+  color: var(--colour-ink-3);
+  font-size: var(--font-size-button);
+  overflow-wrap: anywhere;
+}
+
+.morePain {
+  color: var(--colour-crit);
+  font-weight: var(--font-weight-medium);
+}
+
+.time {
+  color: var(--colour-ink-3);
+  font-size: var(--font-size-unit);
+  white-space: nowrap;
+}

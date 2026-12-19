@@ -51,8 +51,13 @@ export const expectedSchema: ExpectedSchema = {
     training_lines: ['SELECT', 'INSERT'],
     training_sets: ['SELECT', 'INSERT'],
     client_updates_seen: ['SELECT', 'INSERT'],
+    trajectories: ['SELECT', 'INSERT'],
+    trajectory_changes: ['SELECT', 'INSERT'],
+    handled_marks: ['SELECT', 'INSERT'],
+    client_inactivity_days: ['SELECT', 'INSERT'],
   },
   columnGrants: {
+    organisations: updatable('inactivity_days'),
     accounts: updatable(
       'email',
       'name',
@@ -87,11 +92,19 @@ export const expectedSchema: ExpectedSchema = {
     training_lines: updatable('effort', 'pain'),
     training_sets: updatable('amount', 'weight_kg', 'done', 'as_prescribed'),
     client_updates_seen: updatable('seen_at'),
+    trajectories: updatable('slot', 'start_date', 'end_date', 'ended_by', 'ended_at'),
+    handled_marks: updatable('undone_by', 'undone_at'),
+    client_inactivity_days: updatable('days', 'set_by', 'set_at'),
   },
   functions: [
-    // The function of the trigger that refuses any update of an ended membership. A trigger runs
-    // its function without asking whether the role that fires it may execute it.
-    { signature: 'team_membership_end_is_final()', securityDefiner: false, executableBy: [] },
+    // The functions of the triggers that refuse any update of an ended membership, of an ended
+    // trajectory and of an undone handled mark. A trigger runs its function without asking
+    // whether the role that fires it may execute it.
+    ...[
+      'team_membership_end_is_final()',
+      'trajectory_end_is_final()',
+      'handled_mark_undo_is_final()',
+    ].map((signature) => ({ signature, securityDefiner: false, executableBy: [] })),
     ...[
       'account_by_email(text)',
       'session_by_token_hash(bytea)',

@@ -295,6 +295,82 @@ describe('the training migrations', () => {
   });
 });
 
+const overviewTables = [
+  'trajectories',
+  'trajectory_changes',
+  'handled_marks',
+  'client_inactivity_days',
+];
+
+describe('the overview migrations', () => {
+  it('create the four overview tables, each with row-level security and one policy, for the application role, with the same reading and writing condition on organisation_id', () => {
+    const { generated } = pairAt(12);
+    const statements = statementsOf(generated);
+    const created = statements
+      .map((statement) => statement.match(/^CREATE TABLE "([a-z_]+)" \(/)?.[1])
+      .filter((table) => table !== undefined);
+    const policies = statements.filter((statement) => statement.startsWith('CREATE POLICY'));
+
+    expect(created.sort()).toEqual([...overviewTables].sort());
+    expect(policies).toHaveLength(overviewTables.length);
+    for (const table of overviewTables) {
+      expect(statements).toContain(`ALTER TABLE "${table}" ENABLE ROW LEVEL SECURITY;`);
+      const policy = policies.find((statement) => statement.includes(` ON "${table}" `));
+      const match = policy?.match(
+        /^CREATE POLICY "[a-z_]+" ON "[a-z_]+" AS PERMISSIVE FOR ALL TO "herstelcoach_app" USING \((.+)\) WITH CHECK \((.+)\);$/,
+      );
+      expect(match, `${table}: ${policy}`).not.toBeNull();
+      const [, using, withCheck] = match ?? [];
+      expect(using).toBe(`"${table}"."organisation_id" = ${isolationCondition}`);
+      expect(withCheck).toBe(using);
+    }
+    expect(generated).not.toMatch(/\bGRANT\b|\bCREATE ROLE\b|\bDROP\b/i);
+  });
+
+  it('give organisations its inactivity days, 7 unless set, from 1 to 90, and change nothing else of it', () => {
+    const statements = statementsOf(pairAt(12).generated).filter((statement) =>
+      statement.startsWith('ALTER TABLE "organisations"'),
+    );
+
+    expect(statements).toEqual([
+      'ALTER TABLE "organisations" ADD COLUMN "inactivity_days" smallint DEFAULT 7 NOT NULL;',
+      'ALTER TABLE "organisations" ADD CONSTRAINT "organisations_inactivity_days_range" CHECK ("organisations"."inactivity_days" between 1 and 90);',
+    ]);
+  });
+
+  it('make the one open trajectory per slot of a client a partial unique index on the trajectories not ended', () => {
+    const indexes = statementsOf(pairAt(12).generated).filter((statement) =>
+      statement.startsWith('CREATE UNIQUE INDEX'),
+    );
+
+    expect(indexes).toEqual([
+      'CREATE UNIQUE INDEX "trajectories_one_open_per_slot" ON "trajectories" USING btree ("organisation_id","client_account_id","slot") WHERE "trajectories"."ended_at" is null;',
+    ]);
+  });
+
+  it('grant the application role exactly its rights on the overview tables and the inactivity days, no DELETE on any, every UPDATE per column, and make the two triggers that keep an end and an undo final', () => {
+    const statements = statementsOf(pairAt(12).grants);
+
+    expect(statements).toEqual([
+      'GRANT UPDATE ("inactivity_days") ON "organisations" TO "herstelcoach_app";',
+      'GRANT SELECT, INSERT ON "trajectories" TO "herstelcoach_app";',
+      'GRANT UPDATE ("slot", "start_date", "end_date", "ended_by", "ended_at") ON "trajectories" TO "herstelcoach_app";',
+      'GRANT SELECT, INSERT ON "trajectory_changes" TO "herstelcoach_app";',
+      'GRANT SELECT, INSERT ON "handled_marks" TO "herstelcoach_app";',
+      'GRANT UPDATE ("undone_by", "undone_at") ON "handled_marks" TO "herstelcoach_app";',
+      'GRANT SELECT, INSERT ON "client_inactivity_days" TO "herstelcoach_app";',
+      'GRANT UPDATE ("days", "set_by", "set_at") ON "client_inactivity_days" TO "herstelcoach_app";',
+      "CREATE FUNCTION public.trajectory_end_is_final() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF OLD.ended_at IS NOT NULL THEN RAISE EXCEPTION 'an ended trajectory cannot be changed' USING ERRCODE = 'integrity_constraint_violation'; END IF; RETURN NEW; END $$;",
+      'REVOKE ALL ON FUNCTION public.trajectory_end_is_final() FROM PUBLIC;',
+      'CREATE TRIGGER trajectories_end_is_final BEFORE UPDATE ON public.trajectories FOR EACH ROW EXECUTE FUNCTION public.trajectory_end_is_final();',
+      "CREATE FUNCTION public.handled_mark_undo_is_final() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF OLD.undone_at IS NOT NULL THEN RAISE EXCEPTION 'an undone handled mark cannot be changed' USING ERRCODE = 'integrity_constraint_violation'; END IF; RETURN NEW; END $$;",
+      'REVOKE ALL ON FUNCTION public.handled_mark_undo_is_final() FROM PUBLIC;',
+      'CREATE TRIGGER handled_marks_undo_is_final BEFORE UPDATE ON public.handled_marks FOR EACH ROW EXECUTE FUNCTION public.handled_mark_undo_is_final();',
+    ]);
+    expect(statements.join('\n')).not.toMatch(/\bDELETE\b|\bSECURITY DEFINER\b/);
+  });
+});
+
 describe('drizzle-kit generate, run after the last migration', () => {
   function snapshotOf(tag: string): DrizzleSnapshotJSON {
     const number = tag.split('_')[0] ?? '';

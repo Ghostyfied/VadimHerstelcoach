@@ -259,6 +259,12 @@ const todayView = {
   updates: [
     { kind: 'schema', savedAt: '2026-12-16T09:30:00.000Z', savedBy: { name: 'Sanne de Vries' } },
   ],
+  trajectory: {
+    state: 'running',
+    startDate: '2026-12-07',
+    endDate: '2027-02-28',
+    week: { number: 2, of: 12 },
+  },
 };
 
 const workoutForTraining = {
@@ -354,6 +360,35 @@ describe('the schemas of a training', () => {
     const body = { ...todayView, schema: null, nextTrainingDate: null, updates: [] };
 
     expect(todayViewSchema.parse(body)).toEqual(body);
+  });
+
+  it.each([
+    ['none', { state: 'none' }],
+    ['planned', { state: 'planned', startDate: '2026-12-21', endDate: '2027-03-14' }],
+    [
+      'ended',
+      { state: 'ended', startDate: '2026-09-07', endDate: '2026-11-29', endedOn: '2026-12-02' },
+    ],
+  ])('a today view takes a trajectory that is %s', (_state, trajectory) => {
+    const body = { ...todayView, trajectory };
+
+    expect(todayViewSchema.parse(body)).toEqual(body);
+  });
+
+  it.each([
+    ['a waiting next one', { state: 'next', startDate: '2027-03-01', endDate: '2027-05-23' }],
+    ['a slot', { ...todayView.trajectory, slot: 'current' }],
+    ['its author', { ...todayView.trajectory, startedBy: { id: id(9), name: 'Sanne de Vries' } }],
+    [
+      'a running one without its week',
+      { state: 'running', startDate: '2026-12-07', endDate: '2027-02-28' },
+    ],
+    [
+      'an ended one without the day it ended',
+      { state: 'ended', startDate: '2026-09-07', endDate: '2026-11-29' },
+    ],
+  ])('a today view refuses a trajectory with %s', (_case, trajectory) => {
+    expect(todayViewSchema.safeParse({ ...todayView, trajectory }).success).toBe(false);
   });
 
   it('a workout not yet logged today has no time', () => {

@@ -22,6 +22,7 @@ import { checkLines, type DraftLine, draftLineOf, prescribedTexts } from './trai
 import formStyles from './training-form.module.css';
 import { ExerciseRow, LineEntry, NoteField, SaveFailure } from './training-form.tsx';
 import styles from './training-page.module.css';
+import { savedWhileRunning } from './trajectory-gate.ts';
 
 type Line = WorkoutForTraining['workout']['blocks'][number]['lines'][number];
 type Exercise = Line['exercise'];
@@ -78,7 +79,8 @@ function Opened({ workoutKey }: { workoutKey: string }) {
  * The training's form, with its first exercise open. The request id is made once, as the page opens,
  * and kept only in the page's memory with what the client fills in: a failed save keeps both, and
  * trying again sends the same id, so the server stores the training once however often it is sent.
- * An answer that the values are refused offers no retry, which would send them unchanged. Saved,
+ * An answer that the values are refused offers no retry, which would send them unchanged; nor does
+ * one that the client's trajectory is not running, which keeps what was filled in as well. Saved,
  * the page goes back to today, and the next training opened makes an id of its own.
  */
 function Training({ opened }: { opened: WorkoutForTraining }) {
@@ -95,6 +97,7 @@ function Training({ opened }: { opened: WorkoutForTraining }) {
   const [note, setNote] = useState('');
   const [openLine, setOpenLine] = useState<string | null>(lines[0]?.key ?? null);
   const [setsRefused, setSetsRefused] = useState(false);
+  const [notRunning, setNotRunning] = useState(false);
   // Said as soon as the note holds it: only a paste brings a character the note may not hold.
   const noteWrong = !plainNote.safeParse(note).success;
 
@@ -122,7 +125,14 @@ function Training({ opened }: { opened: WorkoutForTraining }) {
       lines: checked.sent,
     };
     void submit(async () => {
-      await apiRequest(trainingViewSchema, '/me/trainings', { method: 'POST', body });
+      setNotRunning(false);
+      const saved = await savedWhileRunning(() =>
+        apiRequest(trainingViewSchema, '/me/trainings', { method: 'POST', body }),
+      );
+      if (!saved) {
+        setNotRunning(true);
+        return;
+      }
       await navigate(todayAddress, { replace: true });
     });
   }
@@ -150,6 +160,7 @@ function Training({ opened }: { opened: WorkoutForTraining }) {
       <div className={formStyles.end}>
         <NoteField value={note} wrong={noteWrong} onChange={setNote} />
         {setsRefused && <Notice>{t('training.checkValues')}</Notice>}
+        {notRunning && <Notice>{t('training.notRunning')}</Notice>}
         <SaveFailure failure={failure} onRetry={save} />
         <div className={styles.save}>
           <Button variant="primary" size="large" onClick={save}>

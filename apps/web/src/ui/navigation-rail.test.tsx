@@ -25,7 +25,7 @@ function entriesOf(rail: HTMLElement): Array<[string | null, string | null]> {
 }
 
 describe('NavigationRail', () => {
-  it('holds, for a practitioner, the client list and the library', () => {
+  it('holds, for a practitioner, the client list and the library, and no owner’s page', () => {
     const { rail, t } = renderRail({ isOwner: false });
 
     expect(entriesOf(rail)).toEqual([
@@ -34,7 +34,7 @@ describe('NavigationRail', () => {
     ]);
   });
 
-  it('holds, for the owner, the client list, the library, the practitioners and the team overview', () => {
+  it('holds, for the owner, the client list, the library, the practitioners, the team overview and the practice settings', () => {
     const { rail, t } = renderRail({ isOwner: true });
 
     expect(entriesOf(rail)).toEqual([
@@ -42,6 +42,7 @@ describe('NavigationRail', () => {
       [t('rail.library'), '/library'],
       [t('rail.practitioners'), '/practitioners'],
       [t('rail.teamOverview'), '/team-overview'],
+      [t('rail.practiceSettings'), '/practice'],
     ]);
   });
 
@@ -52,6 +53,7 @@ describe('NavigationRail', () => {
     ['/library/3c5e0a7d-2b1f-4e8a-9d6c-7f0b1a2c3d4e', 'rail.library'],
     ['/practitioners', 'rail.practitioners'],
     ['/team-overview', 'rail.teamOverview'],
+    ['/practice', 'rail.practiceSettings'],
   ])('marks, at %s, the entry %s as the current page, and no other', (at, key) => {
     const { rail, t } = renderRail({ isOwner: true, at });
 
@@ -70,6 +72,7 @@ describe('NavigationRail', () => {
       'rail.library',
       'rail.practitioners',
       'rail.teamOverview',
+      'rail.practiceSettings',
     ]) {
       expect(t(key)).not.toBe(key);
     }

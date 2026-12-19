@@ -1,10 +1,18 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { screen, within } from '@testing-library/react';
+import { createTranslator, type MeResponse } from '@herstelcoach/shared';
+import { screen, waitFor, within } from '@testing-library/react';
 import { isValidElement } from 'react';
 import type { RouteObject } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fakeApi, signedOutAnswer } from '../test-support/fake-api.ts';
+import {
+  clientListAnswer,
+  fakeApi,
+  meAnswer,
+  requestsTo,
+  sessionAnswer,
+  signedOutAnswer,
+} from '../test-support/fake-api.ts';
 import { renderApp } from '../test-support/render-app.tsx';
 import { routes } from './router.tsx';
 import { RequireSession, type SettledStatus } from './session/guards.tsx';
@@ -136,4 +144,69 @@ describe('the route table', () => {
       expect(screen.queryByText(thrownMessage, { exact: false })).toBeNull();
     },
   );
+});
+
+describe('the team’s training page', () => {
+  it('is for practitioners: a client is sent to their home, and the training is never asked for', async () => {
+    const clientId = '3c5e0a7d-2b1f-4e8a-9d6c-7f0b1a2c3d4e';
+    const fake = fakeApi(
+      sessionAnswer({ kind: 'full' }),
+      meAnswer({
+        id: clientId,
+        name: 'Chris Cliënt',
+        role: 'client',
+        isOwner: false,
+        language: 'en',
+      }),
+    );
+
+    const { router } = renderApp(
+      `/clients/${clientId}/trainings/0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d`,
+    );
+
+    await waitFor(() => expect(router.state.location.pathname).toBe('/'));
+    expect(requestsTo(fake).map(({ path }) => path)).not.toContainEqual(
+      expect.stringContaining('/trainings/'),
+    );
+  });
+});
+
+describe('the practice settings', () => {
+  const practitioner: MeResponse = {
+    id: '7e2a9c41-5b3d-4e6f-8a1b-2c3d4e5f6a7b',
+    name: 'Kees Kracht',
+    role: 'practitioner',
+    isOwner: false,
+    language: 'en',
+  };
+
+  it('are at /practice for the owner only: another practitioner is sent to the client list, and nothing is asked of them', async () => {
+    const fake = fakeApi(
+      sessionAnswer({ kind: 'full' }),
+      meAnswer(practitioner),
+      clientListAnswer({ clients: [] }),
+    );
+
+    const { router } = renderApp('/practice', { preferred: 'en' });
+
+    await waitFor(() => expect(router.state.location.pathname).toBe('/clients'));
+    expect(requestsTo(fake).map(({ path }) => path)).not.toContain('/api/practice-settings');
+  });
+
+  it('leave /settings the signed-in person’s own page, also for the owner', async () => {
+    const fake = fakeApi(
+      sessionAnswer({ kind: 'full' }),
+      meAnswer({ ...practitioner, isOwner: true }),
+    );
+    const { t } = createTranslator('en');
+
+    renderApp('/settings', { preferred: 'en' });
+
+    const main = await screen.findByRole('main');
+    expect(
+      await within(main).findByRole('heading', { level: 1, name: t('settings.heading') }),
+    ).toBeVisible();
+    expect(within(main).queryByText(t('practiceSettings.inactivityDays'))).toBeNull();
+    expect(requestsTo(fake).map(({ path }) => path)).not.toContain('/api/practice-settings');
+  });
 });

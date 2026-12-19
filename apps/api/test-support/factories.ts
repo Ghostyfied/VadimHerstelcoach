@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { type SchemaDocument, schemaDocumentSchema } from '@herstelcoach/shared';
+import { type Pain, type SchemaDocument, schemaDocumentSchema } from '@herstelcoach/shared';
 import { inArray } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import type { Pool } from 'pg';
@@ -10,9 +10,11 @@ import { encryptSecret } from '../src/accounts/second-step-secret.ts';
 import {
   accounts,
   auditLog,
+  clientInactivityDays,
   clientUpdatesSeen,
   exerciseFavourites,
   exercises,
+  handledMarks,
   invitations,
   organisations,
   passwordResets,
@@ -24,6 +26,7 @@ import {
   trainingLines,
   trainingSets,
   trainings,
+  trajectories,
 } from '../src/db/schema.ts';
 import { workerOwnerPool } from './databases.ts';
 import { LOCAL_SECOND_STEP_KEY, LOCAL_SECOND_STEP_KEY_ID } from './local-settings.ts';
@@ -44,6 +47,9 @@ export type Training = typeof trainings.$inferSelect;
 export type TrainingLine = typeof trainingLines.$inferSelect;
 export type TrainingSet = typeof trainingSets.$inferSelect;
 export type UpdatesSeen = typeof clientUpdatesSeen.$inferSelect;
+export type Trajectory = typeof trajectories.$inferSelect;
+export type HandledMark = typeof handledMarks.$inferSelect;
+export type InactivityDays = typeof clientInactivityDays.$inferSelect;
 
 /** The owner pool every factory inserts through. */
 function factoryPool(): Pool {
@@ -400,18 +406,22 @@ type TrainingOptions = Partial<
     typeof trainings.$inferInsert,
     'workoutKey' | 'requestId' | 'loggedAt' | 'loggedOn' | 'note' | 'editedAt'
   >
->;
+> & {
+  /** The pain of each line of the workout, in order; a line with none given has none. */
+  pains?: readonly (Pain | null)[];
+};
 
 const trainingLogged = new Date('2026-01-05T08:00:00.000Z');
 
 /**
  * Inserts a training of `version`'s client on a workout of `version` — its first unless given —
  * logged at a fixed time early in 2026 with a new request id: every line of the workout in order,
- * each with the exercise's name as it is now and every set done as prescribed.
+ * each with the exercise's name as it is now, every set done as prescribed, and no effort or pain
+ * unless `pains` gives a line's pain.
  */
 export async function makeTraining(
   version: SchemaVersion,
-  fields: TrainingOptions = {},
+  { pains = [], ...fields }: TrainingOptions = {},
 ): Promise<TrainingWithLines> {
   const { workouts } = schemaDocumentSchema.parse(version.document);
   const workout =
@@ -422,6 +432,9 @@ export async function makeTraining(
     throw new Error(`The version has no workout ${fields.workoutKey}.`);
   }
   const lines = workout.blocks.flatMap((block) => block.lines);
+  if (pains.length > lines.length) {
+    throw new Error(`The workout has ${lines.length} lines, not ${pains.length}.`);
+  }
   const names = new Map<string, string>(
     (
       await factoryDb()
@@ -475,6 +488,7 @@ export async function makeTraining(
           prescribedSets: line.sets,
           prescribedAmount: line.amount,
           prescribedWeightKg: line.weightKg,
+          pain: pains[index] ?? null,
         })
         .returning(),
       'training line',
@@ -508,4 +522,107 @@ export async function makeUpdatesSeen(
     .values({ organisationId: client.organisationId, clientAccountId: client.id, seenAt })
     .returning();
   return inserted(rows, 'mark of updates seen');
+}
+
+type TrajectoryOptions = Partial<
+  Pick<typeof trajectories.$inferInsert, 'slot' | 'startDate' | 'endDate' | 'startedAt'>
+> & {
+  /** Open unless given; an ended trajectory is ended by `endedBy`, the practitioner by default. */
+  endedAt?: Date | null;
+  endedBy?: { readonly id: string };
+};
+
+const trajectoryStarted = new Date('2026-01-01T09:00:00.000Z');
+
+/**
+ * Inserts a trajectory of `client` started by `practitioner`: the current one, open, from Monday
+ * 5 January to Sunday 29 March 2026 (twelve weeks), started at a fixed time early in 2026, unless
+ * told otherwise.
+ */
+export async function makeTrajectory(
+  client: Owner,
+  practitioner: { readonly id: string },
+  {
+    slot = 'current',
+    startDate = '2026-01-05',
+    endDate = '2026-03-29',
+    startedAt = trajectoryStarted,
+    endedAt = null,
+    endedBy,
+  }: TrajectoryOptions = {},
+): Promise<Trajectory> {
+  const rows = await factoryDb()
+    .insert(trajectories)
+    .values({
+      organisationId: client.organisationId,
+      clientAccountId: client.id,
+      slot,
+      startDate,
+      endDate,
+      startedBy: practitioner.id,
+      startedAt,
+      endedAt,
+      endedBy: endedAt === null ? null : (endedBy ?? practitioner).id,
+    })
+    .returning();
+  return inserted(rows, 'trajectory');
+}
+
+type HandledMarkOptions = Partial<Pick<typeof handledMarks.$inferInsert, 'upTo' | 'markedAt'>> & {
+  /** Not undone unless given; an undone mark is undone by `undoneBy`, the practitioner by default. */
+  undoneAt?: Date | null;
+  undoneBy?: { readonly id: string };
+};
+
+const markedAt = new Date('2026-01-05T12:00:00.000Z');
+
+/**
+ * Inserts `practitioner`'s "handled" mark of `client`, made at a fixed time early in 2026 up to
+ * the time of the factory's training (`makeTraining`), not undone, unless told otherwise.
+ */
+export async function makeHandledMark(
+  client: Owner,
+  practitioner: { readonly id: string },
+  {
+    upTo = trainingLogged,
+    markedAt: at = markedAt,
+    undoneAt = null,
+    undoneBy,
+  }: HandledMarkOptions = {},
+): Promise<HandledMark> {
+  const rows = await factoryDb()
+    .insert(handledMarks)
+    .values({
+      organisationId: client.organisationId,
+      clientAccountId: client.id,
+      upTo,
+      markedBy: practitioner.id,
+      markedAt: at,
+      undoneAt,
+      undoneBy: undoneAt === null ? null : (undoneBy ?? practitioner).id,
+    })
+    .returning();
+  return inserted(rows, 'handled mark');
+}
+
+/**
+ * Inserts `client`'s own inactivity days, set by `practitioner` at a fixed time early in 2026:
+ * 10 days unless told otherwise, or none when given `null`.
+ */
+export async function makeInactivityDays(
+  client: Owner,
+  practitioner: { readonly id: string },
+  { days = 10, setAt = versionSaved }: { days?: number | null; setAt?: Date } = {},
+): Promise<InactivityDays> {
+  const rows = await factoryDb()
+    .insert(clientInactivityDays)
+    .values({
+      organisationId: client.organisationId,
+      clientAccountId: client.id,
+      days,
+      setBy: practitioner.id,
+      setAt,
+    })
+    .returning();
+  return inserted(rows, 'inactivity days');
 }

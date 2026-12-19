@@ -1,9 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import {
   activePractitionerListResponseSchema,
+  type ClientListResponse,
   clientCreateResponseSchema,
   clientInvitationResendResponseSchema,
   clientListResponseSchema,
+  clientRowOverviewSchema,
   clientSummaryResponseSchema,
 } from '@herstelcoach/shared';
 import { describe, expect, it } from 'vitest';
@@ -22,6 +24,9 @@ import {
   makeAccount,
   makeInvitation,
   makeMembership,
+  makeSchemaVersion,
+  makeTraining,
+  makeTrajectory,
   type Organisation,
   twoOrganisations,
 } from '../../test-support/factories.ts';
@@ -172,6 +177,65 @@ const kindBRefused: readonly Caller[] = [
 const summaryOf = (id: string): string => `/api/clients/${id}`;
 const invitationOf = (id: string): string => `/api/clients/${id}/invitation`;
 
+// The row of a client with no trajectory, no mark and no training.
+const nothingOn = { openItems: 0, signals: [], trajectory: null, next: null };
+const entrySchema = clientListResponseSchema.shape.clients.element;
+const keysOf = (shape: object): string[] => Object.keys(shape).sort();
+const rowTrajectorySchema = clientRowOverviewSchema.shape.trajectory.unwrap();
+const robinsNote = 'Mijn knie zeurt sinds gisteren';
+
+/** The response's clients, parsed with the shared schema; the status must be 200. */
+async function listIn(response: Response): Promise<ClientListResponse['clients']> {
+  expect(response.status).toBe(200);
+  return clientListResponseSchema.parse(await response.json()).clients;
+}
+
+const signalsOf = (listed: ClientListResponse['clients'], name: string) =>
+  listed.find((client) => client.name === name)?.overview.signals;
+
+/**
+ * Today is Monday 14 December 2026, and the practice's inactivity days are 7. On Bo's team besides
+ * Robin and Ina: Kees, active, whose trajectory began on 7 December, with nothing logged; Lot,
+ * active, whose trajectory's end date, 10 December, has passed, with a training of the 12th; and
+ * Wim, withdrawn, whose trajectory's end date, 30 November, has passed, with a training with pain
+ * `more`. Robin's trajectory runs from 1 December, with a next from 1 March, and a training of the
+ * 13th with a note and pain `more`.
+ */
+async function rowsRecord(w: World) {
+  const bo = w.member.account;
+  const kees = await makeAccount(w.first, { role: 'client', name: 'Kees Stil' });
+  const lot = await makeAccount(w.first, { role: 'client', name: 'Lot Laat' });
+  const wim = await makeAccount(w.first, { role: 'client', state: 'withdrawn', name: 'Wim Weg' });
+  for (const client of [kees, lot, wim]) {
+    await makeMembership(client, bo);
+  }
+  await makeTrajectory(kees, bo, { startDate: '2026-12-07', endDate: '2027-01-31' });
+  await makeTrajectory(lot, bo, { startDate: '2026-10-01', endDate: '2026-12-10' });
+  await makeTraining(await makeSchemaVersion(lot, bo), {
+    loggedAt: new Date('2026-12-12T08:00:00.000Z'),
+    loggedOn: '2026-12-12',
+  });
+  await makeTrajectory(wim, bo, { startDate: '2026-10-01', endDate: '2026-11-30' });
+  await makeTraining(await makeSchemaVersion(wim, bo), {
+    loggedAt: new Date('2026-11-20T08:00:00.000Z'),
+    loggedOn: '2026-11-20',
+    pains: ['more'],
+  });
+  await makeTrajectory(w.self.account, bo, { startDate: '2026-12-01', endDate: '2027-02-28' });
+  await makeTrajectory(w.self.account, bo, {
+    slot: 'next',
+    startDate: '2027-03-01',
+    endDate: '2027-05-30',
+  });
+  const robinsTraining = await makeTraining(await makeSchemaVersion(w.self.account, bo), {
+    loggedAt: new Date('2026-12-13T08:00:00.000Z'),
+    loggedOn: '2026-12-13',
+    note: robinsNote,
+    pains: ['more'],
+  });
+  return { kees, lot, wim, robinsTraining };
+}
+
 describe('the kind C routes, for a caller who is not a practitioner', () => {
   const kindCRoutes = [
     ['GET', '/api/clients'],
@@ -230,7 +294,7 @@ describe('the kind C routes, for a caller who is not a practitioner', () => {
 });
 
 describe('GET /api/clients', () => {
-  it('gives a practitioner exactly the clients on whose team they are an active member, by name, each with only id, name and state, and changes no row', async () => {
+  it('gives a practitioner exactly the clients on whose team they are an active member, by name, each with only id, name, state and overview, and changes no row', async () => {
     const clock = testClock(moment);
     const w = await practice(clock);
     const ended = await makeAccount(w.first, { role: 'client', name: 'Cas Gestopt' });
@@ -245,12 +309,13 @@ describe('GET /api/clients', () => {
     const body = JSON.parse(text);
     expect(clientListResponseSchema.parse(body)).toEqual({
       clients: [
-        { id: w.invited.id, name: 'Ina Uitgenodigd', state: 'invited' },
-        { id: w.self.account.id, name: 'Robin Cliënt', state: 'active' },
+        { id: w.invited.id, name: 'Ina Uitgenodigd', state: 'invited', overview: nothingOn },
+        { id: w.self.account.id, name: 'Robin Cliënt', state: 'active', overview: nothingOn },
       ],
     });
     for (const row of body.clients) {
-      expect(Object.keys(row).sort()).toEqual(['id', 'name', 'state']);
+      expect(Object.keys(row).sort()).toEqual(keysOf(entrySchema.shape));
+      expect(Object.keys(row.overview).sort()).toEqual(keysOf(clientRowOverviewSchema.shape));
     }
     for (const value of [ended.id, w.anotherClient.account.id, w.elsewhereClient.id]) {
       expect(text).not.toContain(value);
@@ -269,7 +334,7 @@ describe('GET /api/clients', () => {
     const outsiders = await routes.call('GET', '/api/clients', w.outsider.cookie);
 
     expect(clientListResponseSchema.parse(await owners.json())).toEqual({
-      clients: [{ id: ownersClient.id, name: 'Pim Eigen', state: 'active' }],
+      clients: [{ id: ownersClient.id, name: 'Pim Eigen', state: 'active', overview: nothingOn }],
     });
     expect(clientListResponseSchema.parse(await outsiders.json())).toEqual({ clients: [] });
   });
@@ -304,8 +369,160 @@ describe('GET /api/clients', () => {
     const response = await routes.call('GET', '/api/clients', w.elsewhere.cookie);
 
     expect(clientListResponseSchema.parse(await response.json())).toEqual({
-      clients: [{ id: w.elsewhereClient.id, name: 'Eva Elders', state: 'active' }],
+      clients: [
+        { id: w.elsewhereClient.id, name: 'Eva Elders', state: 'active', overview: nothingOn },
+      ],
     });
+  });
+});
+
+describe("GET /api/clients, each client's row", () => {
+  it("answers each client's open items, signals, trajectory with its start date and week and next trajectory; a client who is not active has no open item and no signal", async () => {
+    const clock = testClock(moment);
+    const w = await practice(clock);
+    const rows = await rowsRecord(w);
+    const routes = await setUp(clock);
+    const before = await bothOf(w.first, w.second);
+
+    const response = await routes.call('GET', '/api/clients', w.member.cookie);
+
+    expect(response.status).toBe(200);
+    const body = JSON.parse(await response.text());
+    // Each trajectory's keys as sent, before the schema's parse could refuse one more.
+    const trajectoryKeys = body.clients.flatMap(
+      ({ overview }: { overview: { trajectory: object | null } }) =>
+        overview.trajectory === null ? [] : [Object.keys(overview.trajectory).sort()],
+    );
+    expect(trajectoryKeys).toEqual(
+      Array.from({ length: 4 }, () => keysOf(rowTrajectorySchema.shape)),
+    );
+    const listed = clientListResponseSchema.parse(body).clients;
+    expect(listed.map(({ name, overview }) => [name, overview])).toEqual([
+      ['Ina Uitgenodigd', nothingOn],
+      [
+        'Kees Stil',
+        {
+          openItems: 0,
+          signals: [{ kind: 'nothingLogged', days: 7 }],
+          trajectory: { state: 'running', startDate: '2026-12-07', week: { number: 2, of: 8 } },
+          next: null,
+        },
+      ],
+      [
+        'Lot Laat',
+        {
+          openItems: 1,
+          signals: [{ kind: 'endDatePassed', endDate: '2026-12-10' }],
+          trajectory: { state: 'running', startDate: '2026-10-01', week: { number: 11, of: 11 } },
+          next: null,
+        },
+      ],
+      [
+        'Robin Cliënt',
+        {
+          openItems: 1,
+          signals: [{ kind: 'morePain' }],
+          trajectory: { state: 'running', startDate: '2026-12-01', week: { number: 2, of: 13 } },
+          next: { startDate: '2027-03-01' },
+        },
+      ],
+      [
+        'Wim Weg',
+        {
+          openItems: 0,
+          signals: [],
+          trajectory: { state: 'running', startDate: '2026-10-01', week: { number: 9, of: 9 } },
+          next: null,
+        },
+      ],
+    ]);
+    expect(listed.map(({ id }) => id)).toEqual([
+      w.invited.id,
+      rows.kees.id,
+      rows.lot.id,
+      w.self.account.id,
+      rows.wim.id,
+    ]);
+    expect(await bothOf(w.first, w.second)).toEqual(before);
+  });
+
+  it("counts nothing logged with the practice's inactivity days: once the owner sets them above the days counted, the signal is off", async () => {
+    const clock = testClock(moment);
+    const w = await practice(clock);
+    await rowsRecord(w);
+    const routes = await setUp(clock);
+
+    const atSeven = await listIn(await routes.call('GET', '/api/clients', w.member.cookie));
+    const changed = await routes.call('PUT', '/api/practice-settings', w.owner.cookie, {
+      inactivityDays: 8,
+    });
+    const atEight = await listIn(await routes.call('GET', '/api/clients', w.member.cookie));
+
+    expect(changed.status).toBe(204);
+    expect([atSeven, atEight].map((listed) => signalsOf(listed, 'Kees Stil'))).toEqual([
+      [{ kind: 'nothingLogged', days: 7 }],
+      [],
+    ]);
+  });
+
+  it("counts to today in the practice's time zone: at 00:30 on 14 December in Amsterdam, still the 13th in UTC, nothing logged is on", async () => {
+    const clock = testClock(new Date('2026-12-13T23:30:00.000Z'));
+    const w = await practice(clock);
+    await rowsRecord(w);
+    const routes = await setUp(clock);
+
+    const listed = await listIn(await routes.call('GET', '/api/clients', w.member.cookie));
+
+    expect(signalsOf(listed, 'Kees Stil')).toEqual([{ kind: 'nothingLogged', days: 7 }]);
+  });
+
+  it('shows a second member no open item for the client once one member has marked the client handled, the pain with it', async () => {
+    const clock = testClock(moment);
+    const w = await practice(clock);
+    const colleague = await signInAs(w.first, 'practitioner', {
+      clock,
+      memberOf: w.self.account,
+      account: { name: 'Cor Collega' },
+    });
+    const { robinsTraining } = await rowsRecord(w);
+    const routes = await setUp(clock);
+    const robinOf = async (cookie: string) =>
+      (await listIn(await routes.call('GET', '/api/clients', cookie))).find(
+        ({ id }) => id === w.self.account.id,
+      )?.overview;
+
+    const beforeTheMark = await robinOf(w.member.cookie);
+    const marked = await routes.call(
+      'POST',
+      `/api/clients/${w.self.account.id}/handled`,
+      colleague.cookie,
+      { upTo: robinsTraining.loggedAt.toISOString() },
+    );
+    const afterTheMark = await robinOf(w.member.cookie);
+
+    expect(marked.status).toBe(204);
+    expect([beforeTheMark, afterTheMark].map((row) => [row?.openItems, row?.signals])).toEqual([
+      [1, [{ kind: 'morePain' }]],
+      [0, []],
+    ]);
+  });
+
+  it('writes neither the note nor the pain value of an open training to the application log', async () => {
+    const clock = testClock(moment);
+    const w = await practice(clock);
+    const { robinsTraining } = await rowsRecord(w);
+    const routes = await setUp(clock);
+
+    const listed = await listIn(await routes.call('GET', '/api/clients', w.member.cookie));
+
+    // The record has the note and the pain the log must not show.
+    expect(await ownerRow('trainings', robinsTraining.id)).toMatchObject({ note: robinsNote });
+    expect(signalsOf(listed, 'Robin Cliënt')).toEqual([{ kind: 'morePain' }]);
+    expect(routes.capture.entries.map((entry) => entry.route)).toEqual(['/api/clients']);
+    const logText = JSON.stringify(routes.capture.entries);
+    for (const kept of [robinsNote, 'more', 'pain', 'note']) {
+      expect(logText).not.toContain(kept);
+    }
   });
 });
 
@@ -381,6 +598,7 @@ describe('POST /api/clients', () => {
         id,
         name: 'Noor Nieuw',
         state: 'invited',
+        overview: nothingOn,
       });
     },
   );
